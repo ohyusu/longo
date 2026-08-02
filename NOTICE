@@ -1,0 +1,13 @@
+CompileFlow Agent
+Copyright 2026 The CompileFlow Agent Authors
+
+This product includes software developed at
+Alibaba Group Holding Limited (https://www.alibaba.com/).
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+This distribution uses third-party components through ordinary Maven
+dependencies; it does not copy or shade those components into the project
+artifacts. Their license and notice information is provided by their own
+artifact metadata.
