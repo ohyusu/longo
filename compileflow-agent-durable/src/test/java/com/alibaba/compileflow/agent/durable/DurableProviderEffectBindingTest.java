@@ -103,7 +103,7 @@ class DurableProviderEffectBindingTest {
     }
 
     @Test
-    void rejectsAToolOutsideTheImmutableAgentDefinition() {
+    void recordsUnknownToolForDeterministicToolPreflight() throws Exception {
         ToolCall unknown = new ToolCall(
                 ToolCallId.of("call-unknown"), "shell.exec", "{}");
         ModelResponse response = ModelResponse.completed(
@@ -114,16 +114,15 @@ class DurableProviderEffectBindingTest {
                 agent(CapturingModel.completed(response), tool()),
                 Duration.ofSeconds(30));
 
-        assertThatThrownBy(() -> binding.execute(
-                        input(), execution(REF, Instant.now().plusSeconds(5))))
-                .isInstanceOf(KnownEffectFailureException.class)
-                .extracting(failure ->
-                        ((KnownEffectFailureException) failure).getErrorCode())
-                .isEqualTo("MODEL_UNKNOWN_TOOL");
+        ModelResponse recorded = DurableProviderEffectBinding.result(
+                binding.execute(
+                        input(), execution(REF, Instant.now().plusSeconds(5))));
+
+        assertThat(recorded).isEqualTo(response);
     }
 
     @Test
-    void rejectsANonAssistantProviderResponse() {
+    void recordsResponseRoleForTheSharedReducerToValidate() throws Exception {
         ModelResponse response = ModelResponse.completed(
                 AgentMessage.user(MessageId.of("provider-user"), "invalid"));
         DurableProviderEffectBinding binding = new DurableProviderEffectBinding(
@@ -131,12 +130,11 @@ class DurableProviderEffectBindingTest {
                 agent(CapturingModel.completed(response), tool()),
                 Duration.ofSeconds(30));
 
-        assertThatThrownBy(() -> binding.execute(
-                        input(), execution(REF, Instant.now().plusSeconds(5))))
-                .isInstanceOf(KnownEffectFailureException.class)
-                .extracting(failure ->
-                        ((KnownEffectFailureException) failure).getErrorCode())
-                .isEqualTo("MODEL_INVALID_ROLE");
+        ModelResponse recorded = DurableProviderEffectBinding.result(
+                binding.execute(
+                        input(), execution(REF, Instant.now().plusSeconds(5))));
+
+        assertThat(recorded).isEqualTo(response);
     }
 
     @Test
@@ -152,6 +150,29 @@ class DurableProviderEffectBindingTest {
                         corrupted, execution(REF, Instant.now().plusSeconds(5))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("exactly");
+    }
+
+    @Test
+    void invalidEffectiveTranscriptFailsBeforeProviderDispatch() {
+        CapturingModel model = CapturingModel.completed(validResponse());
+        DurableProviderEffectBinding binding = new DurableProviderEffectBinding(
+                REF, agent(model, tool()), Duration.ofSeconds(30));
+        ToolCall unresolved = new ToolCall(
+                ToolCallId.of("call-pending"), "order.create", "{}");
+        Map<String, Object> pending = DurableProviderEffectBinding.input(
+                TurnId.of("turn-1"),
+                List.of(
+                        AgentMessage.system(MessageId.of("system-1"), "System"),
+                        AgentMessage.assistant(
+                                MessageId.of("assistant-pending"),
+                                "",
+                                List.of(unresolved))));
+
+        assertThatThrownBy(() -> binding.execute(
+                        pending, execution(REF, Instant.now().plusSeconds(5))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unresolved tool calls");
+        assertThat(model.request).isNull();
     }
 
     @Test

@@ -26,6 +26,7 @@ import com.alibaba.compileflow.agent.api.identity.MessageId;
 import com.alibaba.compileflow.agent.api.identity.RunId;
 import com.alibaba.compileflow.agent.api.identity.ToolCallId;
 import com.alibaba.compileflow.agent.api.identity.TurnId;
+import com.alibaba.compileflow.agent.api.internal.AgentTranscript;
 import com.alibaba.compileflow.agent.api.message.AgentMessage;
 import com.alibaba.compileflow.agent.api.message.MessageRole;
 import com.alibaba.compileflow.agent.api.model.ModelCallContext;
@@ -565,7 +566,7 @@ final class LocalAgentRunner implements AgentRunner {
                 effectiveMessages, turnId, deadline, handle);
         ModelRequest modelRequest;
         try {
-            TranscriptValidator.effectiveModelContext(effectiveMessages);
+            AgentTranscript.effectiveModelContext(effectiveMessages);
             modelRequest = new ModelRequest(
                     effectiveMessages,
                     modelTools,
@@ -1722,9 +1723,9 @@ final class LocalAgentRunner implements AgentRunner {
 
     private static void validateInitialTranscript(
             List<AgentMessage> messages, RunCounters counters) {
-        TranscriptValidator.Identity identity;
+        AgentTranscript.Identity identity;
         try {
-            identity = TranscriptValidator.persisted(messages);
+            identity = AgentTranscript.persisted(messages);
         } catch (IllegalArgumentException invalid) {
             throw invalidTranscript(safeMessage(invalid));
         }

@@ -6,6 +6,7 @@ import com.alibaba.compileflow.agent.api.identity.MessageId;
 import com.alibaba.compileflow.agent.api.identity.RunId;
 import com.alibaba.compileflow.agent.api.identity.ToolCallId;
 import com.alibaba.compileflow.agent.api.identity.TurnId;
+import com.alibaba.compileflow.agent.api.internal.AgentTranscript;
 import com.alibaba.compileflow.agent.api.message.AgentMessage;
 import com.alibaba.compileflow.agent.api.message.MessageRole;
 import com.alibaba.compileflow.agent.api.model.ModelCallContext;
@@ -123,6 +124,7 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         Map<String, Object> payload = exactMap(input, INPUT_FIELDS, "provider input");
         TurnId turnId = TurnId.of(text(payload, "turnId"));
         List<AgentMessage> messages = messages(payload.get("messages"));
+        AgentTranscript.effectiveModelContext(messages);
         ModelRequest request = new ModelRequest(
                 messages,
                 tools,
@@ -150,7 +152,6 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
             throw new KnownEffectFailureException(
                     failure.errorCode(), failure.getMessage(), failure);
         }
-        validate(response);
         return Map.of("modelResult", encode(response));
     }
 
@@ -187,26 +188,6 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                 text(value, "finishReason"),
                 usage(value.get("usage")),
                 stringMap(value.get("metadata"), "metadata"));
-    }
-
-    private void validate(ModelResponse response) throws KnownEffectFailureException {
-        if (response.message().role() != MessageRole.ASSISTANT) {
-            throw new KnownEffectFailureException(
-                    "MODEL_INVALID_ROLE", "Provider response must have ASSISTANT role");
-        }
-        Set<ToolCallId> callIds = new HashSet<>();
-        for (ToolCall call : response.message().toolCalls()) {
-            if (!callIds.add(call.id())) {
-                throw new KnownEffectFailureException(
-                        "MODEL_DUPLICATE_TOOL_CALL_ID",
-                        "Provider response contains a duplicate ToolCall identity");
-            }
-            if (agent.findTool(call.toolName()).isEmpty()) {
-                throw new KnownEffectFailureException(
-                        "MODEL_UNKNOWN_TOOL",
-                        "Provider proposed a tool outside the Agent definition");
-            }
-        }
     }
 
     private static ModelResponse await(

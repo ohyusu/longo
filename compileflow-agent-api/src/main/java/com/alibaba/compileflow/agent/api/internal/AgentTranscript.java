@@ -1,27 +1,31 @@
-package com.alibaba.compileflow.agent.core;
+package com.alibaba.compileflow.agent.api.internal;
 
 import com.alibaba.compileflow.agent.api.identity.MessageId;
 import com.alibaba.compileflow.agent.api.identity.ToolCallId;
 import com.alibaba.compileflow.agent.api.message.AgentMessage;
 import com.alibaba.compileflow.agent.api.message.MessageRole;
 import com.alibaba.compileflow.agent.api.tool.ToolCall;
-
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Transcript shape and identity invariants shared by persistence and turns. */
-final class TranscriptValidator {
+/**
+ * Authoritative transcript shape and identity rules shared by runners.
+ * Public only for sibling artifacts; not an application extension point.
+ */
+public final class AgentTranscript {
 
-    private TranscriptValidator() {
+    private AgentTranscript() {
     }
 
-    static Identity persisted(List<AgentMessage> messages) {
+    /** Validates persisted history, which must not contain ephemeral context. */
+    public static Identity persisted(List<AgentMessage> messages) {
         return analyze(messages, false);
     }
 
-    static void effectiveModelContext(List<AgentMessage> messages) {
+    /** Validates one effective Provider request, including ephemeral context. */
+    public static void effectiveModelContext(List<AgentMessage> messages) {
         analyze(messages, true);
     }
 
@@ -57,8 +61,8 @@ final class TranscriptValidator {
                         : pendingCalls.iterator().next();
                 if (!responseTo.equals(expected)) {
                     throw new IllegalArgumentException(
-                            "Tool result is out of order or has no pending "
-                                    + "call: " + responseTo.value());
+                            "Tool result is out of order or has no pending call: "
+                                    + responseTo.value());
                 }
                 pendingCalls.remove(responseTo);
                 continue;
@@ -83,11 +87,12 @@ final class TranscriptValidator {
         return new Identity(messageIds, knownCalls);
     }
 
-    record Identity(
+    /** Immutable identities already consumed by one complete transcript. */
+    public record Identity(
             Set<MessageId> messageIds,
             Set<ToolCallId> toolCallIds) {
 
-        Identity {
+        public Identity {
             messageIds = Set.copyOf(messageIds);
             toolCallIds = Set.copyOf(toolCallIds);
         }
