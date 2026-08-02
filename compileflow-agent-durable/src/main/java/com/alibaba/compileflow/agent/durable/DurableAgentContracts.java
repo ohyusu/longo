@@ -1,6 +1,7 @@
 package com.alibaba.compileflow.agent.durable;
 
 import com.alibaba.compileflow.agent.api.tool.EffectDescriptor;
+import com.alibaba.compileflow.agent.api.RunBudget;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -65,5 +66,35 @@ final class DurableAgentContracts {
                 prefix + ".concurrencyKeyField",
                 effect.concurrencyKeyField().orElse(""));
         append(output, prefix + ".timeout", effect.timeout().toString());
+    }
+
+    static void appendBudget(
+            StringBuilder output, String prefix, RunBudget budget) {
+        append(output, prefix + ".maxProviderTurns",
+                Integer.toString(budget.maxProviderTurns()));
+        append(output, prefix + ".maxToolCalls",
+                Integer.toString(budget.maxToolCalls()));
+        append(output, prefix + ".maxExternalWrites",
+                Integer.toString(budget.maxExternalWrites()));
+        append(output, prefix + ".maxApprovalRequests",
+                Integer.toString(budget.maxApprovalRequests()));
+        append(output, prefix + ".maxInputTokens",
+                Long.toString(budget.maxInputTokens()));
+        append(output, prefix + ".maxOutputTokens",
+                Long.toString(budget.maxOutputTokens()));
+        append(output, prefix + ".maxOutputCharacters",
+                Long.toString(budget.maxOutputCharacters()));
+        append(output, prefix + ".maxDuration",
+                budget.maxDuration().toString());
+        append(output, prefix + ".maxCost",
+                budget.maxCost().toPlainString());
+        append(output, prefix + ".maxEvents",
+                Integer.toString(budget.maxEvents()));
+        append(output, prefix + ".maxInputMessages",
+                Integer.toString(budget.maxInputMessages()));
+        append(output, prefix + ".maxInputCharacters",
+                Long.toString(budget.maxInputCharacters()));
+        append(output, prefix + ".usageBudgetPolicy",
+                budget.usageBudgetPolicy().name());
     }
 }

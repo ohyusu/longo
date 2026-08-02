@@ -46,7 +46,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class DurableProviderEffectBinding implements ProcessEffectBinding {
 
-    private static final Set<String> INPUT_FIELDS = Set.of("turnId", "messages");
+    private static final Set<String> INPUT_FIELDS =
+            Set.of("runId", "turnId", "messages");
 
     private final Agent agent;
     private final ProcessEffectDefinition definition;
@@ -73,7 +74,7 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                 EffectRetryDefinition.noRetry(boundedTimeout),
                 boundedTimeout,
                 DurableAgentContracts.digest(
-                        "compileflow-agent-durable/provider-input/v1\n" + contract),
+                        "compileflow-agent-durable/provider-input/v2\n" + contract),
                 DurableAgentContracts.digest(
                         "compileflow-agent-durable/provider-output/v1\n" + contract));
         this.tools = agent.tools().stream()
@@ -100,11 +101,13 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                     "AGENT_PROVIDER_CONTEXT_MISMATCH",
                     "Effect context does not match provider binding definition");
         }
+        RunId runId;
         TurnId turnId;
         ModelRequest request;
         try {
             Map<String, Object> payload = DurableAgentCodec.exactMap(
                     input, INPUT_FIELDS, "provider input");
+            runId = RunId.of(DurableAgentCodec.text(payload, "runId"));
             turnId = TurnId.of(DurableAgentCodec.text(payload, "turnId"));
             List<AgentMessage> messages = DurableAgentCodec.decodeMessages(
                     payload.get("messages"));
@@ -126,7 +129,7 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         }
         AtomicBoolean cancelled = new AtomicBoolean();
         ModelCallContext callContext = new ModelCallContext(
-                RunId.of(context.runId().value()),
+                runId,
                 turnId,
                 context.deadline(),
                 cancelled::get);
@@ -152,13 +155,17 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
 
     /** Encodes the stable Provider Effect input used by generated topology. */
     public static Map<String, Object> input(
-            TurnId turnId, List<AgentMessage> messages) {
+            RunId runId,
+            TurnId turnId,
+            List<AgentMessage> messages) {
+        Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(turnId, "turnId");
         Objects.requireNonNull(messages, "messages");
         if (messages.isEmpty()) {
             throw new IllegalArgumentException("messages must not be empty");
         }
         return Map.of(
+                "runId", runId.value(),
                 "turnId", turnId.value(),
                 "messages", DurableAgentCodec.encodeMessages(messages));
     }
@@ -217,6 +224,7 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         DurableAgentContracts.append(canonical, "agent.version", agent.version());
         DurableAgentContracts.append(canonical, "instructions", agent.instructions());
         DurableAgentContracts.append(canonical, "model.id", agent.modelId());
+        DurableAgentContracts.appendBudget(canonical, "budget", agent.budget());
         DurableAgentContracts.append(
                 canonical,
                 "model.toolCalling",

@@ -7,6 +7,7 @@ import com.alibaba.compileflow.agent.api.Agent;
 import com.alibaba.compileflow.agent.api.RunBudget;
 import com.alibaba.compileflow.agent.api.Tool;
 import com.alibaba.compileflow.agent.api.identity.MessageId;
+import com.alibaba.compileflow.agent.api.identity.RunId;
 import com.alibaba.compileflow.agent.api.identity.ToolCallId;
 import com.alibaba.compileflow.agent.api.identity.TurnId;
 import com.alibaba.compileflow.agent.api.message.AgentMessage;
@@ -83,7 +84,10 @@ class DurableProviderEffectBindingTest {
                 AgentMessage.user(MessageId.of("user-1"), "Create order 1"));
 
         Map<String, Object> output = binding.execute(
-                DurableProviderEffectBinding.input(TurnId.of("turn-1"), messages),
+                DurableProviderEffectBinding.input(
+                        RunId.of("logical-run-1"),
+                        TurnId.of("turn-1"),
+                        messages),
                 execution(REF, Instant.now().plusSeconds(5)));
 
         assertThat(DurableProviderEffectBinding.result(output)).isEqualTo(response);
@@ -91,7 +95,7 @@ class DurableProviderEffectBindingTest {
         assertThat(model.request.tools()).containsExactly(ModelTool.from(tool.spec()));
         assertThat(model.request.options()).isEqualTo(agent.modelOptions());
         assertThat(model.request.outputSchema()).isEqualTo(agent.outputSchema());
-        assertThat(model.context.runId().value()).isEqualTo("run-1");
+        assertThat(model.context.runId().value()).isEqualTo("logical-run-1");
         assertThat(model.context.turnId()).isEqualTo(TurnId.of("turn-1"));
         assertThat(binding.definition().kind())
                 .isEqualTo(EffectExecutionKind.EXTERNAL);
@@ -173,6 +177,7 @@ class DurableProviderEffectBindingTest {
         ToolCall unresolved = new ToolCall(
                 ToolCallId.of("call-pending"), "order.create", "{}");
         Map<String, Object> pending = DurableProviderEffectBinding.input(
+                RunId.of("run-1"),
                 TurnId.of("turn-1"),
                 List.of(
                         AgentMessage.system(MessageId.of("system-1"), "System"),
@@ -342,6 +347,7 @@ class DurableProviderEffectBindingTest {
 
     private static Map<String, Object> input() {
         return DurableProviderEffectBinding.input(
+                RunId.of("run-1"),
                 TurnId.of("turn-1"),
                 List.of(
                         AgentMessage.system(MessageId.of("system-1"), "System"),

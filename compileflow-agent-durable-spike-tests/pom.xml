@@ -25,6 +25,12 @@
     <dependencies>
         <dependency>
             <groupId>com.alibaba.compileflow</groupId>
+            <artifactId>compileflow-agent-durable</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.compileflow</groupId>
             <artifactId>compileflow-durable-runtime</artifactId>
             <version>${compileflow.version}</version>
             <scope>test</scope>

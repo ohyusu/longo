@@ -26,7 +26,16 @@
         </dependency>
         <dependency>
             <groupId>com.alibaba.compileflow</groupId>
+            <artifactId>compileflow-agent-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.compileflow</groupId>
             <artifactId>compileflow-durable-api</artifactId>
+            <version>${compileflow.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.compileflow</groupId>
+            <artifactId>compileflow-durable-spi</artifactId>
             <version>${compileflow.version}</version>
         </dependency>
 

@@ -30,16 +30,21 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Binds one exact WRITE tool contract to one CompileFlow Durable Effect.
+ * Binds one exact Tool contract to one CompileFlow Durable Effect.
  *
- * <p>The ordinary Agent {@code ToolHandler} deliberately is not reused: it
- * cannot observe the Durable occurrence identity or provider idempotency key.
- * The explicit executor below makes that safety boundary impossible to miss.
+ * <p>PURE and OBSERVE tools are recorded and may be safely re-executed after
+ * an uncertain attempt. WRITE tools retain their declared keyed retry,
+ * reconcile, or manual-review semantics. The ordinary Agent
+ * {@code ToolHandler} deliberately is not reused: it cannot observe the
+ * Durable occurrence identity or provider idempotency key. The explicit
+ * executor below makes that safety boundary impossible to miss.
  */
 public final class DurableToolEffectBinding implements ProcessEffectBinding {
 
     private static final Set<String> CALL_FIELDS =
-            Set.of("turnId", "callId", "toolName", "argumentsJson", "context");
+            Set.of(
+                    "runId", "turnId", "callId", "toolName",
+                    "argumentsJson", "context");
     private static final Set<String> RESULT_FIELDS =
             Set.of("status", "content", "errorCode", "metadata");
     private static final Set<String> STRUCTURED_RESULT_FIELDS =
@@ -96,7 +101,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
      * @param tool exact Agent tool declaration
      * @param retry persisted execution and recovery budget
      * @param executor host implementation that consumes Durable context
-     * @param recovery authoritative provider lookup for an uncertain outcome
+     * @param recovery authoritative provider lookup for an uncertain WRITE
      */
     public DurableToolEffectBinding(
             ProcessEffectRef ref,
@@ -149,7 +154,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
                     "Durable tool reported an uncertain external outcome: "
                             + result.errorCode());
         }
-        return Map.of("toolResult", encode(result));
+        return Map.of("toolResult", encodeResult(result));
     }
 
     @Override
@@ -164,7 +169,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
                 "Durable tool recovery returned null");
         return switch (result.status()) {
             case SUCCESS -> EffectRecoveryResult.succeeded(
-                    Map.of("toolResult", encode(result)));
+                    Map.of("toolResult", encodeResult(result)));
             case RECOVERABLE_FAILURE, TERMINAL_FAILURE -> EffectRecoveryResult.failed(
                     result.errorCode(), result.content());
             case UNKNOWN -> EffectRecoveryResult.stillUnknown();
@@ -187,15 +192,21 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
      * Encodes the stable Effect input used by generated Agent topology.
      *
      * @param call exact model-proposed call
+     * @param runId owning logical Agent run
      * @param turnId owning Agent turn
      * @param requestContext bounded request metadata
      * @return deeply portable Effect input
      */
     public static Map<String, Object> input(
-            ToolCall call, TurnId turnId, Map<String, String> requestContext) {
+            ToolCall call,
+            RunId runId,
+            TurnId turnId,
+            Map<String, String> requestContext) {
         Objects.requireNonNull(call, "call");
+        Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(turnId, "turnId");
         Map<String, Object> portable = new LinkedHashMap<>();
+        portable.put("runId", runId.value());
         portable.put("turnId", turnId.value());
         portable.put("callId", call.id().value());
         portable.put("toolName", call.toolName());
@@ -214,8 +225,12 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
             throw new IllegalArgumentException(
                     "Effect output must contain exactly toolResult");
         }
+        return decodeResult(output.get("toolResult"));
+    }
+
+    static ToolResult decodeResult(Object encoded) {
         Map<String, Object> value = DurableAgentCodec.map(
-                output.get("toolResult"), "toolResult");
+                encoded, "toolResult");
         Set<String> fields = value.keySet();
         if (!fields.equals(RESULT_FIELDS)
                 && !fields.equals(STRUCTURED_RESULT_FIELDS)) {
@@ -254,7 +269,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
                     "A keyed WRITE Effect requires a Durable idempotency key");
         }
         return new ToolInvocation(
-                RunId.of(context.runId().value()),
+                RunId.of(DurableAgentCodec.text(call, "runId")),
                 TurnId.of(DurableAgentCodec.text(call, "turnId")),
                 ToolCallId.of(DurableAgentCodec.text(call, "callId")),
                 toolName,
@@ -270,8 +285,20 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
             Recovery recovery) {
         EffectDescriptor effect = tool.spec().effect();
         if (effect.kind() != EffectKind.WRITE) {
-            throw new IllegalArgumentException(
-                    "DurableToolEffectBinding requires a WRITE tool");
+            if (recovery != null) {
+                throw new IllegalArgumentException(
+                        "Only reconcilable WRITE tools may declare recovery");
+            }
+            return new ProcessEffectDefinition(
+                    ref,
+                    EffectExecutionKind.RECORDED,
+                    EffectAttemptSemantics.AT_LEAST_ONCE,
+                    EffectIdempotencyMode.NONE,
+                    UnknownOutcomeStrategy.REEXECUTE,
+                    retry,
+                    effect.timeout(),
+                    schemaDigest(tool, true),
+                    schemaDigest(tool, false));
         }
         if (effect.idempotency() == IdempotencyMode.NATURAL) {
             throw new IllegalArgumentException(
@@ -342,7 +369,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
 
     private static String schemaDigest(Tool tool, boolean input) {
         StringBuilder canonical = new StringBuilder(input
-                ? "compileflow-agent-durable/tool-input/v1\n"
+                ? "compileflow-agent-durable/tool-input/v2\n"
                 : "compileflow-agent-durable/tool-output/v1\n");
         DurableAgentContracts.append(canonical, "name", tool.spec().name());
         DurableAgentContracts.append(
@@ -358,7 +385,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
         return DurableAgentContracts.digest(canonical.toString());
     }
 
-    private static Map<String, Object> encode(ToolResult result) {
+    static Map<String, Object> encodeResult(ToolResult result) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("status", result.status().name());
         value.put("content", result.content());

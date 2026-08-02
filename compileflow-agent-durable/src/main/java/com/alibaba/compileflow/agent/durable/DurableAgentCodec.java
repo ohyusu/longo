@@ -166,7 +166,7 @@ final class DurableAgentCodec {
         return (int) number;
     }
 
-    private static Map<String, Object> encodeMessage(AgentMessage message) {
+    static Map<String, Object> encodeMessage(AgentMessage message) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("id", message.id().value());
         value.put("role", message.role().name());
@@ -182,7 +182,7 @@ final class DurableAgentCodec {
         return Map.copyOf(value);
     }
 
-    private static Map<String, Object> encodeToolCall(ToolCall call) {
+    static Map<String, Object> encodeToolCall(ToolCall call) {
         return Map.of(
                 "id", call.id().value(),
                 "toolName", call.toolName(),
@@ -190,7 +190,7 @@ final class DurableAgentCodec {
                 "metadata", call.metadata());
     }
 
-    private static AgentMessage decodeMessage(Object value) {
+    static AgentMessage decodeMessage(Object value) {
         Map<String, Object> source = map(value, "message");
         requireFields(
                 source,
@@ -220,15 +220,19 @@ final class DurableAgentCodec {
         }
         List<ToolCall> result = new ArrayList<>(values.size());
         for (Object item : values) {
-            Map<String, Object> source = exactMap(
-                    item, TOOL_CALL_FIELDS, "toolCall");
-            result.add(new ToolCall(
-                    ToolCallId.of(text(source, "id")),
-                    text(source, "toolName"),
-                    text(source, "argumentsJson"),
-                    stringMap(source.get("metadata"), "metadata")));
+            result.add(decodeToolCall(item));
         }
         return List.copyOf(result);
+    }
+
+    static ToolCall decodeToolCall(Object value) {
+        Map<String, Object> source = exactMap(
+                value, TOOL_CALL_FIELDS, "toolCall");
+        return new ToolCall(
+                ToolCallId.of(text(source, "id")),
+                text(source, "toolName"),
+                text(source, "argumentsJson"),
+                stringMap(source.get("metadata"), "metadata"));
     }
 
     private static boolean bool(Object value, String field) {

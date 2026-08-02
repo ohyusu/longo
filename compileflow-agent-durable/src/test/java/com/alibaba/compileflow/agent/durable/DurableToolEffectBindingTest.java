@@ -5,12 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.alibaba.compileflow.agent.api.Tool;
 import com.alibaba.compileflow.agent.api.identity.ToolCallId;
+import com.alibaba.compileflow.agent.api.identity.RunId;
 import com.alibaba.compileflow.agent.api.identity.TurnId;
 import com.alibaba.compileflow.agent.api.tool.Effects;
 import com.alibaba.compileflow.agent.api.tool.ToolCall;
 import com.alibaba.compileflow.agent.api.tool.ToolResult;
 import com.alibaba.compileflow.durable.api.application.ApplicationIdentity;
 import com.alibaba.compileflow.durable.api.effect.EffectAttemptSemantics;
+import com.alibaba.compileflow.durable.api.effect.EffectExecutionKind;
 import com.alibaba.compileflow.durable.api.effect.EffectIdempotencyMode;
 import com.alibaba.compileflow.durable.api.effect.EffectRecoveryContext;
 import com.alibaba.compileflow.durable.api.effect.EffectRecoveryResult;
@@ -191,6 +193,43 @@ class DurableToolEffectBindingTest {
         assertThat(result.errorCode()).isEqualTo("ORDER_REJECTED");
     }
 
+    @Test
+    void readToolsUseRecordedSafeReexecutionWithoutAProviderKey()
+            throws Exception {
+        Tool read = Tool.builder("order.lookup")
+                .description("Looks up an order")
+                .inputSchema("{\"type\":\"object\"}")
+                .effect(Effects.recordedRead())
+                .synchronous((invocation, context) ->
+                        ToolResult.success("found"))
+                .build();
+        DurableToolEffectBinding binding = new DurableToolEffectBinding(
+                new ProcessEffectRef("agent.order.lookup", "1"),
+                read,
+                new EffectRetryDefinition(
+                        3, 0, Duration.ofMinutes(2), Duration.ofSeconds(1)),
+                (invocation, context) -> ToolResult.success("found"));
+        Map<String, Object> input = DurableToolEffectBinding.input(
+                new ToolCall(
+                        ToolCallId.of("call-read"), "order.lookup", "{}"),
+                RunId.of("run-1"),
+                TurnId.of("turn-1"),
+                Map.of());
+
+        ToolResult result = DurableToolEffectBinding.result(
+                binding.execute(input, executionFor(binding, null)));
+
+        assertThat(result).isEqualTo(ToolResult.success("found"));
+        assertThat(binding.definition().kind())
+                .isEqualTo(EffectExecutionKind.RECORDED);
+        assertThat(binding.definition().attemptSemantics())
+                .isEqualTo(EffectAttemptSemantics.AT_LEAST_ONCE);
+        assertThat(binding.definition().idempotency())
+                .isEqualTo(EffectIdempotencyMode.NONE);
+        assertThat(binding.definition().unknownOutcome())
+                .isEqualTo(UnknownOutcomeStrategy.REEXECUTE);
+    }
+
     private static Tool keyedTool() {
         return tool(Effects.idempotentWrite("requestId"));
     }
@@ -218,6 +257,7 @@ class DurableToolEffectBindingTest {
                         ToolCallId.of("call-1"),
                         "order.create",
                         "{\"requestId\":\"provider-key-7\"}"),
+                RunId.of("run-1"),
                 TurnId.of("turn-1"),
                 Map.of("tenant", "tenant-1"));
     }
@@ -227,6 +267,19 @@ class DurableToolEffectBindingTest {
                 new ProcessRunId("run-1"),
                 "effect-1",
                 new ProcessEffectRef("agent.order.create", version),
+                1,
+                1,
+                key,
+                Instant.parse("2026-08-02T12:00:00Z"),
+                APPLICATION);
+    }
+
+    private static ProcessEffectContext executionFor(
+            DurableToolEffectBinding binding, String key) {
+        return new ProcessEffectContext(
+                new ProcessRunId("run-1"),
+                "effect-read",
+                binding.definition().ref(),
                 1,
                 1,
                 key,

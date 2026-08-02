@@ -32,7 +32,7 @@ import java.util.Objects;
  * boundaries. Schemas are trusted application artifacts; generated JSON is
  * always treated as untrusted input.
  */
-final class OfflineJsonSchemaValidator {
+public final class OfflineJsonSchemaValidator {
 
     private static final int MAX_CACHED_SCHEMAS = 1_024;
     private static final int MAX_REPORTED_ERRORS = 3;
@@ -58,7 +58,8 @@ final class OfflineJsonSchemaValidator {
         }
     };
 
-    OfflineJsonSchemaValidator() {
+    /** Creates an offline validator with a bounded compiled-schema cache. */
+    public OfflineJsonSchemaValidator() {
         SchemaRegistryConfig config = SchemaRegistryConfig.builder()
                 .failFast(false)
                 .formatAssertionsEnabled(false)
@@ -82,7 +83,8 @@ final class OfflineJsonSchemaValidator {
                 SchemaLocation.of(draft202012.getId()));
     }
 
-    void validateToolSchema(ToolSpec tool) {
+    /** Compiles and validates one Tool's declared schemas before execution. */
+    public void validateToolSchema(ToolSpec tool) {
         Objects.requireNonNull(tool, "tool");
         schema(
                 tool.inputJsonSchema(),
@@ -94,7 +96,9 @@ final class OfflineJsonSchemaValidator {
                 "tool '" + tool.name() + "' output"));
     }
 
-    Validation validateToolArguments(ToolSpec tool, String argumentsJson) {
+    /** Validates one untrusted model-produced Tool argument document. */
+    public Validation validateToolArguments(
+            ToolSpec tool, String argumentsJson) {
         Objects.requireNonNull(tool, "tool");
         return validate(
                 tool.inputJsonSchema(),
@@ -104,7 +108,8 @@ final class OfflineJsonSchemaValidator {
                 "Tool arguments");
     }
 
-    Validation validateToolResult(
+    /** Validates one successful Tool result against its output contract. */
+    public Validation validateToolResult(
             ToolSpec tool, java.util.Optional<String> structuredJson) {
         Objects.requireNonNull(tool, "tool");
         Objects.requireNonNull(structuredJson, "structuredJson");
@@ -131,7 +136,8 @@ final class OfflineJsonSchemaValidator {
                 "Tool result");
     }
 
-    void validateOutputSchema(JsonOutputSchema output) {
+    /** Compiles and validates one declared final-output schema. */
+    public void validateOutputSchema(JsonOutputSchema output) {
         Objects.requireNonNull(output, "output");
         schema(
                 output.schema(),
@@ -139,7 +145,8 @@ final class OfflineJsonSchemaValidator {
                 "output '" + output.name() + "'");
     }
 
-    Validation validateOutput(JsonOutputSchema output, String json) {
+    /** Validates one untrusted model-produced final structured output. */
+    public Validation validateOutput(JsonOutputSchema output, String json) {
         Objects.requireNonNull(output, "output");
         return validate(
                 output.schema(),
@@ -281,9 +288,10 @@ final class OfflineJsonSchemaValidator {
         }
     }
 
-    record Validation(boolean valid, String explanation) {
+    /** Closed validation result with a bounded, non-sensitive explanation. */
+    public record Validation(boolean valid, String explanation) {
 
-        Validation {
+        public Validation {
             explanation = Objects.requireNonNull(explanation, "explanation");
             if (valid != explanation.isEmpty()) {
                 throw new IllegalArgumentException(
