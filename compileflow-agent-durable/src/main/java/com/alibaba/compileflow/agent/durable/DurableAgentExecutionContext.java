@@ -157,6 +157,7 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
         AgentLoopState current = loop(values);
         AgentLoopState loop;
         try {
+            current.enforceBudget(agent.budget());
             loop = current.beginProviderTurn(agent.budget());
         } catch (AgentLoopState.Failure failure) {
             return stopped(values, current, failure);
@@ -191,7 +192,14 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
         ModelResponse response = DurableAgentCodec.decodeResponse(
                 values.get("modelResult"), "modelResult");
         try {
-            loop = loop.acceptProviderResponse(response, agent.budget());
+            AgentLoopState.RecordedResponse recorded =
+                    loop.recordProviderResponse(response);
+            loop = recorded.usageAccounted();
+            AgentLoopState.AccountedResponse accounted =
+                    recorded.accountOutput(agent.budget());
+            loop = accounted.state();
+            accounted.enforceBudget(agent.budget());
+            loop = accounted.admit();
         } catch (AgentLoopState.Failure failure) {
             return stopped(values, loop, failure);
         }

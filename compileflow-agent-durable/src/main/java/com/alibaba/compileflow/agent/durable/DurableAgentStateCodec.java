@@ -10,6 +10,8 @@ import java.util.Set;
 /**
  * Versioned, engine-neutral representation of the deterministic Agent loop.
  * Derived transcript identities are reconstructed and validated on decode.
+ * Provider-reported token or cost usage may exceed its limit in terminal
+ * evidence, while reservations and output characters remain bounded.
  */
 public final class DurableAgentStateCodec {
 
@@ -72,7 +74,8 @@ public final class DurableAgentStateCodec {
                 DurableAgentCodec.longValue(
                         value.get("outputCharacters"), "outputCharacters"),
                 phase(DurableAgentCodec.text(value, "phase")));
-        state.enforceBudget(Objects.requireNonNull(budget, "budget"));
+        state.enforceRestorableBudget(
+                Objects.requireNonNull(budget, "budget"));
         return state;
     }
 

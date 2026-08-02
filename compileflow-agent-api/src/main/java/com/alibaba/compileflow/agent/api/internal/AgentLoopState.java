@@ -393,8 +393,22 @@ public final class AgentLoopState {
                 pendingToolCallIds);
     }
 
-    /** Revalidates restored counters and usage against the immutable Agent budget. */
+    /** Revalidates all reserved work and observed usage against the Agent budget. */
     public void enforceBudget(RunBudget budget) {
+        enforceRestorableBudget(budget);
+        AgentModelBudget.enforceUsage(
+                budget, usage, outputCharacters);
+    }
+
+    /**
+     * Revalidates persisted bounds that can never legitimately be exceeded.
+     *
+     * <p>A terminal state may retain Provider-reported token or cost usage
+     * beyond its limit because that fact is only known after dispatch. Work
+     * reservations and output characters are bounded before the corresponding
+     * state is created and therefore may never exceed their limits.</p>
+     */
+    public void enforceRestorableBudget(RunBudget budget) {
         Objects.requireNonNull(budget, "budget");
         if (providerTurns > budget.maxProviderTurns()) {
             throw budgetFailure(
@@ -416,8 +430,11 @@ public final class AgentLoopState {
                     "budget.approval-requests",
                     "Approval request budget was exhausted");
         }
-        AgentModelBudget.enforceUsage(
-                budget, usage, outputCharacters);
+        if (outputCharacters > budget.maxOutputCharacters()) {
+            throw budgetFailure(
+                    "budget.output-characters",
+                    "Model output character budget was exhausted");
+        }
     }
 
     public List<AgentMessage> messages() {

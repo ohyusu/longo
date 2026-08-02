@@ -68,11 +68,66 @@ class DurableAgentStateCodecTest {
         Map<String, Object> encoded = DurableAgentStateCodec.encode(pendingState());
         Map<String, Object> impossibleWrites = changed(
                 changed(encoded, "toolCalls", 0), "externalWrites", 1);
+        Map<String, Object> overReserved = changed(
+                encoded, "toolCalls", 1);
+        RunBudget noTools = RunBudget.builder()
+                .maxToolCalls(0)
+                .maxExternalWrites(0)
+                .maxApprovalRequests(0)
+                .build();
+        RunBudget noOutput = RunBudget.builder()
+                .maxOutputCharacters(1)
+                .build();
 
         assertThatThrownBy(() -> DurableAgentStateCodec.decode(
                         impossibleWrites, RunBudget.defaults()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("cannot exceed tool calls");
+        assertThatThrownBy(() -> DurableAgentStateCodec.decode(
+                        overReserved, noTools))
+                .isInstanceOf(AgentLoopState.Failure.class)
+                .hasMessageContaining("Tool call budget");
+        assertThatThrownBy(() -> DurableAgentStateCodec.decode(
+                        encoded, noOutput))
+                .isInstanceOf(AgentLoopState.Failure.class)
+                .hasMessageContaining("output character budget");
+    }
+
+    @Test
+    void roundTripsObservedUsageThatCausedTerminalBudgetExhaustion() {
+        RunBudget budget = RunBudget.builder()
+                .maxOutputTokens(2)
+                .build();
+        AgentLoopState pending = AgentLoopState.start(List.of(
+                        AgentMessage.system(
+                                MessageId.of("system-budget"), "System"),
+                        AgentMessage.user(
+                                MessageId.of("user-budget"), "Question")))
+                .beginProviderTurn(budget);
+        ModelResponse response = new ModelResponse(
+                AgentMessage.assistant(
+                        MessageId.of("assistant-budget"),
+                        "Over budget",
+                        List.of()),
+                Optional.of("provider-budget"),
+                "stop",
+                ModelUsage.tokens(1, 3),
+                Map.of());
+        AgentLoopState observed = pending.recordProviderResponse(response)
+                .accountOutput(budget)
+                .state();
+
+        assertThatThrownBy(() -> observed.enforceBudget(budget))
+                .isInstanceOf(AgentLoopState.Failure.class)
+                .hasMessageContaining("Output token budget");
+        AgentLoopState decoded = DurableAgentStateCodec.decode(
+                DurableAgentStateCodec.encode(observed), budget);
+
+        assertThat(decoded.usage()).isEqualTo(response.usage());
+        assertThat(decoded.outputCharacters())
+                .isEqualTo(observed.outputCharacters());
+        assertThat(decoded.phase())
+                .isEqualTo(AgentLoopState.Phase.PROVIDER_PENDING);
     }
 
     private static AgentLoopState pendingState() {

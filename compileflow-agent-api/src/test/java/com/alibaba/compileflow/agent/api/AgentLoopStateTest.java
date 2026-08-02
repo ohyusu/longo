@@ -1,6 +1,7 @@
 package com.alibaba.compileflow.agent.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.alibaba.compileflow.agent.api.identity.MessageId;
@@ -315,6 +316,23 @@ class AgentLoopStateTest {
                                 UsageBudgetPolicy.REQUIRE_TOKEN_COUNTS)
                         .build(),
                 "budget.tokens-unreported");
+    }
+
+    @Test
+    void distinguishesReservedWorkFromObservedProviderUsage() {
+        AgentLoopState observed = AgentLoopState.restore(
+                start().messages(),
+                new ModelUsage(1, 3, BigDecimal.ZERO),
+                1, 0, 0, 0, 10,
+                AgentLoopState.Phase.PROVIDER_PENDING);
+        RunBudget budget = RunBudget.builder()
+                .maxOutputTokens(2)
+                .maxOutputCharacters(10)
+                .build();
+
+        assertThatCode(() -> observed.enforceRestorableBudget(budget))
+                .doesNotThrowAnyException();
+        assertBudgetFailure(observed, budget, "budget.output-tokens");
     }
 
     @Test
