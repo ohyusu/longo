@@ -356,6 +356,12 @@
             </modules>
         </profile>
         <profile>
+            <id>compileflow-durable-spike</id>
+            <modules>
+                <module>compileflow-agent-durable-spike-tests</module>
+            </modules>
+        </profile>
+        <profile>
             <id>coverage</id>
             <build>
                 <plugins>
