@@ -2,21 +2,18 @@ package com.alibaba.compileflow.agent.durable;
 
 import com.alibaba.compileflow.agent.api.Agent;
 import com.alibaba.compileflow.agent.api.Tool;
-import com.alibaba.compileflow.agent.api.identity.MessageId;
 import com.alibaba.compileflow.agent.api.identity.RunId;
-import com.alibaba.compileflow.agent.api.identity.ToolCallId;
 import com.alibaba.compileflow.agent.api.identity.TurnId;
+import com.alibaba.compileflow.agent.api.internal.AgentLoopState.Failure;
+import com.alibaba.compileflow.agent.api.internal.AgentModelBudget;
 import com.alibaba.compileflow.agent.api.internal.AgentTranscript;
 import com.alibaba.compileflow.agent.api.message.AgentMessage;
-import com.alibaba.compileflow.agent.api.message.MessageRole;
 import com.alibaba.compileflow.agent.api.model.ModelCallContext;
 import com.alibaba.compileflow.agent.api.model.ModelExecutionException;
 import com.alibaba.compileflow.agent.api.model.ModelFailureKind;
 import com.alibaba.compileflow.agent.api.model.ModelRequest;
 import com.alibaba.compileflow.agent.api.model.ModelResponse;
 import com.alibaba.compileflow.agent.api.model.ModelTool;
-import com.alibaba.compileflow.agent.api.model.ModelUsage;
-import com.alibaba.compileflow.agent.api.tool.ToolCall;
 import com.alibaba.compileflow.agent.api.tool.ToolSpec;
 import com.alibaba.compileflow.durable.api.effect.EffectAttemptSemantics;
 import com.alibaba.compileflow.durable.api.effect.EffectExecutionKind;
@@ -28,16 +25,11 @@ import com.alibaba.compileflow.durable.api.effect.ProcessEffectContext;
 import com.alibaba.compileflow.durable.api.effect.ProcessEffectDefinition;
 import com.alibaba.compileflow.durable.api.effect.UnknownOutcomeStrategy;
 import com.alibaba.compileflow.durable.api.model.ProcessEffectRef;
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -55,20 +47,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DurableProviderEffectBinding implements ProcessEffectBinding {
 
     private static final Set<String> INPUT_FIELDS = Set.of("turnId", "messages");
-    private static final Set<String> MESSAGE_REQUIRED_FIELDS =
-            Set.of("id", "role", "text", "toolCalls", "metadata");
-    private static final Set<String> TOOL_CALL_FIELDS =
-            Set.of("id", "toolName", "argumentsJson", "metadata");
-    private static final Set<String> RESPONSE_REQUIRED_FIELDS =
-            Set.of("message", "finishReason", "usage", "metadata");
-    private static final Set<String> USAGE_FIELDS =
-            Set.of(
-                    "inputTokens",
-                    "outputTokens",
-                    "cost",
-                    "inputTokensReported",
-                    "outputTokensReported",
-                    "costReported");
 
     private final Agent agent;
     private final ProcessEffectDefinition definition;
@@ -118,18 +96,34 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
             Map<String, Object> input, ProcessEffectContext context) throws Exception {
         Objects.requireNonNull(context, "context");
         if (!definition.ref().equals(context.effect())) {
-            throw new IllegalArgumentException(
+            throw new KnownEffectFailureException(
+                    "AGENT_PROVIDER_CONTEXT_MISMATCH",
                     "Effect context does not match provider binding definition");
         }
-        Map<String, Object> payload = exactMap(input, INPUT_FIELDS, "provider input");
-        TurnId turnId = TurnId.of(text(payload, "turnId"));
-        List<AgentMessage> messages = messages(payload.get("messages"));
-        AgentTranscript.effectiveModelContext(messages);
-        ModelRequest request = new ModelRequest(
-                messages,
-                tools,
-                agent.modelOptions(),
-                agent.outputSchema());
+        TurnId turnId;
+        ModelRequest request;
+        try {
+            Map<String, Object> payload = DurableAgentCodec.exactMap(
+                    input, INPUT_FIELDS, "provider input");
+            turnId = TurnId.of(DurableAgentCodec.text(payload, "turnId"));
+            List<AgentMessage> messages = DurableAgentCodec.decodeMessages(
+                    payload.get("messages"));
+            AgentTranscript.effectiveModelContext(messages);
+            request = new ModelRequest(
+                    messages,
+                    tools,
+                    agent.modelOptions(),
+                    agent.outputSchema());
+            AgentModelBudget.enforceInput(request, agent.budget());
+        } catch (Failure rejected) {
+            throw new KnownEffectFailureException(
+                    rejected.reasonCode(), rejected.getMessage(), rejected);
+        } catch (IllegalArgumentException rejected) {
+            throw new KnownEffectFailureException(
+                    "AGENT_PROVIDER_INPUT_INVALID",
+                    rejected.getMessage(),
+                    rejected);
+        }
         AtomicBoolean cancelled = new AtomicBoolean();
         ModelCallContext callContext = new ModelCallContext(
                 RunId.of(context.runId().value()),
@@ -152,7 +146,8 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
             throw new KnownEffectFailureException(
                     failure.errorCode(), failure.getMessage(), failure);
         }
-        return Map.of("modelResult", encode(response));
+        return Map.of(
+                "modelResult", DurableAgentCodec.encodeResponse(response));
     }
 
     /** Encodes the stable Provider Effect input used by generated topology. */
@@ -165,9 +160,7 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         }
         return Map.of(
                 "turnId", turnId.value(),
-                "messages", messages.stream()
-                        .map(DurableProviderEffectBinding::encode)
-                        .toList());
+                "messages", DurableAgentCodec.encodeMessages(messages));
     }
 
     /** Decodes one committed Provider Effect output without losing metadata. */
@@ -177,17 +170,8 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
             throw new IllegalArgumentException(
                     "Provider output must contain exactly modelResult");
         }
-        Map<String, Object> value = map(output.get("modelResult"), "modelResult");
-        requireFields(value, RESPONSE_REQUIRED_FIELDS, Set.of("providerResponseId"), "modelResult");
-        Optional<String> responseId = value.containsKey("providerResponseId")
-                ? Optional.of(text(value, "providerResponseId"))
-                : Optional.empty();
-        return new ModelResponse(
-                message(value.get("message")),
-                responseId,
-                text(value, "finishReason"),
-                usage(value.get("usage")),
-                stringMap(value.get("metadata"), "metadata"));
+        return DurableAgentCodec.decodeResponse(
+                output.get("modelResult"), "modelResult");
     }
 
     private static ModelResponse await(
@@ -225,130 +209,6 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
             }
             throw new IllegalStateException("Provider Effect failed", cause);
         }
-    }
-
-    private static Map<String, Object> encode(ModelResponse response) {
-        Map<String, Object> value = new LinkedHashMap<>();
-        value.put("message", encode(response.message()));
-        response.providerResponseId().ifPresent(
-                id -> value.put("providerResponseId", id));
-        value.put("finishReason", response.finishReason());
-        value.put("usage", encode(response.usage()));
-        value.put("metadata", response.metadata());
-        return Map.copyOf(value);
-    }
-
-    private static Map<String, Object> encode(ModelUsage usage) {
-        return Map.of(
-                "inputTokens", usage.inputTokens(),
-                "outputTokens", usage.outputTokens(),
-                "cost", usage.cost().toPlainString(),
-                "inputTokensReported", usage.inputTokensReported(),
-                "outputTokensReported", usage.outputTokensReported(),
-                "costReported", usage.costReported());
-    }
-
-    private static Map<String, Object> encode(AgentMessage message) {
-        Map<String, Object> value = new LinkedHashMap<>();
-        value.put("id", message.id().value());
-        value.put("role", message.role().name());
-        value.put("text", message.text());
-        value.put("toolCalls", message.toolCalls().stream()
-                .map(DurableProviderEffectBinding::encode)
-                .toList());
-        message.inResponseTo().ifPresent(
-                id -> value.put("inResponseTo", id.value()));
-        message.structuredJson().ifPresent(
-                json -> value.put("structuredJson", json));
-        value.put("metadata", message.metadata());
-        return Map.copyOf(value);
-    }
-
-    private static Map<String, Object> encode(ToolCall call) {
-        return Map.of(
-                "id", call.id().value(),
-                "toolName", call.toolName(),
-                "argumentsJson", call.argumentsJson(),
-                "metadata", call.metadata());
-    }
-
-    private static List<AgentMessage> messages(Object value) {
-        if (!(value instanceof List<?> values) || values.isEmpty()) {
-            throw new IllegalArgumentException("messages must be a non-empty List");
-        }
-        return values.stream().map(DurableProviderEffectBinding::message).toList();
-    }
-
-    private static AgentMessage message(Object value) {
-        Map<String, Object> source = map(value, "message");
-        requireFields(
-                source,
-                MESSAGE_REQUIRED_FIELDS,
-                Set.of("inResponseTo", "structuredJson"),
-                "message");
-        List<ToolCall> calls = toolCalls(source.get("toolCalls"));
-        Optional<ToolCallId> inResponseTo = source.containsKey("inResponseTo")
-                ? Optional.of(ToolCallId.of(text(source, "inResponseTo")))
-                : Optional.empty();
-        Optional<String> structured = source.containsKey("structuredJson")
-                ? Optional.of(text(source, "structuredJson"))
-                : Optional.empty();
-        return new AgentMessage(
-                MessageId.of(text(source, "id")),
-                MessageRole.valueOf(text(source, "role")),
-                text(source, "text"),
-                calls,
-                inResponseTo,
-                structured,
-                stringMap(source.get("metadata"), "metadata"));
-    }
-
-    private static List<ToolCall> toolCalls(Object value) {
-        if (!(value instanceof List<?> values)) {
-            throw new IllegalArgumentException("toolCalls must be a List");
-        }
-        List<ToolCall> result = new ArrayList<>(values.size());
-        for (Object item : values) {
-            Map<String, Object> source = exactMap(item, TOOL_CALL_FIELDS, "toolCall");
-            result.add(new ToolCall(
-                    ToolCallId.of(text(source, "id")),
-                    text(source, "toolName"),
-                    text(source, "argumentsJson"),
-                    stringMap(source.get("metadata"), "metadata")));
-        }
-        return List.copyOf(result);
-    }
-
-    private static ModelUsage usage(Object value) {
-        Map<String, Object> source = exactMap(value, USAGE_FIELDS, "usage");
-        return new ModelUsage(
-                integer(source.get("inputTokens"), "inputTokens"),
-                integer(source.get("outputTokens"), "outputTokens"),
-                new BigDecimal(text(source, "cost")),
-                bool(source.get("inputTokensReported"), "inputTokensReported"),
-                bool(source.get("outputTokensReported"), "outputTokensReported"),
-                bool(source.get("costReported"), "costReported"));
-    }
-
-    private static long integer(Object value, String field) {
-        if (!(value instanceof Number number)) {
-            throw new IllegalArgumentException(field + " must be an integer Number");
-        }
-        if (number instanceof Float || number instanceof Double) {
-            throw new IllegalArgumentException(field + " must not be floating point");
-        }
-        try {
-            return new BigDecimal(number.toString()).longValueExact();
-        } catch (ArithmeticException invalid) {
-            throw new IllegalArgumentException(field + " is outside long range", invalid);
-        }
-    }
-
-    private static boolean bool(Object value, String field) {
-        if (!(value instanceof Boolean flag)) {
-            throw new IllegalArgumentException(field + " must be Boolean");
-        }
-        return flag;
     }
 
     private static String agentContract(Agent agent) {
@@ -425,62 +285,4 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         }
     }
 
-    private static Map<String, Object> exactMap(
-            Object value, Set<String> fields, String name) {
-        Map<String, Object> result = map(value, name);
-        if (!result.keySet().equals(fields)) {
-            throw new IllegalArgumentException(name + " must contain exactly " + fields);
-        }
-        return result;
-    }
-
-    private static void requireFields(
-            Map<String, Object> value,
-            Set<String> required,
-            Set<String> optional,
-            String name) {
-        if (!value.keySet().containsAll(required)) {
-            throw new IllegalArgumentException(name + " is missing required fields");
-        }
-        Set<String> allowed = new HashSet<>(required);
-        allowed.addAll(optional);
-        if (!allowed.containsAll(value.keySet())) {
-            throw new IllegalArgumentException(name + " contains unsupported fields");
-        }
-    }
-
-    private static Map<String, Object> map(Object value, String field) {
-        if (!(value instanceof Map<?, ?> source)) {
-            throw new IllegalArgumentException(field + " must be a Map");
-        }
-        Map<String, Object> result = new LinkedHashMap<>();
-        source.forEach((key, item) -> {
-            if (!(key instanceof String name)) {
-                throw new IllegalArgumentException(field + " keys must be Strings");
-            }
-            result.put(name, item);
-        });
-        return Map.copyOf(result);
-    }
-
-    private static Map<String, String> stringMap(Object value, String field) {
-        Map<String, Object> source = map(value, field);
-        Map<String, String> result = new LinkedHashMap<>();
-        source.forEach((key, item) -> result.put(key, requireString(item, field + '.' + key)));
-        return Map.copyOf(result);
-    }
-
-    private static String text(Map<String, Object> source, String field) {
-        if (!source.containsKey(field)) {
-            throw new IllegalArgumentException("Missing field: " + field);
-        }
-        return requireString(source.get(field), field);
-    }
-
-    private static String requireString(Object value, String field) {
-        if (!(value instanceof String text)) {
-            throw new IllegalArgumentException(field + " must be a String");
-        }
-        return text;
-    }
 }

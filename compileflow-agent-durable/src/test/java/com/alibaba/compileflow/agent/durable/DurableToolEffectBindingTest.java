@@ -15,6 +15,7 @@ import com.alibaba.compileflow.durable.api.effect.EffectIdempotencyMode;
 import com.alibaba.compileflow.durable.api.effect.EffectRecoveryContext;
 import com.alibaba.compileflow.durable.api.effect.EffectRecoveryResult;
 import com.alibaba.compileflow.durable.api.effect.EffectRetryDefinition;
+import com.alibaba.compileflow.durable.api.effect.KnownEffectFailureException;
 import com.alibaba.compileflow.durable.api.effect.ProcessEffectContext;
 import com.alibaba.compileflow.durable.api.effect.UnknownOutcomeStrategy;
 import com.alibaba.compileflow.durable.api.model.ProcessEffectRef;
@@ -119,8 +120,40 @@ class DurableToolEffectBindingTest {
                         (invocation, context) -> ToolResult.success("created"));
 
         assertThatThrownBy(() -> binding.execute(input(), execution("4", null)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("idempotency key");
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_TOOL_INPUT_INVALID");
+    }
+
+    @Test
+    void contextMismatchIsKnownBeforeTheExecutorCanRun() {
+        AtomicReference<String> invoked = new AtomicReference<>();
+        DurableToolEffectBinding binding = new DurableToolEffectBinding(
+                new ProcessEffectRef("agent.order.create", "7"),
+                keyedTool(),
+                new EffectRetryDefinition(
+                        3, 0, Duration.ofMinutes(10), Duration.ofSeconds(1)),
+                (invocation, context) -> {
+                    invoked.set(invocation.toolName());
+                    return ToolResult.success("created");
+                });
+
+        assertThatThrownBy(() -> binding.execute(
+                        input(), execution("different", "provider-key-7")))
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_TOOL_CONTEXT_MISMATCH");
+        assertThat(invoked.get()).isNull();
+
+        assertThatThrownBy(() -> binding.execute(
+                        null, execution("7", "provider-key-7")))
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_TOOL_INPUT_INVALID");
+        assertThat(invoked.get()).isNull();
     }
 
     @Test

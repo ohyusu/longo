@@ -2078,6 +2078,25 @@ class LocalAgentRunnerConformanceTest {
     }
 
     @Test
+    void preservesTheSharedReasonForAnInvalidProviderMessageRole() {
+        ModelResponse invalid = ModelResponse.completed(
+                AgentMessage.user(
+                        MessageId.of("provider-user"), "not an assistant"));
+        Agent definition = definition(invalidModel(
+                CompletableFuture.completedFuture(invalid))).build();
+
+        try (AgentRunner runner = runner()) {
+            AgentResult result = runner.run(
+                    definition, request("u1", "answer"));
+
+            assertThat(result.termination())
+                    .isEqualTo(RunTermination.MODEL_FAILURE);
+            assertThat(result.metadata().get("reasonCode"))
+                    .isEqualTo("model.invalid-message-role");
+        }
+    }
+
+    @Test
     void fatalAdapterFailureCompletesTheHandleExceptionally() {
         AssertionError fatal = new AssertionError("broken adapter invariant");
         AgentModel model = invalidModel(

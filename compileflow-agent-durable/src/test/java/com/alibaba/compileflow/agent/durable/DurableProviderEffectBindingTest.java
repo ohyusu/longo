@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.alibaba.compileflow.agent.api.Agent;
+import com.alibaba.compileflow.agent.api.RunBudget;
 import com.alibaba.compileflow.agent.api.Tool;
 import com.alibaba.compileflow.agent.api.identity.MessageId;
 import com.alibaba.compileflow.agent.api.identity.ToolCallId;
@@ -139,17 +140,29 @@ class DurableProviderEffectBindingTest {
 
     @Test
     void portableInputRejectsUnknownFields() {
+        CapturingModel model = CapturingModel.completed(validResponse());
         DurableProviderEffectBinding binding = new DurableProviderEffectBinding(
                 REF,
-                agent(CapturingModel.completed(validResponse()), tool()),
+                agent(model, tool()),
                 Duration.ofSeconds(30));
         Map<String, Object> corrupted = new LinkedHashMap<>(input());
         corrupted.put("unversionedExtension", "must-not-be-ignored");
 
         assertThatThrownBy(() -> binding.execute(
                         corrupted, execution(REF, Instant.now().plusSeconds(5))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("exactly");
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_PROVIDER_INPUT_INVALID");
+        assertThat(model.request).isNull();
+
+        assertThatThrownBy(() -> binding.execute(
+                        null, execution(REF, Instant.now().plusSeconds(5))))
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_PROVIDER_INPUT_INVALID");
+        assertThat(model.request).isNull();
     }
 
     @Test
@@ -170,8 +183,28 @@ class DurableProviderEffectBindingTest {
 
         assertThatThrownBy(() -> binding.execute(
                         pending, execution(REF, Instant.now().plusSeconds(5))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("unresolved tool calls");
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_PROVIDER_INPUT_INVALID");
+        assertThat(model.request).isNull();
+    }
+
+    @Test
+    void sharedInputBudgetFailsBeforeProviderDispatch() {
+        CapturingModel model = CapturingModel.completed(validResponse());
+        RunBudget tiny = RunBudget.builder()
+                .maxInputCharacters(32)
+                .build();
+        DurableProviderEffectBinding binding = new DurableProviderEffectBinding(
+                REF, agent(model, tool(), tiny), Duration.ofSeconds(30));
+
+        assertThatThrownBy(() -> binding.execute(
+                        input(), execution(REF, Instant.now().plusSeconds(5))))
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("budget.input-characters");
         assertThat(model.request).isNull();
     }
 
@@ -186,8 +219,10 @@ class DurableProviderEffectBindingTest {
                         execution(
                                 new ProcessEffectRef("agent.provider.other", "1"),
                                 Instant.now().plusSeconds(5))))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("does not match");
+                .isInstanceOf(KnownEffectFailureException.class)
+                .extracting(failure -> ((KnownEffectFailureException) failure)
+                        .getErrorCode())
+                .isEqualTo("AGENT_PROVIDER_CONTEXT_MISMATCH");
         assertThat(model.request).isNull();
     }
 
@@ -263,12 +298,18 @@ class DurableProviderEffectBindingTest {
     }
 
     private static Agent agent(AgentModel model, Tool tool) {
+        return agent(model, tool, RunBudget.defaults());
+    }
+
+    private static Agent agent(
+            AgentModel model, Tool tool, RunBudget budget) {
         return Agent.builder()
                 .id("order-agent")
                 .version("1.0.0")
                 .instructions("Create an order only when explicitly asked.")
                 .model(model)
                 .tool(tool)
+                .budget(budget)
                 .modelOptions(Map.of(
                         "temperature", BigDecimal.ZERO,
                         "stop", List.of("END")))

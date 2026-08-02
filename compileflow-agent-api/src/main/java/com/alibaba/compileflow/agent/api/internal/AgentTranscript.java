@@ -21,15 +21,32 @@ public final class AgentTranscript {
 
     /** Validates persisted history, which must not contain ephemeral context. */
     public static Identity persisted(List<AgentMessage> messages) {
-        return analyze(messages, false);
+        State state = analyze(messages, false);
+        if (!state.pendingToolCallIds().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Transcript ends with unresolved tool calls");
+        }
+        return state.identity();
     }
 
     /** Validates one effective Provider request, including ephemeral context. */
     public static void effectiveModelContext(List<AgentMessage> messages) {
-        analyze(messages, true);
+        State state = analyze(messages, true);
+        if (!state.pendingToolCallIds().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Transcript ends with unresolved tool calls");
+        }
     }
 
-    private static Identity analyze(
+    /**
+     * Validates an in-flight runner transcript. Its only open shape may be the
+     * ordered ToolCall batch on the final assistant message.
+     */
+    public static State inFlight(List<AgentMessage> messages) {
+        return analyze(messages, false);
+    }
+
+    private static State analyze(
             List<AgentMessage> messages, boolean allowContext) {
         if (messages.isEmpty()) {
             throw new IllegalArgumentException("Transcript must not be empty");
@@ -80,11 +97,9 @@ public final class AgentTranscript {
                 pendingCalls.add(call.id());
             }
         }
-        if (!pendingCalls.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Transcript ends with unresolved tool calls");
-        }
-        return new Identity(messageIds, knownCalls);
+        return new State(
+                new Identity(messageIds, knownCalls),
+                List.copyOf(pendingCalls));
     }
 
     /** Immutable identities already consumed by one complete transcript. */
@@ -95,6 +110,17 @@ public final class AgentTranscript {
         public Identity {
             messageIds = Set.copyOf(messageIds);
             toolCallIds = Set.copyOf(toolCallIds);
+        }
+    }
+
+    /** Identity plus the exact unresolved tail of an in-flight transcript. */
+    public record State(
+            Identity identity,
+            List<ToolCallId> pendingToolCallIds) {
+
+        public State {
+            identity = java.util.Objects.requireNonNull(identity, "identity");
+            pendingToolCallIds = List.copyOf(pendingToolCallIds);
         }
     }
 }

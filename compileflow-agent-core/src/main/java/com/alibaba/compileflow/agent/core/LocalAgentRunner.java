@@ -22,10 +22,11 @@ import com.alibaba.compileflow.agent.api.guardrail.InputGuardrail;
 import com.alibaba.compileflow.agent.api.guardrail.InputGuardrailContext;
 import com.alibaba.compileflow.agent.api.guardrail.OutputGuardrail;
 import com.alibaba.compileflow.agent.api.guardrail.OutputGuardrailContext;
-import com.alibaba.compileflow.agent.api.identity.MessageId;
 import com.alibaba.compileflow.agent.api.identity.RunId;
-import com.alibaba.compileflow.agent.api.identity.ToolCallId;
 import com.alibaba.compileflow.agent.api.identity.TurnId;
+import com.alibaba.compileflow.agent.api.internal.AgentLoopState;
+import com.alibaba.compileflow.agent.api.internal.AgentLoopState.Failure;
+import com.alibaba.compileflow.agent.api.internal.AgentModelBudget;
 import com.alibaba.compileflow.agent.api.internal.AgentTranscript;
 import com.alibaba.compileflow.agent.api.message.AgentMessage;
 import com.alibaba.compileflow.agent.api.message.MessageRole;
@@ -232,8 +233,8 @@ final class LocalAgentRunner implements AgentRunner {
         Instant startedAt = clock.instant();
         Instant deadline = deadlineAfter(
                 startedAt, agent.budget().maxDuration());
-        List<AgentMessage> messages = new ArrayList<>();
-        ModelUsage usage = ModelUsage.zero();
+        List<AgentMessage> initialMessages = new ArrayList<>();
+        AgentLoopState loop = null;
         String finalText = "";
         Optional<StructuredOutput> structuredOutput = Optional.empty();
         RunTermination termination = RunTermination.INTERNAL_FAILURE;
@@ -254,46 +255,35 @@ final class LocalAgentRunner implements AgentRunner {
             evaluateInputGuardrails(
                     agent, request, deadline, handle);
 
-            messages.add(AgentMessage.system(
+            initialMessages.add(AgentMessage.system(
                     ids.newMessageId(), agent.instructions()));
 
             RunSession session = openSession(
                     request, handle);
             if (session != null) {
-                messages.addAll(session.load(deadline));
+                initialMessages.addAll(session.load(deadline));
             }
-            messages.addAll(request.messages());
-            RunCounters counters = new RunCounters();
-            validateInitialTranscript(messages, counters);
+            initialMessages.addAll(request.messages());
+            RunSignals signals = new RunSignals();
+            loop = AgentLoopState.start(initialMessages);
             if (session != null) {
                 session.append(request.messages(), deadline);
             }
 
-            int turnNumber = 0;
             while (true) {
                 checkCancelled(handle);
                 checkDeadline(deadline);
 
                 List<AgentMessage> steering = handle.drainSteering();
                 if (!steering.isEmpty()) {
-                    registerMessages(
-                            steering,
-                            counters,
-                            RunTermination.CONTEXT_FAILURE,
-                            "context.duplicate-message-id");
-                    messages.addAll(steering);
+                    loop = loop.appendInputs(steering);
                     if (session != null) {
                         session.append(steering, deadline);
                     }
                 }
 
-                turnNumber++;
-                if (turnNumber > agent.budget().maxProviderTurns()) {
-                    throw new RunStop(
-                            RunTermination.BUDGET_EXHAUSTED,
-                            "budget.provider-turns",
-                            "Provider turn budget was exhausted");
-                }
+                loop = loop.beginProviderTurn(agent.budget());
+                int turnNumber = loop.providerTurns();
                 TurnId turnId = ids.newTurnId(handle.id(), turnNumber);
                 handle.eventEmitter().emit(
                         AgentEventCodes.TURN_PREPARED,
@@ -301,50 +291,35 @@ final class LocalAgentRunner implements AgentRunner {
                         null,
                         Map.of(
                                 "turnNumber", Integer.toString(turnNumber),
-                                "messageCount", Integer.toString(messages.size()),
+                                "messageCount", Integer.toString(
+                                        loop.messages().size()),
                                 "toolCount", Integer.toString(
                                         agent.tools().size())));
 
                 ModelResponse response = invokeModel(
                         agent,
                         request,
-                        messages,
+                        loop.messages(),
                         turnId,
                         runAttestation,
                         deadline,
-                        counters,
+                        signals,
                         handle);
-                try {
-                    usage = usage.plus(response.usage());
-                } catch (ArithmeticException usageOverflow) {
-                    throw new RunStop(
-                            RunTermination.BUDGET_EXHAUSTED,
-                            "budget.usage-overflow",
-                            "Cumulative model usage exceeded the runtime range");
-                }
-                counters.outputCharacters = ModelPayloadBudget.reserveOutput(
-                        counters.outputCharacters,
-                        response,
-                        agent.budget());
-                ModelPayloadBudget.enforceUsage(
-                        agent.budget(), usage, counters.outputCharacters);
+                AgentLoopState.RecordedResponse recorded =
+                        loop.recordProviderResponse(response);
+                loop = recorded.usageAccounted();
+                AgentLoopState.AccountedResponse accounted =
+                        recorded.accountOutput(agent.budget());
+                loop = accounted.state();
+                accounted.enforceBudget(agent.budget());
                 // A provider response may win the same boundary race as an
                 // accepted abort. Preserve its usage/event fact, but do not
                 // admit a new transcript message or start later work after an
                 // accepted cancellation.
                 checkCancelled(handle);
+                loop = accounted.admit();
                 List<ToolCall> calls = response.message().toolCalls();
-                registerMessage(
-                        response.message(),
-                        counters,
-                        RunTermination.MODEL_FAILURE,
-                        "model.duplicate-message-id");
                 if (!calls.isEmpty()) {
-                    // Tool call IDs are transcript correlation keys. Reject
-                    // ambiguity before persisting the assistant message or
-                    // starting any tool preflight work.
-                    registerToolCalls(calls, counters);
-                    messages.add(response.message());
                     handle.state(AgentRunState.RUNNING_TOOLS);
                     ToolBatchExecution toolBatch =
                             isTruncatedFinishReason(response.finishReason())
@@ -352,7 +327,7 @@ final class LocalAgentRunner implements AgentRunner {
                                     agent,
                                     turnId,
                                     calls,
-                                    counters,
+                                    loop,
                                     handle)
                                     : executeTools(
                                     agent,
@@ -360,14 +335,10 @@ final class LocalAgentRunner implements AgentRunner {
                                     turnId,
                                     calls,
                                     deadline,
-                                    counters,
+                                    loop,
                                     handle);
-                    registerMessages(
-                            toolBatch.messages(),
-                            counters,
-                            RunTermination.INTERNAL_FAILURE,
-                            "runtime.duplicate-message-id");
-                    messages.addAll(toolBatch.messages());
+                    loop = toolBatch.state().completeToolBatch(
+                            toolBatch.messages());
                     if (session != null) {
                         try {
                             List<AgentMessage> committedBatch =
@@ -396,8 +367,6 @@ final class LocalAgentRunner implements AgentRunner {
                     continue;
                 }
 
-                messages.add(response.message());
-
                 String candidateFinalText = response.message().text();
                 Optional<StructuredOutput> candidateStructuredOutput =
                         validateStructuredOutput(
@@ -409,8 +378,8 @@ final class LocalAgentRunner implements AgentRunner {
                         agent,
                         request,
                         response.message(),
-                        messages,
-                        usage,
+                        loop.messages(),
+                        loop.usage(),
                         turnId,
                         deadline,
                         handle);
@@ -422,12 +391,7 @@ final class LocalAgentRunner implements AgentRunner {
                 List<AgentMessage> boundaryInputs =
                         handle.drainCompletionInputs();
                 if (!boundaryInputs.isEmpty()) {
-                    registerMessages(
-                            boundaryInputs,
-                            counters,
-                            RunTermination.CONTEXT_FAILURE,
-                            "context.duplicate-message-id");
-                    messages.addAll(boundaryInputs);
+                    loop = loop.continueAfterFinal(boundaryInputs);
                     if (session != null) {
                         session.append(boundaryInputs, deadline);
                     }
@@ -436,6 +400,7 @@ final class LocalAgentRunner implements AgentRunner {
 
                 finalText = candidateFinalText;
                 structuredOutput = candidateStructuredOutput;
+                loop = loop.complete();
 
                 termination = RunTermination.COMPLETED;
                 reasonCode = "run.completed";
@@ -444,25 +409,26 @@ final class LocalAgentRunner implements AgentRunner {
                 handle.eventEmitter().emitTerminal(
                         AgentEventCodes.RUN_COMPLETED,
                         Map.of(
-                                "providerTurns", Integer.toString(turnNumber),
+                                "providerTurns", Integer.toString(
+                                        loop.providerTurns()),
                                 "toolCalls", Integer.toString(
-                                        counters.toolCalls),
+                                        loop.toolCalls()),
                                 "externalWrites", Integer.toString(
-                                        counters.externalWrites),
+                                        loop.externalWrites()),
                                 "approvalRequests", Integer.toString(
-                                        counters.approvalRequests),
+                                        loop.approvalRequests()),
                                 "inputTokens", Long.toString(
-                                        usage.inputTokens()),
+                                        loop.usage().inputTokens()),
                                 "outputTokens", Long.toString(
-                                        usage.outputTokens()),
+                                        loop.usage().outputTokens()),
                                 "inputTokensReported", Boolean.toString(
-                                        usage.inputTokensReported()),
+                                        loop.usage().inputTokensReported()),
                                 "outputTokensReported", Boolean.toString(
-                                        usage.outputTokensReported()),
+                                        loop.usage().outputTokensReported()),
                                 "costReported", Boolean.toString(
-                                        usage.costReported()),
+                                        loop.usage().costReported()),
                                 "usageComplete", Boolean.toString(
-                                        usage.complete())));
+                                        loop.usage().complete())));
                 break;
             }
         } catch (AgentCancellationException cancelled) {
@@ -474,6 +440,16 @@ final class LocalAgentRunner implements AgentRunner {
                     AgentEventCodes.RUN_CANCELLED,
                     Map.of("reasonCode", reasonCode));
         } catch (RunStop stopped) {
+            termination = stopped.termination();
+            reasonCode = stopped.reasonCode();
+            reason = safeMessage(stopped);
+            handle.beginTerminal(AgentRunState.FAILED);
+            handle.eventEmitter().emitTerminal(
+                    AgentEventCodes.RUN_FAILED,
+                    Map.of(
+                            "termination", termination.name(),
+                            "reasonCode", reasonCode));
+        } catch (Failure stopped) {
             termination = stopped.termination();
             reasonCode = stopped.reasonCode();
             reason = safeMessage(stopped);
@@ -505,13 +481,19 @@ final class LocalAgentRunner implements AgentRunner {
             Instant finishedAt = clock.instant();
             try {
                 if (completeWithResult) {
+                    List<AgentMessage> resultMessages = loop == null
+                            ? List.copyOf(initialMessages)
+                            : loop.messages();
+                    ModelUsage resultUsage = loop == null
+                            ? ModelUsage.zero()
+                            : loop.usage();
                     handle.finish(new AgentResult(
                             handle.id(),
                             termination,
                             finalText,
                             structuredOutput,
-                            List.copyOf(messages),
-                            usage,
+                            resultMessages,
+                            resultUsage,
                             startedAt,
                             finishedAt.isBefore(startedAt)
                                     ? startedAt
@@ -520,7 +502,7 @@ final class LocalAgentRunner implements AgentRunner {
                                     "reasonCode", reasonCode,
                                     "reason", reason,
                                     "usageComplete", Boolean.toString(
-                                            usage.complete()))));
+                                            resultUsage.complete()))));
                 }
             } finally {
                 activeRuns.remove(handle);
@@ -551,7 +533,7 @@ final class LocalAgentRunner implements AgentRunner {
             TurnId turnId,
             Optional<RuntimeAttestation> runAttestation,
             Instant deadline,
-            RunCounters counters,
+            RunSignals signals,
             LocalRunHandle handle) {
         List<ModelTool> modelTools = agent.tools().stream()
                 .map(tool -> ModelTool.from(tool.spec()))
@@ -579,7 +561,7 @@ final class LocalAgentRunner implements AgentRunner {
                     "Context pipeline produced an invalid model transcript: "
                             + safeMessage(invalidContext));
         }
-        ModelPayloadBudget.enforceInput(modelRequest, agent.budget());
+        AgentModelBudget.enforceInput(modelRequest, agent.budget());
         attestTurn(
                 agent,
                 modelRequest,
@@ -609,7 +591,7 @@ final class LocalAgentRunner implements AgentRunner {
                                             turnId,
                                             event,
                                             agent.budget(),
-                                            counters);
+                                            signals);
                                 }
                             });
             if (generation == null) {
@@ -628,13 +610,13 @@ final class LocalAgentRunner implements AgentRunner {
             } finally {
                 acceptingStreamEvents.set(false);
             }
-            if (counters.eventBudgetExceeded.get()) {
+            if (signals.eventBudgetExceeded.get()) {
                 throw new RunStop(
                         RunTermination.BUDGET_EXHAUSTED,
                         "budget.events",
                         "Run event budget was exhausted");
             }
-            if (counters.streamBudgetExceeded.get()) {
+            if (signals.streamBudgetExceeded.get()) {
                 throw new RunStop(
                         RunTermination.BUDGET_EXHAUSTED,
                         "budget.stream-output-characters",
@@ -646,12 +628,7 @@ final class LocalAgentRunner implements AgentRunner {
                         "model.invalid-response",
                         "Model adapter completed without a response");
             }
-            if (response.message().role() != MessageRole.ASSISTANT) {
-                throw new RunStop(
-                        RunTermination.MODEL_FAILURE,
-                        "model.invalid-message-role",
-                        "Model response message must have ASSISTANT role");
-            }
+            AgentLoopState.validateProviderResponse(response);
             handle.eventEmitter().emit(
                     AgentEventCodes.MODEL_RESPONSE_ACCEPTED,
                     turnId,
@@ -682,6 +659,8 @@ final class LocalAgentRunner implements AgentRunner {
             throw known;
         } catch (AgentCancellationException cancelled) {
             throw cancelled;
+        } catch (Failure rejected) {
+            throw rejected;
         } catch (ModelExecutionException known) {
             if (known.kind()
                     == com.alibaba.compileflow.agent.api.model.ModelFailureKind.UNKNOWN) {
@@ -1129,17 +1108,17 @@ final class LocalAgentRunner implements AgentRunner {
             TurnId turnId,
             ModelStreamEvent event,
             RunBudget budget,
-            RunCounters counters) {
-        if (counters.eventBudgetExceeded.get()) {
+            RunSignals signals) {
+        if (signals.eventBudgetExceeded.get()) {
             return;
         }
         try {
             if (event instanceof ModelStreamEvent.OutputTextDelta delta) {
-                if (counters.streamBudgetExceeded.get()) {
+                if (signals.streamBudgetExceeded.get()) {
                     return;
                 }
                 if (!reserveStreamCharacters(
-                        delta.text().length(), budget, counters)) {
+                        delta.text().length(), budget, signals)) {
                     return;
                 }
                 handle.eventEmitter().emit(
@@ -1148,9 +1127,9 @@ final class LocalAgentRunner implements AgentRunner {
                         null,
                         Map.of("text", delta.text()));
             } else if (event instanceof ModelStreamEvent.ToolCallDelta delta) {
-                if (counters.streamBudgetExceeded.get()
+                if (signals.streamBudgetExceeded.get()
                         || !reserveStreamCharacters(
-                        delta.argumentsDelta().length(), budget, counters)) {
+                        delta.argumentsDelta().length(), budget, signals)) {
                     return;
                 }
                 handle.eventEmitter().emit(
@@ -1178,22 +1157,22 @@ final class LocalAgentRunner implements AgentRunner {
             // pressure into a provider failure or an unknown provider result.
             // The worker observes this flag at the authoritative response
             // boundary and emits the reserved terminal budget fact.
-            counters.eventBudgetExceeded.set(true);
+            signals.eventBudgetExceeded.set(true);
         }
     }
 
     private static boolean reserveStreamCharacters(
-            int characters, RunBudget budget, RunCounters counters) {
+            int characters, RunBudget budget, RunSignals signals) {
         long streamed;
         try {
-            streamed = counters.streamedOutputCharacters.updateAndGet(
+            streamed = signals.streamedOutputCharacters.updateAndGet(
                     current -> Math.addExact(current, characters));
         } catch (ArithmeticException overflow) {
-            counters.streamBudgetExceeded.set(true);
+            signals.streamBudgetExceeded.set(true);
             return false;
         }
         if (streamed > budget.maxOutputCharacters()) {
-            counters.streamBudgetExceeded.set(true);
+            signals.streamBudgetExceeded.set(true);
             return false;
         }
         return true;
@@ -1238,13 +1217,14 @@ final class LocalAgentRunner implements AgentRunner {
             TurnId turnId,
             List<ToolCall> calls,
             Instant runDeadline,
-            RunCounters counters,
+            AgentLoopState loop,
             LocalRunHandle handle) {
+        AgentLoopState state;
         try {
-            reserveToolCalls(agent.budget(), calls.size(), counters);
+            state = loop.reserveToolCalls(agent.budget());
         } catch (RuntimeException failure) {
             return completePreflightFailure(
-                    calls, List.of(), failure, 0, turnId, handle);
+                    calls, List.of(), failure, 0, loop, turnId, handle);
         }
         List<PreparedTool> prepared = new ArrayList<>(calls.size());
         for (ToolCall call : calls) {
@@ -1257,7 +1237,7 @@ final class LocalAgentRunner implements AgentRunner {
             } catch (RuntimeException failure) {
                 return completePreflightFailure(
                         calls, prepared, failure, prepared.size(),
-                        turnId, handle);
+                        state, turnId, handle);
             }
         }
 
@@ -1273,20 +1253,19 @@ final class LocalAgentRunner implements AgentRunner {
                 writeCount++;
             }
         }
-        if ((long) counters.externalWrites + writeCount
-                > agent.budget().maxExternalWrites()) {
+        try {
+            state = state.reserveExternalWrites(
+                    writeCount, agent.budget());
+        } catch (RuntimeException failure) {
             return completePreflightFailure(
                     calls,
                     prepared,
-                    new RunStop(
-                            RunTermination.BUDGET_EXHAUSTED,
-                            "budget.external-writes",
-                            "External write budget was exhausted"),
+                    failure,
                     firstWrite,
+                    state,
                     turnId,
                     handle);
         }
-        counters.externalWrites += writeCount;
 
         List<PolicyDecision> policies = new ArrayList<>(prepared.size());
         int firstApproval = -1;
@@ -1309,7 +1288,8 @@ final class LocalAgentRunner implements AgentRunner {
                         handle);
             } catch (RuntimeException failure) {
                 return completePreflightFailure(
-                        calls, prepared, failure, index, turnId, handle);
+                        calls, prepared, failure, index,
+                        state, turnId, handle);
             }
             policies.add(decision);
             if (decision.outcome() == PolicyOutcome.DENY) {
@@ -1321,6 +1301,7 @@ final class LocalAgentRunner implements AgentRunner {
                                 decision.reasonCode(),
                                 decision.explanation()),
                         index,
+                        state,
                         turnId,
                         handle);
             }
@@ -1331,16 +1312,16 @@ final class LocalAgentRunner implements AgentRunner {
                 approvalCount++;
             }
         }
-        if ((long) counters.approvalRequests + approvalCount
-                > agent.budget().maxApprovalRequests()) {
+        try {
+            state.requireApprovalCapacity(
+                    approvalCount, agent.budget());
+        } catch (RuntimeException failure) {
             return completePreflightFailure(
                     calls,
                     prepared,
-                    new RunStop(
-                            RunTermination.BUDGET_EXHAUSTED,
-                            "budget.approval-requests",
-                            "Approval request budget was exhausted"),
+                    failure,
                     firstApproval,
+                    state,
                     turnId,
                     handle);
         }
@@ -1351,7 +1332,7 @@ final class LocalAgentRunner implements AgentRunner {
                 continue;
             }
             PreparedTool tool = prepared.get(index);
-            counters.approvalRequests++;
+            state = state.recordApprovalRequest(agent.budget());
             try {
                 requireApproval(
                         turnId,
@@ -1362,7 +1343,8 @@ final class LocalAgentRunner implements AgentRunner {
                         handle);
             } catch (RuntimeException failure) {
                 return completePreflightFailure(
-                        calls, prepared, failure, index, turnId, handle);
+                        calls, prepared, failure, index,
+                        state, turnId, handle);
             }
         }
 
@@ -1470,7 +1452,7 @@ final class LocalAgentRunner implements AgentRunner {
             }
         }
         return completeExecutionBatch(
-                prepared, outcomes, batchFailure, turnId, handle);
+                prepared, outcomes, batchFailure, state, turnId, handle);
     }
 
     private ToolBatchExecution completePreflightFailure(
@@ -1478,6 +1460,7 @@ final class LocalAgentRunner implements AgentRunner {
             List<PreparedTool> prepared,
             RuntimeException failure,
             int failedIndex,
+            AgentLoopState state,
             TurnId turnId,
             LocalRunHandle handle) {
         List<AgentMessage> messages = new ArrayList<>(calls.size());
@@ -1502,13 +1485,14 @@ final class LocalAgentRunner implements AgentRunner {
             }
             messages.add(toolMessage(call, result));
         }
-        return new ToolBatchExecution(messages, failure);
+        return new ToolBatchExecution(messages, failure, state);
     }
 
     private ToolBatchExecution completeExecutionBatch(
             List<PreparedTool> prepared,
             List<ToolTaskResult> outcomes,
             RuntimeException batchFailure,
+            AgentLoopState state,
             TurnId turnId,
             LocalRunHandle handle) {
         List<AgentMessage> messages = new ArrayList<>(prepared.size());
@@ -1543,7 +1527,7 @@ final class LocalAgentRunner implements AgentRunner {
             }
             messages.add(toolMessage(tool.call(), result));
         }
-        return new ToolBatchExecution(messages, failure);
+        return new ToolBatchExecution(messages, failure, state);
     }
 
     private AgentMessage toolMessage(ToolCall call, ToolResult result) {
@@ -1568,6 +1552,10 @@ final class LocalAgentRunner implements AgentRunner {
     }
 
     private static ToolResult failureResult(RuntimeException failure) {
+        if (failure instanceof Failure stopped) {
+            return ToolResult.terminalFailure(
+                    stopped.reasonCode(), safeMessage(stopped));
+        }
         if (failure instanceof RunStop stopped) {
             return ToolResult.terminalFailure(
                     stopped.reasonCode(), safeMessage(stopped));
@@ -1649,13 +1637,14 @@ final class LocalAgentRunner implements AgentRunner {
             Agent agent,
             TurnId turnId,
             List<ToolCall> calls,
-            RunCounters counters,
+            AgentLoopState loop,
             LocalRunHandle handle) {
+        AgentLoopState state;
         try {
-            reserveToolCalls(agent.budget(), calls.size(), counters);
+            state = loop.reserveToolCalls(agent.budget());
         } catch (RuntimeException failure) {
             return completePreflightFailure(
-                    calls, List.of(), failure, 0, turnId, handle);
+                    calls, List.of(), failure, 0, loop, turnId, handle);
         }
         List<AgentMessage> results = new ArrayList<>(calls.size());
         RuntimeException failure = null;
@@ -1689,80 +1678,7 @@ final class LocalAgentRunner implements AgentRunner {
             }
             results.add(toolMessage(call, result));
         }
-        return new ToolBatchExecution(results, failure);
-    }
-
-    private static void reserveToolCalls(
-            RunBudget budget, int batchSize, RunCounters counters) {
-        long reserved = (long) counters.toolCalls + batchSize;
-        if (reserved > budget.maxToolCalls()) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    "budget.tool-calls",
-                    "Tool call budget was exhausted");
-        }
-        counters.toolCalls = (int) reserved;
-    }
-
-    private static void registerToolCall(
-            ToolCall call, RunCounters counters) {
-        if (!counters.toolCallIds.add(call.id())) {
-            throw new RunStop(
-                    RunTermination.MODEL_FAILURE,
-                    "model.duplicate-tool-call-id",
-                    "Provider reused tool call ID: " + call.id().value());
-        }
-    }
-
-    private static void registerToolCalls(
-            List<ToolCall> calls, RunCounters counters) {
-        for (ToolCall call : calls) {
-            registerToolCall(call, counters);
-        }
-    }
-
-    private static void validateInitialTranscript(
-            List<AgentMessage> messages, RunCounters counters) {
-        AgentTranscript.Identity identity;
-        try {
-            identity = AgentTranscript.persisted(messages);
-        } catch (IllegalArgumentException invalid) {
-            throw invalidTranscript(safeMessage(invalid));
-        }
-        counters.messageIds.addAll(identity.messageIds());
-        counters.toolCallIds.addAll(identity.toolCallIds());
-    }
-
-    private static RunStop invalidTranscript(String message) {
-        return new RunStop(
-                RunTermination.CONTEXT_FAILURE,
-                "context.transcript-invalid",
-                message);
-    }
-
-    private static void registerMessage(
-            AgentMessage message,
-            RunCounters counters,
-            RunTermination termination,
-            String reasonCode) {
-        if (!counters.messageIds.add(message.id())) {
-            throw new RunStop(
-                    termination,
-                    reasonCode,
-                    "Message ID was reused in one run: "
-                            + message.id().value());
-        }
-    }
-
-    private static void registerMessages(
-            List<AgentMessage> messages,
-            RunCounters counters,
-            RunTermination termination,
-            String reasonCode) {
-        for (AgentMessage message : messages) {
-            registerMessage(
-                    message, counters, termination, reasonCode);
-        }
+        return new ToolBatchExecution(results, failure, state);
     }
 
     private static boolean isTruncatedFinishReason(String finishReason) {
@@ -2229,17 +2145,10 @@ final class LocalAgentRunner implements AgentRunner {
         }
     }
 
-    private static final class RunCounters {
-        private int toolCalls;
-        private int externalWrites;
-        private int approvalRequests;
+    private static final class RunSignals {
         private final AtomicLong streamedOutputCharacters = new AtomicLong();
         private final AtomicBoolean streamBudgetExceeded = new AtomicBoolean();
         private final AtomicBoolean eventBudgetExceeded = new AtomicBoolean();
-        private final Set<MessageId> messageIds = new java.util.HashSet<>();
-        private final Set<ToolCallId> toolCallIds =
-                new java.util.HashSet<>();
-        private long outputCharacters;
     }
 
     private record PreparedTool(
@@ -2288,10 +2197,12 @@ final class LocalAgentRunner implements AgentRunner {
 
     private record ToolBatchExecution(
             List<AgentMessage> messages,
-            RuntimeException failure) {
+            RuntimeException failure,
+            AgentLoopState state) {
 
         private ToolBatchExecution {
             messages = List.copyOf(messages);
+            state = Objects.requireNonNull(state, "state");
         }
 
     }

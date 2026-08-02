@@ -90,6 +90,8 @@ class AgentTranscriptTest {
 
         assertThatThrownBy(() -> AgentTranscript.persisted(messages))
                 .hasMessageContaining("unresolved tool calls");
+        assertThat(AgentTranscript.inFlight(messages).pendingToolCallIds())
+                .containsExactly(ToolCallId.of("call-1"));
     }
 
     private static ToolCall call(String id) {

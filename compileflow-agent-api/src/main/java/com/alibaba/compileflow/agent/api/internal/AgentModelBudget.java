@@ -1,4 +1,4 @@
-package com.alibaba.compileflow.agent.core;
+package com.alibaba.compileflow.agent.api.internal;
 
 import com.alibaba.compileflow.agent.api.RunBudget;
 import com.alibaba.compileflow.agent.api.UsageBudgetPolicy;
@@ -10,110 +10,23 @@ import com.alibaba.compileflow.agent.api.model.ModelTool;
 import com.alibaba.compileflow.agent.api.model.ModelUsage;
 import com.alibaba.compileflow.agent.api.runtime.RunTermination;
 import com.alibaba.compileflow.agent.api.tool.ToolCall;
-
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
-/** Exact character and usage accounting at the provider trust boundary. */
-final class ModelPayloadBudget {
+/** Exact input, output, and usage accounting at the Provider trust boundary. */
+public final class AgentModelBudget {
 
-    private ModelPayloadBudget() {
+    private AgentModelBudget() {
     }
 
-    static long reserveOutput(
-            long current,
-            ModelResponse response,
-            RunBudget budget) {
-        AgentMessage message = response.message();
-        long next = addOutput(
-                current,
-                (long) message.id().value().length()
-                        + message.role().name().length()
-                        + message.text().length(),
-                budget);
-        if (message.structuredJson().isPresent()) {
-            next = addOutput(
-                    next,
-                    message.structuredJson().orElseThrow().length(),
-                    budget);
-        }
-        if (message.inResponseTo().isPresent()) {
-            next = addOutput(
-                    next,
-                    message.inResponseTo().orElseThrow().value().length(),
-                    budget);
-        }
-        for (ToolCall call : message.toolCalls()) {
-            next = addOutput(
-                    next,
-                    (long) call.id().value().length()
-                            + call.toolName().length()
-                            + call.argumentsJson().length(),
-                    budget);
-            next = addStringMap(next, call.metadata(), budget, false);
-        }
-        next = addStringMap(next, message.metadata(), budget, false);
-        if (response.providerResponseId().isPresent()) {
-            next = addOutput(
-                    next,
-                    response.providerResponseId().orElseThrow().length(),
-                    budget);
-        }
-        next = addOutput(next, response.finishReason().length(), budget);
-        return addStringMap(next, response.metadata(), budget, false);
-    }
-
-    static void enforceUsage(
-            RunBudget budget, ModelUsage usage, long outputCharacters) {
-        if (budget.usageBudgetPolicy()
-                == UsageBudgetPolicy.REQUIRE_COMPLETE
-                && !usage.complete()) {
-            throw new RunStop(
-                    RunTermination.BUDGET_UNVERIFIABLE,
-                    "budget.usage-unreported",
-                    "Provider usage evidence is incomplete");
-        }
-        if (budget.usageBudgetPolicy()
-                == UsageBudgetPolicy.REQUIRE_TOKEN_COUNTS
-                && (!usage.inputTokensReported()
-                || !usage.outputTokensReported())) {
-            throw new RunStop(
-                    RunTermination.BUDGET_UNVERIFIABLE,
-                    "budget.tokens-unreported",
-                    "Provider token usage evidence is incomplete");
-        }
-        // Incomplete numeric values remain useful lower bounds. Exceeding a
-        // limit is therefore proven even when the final total is unavailable.
-        if (usage.inputTokens() > budget.maxInputTokens()) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    "budget.input-tokens",
-                    "Input token budget was exhausted");
-        }
-        if (usage.outputTokens() > budget.maxOutputTokens()) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    "budget.output-tokens",
-                    "Output token budget was exhausted");
-        }
-        if (outputCharacters > budget.maxOutputCharacters()) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    "budget.output-characters",
-                    "Model output character budget was exhausted");
-        }
-        if (usage.cost().compareTo(budget.maxCost()) > 0) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    "budget.cost",
-                    "Model cost budget was exhausted");
-        }
-    }
-
-    static void enforceInput(ModelRequest request, RunBudget budget) {
+    /** Applies the complete Provider request character and message budgets. */
+    public static void enforceInput(
+            ModelRequest request, RunBudget budget) {
+        Objects.requireNonNull(request, "request");
+        Objects.requireNonNull(budget, "budget");
         if (request.messages().size() > budget.maxInputMessages()) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
+            throw budgetFailure(
                     "budget.input-messages",
                     "Model input message budget was exhausted");
         }
@@ -178,6 +91,87 @@ final class ModelPayloadBudget {
                     budget);
         }
         addOptionMap(characters, request.options(), budget);
+    }
+
+    static long reserveOutput(
+            long current, ModelResponse response, RunBudget budget) {
+        AgentMessage message = response.message();
+        long next = addOutput(
+                current,
+                (long) message.id().value().length()
+                        + message.role().name().length()
+                        + message.text().length(),
+                budget);
+        if (message.structuredJson().isPresent()) {
+            next = addOutput(
+                    next,
+                    message.structuredJson().orElseThrow().length(),
+                    budget);
+        }
+        if (message.inResponseTo().isPresent()) {
+            next = addOutput(
+                    next,
+                    message.inResponseTo().orElseThrow().value().length(),
+                    budget);
+        }
+        for (ToolCall call : message.toolCalls()) {
+            next = addOutput(
+                    next,
+                    (long) call.id().value().length()
+                            + call.toolName().length()
+                            + call.argumentsJson().length(),
+                    budget);
+            next = addStringMap(next, call.metadata(), budget, false);
+        }
+        next = addStringMap(next, message.metadata(), budget, false);
+        if (response.providerResponseId().isPresent()) {
+            next = addOutput(
+                    next,
+                    response.providerResponseId().orElseThrow().length(),
+                    budget);
+        }
+        next = addOutput(next, response.finishReason().length(), budget);
+        return addStringMap(next, response.metadata(), budget, false);
+    }
+
+    static void enforceUsage(
+            RunBudget budget, ModelUsage usage, long outputCharacters) {
+        if (budget.usageBudgetPolicy() == UsageBudgetPolicy.REQUIRE_COMPLETE
+                && !usage.complete()) {
+            throw failure(
+                    RunTermination.BUDGET_UNVERIFIABLE,
+                    "budget.usage-unreported",
+                    "Provider usage evidence is incomplete");
+        }
+        if (budget.usageBudgetPolicy()
+                == UsageBudgetPolicy.REQUIRE_TOKEN_COUNTS
+                && (!usage.inputTokensReported()
+                || !usage.outputTokensReported())) {
+            throw failure(
+                    RunTermination.BUDGET_UNVERIFIABLE,
+                    "budget.tokens-unreported",
+                    "Provider token usage evidence is incomplete");
+        }
+        if (usage.inputTokens() > budget.maxInputTokens()) {
+            throw budgetFailure(
+                    "budget.input-tokens",
+                    "Input token budget was exhausted");
+        }
+        if (usage.outputTokens() > budget.maxOutputTokens()) {
+            throw budgetFailure(
+                    "budget.output-tokens",
+                    "Output token budget was exhausted");
+        }
+        if (outputCharacters > budget.maxOutputCharacters()) {
+            throw budgetFailure(
+                    "budget.output-characters",
+                    "Model output character budget was exhausted");
+        }
+        if (usage.cost().compareTo(budget.maxCost()) > 0) {
+            throw budgetFailure(
+                    "budget.cost",
+                    "Model cost budget was exhausted");
+        }
     }
 
     private static long addOptionMap(
@@ -256,17 +250,25 @@ final class ModelPayloadBudget {
         try {
             next = Math.addExact(current, increment);
         } catch (ArithmeticException overflow) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    reasonCode,
-                    message);
+            throw budgetFailure(reasonCode, message);
         }
         if (next > limit) {
-            throw new RunStop(
-                    RunTermination.BUDGET_EXHAUSTED,
-                    reasonCode,
-                    message);
+            throw budgetFailure(reasonCode, message);
         }
         return next;
+    }
+
+    private static AgentLoopState.Failure budgetFailure(
+            String reasonCode, String message) {
+        return failure(
+                RunTermination.BUDGET_EXHAUSTED, reasonCode, message);
+    }
+
+    private static AgentLoopState.Failure failure(
+            RunTermination termination,
+            String reasonCode,
+            String message) {
+        return new AgentLoopState.Failure(
+                termination, reasonCode, message);
     }
 }

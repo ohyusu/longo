@@ -128,8 +128,20 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
     public Map<String, Object> execute(
             Map<String, Object> input, ProcessEffectContext context) throws Exception {
         Objects.requireNonNull(context, "context");
-        requireEffect(context.effect());
-        ToolInvocation invocation = invocation(input, context);
+        if (!definition.ref().equals(context.effect())) {
+            throw new KnownEffectFailureException(
+                    "AGENT_TOOL_CONTEXT_MISMATCH",
+                    "Effect context does not match binding definition");
+        }
+        ToolInvocation invocation;
+        try {
+            invocation = invocation(input, context);
+        } catch (IllegalArgumentException rejected) {
+            throw new KnownEffectFailureException(
+                    "AGENT_TOOL_INPUT_INVALID",
+                    rejected.getMessage(),
+                    rejected);
+        }
         ToolResult result = Objects.requireNonNull(
                 executor.execute(invocation, context), "Durable tool executor returned null");
         if (result.status() == ToolResult.Status.UNKNOWN) {
@@ -202,37 +214,35 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
             throw new IllegalArgumentException(
                     "Effect output must contain exactly toolResult");
         }
-        Map<String, Object> value = map(output.get("toolResult"), "toolResult");
+        Map<String, Object> value = DurableAgentCodec.map(
+                output.get("toolResult"), "toolResult");
         Set<String> fields = value.keySet();
         if (!fields.equals(RESULT_FIELDS)
                 && !fields.equals(STRUCTURED_RESULT_FIELDS)) {
             throw new IllegalArgumentException(
                     "toolResult contains unsupported fields: " + fields);
         }
-        ToolResult.Status status = ToolResult.Status.valueOf(text(value, "status"));
-        String content = text(value, "content");
-        String errorCode = text(value, "errorCode");
-        Map<String, String> metadata = stringMap(value.get("metadata"), "metadata");
+        ToolResult.Status status = ToolResult.Status.valueOf(
+                DurableAgentCodec.text(value, "status"));
+        String content = DurableAgentCodec.text(value, "content");
+        String errorCode = DurableAgentCodec.text(value, "errorCode");
+        Map<String, String> metadata = DurableAgentCodec.stringMap(
+                value.get("metadata"), "metadata");
         Object structured = value.get("structuredJson");
         Optional<String> structuredJson = structured == null
                 ? Optional.empty()
-                : Optional.of(requireString(structured, "structuredJson"));
+                : Optional.of(DurableAgentCodec.requireString(
+                        structured, "structuredJson"));
         return new ToolResult(status, content, errorCode, metadata, structuredJson);
     }
 
     private ToolInvocation invocation(
             Map<String, Object> input, ProcessEffectContext context) {
-        Objects.requireNonNull(input, "input");
-        if (!input.keySet().equals(Set.of("toolCall"))) {
-            throw new IllegalArgumentException(
-                    "Effect input must contain exactly toolCall");
-        }
-        Map<String, Object> call = map(input.get("toolCall"), "toolCall");
-        if (!call.keySet().equals(CALL_FIELDS)) {
-            throw new IllegalArgumentException(
-                    "toolCall must contain exactly " + CALL_FIELDS);
-        }
-        String toolName = text(call, "toolName");
+        Map<String, Object> payload = DurableAgentCodec.exactMap(
+                input, Set.of("toolCall"), "Effect input");
+        Map<String, Object> call = DurableAgentCodec.exactMap(
+                payload.get("toolCall"), CALL_FIELDS, "toolCall");
+        String toolName = DurableAgentCodec.text(call, "toolName");
         if (!tool.spec().name().equals(toolName)) {
             throw new IllegalArgumentException(
                     "Effect is bound to tool '" + tool.spec().name()
@@ -245,11 +255,12 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
         }
         return new ToolInvocation(
                 RunId.of(context.runId().value()),
-                TurnId.of(text(call, "turnId")),
-                ToolCallId.of(text(call, "callId")),
+                TurnId.of(DurableAgentCodec.text(call, "turnId")),
+                ToolCallId.of(DurableAgentCodec.text(call, "callId")),
                 toolName,
-                text(call, "argumentsJson"),
-                stringMap(call.get("context"), "context"));
+                DurableAgentCodec.text(call, "argumentsJson"),
+                DurableAgentCodec.stringMap(
+                        call.get("context"), "context"));
     }
 
     private static ProcessEffectDefinition definition(
@@ -355,41 +366,6 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
         value.put("metadata", result.metadata());
         result.structuredJson().ifPresent(json -> value.put("structuredJson", json));
         return Map.copyOf(value);
-    }
-
-    private static String text(Map<String, Object> source, String field) {
-        if (!source.containsKey(field)) {
-            throw new IllegalArgumentException("Missing field: " + field);
-        }
-        return requireString(source.get(field), field);
-    }
-
-    private static String requireString(Object value, String field) {
-        if (!(value instanceof String text)) {
-            throw new IllegalArgumentException(field + " must be a String");
-        }
-        return text;
-    }
-
-    private static Map<String, Object> map(Object value, String field) {
-        if (!(value instanceof Map<?, ?> source)) {
-            throw new IllegalArgumentException(field + " must be a Map");
-        }
-        Map<String, Object> result = new LinkedHashMap<>();
-        source.forEach((key, item) -> {
-            if (!(key instanceof String name)) {
-                throw new IllegalArgumentException(field + " keys must be Strings");
-            }
-            result.put(name, item);
-        });
-        return Map.copyOf(result);
-    }
-
-    private static Map<String, String> stringMap(Object value, String field) {
-        Map<String, Object> source = map(value, field);
-        Map<String, String> result = new LinkedHashMap<>();
-        source.forEach((key, item) -> result.put(key, requireString(item, field + '.' + key)));
-        return Map.copyOf(result);
     }
 
 }
