@@ -2,6 +2,7 @@ package com.alibaba.compileflow.agent.api.model;
 
 import com.alibaba.compileflow.agent.api.internal.AgentApiValues;
 import com.alibaba.compileflow.agent.api.schema.JsonSchemaDialect;
+import com.alibaba.compileflow.agent.api.tool.ToolSpec;
 
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +30,27 @@ public record ModelTool(
                 .map(value -> AgentApiValues.requireText(
                         value, "outputJsonSchema", 1_048_576));
         metadata = AgentApiValues.immutableStringMap(metadata, "metadata");
+    }
+
+    /**
+     * Creates the single provider-visible projection of an Agent tool.
+     * Execution and recovery facts remain Runtime concerns; only the coarse
+     * effect kind and risk are useful model hints.
+     *
+     * @param spec authoritative tool declaration
+     * @return immutable provider-visible tool contract
+     */
+    public static ModelTool from(ToolSpec spec) {
+        Objects.requireNonNull(spec, "spec");
+        return new ModelTool(
+                spec.name(),
+                spec.description(),
+                spec.inputJsonSchema(),
+                spec.schemaDialect(),
+                spec.outputJsonSchema(),
+                Map.of(
+                        "effect.kind", spec.effect().kind().name(),
+                        "effect.risk", spec.effect().risk().name()));
     }
 
     /** Creates a model-visible tool with no output schema. */

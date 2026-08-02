@@ -553,15 +553,7 @@ final class LocalAgentRunner implements AgentRunner {
             RunCounters counters,
             LocalRunHandle handle) {
         List<ModelTool> modelTools = agent.tools().stream()
-                .map(tool -> new ModelTool(
-                        tool.spec().name(),
-                        tool.spec().description(),
-                        tool.spec().inputJsonSchema(),
-                        tool.spec().schemaDialect(),
-                        tool.spec().outputJsonSchema(),
-                        Map.of(
-                                "effect.kind", tool.spec().effect().kind().name(),
-                                "effect.risk", tool.spec().effect().risk().name())))
+                .map(tool -> ModelTool.from(tool.spec()))
                 .toList();
         List<AgentMessage> effectiveMessages = loadContextSources(
                 messages,

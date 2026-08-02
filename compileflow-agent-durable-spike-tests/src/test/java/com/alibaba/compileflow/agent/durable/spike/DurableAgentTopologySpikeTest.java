@@ -1,6 +1,6 @@
 package com.alibaba.compileflow.agent.durable.spike;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.alibaba.compileflow.durable.api.effect.EffectAttemptSemantics;
 import com.alibaba.compileflow.durable.api.effect.EffectExecutionKind;
@@ -9,7 +9,7 @@ import com.alibaba.compileflow.durable.api.effect.EffectRetryDefinition;
 import com.alibaba.compileflow.durable.api.effect.ProcessEffectDefinition;
 import com.alibaba.compileflow.durable.api.effect.UnknownOutcomeStrategy;
 import com.alibaba.compileflow.durable.api.model.ProcessEffectRef;
-import com.alibaba.compileflow.durable.runtime.internal.compiler.DurableCompatibilityException;
+import com.alibaba.compileflow.durable.runtime.internal.ContinuationDescriptor;
 import com.alibaba.compileflow.durable.runtime.internal.compiler.EffectDefinitionResolver;
 import com.alibaba.compileflow.durable.runtime.internal.compiler.TbbpmDurableProgramCompiler;
 import com.alibaba.compileflow.durable.testkit.DurableTestCompilation;
@@ -56,7 +56,7 @@ class DurableAgentTopologySpikeTest {
                     digest("agent-tool-output/v1"));
 
     @Test
-    void currentStrictTbbpmRejectsEffectBoundariesInsideAgentLoops() {
+    void strictTbbpmCompilesTheCompleteAgentBoundaryTopology() {
         EffectDefinitionResolver effects =
                 ref -> {
                     if (ref.equals(PROVIDER.ref())) {
@@ -68,19 +68,45 @@ class DurableAgentTopologySpikeTest {
                     return Optional.empty();
                 };
 
-        assertThatThrownBy(
-                        () ->
-                                new TbbpmDurableProgramCompiler(
-                                                DurableTestCompilation.config(), effects)
-                                        .compile(
-                                                parse(agentProcess()),
-                                                DurableAgentTopologySpikeTest.class
-                                                        .getClassLoader()))
-                .isInstanceOf(DurableCompatibilityException.class)
-                .hasMessageContaining(
-                        "loopId=agentLoop, nodeId=providerTurn, nodeType=EffectTaskNode")
-                .hasMessageContaining(
-                        "loopId=toolLoop, nodeId=executeWriteOrder, nodeType=EffectTaskNode");
+        var compiled =
+                new TbbpmDurableProgramCompiler(DurableTestCompilation.config(), effects)
+                        .compile(
+                                parse(agentProcess()),
+                                DurableAgentTopologySpikeTest.class.getClassLoader());
+
+        assertThat(compiled.preparedPlan().effects())
+                .containsOnlyKeys("providerTurn", "executeWriteOrder");
+        assertThat(
+                        compiled
+                                .program()
+                                .descriptor()
+                                .requireContinuation("after:effect:providerTurn")
+                                .expectedFramePath())
+                .containsExactly(
+                        new ContinuationDescriptor.FrameDescriptor(
+                                "agentLoop", ContinuationDescriptor.FrameKind.WHILE, 2));
+        assertThat(
+                        compiled
+                                .program()
+                                .descriptor()
+                                .requireContinuation("after:wait:approveWriteOrder")
+                                .expectedFramePath())
+                .containsExactly(
+                        new ContinuationDescriptor.FrameDescriptor(
+                                "agentLoop", ContinuationDescriptor.FrameKind.WHILE, 2),
+                        new ContinuationDescriptor.FrameDescriptor(
+                                "toolLoop", ContinuationDescriptor.FrameKind.FOR_EACH, null));
+        assertThat(
+                        compiled
+                                .program()
+                                .descriptor()
+                                .requireContinuation("after:effect:executeWriteOrder")
+                                .expectedFramePath())
+                .containsExactly(
+                        new ContinuationDescriptor.FrameDescriptor(
+                                "agentLoop", ContinuationDescriptor.FrameKind.WHILE, 2),
+                        new ContinuationDescriptor.FrameDescriptor(
+                                "toolLoop", ContinuationDescriptor.FrameKind.FOR_EACH, null));
     }
 
     private static TbbpmModel parse(String xml) {

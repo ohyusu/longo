@@ -362,6 +362,12 @@
             </modules>
         </profile>
         <profile>
+            <id>compileflow-durable</id>
+            <modules>
+                <module>compileflow-agent-durable</module>
+            </modules>
+        </profile>
+        <profile>
             <id>coverage</id>
             <build>
                 <plugins>
