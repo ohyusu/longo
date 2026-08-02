@@ -15,7 +15,6 @@ import com.alibaba.compileflow.agent.api.model.ModelRequest;
 import com.alibaba.compileflow.agent.api.model.ModelResponse;
 import com.alibaba.compileflow.agent.api.model.ModelTool;
 import com.alibaba.compileflow.agent.api.model.ModelUsage;
-import com.alibaba.compileflow.agent.api.tool.EffectDescriptor;
 import com.alibaba.compileflow.agent.api.tool.ToolCall;
 import com.alibaba.compileflow.agent.api.tool.ToolSpec;
 import com.alibaba.compileflow.durable.api.effect.EffectAttemptSemantics;
@@ -29,14 +28,10 @@ import com.alibaba.compileflow.durable.api.effect.ProcessEffectDefinition;
 import com.alibaba.compileflow.durable.api.effect.UnknownOutcomeStrategy;
 import com.alibaba.compileflow.durable.api.model.ProcessEffectRef;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,8 +93,10 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                 UnknownOutcomeStrategy.MANUAL_REVIEW,
                 EffectRetryDefinition.noRetry(boundedTimeout),
                 boundedTimeout,
-                digest("compileflow-agent-durable/provider-input/v1\n" + contract),
-                digest("compileflow-agent-durable/provider-output/v1\n" + contract));
+                DurableAgentContracts.digest(
+                        "compileflow-agent-durable/provider-input/v1\n" + contract),
+                DurableAgentContracts.digest(
+                        "compileflow-agent-durable/provider-output/v1\n" + contract));
         this.tools = agent.tools().stream()
                 .map(tool -> ModelTool.from(tool.spec()))
                 .toList();
@@ -375,63 +372,56 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
 
     private static String agentContract(Agent agent) {
         StringBuilder canonical = new StringBuilder("agent-model-contract/v1\n");
-        append(canonical, "agent.id", agent.id().value());
-        append(canonical, "agent.version", agent.version());
-        append(canonical, "instructions", agent.instructions());
-        append(canonical, "model.id", agent.modelId());
-        append(
+        DurableAgentContracts.append(canonical, "agent.id", agent.id().value());
+        DurableAgentContracts.append(canonical, "agent.version", agent.version());
+        DurableAgentContracts.append(canonical, "instructions", agent.instructions());
+        DurableAgentContracts.append(canonical, "model.id", agent.modelId());
+        DurableAgentContracts.append(
                 canonical,
                 "model.toolCalling",
                 Boolean.toString(agent.modelCapabilities().toolCalling()));
-        append(
+        DurableAgentContracts.append(
                 canonical,
                 "model.structuredOutput",
                 Boolean.toString(agent.modelCapabilities().structuredOutput()));
         for (Tool tool : agent.tools()) {
             ToolSpec spec = tool.spec();
-            append(canonical, "tool.name", spec.name());
-            append(canonical, "tool.description", spec.description());
-            append(canonical, "tool.dialect", spec.schemaDialect().uri());
-            append(canonical, "tool.input", spec.inputJsonSchema());
-            append(canonical, "tool.output", spec.outputJsonSchema().orElse(""));
-            appendEffect(canonical, spec.effect());
+            DurableAgentContracts.append(canonical, "tool.name", spec.name());
+            DurableAgentContracts.append(
+                    canonical, "tool.description", spec.description());
+            DurableAgentContracts.append(
+                    canonical, "tool.dialect", spec.schemaDialect().uri());
+            DurableAgentContracts.append(
+                    canonical, "tool.input", spec.inputJsonSchema());
+            DurableAgentContracts.append(
+                    canonical, "tool.output", spec.outputJsonSchema().orElse(""));
+            DurableAgentContracts.appendEffect(
+                    canonical, "tool.effect", spec.effect());
             spec.requiredCapabilities().forEach(
-                    value -> append(canonical, "tool.capability", value));
+                    value -> DurableAgentContracts.append(
+                            canonical, "tool.capability", value));
             spec.metadata().entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
-                    .forEach(entry -> append(
+                    .forEach(entry -> DurableAgentContracts.append(
                             canonical,
                             "tool.metadata." + entry.getKey(),
                             entry.getValue()));
         }
         appendValue(canonical, "model.options", agent.modelOptions());
         agent.outputSchema().ifPresent(schema -> {
-            append(canonical, "output.name", schema.name());
-            append(canonical, "output.description", schema.description());
-            append(canonical, "output.dialect", schema.dialect().uri());
-            append(canonical, "output.schema", schema.schema());
+            DurableAgentContracts.append(canonical, "output.name", schema.name());
+            DurableAgentContracts.append(
+                    canonical, "output.description", schema.description());
+            DurableAgentContracts.append(
+                    canonical, "output.dialect", schema.dialect().uri());
+            DurableAgentContracts.append(canonical, "output.schema", schema.schema());
         });
         return canonical.toString();
     }
 
-    private static void appendEffect(
-            StringBuilder canonical, EffectDescriptor effect) {
-        append(canonical, "tool.effect.kind", effect.kind().name());
-        append(canonical, "tool.effect.result", effect.resultPolicy().name());
-        append(canonical, "tool.effect.idempotency", effect.idempotency().name());
-        append(canonical, "tool.effect.idempotencyField", effect.idempotencyField().orElse(""));
-        append(canonical, "tool.effect.recovery", effect.recovery().name());
-        append(canonical, "tool.effect.reconcile", effect.reconcileTool().orElse(""));
-        append(canonical, "tool.effect.compensation", effect.compensationTool().orElse(""));
-        append(canonical, "tool.effect.risk", effect.risk().name());
-        append(canonical, "tool.effect.approval", effect.approvalPolicy().orElse(""));
-        append(canonical, "tool.effect.concurrency", effect.concurrencyKeyField().orElse(""));
-        append(canonical, "tool.effect.timeout", effect.timeout().toString());
-    }
-
     private static void appendValue(StringBuilder output, String name, Object value) {
         if (value == null) {
-            append(output, name, "null");
+            DurableAgentContracts.append(output, name, "null");
         } else if (value instanceof Map<?, ?> values) {
             values.entrySet().stream()
                     .peek(entry -> {
@@ -449,28 +439,8 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                 appendValue(output, name + '[' + index + ']', values.get(index));
             }
         } else {
-            append(output, name, value.getClass().getName() + ':' + value);
-        }
-    }
-
-    private static void append(StringBuilder output, String name, String value) {
-        output.append(name.length())
-                .append(':')
-                .append(name)
-                .append('=')
-                .append(value.length())
-                .append(':')
-                .append(value)
-                .append('\n');
-    }
-
-    private static String digest(String value) {
-        try {
-            return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is required by Java", impossible);
+            DurableAgentContracts.append(
+                    output, name, value.getClass().getName() + ':' + value);
         }
     }
 

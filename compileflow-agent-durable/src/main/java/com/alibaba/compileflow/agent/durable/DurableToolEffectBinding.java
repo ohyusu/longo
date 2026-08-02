@@ -23,10 +23,6 @@ import com.alibaba.compileflow.durable.api.effect.ProcessEffectContext;
 import com.alibaba.compileflow.durable.api.effect.ProcessEffectDefinition;
 import com.alibaba.compileflow.durable.api.effect.UnknownOutcomeStrategy;
 import com.alibaba.compileflow.durable.api.model.ProcessEffectRef;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -334,44 +330,21 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
     }
 
     private static String schemaDigest(Tool tool, boolean input) {
-        String canonical = input
+        StringBuilder canonical = new StringBuilder(input
                 ? "compileflow-agent-durable/tool-input/v1\n"
-                        + field("name", tool.spec().name())
-                        + field("dialect", tool.spec().schemaDialect().uri())
-                        + field("schema", tool.spec().inputJsonSchema())
-                        + effectContract(tool.spec().effect())
-                : "compileflow-agent-durable/tool-output/v1\n"
-                        + field("name", tool.spec().name())
-                        + field("dialect", tool.spec().schemaDialect().uri())
-                        + field(
-                                "schema",
-                                tool.spec().outputJsonSchema().orElse("<unstructured>"))
-                        + effectContract(tool.spec().effect());
-        try {
-            return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(canonical.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is required by Java", impossible);
-        }
-    }
-
-    private static String field(String name, String value) {
-        return name.length() + ":" + name + "=" + value.length() + ":" + value + "\n";
-    }
-
-    private static String effectContract(EffectDescriptor effect) {
-        return field("effect.kind", effect.kind().name())
-                + field("effect.result", effect.resultPolicy().name())
-                + field("effect.idempotency", effect.idempotency().name())
-                + field("effect.idempotencyField", effect.idempotencyField().orElse(""))
-                + field("effect.recovery", effect.recovery().name())
-                + field("effect.reconcileTool", effect.reconcileTool().orElse(""))
-                + field("effect.compensationTool", effect.compensationTool().orElse(""))
-                + field("effect.risk", effect.risk().name())
-                + field("effect.approvalPolicy", effect.approvalPolicy().orElse(""))
-                + field("effect.concurrencyKey", effect.concurrencyKeyField().orElse(""))
-                + field("effect.timeout", effect.timeout().toString());
+                : "compileflow-agent-durable/tool-output/v1\n");
+        DurableAgentContracts.append(canonical, "name", tool.spec().name());
+        DurableAgentContracts.append(
+                canonical, "dialect", tool.spec().schemaDialect().uri());
+        DurableAgentContracts.append(
+                canonical,
+                "schema",
+                input
+                        ? tool.spec().inputJsonSchema()
+                        : tool.spec().outputJsonSchema().orElse("<unstructured>"));
+        DurableAgentContracts.appendEffect(
+                canonical, "effect", tool.spec().effect());
+        return DurableAgentContracts.digest(canonical.toString());
     }
 
     private static Map<String, Object> encode(ToolResult result) {
