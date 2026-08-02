@@ -54,6 +54,8 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
             COMPLETE_TOOL_BATCH);
     private static final Set<String> APPROVAL_ENVELOPE_FIELDS =
             Set.of("approval", "resumedAt");
+    private static final Set<String> AGENT_FAILURE_FIELDS =
+            Set.of("termination", "reasonCode", "reason");
 
     private final Agent agent;
     private final String beanName;
@@ -181,6 +183,11 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
 
     private Map<String, Object> reduceProvider(Map<String, Object> values) {
         AgentLoopState loop = loop(values);
+        Map<String, Object> providerFailure = agentFailure(
+                values, "providerFailure");
+        if (!providerFailure.isEmpty()) {
+            return stopped(values, loop, providerFailure);
+        }
         ModelResponse response = DurableAgentCodec.decodeResponse(
                 values.get("modelResult"), "modelResult");
         try {
@@ -342,8 +349,10 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
                 call,
                 RunId.of(text(values, "agentRunId")),
                 turnId,
+                parseInstant(text(values, "deadline"), "deadline"),
                 stringMap(values, "requestContext"))
                 .get("toolCall"));
+        updates.put("toolFailure", Map.of());
 
         Object immediate = objectMap(values, "toolCallFailures")
                 .get(call.id().value());
@@ -429,6 +438,8 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
         ToolCall call = currentCall(lexical);
         ToolResult result = DurableToolEffectBinding.decodeResult(
                 values.get("toolResult"));
+        Map<String, Object> toolFailure = agentFailure(
+                values, "toolFailure");
         Tool tool = tools.get(call.toolName());
         if (result.status() == ToolResult.Status.SUCCESS && tool != null) {
             OfflineJsonSchemaValidator.Validation validation =
@@ -467,7 +478,13 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
         staged.add(DurableAgentCodec.encodeMessage(message));
         Map<String, Object> updates = new LinkedHashMap<>();
         updates.put("stagedToolResults", List.copyOf(staged));
-        if (result.status() == ToolResult.Status.TERMINAL_FAILURE
+        if (!toolFailure.isEmpty()) {
+            updates.put("stopTermination",
+                    text(toolFailure, "termination"));
+            updates.put("stopReasonCode",
+                    text(toolFailure, "reasonCode"));
+            updates.put("stopReason", text(toolFailure, "reason"));
+        } else if (result.status() == ToolResult.Status.TERMINAL_FAILURE
                 && !values.containsKey("stopTermination")) {
             updates.put(
                     "stopTermination", RunTermination.TOOL_FAILURE.name());
@@ -557,6 +574,18 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
                         values, loop, termination, reasonCode, reason));
     }
 
+    private static Map<String, Object> stopped(
+            Map<String, Object> values,
+            AgentLoopState loop,
+            Map<String, Object> failure) {
+        return stopped(
+                values,
+                loop,
+                RunTermination.valueOf(text(failure, "termination")),
+                text(failure, "reasonCode"),
+                text(failure, "reason"));
+    }
+
     private static Map<String, Object> outcome(
             Map<String, Object> values,
             AgentLoopState loop,
@@ -594,6 +623,16 @@ final class DurableAgentExecutionContext implements SegmentExecutionContext {
             throw new IllegalArgumentException(name + " must be a Map");
         }
         return DurableAgentCodec.map(value, name);
+    }
+
+    private static Map<String, Object> agentFailure(
+            Map<String, Object> values, String name) {
+        Map<String, Object> failure = objectMap(values, name);
+        if (failure.isEmpty()) {
+            return failure;
+        }
+        return DurableAgentCodec.exactMap(
+                failure, AGENT_FAILURE_FIELDS, name);
     }
 
     private static List<Map<String, Object>> mapList(

@@ -53,6 +53,8 @@ class DurableProviderEffectBindingTest {
             new ProcessEffectRef("agent.provider.turn", "1");
     private static final ApplicationIdentity APPLICATION =
             new ApplicationIdentity("build-1", "a".repeat(64));
+    private static final Instant RUN_DEADLINE =
+            Instant.parse("2100-01-01T00:00:00Z");
 
     @Test
     void preservesTheExactProviderRequestAndAuthoritativeResponse() throws Exception {
@@ -87,6 +89,7 @@ class DurableProviderEffectBindingTest {
                 DurableProviderEffectBinding.input(
                         RunId.of("logical-run-1"),
                         TurnId.of("turn-1"),
+                        RUN_DEADLINE,
                         messages),
                 execution(REF, Instant.now().plusSeconds(5)));
 
@@ -105,6 +108,54 @@ class DurableProviderEffectBindingTest {
                 .isEqualTo(EffectIdempotencyMode.NONE);
         assertThat(binding.definition().unknownOutcome())
                 .isEqualTo(UnknownOutcomeStrategy.MANUAL_REVIEW);
+    }
+
+    @Test
+    void expiredRunBecomesAnAgentOutcomeBeforeProviderDispatch()
+            throws Exception {
+        CapturingModel model = CapturingModel.completed(validResponse());
+        DurableProviderEffectBinding binding = new DurableProviderEffectBinding(
+                REF, agent(model, tool()), Duration.ofSeconds(30));
+        Map<String, Object> expired = DurableProviderEffectBinding.input(
+                RunId.of("run-expired"),
+                TurnId.of("turn-expired"),
+                Instant.parse("2000-01-01T00:00:00Z"),
+                List.of(
+                        AgentMessage.system(
+                                MessageId.of("system-expired"), "System"),
+                        AgentMessage.user(
+                                MessageId.of("user-expired"), "Create")));
+
+        Map<String, Object> output = binding.execute(
+                expired, execution(REF, RUN_DEADLINE));
+
+        assertThat(DurableAgentCodec.map(
+                        output.get("agentFailure"), "agentFailure"))
+                .containsEntry("termination", "BUDGET_EXHAUSTED")
+                .containsEntry("reasonCode", "budget.duration");
+        assertThat(model.request).isNull();
+    }
+
+    @Test
+    void clampsProviderContextToTheGlobalRunDeadline() throws Exception {
+        CapturingModel model = CapturingModel.completed(validResponse());
+        DurableProviderEffectBinding binding = new DurableProviderEffectBinding(
+                REF, agent(model, tool()), Duration.ofSeconds(30));
+        Instant runDeadline = RUN_DEADLINE;
+        Map<String, Object> input = DurableProviderEffectBinding.input(
+                RunId.of("run-clamped"),
+                TurnId.of("turn-clamped"),
+                runDeadline,
+                List.of(
+                        AgentMessage.system(
+                                MessageId.of("system-clamped"), "System"),
+                        AgentMessage.user(
+                                MessageId.of("user-clamped"), "Create")));
+
+        binding.execute(
+                input, execution(REF, runDeadline.plusSeconds(20)));
+
+        assertThat(model.context.deadline()).isEqualTo(runDeadline);
     }
 
     @Test
@@ -179,6 +230,7 @@ class DurableProviderEffectBindingTest {
         Map<String, Object> pending = DurableProviderEffectBinding.input(
                 RunId.of("run-1"),
                 TurnId.of("turn-1"),
+                RUN_DEADLINE,
                 List.of(
                         AgentMessage.system(MessageId.of("system-1"), "System"),
                         AgentMessage.assistant(
@@ -349,6 +401,7 @@ class DurableProviderEffectBindingTest {
         return DurableProviderEffectBinding.input(
                 RunId.of("run-1"),
                 TurnId.of("turn-1"),
+                RUN_DEADLINE,
                 List.of(
                         AgentMessage.system(MessageId.of("system-1"), "System"),
                         AgentMessage.user(MessageId.of("user-1"), "Create")));

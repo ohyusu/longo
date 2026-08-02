@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -34,6 +35,8 @@ class DurableToolEffectBindingTest {
 
     private static final ApplicationIdentity APPLICATION =
             new ApplicationIdentity("build-1", "a".repeat(64));
+    private static final Instant RUN_DEADLINE =
+            Instant.parse("2100-01-01T00:00:00Z");
 
     @Test
     void retryableWriteUsesTheSameExplicitProviderKey() throws Exception {
@@ -214,6 +217,7 @@ class DurableToolEffectBindingTest {
                         ToolCallId.of("call-read"), "order.lookup", "{}"),
                 RunId.of("run-1"),
                 TurnId.of("turn-1"),
+                RUN_DEADLINE,
                 Map.of());
 
         ToolResult result = DurableToolEffectBinding.result(
@@ -228,6 +232,70 @@ class DurableToolEffectBindingTest {
                 .isEqualTo(EffectIdempotencyMode.NONE);
         assertThat(binding.definition().unknownOutcome())
                 .isEqualTo(UnknownOutcomeStrategy.REEXECUTE);
+    }
+
+    @Test
+    void expiredRunBecomesAnAgentOutcomeBeforeToolDispatch()
+            throws Exception {
+        AtomicBoolean invoked = new AtomicBoolean();
+        DurableToolEffectBinding binding = new DurableToolEffectBinding(
+                new ProcessEffectRef("agent.order.expired", "1"),
+                keyedTool(),
+                EffectRetryDefinition.noRetry(Duration.ofSeconds(30)),
+                (invocation, context) -> {
+                    invoked.set(true);
+                    return ToolResult.success("must not run");
+                });
+        Map<String, Object> expired = DurableToolEffectBinding.input(
+                new ToolCall(
+                        ToolCallId.of("call-expired"),
+                        "order.create",
+                        "{\"requestId\":\"expired\"}"),
+                RunId.of("run-expired"),
+                TurnId.of("turn-expired"),
+                Instant.parse("2000-01-01T00:00:00Z"),
+                Map.of());
+
+        Map<String, Object> output = binding.execute(
+                expired, executionFor(binding, "provider-key-expired"));
+
+        assertThat(DurableAgentCodec.map(
+                        output.get("agentFailure"), "agentFailure"))
+                .containsEntry("termination", "BUDGET_EXHAUSTED")
+                .containsEntry("reasonCode", "budget.duration");
+        assertThat(invoked).isFalse();
+    }
+
+    @Test
+    void clampsToolContextToTheGlobalRunDeadline() throws Exception {
+        AtomicReference<Instant> observed = new AtomicReference<>();
+        DurableToolEffectBinding binding = new DurableToolEffectBinding(
+                new ProcessEffectRef("agent.order.clamped", "1"),
+                keyedTool(),
+                EffectRetryDefinition.noRetry(Duration.ofSeconds(30)),
+                (invocation, context) -> {
+                    observed.set(context.deadline());
+                    return ToolResult.success("done");
+                });
+        Instant runDeadline = RUN_DEADLINE;
+        Map<String, Object> input = DurableToolEffectBinding.input(
+                new ToolCall(
+                        ToolCallId.of("call-clamped"),
+                        "order.create",
+                        "{\"requestId\":\"clamped\"}"),
+                RunId.of("run-clamped"),
+                TurnId.of("turn-clamped"),
+                runDeadline,
+                Map.of());
+
+        binding.execute(
+                input,
+                executionFor(
+                        binding,
+                        "provider-key-clamped",
+                        runDeadline.plusSeconds(20)));
+
+        assertThat(observed).hasValue(runDeadline);
     }
 
     private static Tool keyedTool() {
@@ -259,6 +327,7 @@ class DurableToolEffectBindingTest {
                         "{\"requestId\":\"provider-key-7\"}"),
                 RunId.of("run-1"),
                 TurnId.of("turn-1"),
+                RUN_DEADLINE,
                 Map.of("tenant", "tenant-1"));
     }
 
@@ -276,6 +345,11 @@ class DurableToolEffectBindingTest {
 
     private static ProcessEffectContext executionFor(
             DurableToolEffectBinding binding, String key) {
+        return executionFor(binding, key, RUN_DEADLINE);
+    }
+
+    private static ProcessEffectContext executionFor(
+            DurableToolEffectBinding binding, String key, Instant deadline) {
         return new ProcessEffectContext(
                 new ProcessRunId("run-1"),
                 "effect-read",
@@ -283,10 +357,9 @@ class DurableToolEffectBindingTest {
                 1,
                 1,
                 key,
-                Instant.parse("2026-08-02T12:00:00Z"),
+                deadline,
                 APPLICATION);
     }
-
     private static EffectRecoveryContext recovery(String version, String key) {
         return new EffectRecoveryContext(
                 new ProcessRunId("run-1"),

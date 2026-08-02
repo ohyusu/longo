@@ -353,6 +353,33 @@ class GeneratedDurableAgentTopologyTest {
                 .isEqualTo("budget.input-messages");
     }
 
+    @Test
+    void expiredRunEndsAsAnAgentOutcomeWithoutProviderDispatch()
+            throws Exception {
+        DurableAgentDefinition artifact = artifact(new UnusedModel());
+        CompiledDurableProgram compiled = compile(artifact);
+        Instant expired = Instant.parse("2000-01-01T00:00:00Z");
+
+        ProcessSegmentResult.EffectWaiting provider =
+                (ProcessSegmentResult.EffectWaiting) compiled.program().start(
+                        startInput(
+                                artifact,
+                                request("Do not dispatch"),
+                                RunId.of("logical-run-expired"),
+                                expired),
+                        artifact.executionContext());
+        ProcessSegmentResult.Completed completed =
+                (ProcessSegmentResult.Completed) compiled.program().resume(
+                        provider.continuation(),
+                        provider.state(),
+                        succeeded(artifact, provider, 1, expired),
+                        artifact.executionContext());
+
+        Map<?, ?> result = (Map<?, ?>) completed.output().get("result");
+        assertThat(result.get("termination")).isEqualTo("BUDGET_EXHAUSTED");
+        assertThat(result.get("reasonCode")).isEqualTo("budget.duration");
+    }
+
     private static BoundaryResult.EffectSucceeded succeeded(
             DurableAgentDefinition artifact,
             ProcessSegmentResult.EffectWaiting waiting,

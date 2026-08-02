@@ -326,10 +326,12 @@ public final class DurableAgentDefinition {
         variable(xml, "turnId", "java.lang.String", "inner", null);
         variable(xml, "messages", "java.util.List", "inner", null);
         variable(xml, "modelResult", "java.util.Map", "inner", null);
+        variable(xml, "providerFailure", "java.util.Map", "inner", null);
         variable(xml, "toolCalls", "java.util.List", "inner", null);
         variable(xml, "toolCallFailures", "java.util.Map", "inner", null);
         variable(xml, "currentToolCall", "java.util.Map", "inner", null);
         variable(xml, "toolResult", "java.util.Map", "inner", null);
+        variable(xml, "toolFailure", "java.util.Map", "inner", null);
         variable(xml, "stagedToolResults", "java.util.List", "inner", null);
         variable(xml, "toolRoute", "java.lang.Integer", "inner", null);
         variable(xml, "rejectToolCalls", "java.lang.Boolean", "inner", "false");
@@ -364,8 +366,10 @@ public final class DurableAgentDefinition {
                 List.of(
                         mapping("runId", "java.lang.String", "agentRunId", "param"),
                         mapping("turnId", "java.lang.String", "turnId", "param"),
+                        mapping("deadline", "java.lang.String", "deadline", "param"),
                         mapping("messages", "java.util.List", "messages", "param"),
-                        mapping("modelResult", "java.util.Map", "modelResult", "return")),
+                        mapping("modelResult", "java.util.Map", "modelResult", "return"),
+                        mapping("agentFailure", "java.util.Map", "providerFailure", "return")),
                 "reduceProvider");
         action(xml, "reduceProvider", DurableAgentExecutionContext.REDUCE_PROVIDER,
                 "modelRoute");
@@ -446,7 +450,9 @@ public final class DurableAgentDefinition {
                         mapping("toolCall", "java.util.Map",
                                 "currentToolCall", "param"),
                         mapping("toolResult", "java.util.Map",
-                                "toolResult", "return")),
+                                "toolResult", "return"),
+                        mapping("agentFailure", "java.util.Map",
+                                "toolFailure", "return")),
                 "stageToolResult");
     }
 

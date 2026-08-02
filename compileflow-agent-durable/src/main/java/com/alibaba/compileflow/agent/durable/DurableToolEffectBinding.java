@@ -23,6 +23,7 @@ import com.alibaba.compileflow.durable.api.effect.ProcessEffectContext;
 import com.alibaba.compileflow.durable.api.effect.ProcessEffectDefinition;
 import com.alibaba.compileflow.durable.api.effect.UnknownOutcomeStrategy;
 import com.alibaba.compileflow.durable.api.model.ProcessEffectRef;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -44,7 +45,9 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
     private static final Set<String> CALL_FIELDS =
             Set.of(
                     "runId", "turnId", "callId", "toolName",
-                    "argumentsJson", "context");
+                    "argumentsJson", "deadline", "context");
+    private static final Set<String> OUTPUT_FIELDS =
+            Set.of("toolResult", "agentFailure");
     private static final Set<String> RESULT_FIELDS =
             Set.of("status", "content", "errorCode", "metadata");
     private static final Set<String> STRUCTURED_RESULT_FIELDS =
@@ -138,7 +141,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
                     "AGENT_TOOL_CONTEXT_MISMATCH",
                     "Effect context does not match binding definition");
         }
-        ToolInvocation invocation;
+        Invocation invocation;
         try {
             invocation = invocation(input, context);
         } catch (IllegalArgumentException rejected) {
@@ -147,14 +150,20 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
                     rejected.getMessage(),
                     rejected);
         }
+        if (!Instant.now().isBefore(invocation.runDeadline())) {
+            return expired();
+        }
+        ProcessEffectContext effectiveContext = withDeadline(
+                context, earlier(invocation.runDeadline(), context.deadline()));
         ToolResult result = Objects.requireNonNull(
-                executor.execute(invocation, context), "Durable tool executor returned null");
+                executor.execute(invocation.value(), effectiveContext),
+                "Durable tool executor returned null");
         if (result.status() == ToolResult.Status.UNKNOWN) {
             throw new IllegalStateException(
                     "Durable tool reported an uncertain external outcome: "
                             + result.errorCode());
         }
-        return Map.of("toolResult", encodeResult(result));
+        return output(result);
     }
 
     @Override
@@ -169,7 +178,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
                 "Durable tool recovery returned null");
         return switch (result.status()) {
             case SUCCESS -> EffectRecoveryResult.succeeded(
-                    Map.of("toolResult", encodeResult(result)));
+                    output(result));
             case RECOVERABLE_FAILURE, TERMINAL_FAILURE -> EffectRecoveryResult.failed(
                     result.errorCode(), result.content());
             case UNKNOWN -> EffectRecoveryResult.stillUnknown();
@@ -194,6 +203,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
      * @param call exact model-proposed call
      * @param runId owning logical Agent run
      * @param turnId owning Agent turn
+     * @param deadline absolute logical Agent run deadline
      * @param requestContext bounded request metadata
      * @return deeply portable Effect input
      */
@@ -201,16 +211,19 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
             ToolCall call,
             RunId runId,
             TurnId turnId,
+            Instant deadline,
             Map<String, String> requestContext) {
         Objects.requireNonNull(call, "call");
         Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(turnId, "turnId");
+        Objects.requireNonNull(deadline, "deadline");
         Map<String, Object> portable = new LinkedHashMap<>();
         portable.put("runId", runId.value());
         portable.put("turnId", turnId.value());
         portable.put("callId", call.id().value());
         portable.put("toolName", call.toolName());
         portable.put("argumentsJson", call.argumentsJson());
+        portable.put("deadline", deadline.toString());
         portable.put(
                 "context",
                 Map.copyOf(Objects.requireNonNull(
@@ -221,9 +234,9 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
     /** Decodes an Effect output back to the authoritative Agent result type. */
     public static ToolResult result(Map<String, Object> output) {
         Objects.requireNonNull(output, "output");
-        if (!output.keySet().equals(Set.of("toolResult"))) {
+        if (!output.keySet().equals(OUTPUT_FIELDS)) {
             throw new IllegalArgumentException(
-                    "Effect output must contain exactly toolResult");
+                    "Effect output has unsupported fields");
         }
         return decodeResult(output.get("toolResult"));
     }
@@ -251,7 +264,7 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
         return new ToolResult(status, content, errorCode, metadata, structuredJson);
     }
 
-    private ToolInvocation invocation(
+    private Invocation invocation(
             Map<String, Object> input, ProcessEffectContext context) {
         Map<String, Object> payload = DurableAgentCodec.exactMap(
                 input, Set.of("toolCall"), "Effect input");
@@ -268,14 +281,16 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
             throw new IllegalArgumentException(
                     "A keyed WRITE Effect requires a Durable idempotency key");
         }
-        return new ToolInvocation(
-                RunId.of(DurableAgentCodec.text(call, "runId")),
-                TurnId.of(DurableAgentCodec.text(call, "turnId")),
-                ToolCallId.of(DurableAgentCodec.text(call, "callId")),
-                toolName,
-                DurableAgentCodec.text(call, "argumentsJson"),
-                DurableAgentCodec.stringMap(
-                        call.get("context"), "context"));
+        return new Invocation(
+                new ToolInvocation(
+                        RunId.of(DurableAgentCodec.text(call, "runId")),
+                        TurnId.of(DurableAgentCodec.text(call, "turnId")),
+                        ToolCallId.of(DurableAgentCodec.text(call, "callId")),
+                        toolName,
+                        DurableAgentCodec.text(call, "argumentsJson"),
+                        DurableAgentCodec.stringMap(
+                                call.get("context"), "context")),
+                instant(DurableAgentCodec.text(call, "deadline")));
     }
 
     private static ProcessEffectDefinition definition(
@@ -369,8 +384,8 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
 
     private static String schemaDigest(Tool tool, boolean input) {
         StringBuilder canonical = new StringBuilder(input
-                ? "compileflow-agent-durable/tool-input/v2\n"
-                : "compileflow-agent-durable/tool-output/v1\n");
+                ? "compileflow-agent-durable/tool-input/v3\n"
+                : "compileflow-agent-durable/tool-output/v2\n");
         DurableAgentContracts.append(canonical, "name", tool.spec().name());
         DurableAgentContracts.append(
                 canonical, "dialect", tool.spec().schemaDialect().uri());
@@ -393,6 +408,59 @@ public final class DurableToolEffectBinding implements ProcessEffectBinding {
         value.put("metadata", result.metadata());
         result.structuredJson().ifPresent(json -> value.put("structuredJson", json));
         return Map.copyOf(value);
+    }
+
+    private static Map<String, Object> output(ToolResult result) {
+        return Map.of(
+                "toolResult", encodeResult(result),
+                "agentFailure", Map.of());
+    }
+
+    private static Map<String, Object> expired() {
+        ToolResult result = ToolResult.terminalFailure(
+                "budget.duration", "Run duration budget was exhausted");
+        return Map.of(
+                "toolResult", encodeResult(result),
+                "agentFailure", Map.of(
+                        "termination", "BUDGET_EXHAUSTED",
+                        "reasonCode", "budget.duration",
+                        "reason", "Run duration budget was exhausted"));
+    }
+
+    private static ProcessEffectContext withDeadline(
+            ProcessEffectContext context, Instant deadline) {
+        return new ProcessEffectContext(
+                context.runId(),
+                context.effectExecutionId(),
+                context.effect(),
+                context.boundarySequence(),
+                context.attempt(),
+                context.idempotencyKey(),
+                deadline,
+                context.application());
+    }
+
+    private static Instant earlier(Instant first, Instant second) {
+        return first.isBefore(second) ? first : second;
+    }
+
+    private static Instant instant(String value) {
+        try {
+            return Instant.parse(value);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            throw new IllegalArgumentException(
+                    "deadline must be an ISO-8601 Instant", invalid);
+        }
+    }
+
+    private record Invocation(
+            ToolInvocation value, Instant runDeadline) {
+
+        private Invocation {
+            value = Objects.requireNonNull(value, "value");
+            runDeadline = Objects.requireNonNull(
+                    runDeadline, "runDeadline");
+        }
     }
 
 }

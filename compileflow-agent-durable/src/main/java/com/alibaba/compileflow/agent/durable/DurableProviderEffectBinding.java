@@ -47,7 +47,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DurableProviderEffectBinding implements ProcessEffectBinding {
 
     private static final Set<String> INPUT_FIELDS =
-            Set.of("runId", "turnId", "messages");
+            Set.of("runId", "turnId", "deadline", "messages");
+    private static final Set<String> OUTPUT_FIELDS =
+            Set.of("modelResult", "agentFailure");
 
     private final Agent agent;
     private final ProcessEffectDefinition definition;
@@ -74,9 +76,9 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                 EffectRetryDefinition.noRetry(boundedTimeout),
                 boundedTimeout,
                 DurableAgentContracts.digest(
-                        "compileflow-agent-durable/provider-input/v2\n" + contract),
+                        "compileflow-agent-durable/provider-input/v3\n" + contract),
                 DurableAgentContracts.digest(
-                        "compileflow-agent-durable/provider-output/v1\n" + contract));
+                        "compileflow-agent-durable/provider-output/v2\n" + contract));
         this.tools = agent.tools().stream()
                 .map(tool -> ModelTool.from(tool.spec()))
                 .toList();
@@ -103,12 +105,15 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         }
         RunId runId;
         TurnId turnId;
+        Instant runDeadline;
         ModelRequest request;
         try {
             Map<String, Object> payload = DurableAgentCodec.exactMap(
                     input, INPUT_FIELDS, "provider input");
             runId = RunId.of(DurableAgentCodec.text(payload, "runId"));
             turnId = TurnId.of(DurableAgentCodec.text(payload, "turnId"));
+            runDeadline = instant(
+                    DurableAgentCodec.text(payload, "deadline"));
             List<AgentMessage> messages = DurableAgentCodec.decodeMessages(
                     payload.get("messages"));
             AgentTranscript.effectiveModelContext(messages);
@@ -127,11 +132,16 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                     rejected.getMessage(),
                     rejected);
         }
+        if (!Instant.now().isBefore(runDeadline)) {
+            return expired();
+        }
+        Instant effectiveDeadline = earlier(
+                runDeadline, context.deadline());
         AtomicBoolean cancelled = new AtomicBoolean();
         ModelCallContext callContext = new ModelCallContext(
                 runId,
                 turnId,
-                context.deadline(),
+                effectiveDeadline,
                 cancelled::get);
 
         ModelResponse response;
@@ -140,7 +150,7 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                     agent.model().generate(request, callContext, ignored -> {
                         // Durable deltas require an explicit bounded Outbox adapter.
                     }),
-                    context.deadline(),
+                    effectiveDeadline,
                     cancelled);
         } catch (ModelExecutionException failure) {
             if (failure.kind() == ModelFailureKind.UNKNOWN) {
@@ -150,16 +160,27 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
                     failure.errorCode(), failure.getMessage(), failure);
         }
         return Map.of(
-                "modelResult", DurableAgentCodec.encodeResponse(response));
+                "modelResult", DurableAgentCodec.encodeResponse(response),
+                "agentFailure", Map.of());
     }
 
-    /** Encodes the stable Provider Effect input used by generated topology. */
+    /**
+     * Encodes the stable Provider Effect input used by generated topology.
+     *
+     * @param runId owning logical Agent run
+     * @param turnId current Agent turn
+     * @param deadline absolute logical Agent run deadline
+     * @param messages effective model transcript
+     * @return deeply portable Effect input
+     */
     public static Map<String, Object> input(
             RunId runId,
             TurnId turnId,
+            Instant deadline,
             List<AgentMessage> messages) {
         Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(turnId, "turnId");
+        Objects.requireNonNull(deadline, "deadline");
         Objects.requireNonNull(messages, "messages");
         if (messages.isEmpty()) {
             throw new IllegalArgumentException("messages must not be empty");
@@ -167,18 +188,47 @@ public final class DurableProviderEffectBinding implements ProcessEffectBinding 
         return Map.of(
                 "runId", runId.value(),
                 "turnId", turnId.value(),
+                "deadline", deadline.toString(),
                 "messages", DurableAgentCodec.encodeMessages(messages));
     }
 
     /** Decodes one committed Provider Effect output without losing metadata. */
     public static ModelResponse result(Map<String, Object> output) {
         Objects.requireNonNull(output, "output");
-        if (!output.keySet().equals(Set.of("modelResult"))) {
+        if (!output.keySet().equals(OUTPUT_FIELDS)) {
             throw new IllegalArgumentException(
-                    "Provider output must contain exactly modelResult");
+                    "Provider output has unsupported fields");
+        }
+        if (!DurableAgentCodec.map(
+                        output.get("agentFailure"), "agentFailure")
+                .isEmpty()) {
+            throw new IllegalStateException(
+                    "Provider Effect ended with an Agent failure");
         }
         return DurableAgentCodec.decodeResponse(
                 output.get("modelResult"), "modelResult");
+    }
+
+    private static Map<String, Object> expired() {
+        return Map.of(
+                "modelResult", Map.of(),
+                "agentFailure", Map.of(
+                        "termination", "BUDGET_EXHAUSTED",
+                        "reasonCode", "budget.duration",
+                        "reason", "Run duration budget was exhausted"));
+    }
+
+    private static Instant earlier(Instant first, Instant second) {
+        return first.isBefore(second) ? first : second;
+    }
+
+    private static Instant instant(String value) {
+        try {
+            return Instant.parse(value);
+        } catch (java.time.format.DateTimeParseException invalid) {
+            throw new IllegalArgumentException(
+                    "deadline must be an ISO-8601 Instant", invalid);
+        }
     }
 
     private static ModelResponse await(
