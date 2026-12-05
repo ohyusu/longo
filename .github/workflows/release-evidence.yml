@@ -31,6 +31,8 @@ jobs:
           ALLOW_SNAPSHOT_RELEASE: ${{ github.ref_type == 'tag' && '0' || '1' }}
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: sh scripts/check-release-source.sh "$RELEASE_TAG"
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install --yes ripgrep
       - name: Build candidate and SBOM
         run: ./mvnw -B -ntp -Prelease-artifacts clean verify
       - name: Verify reproducible release evidence

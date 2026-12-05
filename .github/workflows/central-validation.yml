@@ -47,6 +47,8 @@ jobs:
           sh scripts/check-release-source.sh "$RELEASE_TAG"
           printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$GITHUB_OUTPUT"
           printf 'version=%s\n' "${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install --yes ripgrep
       - name: Verify tests and candidate metadata
         run: ./mvnw -B -ntp -Prelease-artifacts clean verify
       - name: Verify reproducible release artifacts
@@ -96,6 +98,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: sh scripts/check-release-source.sh "$RELEASE_TAG"
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install --yes ripgrep
       - name: Sign and prepare actual bundle without Central credentials
         env:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}

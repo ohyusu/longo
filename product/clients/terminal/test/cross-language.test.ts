@@ -18,7 +18,6 @@ const crossLanguageTest = enabled ? test : test.skip;
 crossLanguageTest(
   "consumes live controls across the real Java Runtime boundary",
   async () => {
-    const repository = fileURLToPath(new URL("../../../..", import.meta.url));
     const root = await mkdtemp(join(tmpdir(), "longo-terminal-golden-"));
     let diagnostics = "";
     const observedEvents: AppEvent[] = [];
@@ -29,20 +28,13 @@ crossLanguageTest(
       const workspace = join(root, "workspace");
       const sessionDirectory = join(root, "sessions");
       await mkdir(workspace);
-      const bundledRuntime = process.env.LONGO_BUNDLED_RUNTIME;
       const transport = spawnAppServer({
-        ...(bundledRuntime === undefined ? goldenJavaProcess([
+        ...goldenJavaProcess([
           "-Dlongo.runtime.version=golden-java-runtime",
           `-Dlongo.golden.workspace=${workspace}`,
           `-Dlongo.golden.session.directory=${sessionDirectory}`,
           "-Dlongo.golden.control.delay.millis=1000",
-        ]) : { command: bundledRuntime, args: [] }),
-        cwd: bundledRuntime === undefined ? repository : workspace,
-        ...(bundledRuntime === undefined
-          ? {}
-          : { env: runtimeEnvironment(workspace, {
-            LONGO_GOLDEN_SESSION_DIRECTORY: sessionDirectory,
-          }) }),
+        ], workspace),
         gracefulExitMilliseconds: 10_000,
         onDiagnostic: (chunk) => { diagnostics += chunk; },
       });
@@ -223,7 +215,6 @@ async function waitUntil(
 crossLanguageTest(
   "resumes committed history across two Java product-edge processes",
   async () => {
-    const repository = fileURLToPath(new URL("../../../..", import.meta.url));
     const root = await mkdtemp(join(tmpdir(), "longo-terminal-session-"));
     const workspace = join(root, "workspace");
     const sessionDirectory = join(root, "sessions");
@@ -231,7 +222,6 @@ crossLanguageTest(
     try {
       await mkdir(workspace);
       const first = await runSessionProcess({
-        repository,
         workspace,
         sessionDirectory,
         sessionId,
@@ -240,7 +230,6 @@ crossLanguageTest(
       expect(first.authoritativeFinal).toBe("First task answer persisted.");
 
       const resumed = await runSessionProcess({
-        repository,
         workspace,
         sessionDirectory,
         sessionId: "new-session-before-discovery",
@@ -260,7 +249,6 @@ crossLanguageTest(
 crossLanguageTest(
   "reconciles one exact task identity across fresh Java product-edge processes",
   async () => {
-    const repository = fileURLToPath(new URL("../../../..", import.meta.url));
     const root = await mkdtemp(join(tmpdir(), "longo-task-reconcile-"));
     const workspace = join(root, "workspace");
     const sessionDirectory = join(root, "sessions");
@@ -275,8 +263,7 @@ crossLanguageTest(
           `-Dlongo.golden.workspace=${workspace}`,
           "-Dlongo.golden.scenario=session",
           `-Dlongo.golden.session.directory=${sessionDirectory}`,
-        ]),
-        cwd: repository,
+        ], workspace),
         gracefulExitMilliseconds: 10_000,
         onDiagnostic: (chunk) => { diagnostics += chunk; },
       });
@@ -353,30 +340,20 @@ crossLanguageTest(
 crossLanguageTest(
   "continues committed history across two isolated tasks in one Java process",
   async () => {
-    const repository = fileURLToPath(new URL("../../../..", import.meta.url));
     const root = await mkdtemp(join(tmpdir(), "longo-terminal-sequential-"));
     const workspace = join(root, "workspace");
     const sessionDirectory = join(root, "sessions");
     const sessionId = "same-process-session";
-    const bundledRuntime = process.env.LONGO_BUNDLED_RUNTIME;
     let diagnostics = "";
     try {
       await mkdir(workspace);
       const transport = spawnAppServer({
-        ...(bundledRuntime === undefined ? goldenJavaProcess([
+        ...goldenJavaProcess([
           "-Dlongo.runtime.version=golden-sequential-runtime",
           `-Dlongo.golden.workspace=${workspace}`,
           "-Dlongo.golden.scenario=session",
           `-Dlongo.golden.session.directory=${sessionDirectory}`,
-        ]) : { command: bundledRuntime, args: [] }),
-        cwd: bundledRuntime === undefined ? repository : workspace,
-        ...(bundledRuntime === undefined
-          ? {}
-          : { env: runtimeEnvironment(workspace, {
-            LONGO_GOLDEN_SCENARIO: "session",
-            LONGO_GOLDEN_SESSION_DIRECTORY: sessionDirectory,
-            LONGO_RUNTIME_VERSION: "golden-sequential-runtime",
-          }) }),
+        ], workspace),
         gracefulExitMilliseconds: 10_000,
         onDiagnostic: (chunk) => { diagnostics += chunk; },
       });
@@ -422,7 +399,6 @@ crossLanguageTest(
 crossLanguageTest(
   "reads advertised command artifacts through the real Java product boundary",
   async () => {
-    const repository = fileURLToPath(new URL("../../../..", import.meta.url));
     const root = await mkdtemp(join(tmpdir(), "longo-terminal-artifact-"));
     const workspace = join(root, "workspace");
     const source = join(workspace, "src");
@@ -455,8 +431,7 @@ crossLanguageTest(
           `-Dlongo.golden.workspace=${workspace}`,
           "-Dlongo.golden.scenario=patch",
           `-Dlongo.golden.session.directory=${sessionDirectory}`,
-        ]),
-        cwd: repository,
+        ], workspace),
         gracefulExitMilliseconds: 10_000,
         onDiagnostic: (chunk) => { diagnostics += chunk; },
       });
@@ -586,29 +561,20 @@ crossLanguageTest(
 );
 
 async function runSessionProcess(options: {
-  readonly repository: string;
   readonly workspace: string;
   readonly sessionDirectory: string;
   readonly sessionId: string;
   readonly continueMostRecent?: boolean;
   readonly prompt: string;
 }) {
-  const bundledRuntime = process.env.LONGO_BUNDLED_RUNTIME;
   let diagnostics = "";
   const transport = spawnAppServer({
-    ...(bundledRuntime === undefined ? goldenJavaProcess([
+    ...goldenJavaProcess([
       "-Dlongo.runtime.version=golden-session-runtime",
       `-Dlongo.golden.workspace=${options.workspace}`,
       "-Dlongo.golden.scenario=session",
       `-Dlongo.golden.session.directory=${options.sessionDirectory}`,
-    ]) : { command: bundledRuntime, args: [] }),
-    cwd: bundledRuntime === undefined ? options.repository : options.workspace,
-    ...(bundledRuntime === undefined
-      ? {}
-      : { env: runtimeEnvironment(options.workspace, {
-        LONGO_GOLDEN_SCENARIO: "session",
-        LONGO_GOLDEN_SESSION_DIRECTORY: options.sessionDirectory,
-      }) }),
+    ], options.workspace),
     gracefulExitMilliseconds: 10_000,
     onDiagnostic: (chunk) => { diagnostics += chunk; },
   });
@@ -652,16 +618,23 @@ async function runSessionProcess(options: {
   }
 }
 
-/**
- * The gate builds the test classpath once; the protocol process is the Java
- * entry point itself so Maven plugin cleanup cannot change its exit contract.
- */
-function goldenJavaProcess(properties: readonly string[]) {
+function goldenJavaProcess(properties: readonly string[], workspace: string) {
+  const bundledRuntime = process.env.LONGO_BUNDLED_RUNTIME;
+  if (bundledRuntime !== undefined) {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined) env[key] = value;
+    }
+    env.JAVA_HOME = "/longo/bundled-runtime-does-not-use-java-home";
+    env.PATH = "/usr/bin:/bin";
+    return { command: bundledRuntime, args: properties, cwd: workspace, env };
+  }
   const classpath = process.env.LONGO_APP_SERVER_CLASSPATH;
   if (classpath === undefined || classpath.trim().length === 0) {
     throw new Error("Run scripts/verify-first-party-terminal.sh to prepare the Java test classpath");
   }
   return {
+    cwd: fileURLToPath(new URL("../../../..", import.meta.url)),
     command: process.env.JAVA_EXECUTABLE
       ?? (process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin", "java") : "java"),
     args: [
@@ -671,21 +644,4 @@ function goldenJavaProcess(properties: readonly string[]) {
       "io.github.ohyusu.longo.appserver.LongoAppServerMain",
     ],
   };
-}
-
-function runtimeEnvironment(
-  workspace: string,
-  overrides: Readonly<Record<string, string>> = {},
-): Readonly<Record<string, string>> {
-  const environment: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) environment[key] = value;
-  }
-  environment.LONGO_GOLDEN_WORKSPACE = workspace;
-  environment.LONGO_GOLDEN_CONTROL_DELAY_MILLIS = "1000";
-  environment.LONGO_RUNTIME_VERSION = "golden-java-runtime";
-  environment.JAVA_HOME = "/longo/bundled-runtime-does-not-use-java-home";
-  environment.PATH = "/usr/bin:/bin";
-  Object.assign(environment, overrides);
-  return environment;
 }

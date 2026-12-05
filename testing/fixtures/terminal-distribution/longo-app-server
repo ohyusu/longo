@@ -20,5 +20,6 @@ exec "$java_executable" \
     -Dfile.encoding=UTF-8 \
     -Djava.awt.headless=true \
     -Dlongo.appserver.host=io.github.ohyusu.longo.appserver.AppServerGoldenProductHost \
+    "$@" \
     -cp "$runtime_root/lib/*" \
     io.github.ohyusu.longo.appserver.LongoAppServerMain

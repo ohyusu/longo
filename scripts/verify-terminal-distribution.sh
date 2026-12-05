@@ -22,6 +22,7 @@ LONGO_BUNDLED_RUNTIME="$bundle/runtime/bin/longo-app-server" \
 
 cd "$project_root"
 LONGO_BUNDLED_RUNTIME="$bundle/runtime/bin/longo-app-server" \
+LONGO_GOLDEN_JAVAC="$JAVA_HOME/bin/javac" \
 LONGO_TERMINAL_CROSS_LANGUAGE=1 \
     bun test product/clients/terminal/test/cross-language.test.ts
 env -i PATH=/usr/bin:/bin \

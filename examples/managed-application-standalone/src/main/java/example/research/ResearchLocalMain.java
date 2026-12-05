@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,7 @@ public final class ResearchLocalMain {
             var created = accepted(await(access.createSession(parent, CreateSessionRequest.defaults(), CommandKey.of("research-create"))));
             try (SessionHandle session = access.session(created.result().sessionRef())) {
                 var request = SubmitRequest.of(List.of(MessageContent.text(prompt)), Optional.empty(), Optional.empty(),
-                        OptionalLong.empty(), Optional.of(Instant.now().plusSeconds(120)));
+                        OptionalLong.empty(), Optional.of(Instant.now().plusSeconds(120).truncatedTo(ChronoUnit.MICROS)));
                 var submitted = accepted(await(session.submit(request, CommandKey.of("research-submit"))));
                 var duplicate = accepted(await(session.submit(request, CommandKey.of("research-submit"))));
                 if (!submitted.result().turnRef().equals(duplicate.result().turnRef())) throw new IllegalStateException("Original Turn changed");

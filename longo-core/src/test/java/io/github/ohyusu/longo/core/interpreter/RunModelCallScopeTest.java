@@ -186,7 +186,8 @@ class RunModelCallScopeTest {
         try (var runner = new AgentLoopRunner(AgentRunnerOptions.defaults())) {
             var result = runner.start(agent, AgentRequest.text("go").withLimits(RunLimits.builder().maxProviderTurns(1).build()),
                     CausalCommitterFactory.none(), RunStepMaterializer.none(), RunControlInboxFactory.inMemory(),
-                    scope -> submit(scope, "summary", sideModel)).result().toCompletableFuture().get(5, TimeUnit.SECONDS);
+                    scope -> submit(scope, "summary", sideModel).result().toCompletableFuture()
+                        .orTimeout(5, TimeUnit.SECONDS).join()).result().toCompletableFuture().get(5, TimeUnit.SECONDS);
             assertThat(result.termination()).isEqualTo(RunTermination.LIMIT_REACHED);
             assertThat(mainEntries).hasValue(0);
             assertThat(result.usage().inputTokens()).isEqualTo(2);

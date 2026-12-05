@@ -135,11 +135,7 @@ public final class AgentLoopRunner implements AgentRunner {
                 thread.setDaemon(true);
                 return thread;
             };
-            int threadLimit = options.maxConcurrentRuns();
-            ThreadPoolExecutor runExecutor = new ThreadPoolExecutor(threadLimit, threadLimit, 60L, TimeUnit.SECONDS,
-                    new ArrayBlockingQueue<>(threadLimit), threads, new ThreadPoolExecutor.AbortPolicy());
-            runExecutor.allowCoreThreadTimeOut(true);
-            this.ownedExecutor = runExecutor;
+            this.ownedExecutor = boundedExecutor(options.maxConcurrentRuns(), threads);
             this.executor = ownedExecutor;
         }
         this.eventDelivery = new EventDeliveryExecutor(options.maxConcurrentRuns());
@@ -151,8 +147,7 @@ public final class AgentLoopRunner implements AgentRunner {
         };
         int boundaryThreadLimit = options.maxConcurrentRuns() + options.maxToolConcurrency();
         this.boundaryExecutor = ownedBoundaryExecutor == null
-                ? new ThreadPoolExecutor(0, boundaryThreadLimit, 60L, TimeUnit.SECONDS, new SynchronousQueue<>(),
-                        boundaryThreads, new ThreadPoolExecutor.AbortPolicy())
+                ? boundedExecutor(boundaryThreadLimit, boundaryThreads)
                 : ownedBoundaryExecutor;
         this.boundaries = new BoundaryInvoker(boundaryExecutor);
         this.toolConcurrency = new Semaphore(options.maxToolConcurrency());
@@ -168,6 +163,14 @@ public final class AgentLoopRunner implements AgentRunner {
         } else {
             this.readBatchExecutor = null;
         }
+    }
+
+    static ThreadPoolExecutor boundedExecutor(int workerLimit, ThreadFactory threads) {
+        // A completed result can admit its successor before the worker returns to the pool.
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(workerLimit, workerLimit, 60L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(workerLimit), threads, new ThreadPoolExecutor.AbortPolicy());
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
     }
 
     @Override

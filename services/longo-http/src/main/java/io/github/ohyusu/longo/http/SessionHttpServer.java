@@ -95,10 +95,12 @@ public final class SessionHttpServer implements AutoCloseable {
             throw new IllegalArgumentException("Invalid Managed HTTP bounds or listen address");
         }
         this.boundHost = bindAddress.getAddress().getHostAddress();
-        server = HttpServer.create(bindAddress, Math.min(queueCapacity, 128));
+        int ingressCapacity = Math.min(128, queueCapacity
+                + HttpRequestDispatcher.CONTROL_QUEUE_CAPACITY + HttpRequestDispatcher.RECOVERY_OBSERVATION_QUEUE_CAPACITY);
+        server = HttpServer.create(bindAddress, ingressCapacity);
         int ingressWorkers = Math.max(2, Math.min(workerThreads, 4));
         executor = new ThreadPoolExecutor(ingressWorkers, ingressWorkers, 0, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(Math.min(queueCapacity, 128)),
+                new ArrayBlockingQueue<>(ingressCapacity),
                 task -> {
                     Thread thread = new Thread(task, "longo-managed-http-ingress");
                     thread.setDaemon(true);

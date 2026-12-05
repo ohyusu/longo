@@ -15,6 +15,7 @@ import io.github.ohyusu.longo.api.wire.*;
 import io.github.ohyusu.longo.core.AgentRunnerOptions;
 import io.github.ohyusu.longo.harness.AgentHarness;
 import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -176,7 +177,7 @@ class LocalTurnPauseTest {
         AgentModel model=model((r,c)->{if(providers.incrementAndGet()==1){entered.countDown();return held;}return CompletableFuture.completedFuture(answer());});
         try(AgentSession s=session(model,null,1)) {
             var first=s.submit("held","first");assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
-            var request=SubmitRequest.of(List.of(MessageContent.text("expire")),Optional.empty(),Optional.empty(),OptionalLong.empty(),Optional.of(Instant.now().plusMillis(150)));
+            var request=SubmitRequest.of(List.of(MessageContent.text("expire")),Optional.empty(),Optional.empty(),OptionalLong.empty(),Optional.of(Instant.now().plusMillis(150).truncatedTo(ChronoUnit.MICROS)));
             var original=s.submit(request,"queued",s.actor,()->{});var turn=((CommandReceipt.TurnAccepted)original.result()).turnRef();
             s.pauseTurn(turn,PAUSE,"pause",s.actor,()->{});held.complete(answer());await(s.completion(first.targetTurn().orElseThrow().turnId()));
             assertThat(await(s.completion(turn.turnId())).failureCode()).contains("session.deadline-before-start");

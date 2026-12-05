@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compileflow-upstream-${{ inputs.compileflow_ref }}
+  group: compileflow-upstream-${{ github.workflow }}-${{ github.ref }}-${{ inputs.compileflow_ref }}
   cancel-in-progress: false
 
 jobs:

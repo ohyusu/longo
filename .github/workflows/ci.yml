@@ -108,6 +108,9 @@ jobs:
       - name: Verify immutable workflow action revisions
         if: matrix.java == '17'
         run: sh scripts/verify-workflow-action-pins.sh
+      - name: Install ripgrep
+        if: matrix.java == '17'
+        run: sudo apt-get update && sudo apt-get install --yes ripgrep
       - name: Verify offline build and release contracts
         if: matrix.java == '17'
         run: |
@@ -140,10 +143,11 @@ jobs:
           python3 -m unittest scripts.tests.test_documentation
           python3 scripts/verify-documentation.py
       - name: Verify Coding, Cost, Causal and Chaos evaluation baseline
+        id: evaluation
         if: matrix.java == '17'
         run: python3 evals/evaluation_baseline.py
       - name: Preserve evaluation baseline evidence
-        if: always() && matrix.java == '17'
+        if: always() && (steps.evaluation.outcome == 'success' || steps.evaluation.outcome == 'failure')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: evaluation-baseline-${{ github.run_id }}

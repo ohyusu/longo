@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -120,7 +121,7 @@ class LocalChildCancellationRegressionTest {
 
     @Test
     void originalSubmitAcknowledgementAfterBusinessDeadlineStillDispatchesCancellation() throws Exception {
-        var clock = new MutableClock(Instant.now());
+        var clock = new MutableClock(Instant.now().truncatedTo(ChronoUnit.MICROS).plusNanos(123));
         try (var fixture = new Fixture(1, false, true, false, false, clock)) {
             TurnRef parent = fixture.start();
             var work = fixture.admit(parent, "work");
@@ -599,7 +600,7 @@ class LocalChildCancellationRegressionTest {
 
         TurnRef start() throws Exception {
             SubmitRequest request = SubmitRequest.of(List.of(MessageContent.text("work")),
-                    Optional.empty(), Optional.empty(), OptionalLong.empty(), Optional.of(parentClock.instant().plusSeconds(60)));
+                    Optional.empty(), Optional.empty(), OptionalLong.empty(), Optional.of(parentClock.instant().plusSeconds(60).truncatedTo(ChronoUnit.MICROS)));
             var receipt = parent.submit(request, "parent", parent.actor, () -> {}, () -> {});
             assertTrue(parentEntered.await(5, TimeUnit.SECONDS));
             return ((CommandReceipt.TurnAccepted) receipt.result()).turnRef();

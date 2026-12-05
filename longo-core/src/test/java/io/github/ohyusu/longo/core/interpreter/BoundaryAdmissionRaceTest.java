@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +19,34 @@ import static org.assertj.core.api.Assertions.*;
 class BoundaryAdmissionRaceTest {
     private static final Instant NOW = Instant.parse("2026-10-25T00:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    @Test
+    void completedBoundaryAllowsOneQueuedSuccessorWhileItsWorkerReturns() throws Exception {
+        var executor = AgentLoopRunner.boundedExecutor(1, Thread::new);
+        var completed = new CompletableFuture<String>();
+        var release = new CountDownLatch(1);
+        try {
+            executor.execute(() -> {
+                completed.complete("first");
+                try {
+                    release.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertThat(completed.get(2, TimeUnit.SECONDS)).isEqualTo("first");
+            var invoker = new BoundaryInvoker(executor);
+            var next = invoker.invoke(() -> CompletableFuture.completedFuture("next"));
+            assertThat(next.possiblyStarted()).isFalse();
+            assertThatThrownBy(() -> invoker.invoke(() -> CompletableFuture.completedFuture("excess")))
+                .isInstanceOf(RejectedExecutionException.class);
+            release.countDown();
+            assertThat(next.stage().toCompletableFuture().get(2, TimeUnit.SECONDS)).isEqualTo("next");
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
 
     @Test
     void elapsedAwaitRevokesARealAcceptedTaskBeforeItsBeforeExecuteGateOpens() throws Exception {

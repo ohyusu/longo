@@ -8,6 +8,7 @@ import io.github.ohyusu.longo.api.wire.PublicContentCodec;
 import io.github.ohyusu.longo.api.wire.SessionObservationCodec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
@@ -32,7 +33,7 @@ final class SessionScenario {
     }
     private static SubmitRequest request(String marker, Optional<SubmitRequest.History> history) {
         return SubmitRequest.of(input(marker), Optional.of(Map.of("request-tag", marker)), history,
-                OptionalLong.of(0), Optional.of(Instant.now().plusSeconds(120)));
+                OptionalLong.of(0), Optional.of(Instant.now().plusSeconds(120).truncatedTo(ChronoUnit.MICROS)));
     }
     static Map<String,Object> run(SessionAccess access, Oracle oracle) throws Exception {
         ParentScopeRef parent = ParentScopeRef.of(await(access.creationScope()).scope());

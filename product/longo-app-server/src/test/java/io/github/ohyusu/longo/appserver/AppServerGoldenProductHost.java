@@ -373,7 +373,8 @@ public final class AppServerGoldenProductHost implements CodeProductHost {
         String patchArguments = "{\"files\":[{\"path\":\"src/Calculator.java\"," + "\"expectedSha256\":\"" + digest
                 + "\",\"replacements\":[{" + "\"oldText\":\"return left - right;\","
                 + "\"newText\":\"return left + right;\"}]}]}";
-        String javac = Path.of(System.getProperty("java.home"), "bin", "javac").toString();
+        String javac = System.getenv().getOrDefault("LONGO_GOLDEN_JAVAC",
+                Path.of(System.getProperty("java.home"), "bin", "javac").toString());
         String commandArguments = "{\"argv\":[\"" + jsonString(javac) + "\",\"-encoding\",\"UTF-8\",\"-d\",\""
                 + jsonString(classes.toString()) + "\",\"src/Calculator.java\"," + "\"test/CalculatorTest.java\"]}";
         return new ScriptedModel("app-server-golden-patch")
