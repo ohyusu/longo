@@ -22,8 +22,8 @@ import io.github.ohyusu.longo.protocol.json.StrictJsonReader;
 import io.github.ohyusu.longo.protocol.runtime.AgentObservationCodec;
 import io.github.ohyusu.longo.service.ManagedServiceMain;
 import io.github.ohyusu.longo.service.RegisteredManagedExecutionHost;
-import io.github.ohyusu.longo.service.application.ManagedReadApplicationFactory;
-import io.github.ohyusu.longo.service.application.ManagedReadApplications;
+import io.github.ohyusu.longo.service.application.ManagedApplicationFactory;
+import io.github.ohyusu.longo.service.application.ManagedApplications;
 import io.github.ohyusu.longo.service.application.release.OrderedRuntimeArtifacts;
 import com.alibaba.compileflow.durable.api.run.ProcessStopPolicy;
 import com.alibaba.compileflow.durable.runtime.DurableProcessEngineConfig;
@@ -334,8 +334,8 @@ public final class ChildCollectDeadlineProbe {
         final ChildCollectProbeFactory.Controls controls = new ChildCollectProbeFactory.Controls();
         final ChildCollectProbeFactory factory = new ChildCollectProbeFactory(controls);
         final Faults faults;
-        final ManagedReadApplications.Prepared parent, target;
-        final List<ManagedReadApplications.Opened> opened = new ArrayList<>();
+        final ManagedApplications.Prepared parent, target;
+        final List<ManagedApplications.Opened> opened = new ArrayList<>();
         PostgresDurableAgentApplication application;
         PostgresManagedRuntime runtime;
         SessionContractSettings settings;
@@ -360,11 +360,11 @@ public final class ChildCollectDeadlineProbe {
             domain = restored.isEmpty() ? "collect-" + UUID.randomUUID() : text(restored, "domain");
             namespace = restored.isEmpty() ? "material-" + UUID.randomUUID() : text(restored, "namespace");
             parent = originalBundle == null
-                    ? ManagedReadApplications.prepareChildren(factory, ChildCollectProbeFactory.definition("parent"))
-                    : ManagedReadApplications.load(factory, originalBundle.resolve("parent"));
+                    ? ManagedApplications.prepareChildren(factory, ChildCollectProbeFactory.definition("parent"))
+                    : ManagedApplications.load(factory, originalBundle.resolve("parent"));
             target = originalBundle == null
-                    ? ManagedReadApplications.prepare(factory, ChildCollectProbeFactory.definition("target"))
-                    : ManagedReadApplications.load(factory, originalBundle.resolve("target"));
+                    ? ManagedApplications.prepare(factory, ChildCollectProbeFactory.definition("target"))
+                    : ManagedApplications.load(factory, originalBundle.resolve("target"));
             if (!restored.isEmpty()) {
                 require(mode.name().equals(restored.get("runtimeMode")), "Original runtime mode changed");
                 require(parent.releaseRef().equals(restored.get("parentRelease"))
@@ -391,9 +391,9 @@ public final class ChildCollectDeadlineProbe {
         }
 
         void open() throws Exception {
-            ManagedReadApplicationFactory.Credentials credentials = reference -> "fixture-no-external-secret";
-            opened.add(ManagedReadApplications.open(parent, factory, credentials, scope));
-            opened.add(ManagedReadApplications.open(target, factory, credentials, scope));
+            ManagedApplicationFactory.Credentials credentials = reference -> "fixture-no-external-secret";
+            opened.add(ManagedApplications.open(parent, factory, credentials, scope));
+            opened.add(ManagedApplications.open(target, factory, credentials, scope));
             EffectiveProfile base = profile(domain);
             EffectiveProfile targetProfile = EffectiveProfile.withTurnPublication(
                     EffectiveProfile.withSessionUpdates(base, 4));
@@ -403,7 +403,7 @@ public final class ChildCollectDeadlineProbe {
                     ? new PostgresChildTargetRegistration("child", targetProfile, OWNER_AUTHORITY, creation, RunLimits.defaults())
                     : new PostgresChildTargetRegistration("child", targetProfile, OWNER_AUTHORITY, targetParent, creation, RunLimits.defaults());
             var assembly = RegisteredManagedExecutionHost.createWithChildren(
-                    opened.stream().map(ManagedReadApplications.Opened::publication).toList(), List.of(registration),
+                    opened.stream().map(ManagedApplications.Opened::publication).toList(), List.of(registration),
                     (actor, owner, action) -> ACTOR.equals(actor) && OWNER.equals(owner));
             runtime = assembly.runtime();
             var key = new MaterialEnvelope.KeyMaterial("fixture-material", "k1", new SecretKeySpec(TEST_KEY, "AES"));
@@ -628,7 +628,7 @@ public final class ChildCollectDeadlineProbe {
     @SuppressWarnings("unchecked")
     private static EffectiveProfile profile(String domain) throws Exception {
         Map<String, Object> value;
-        try (var input = ManagedReadApplications.class.getResourceAsStream("/managed-read/read-profile.value.json")) {
+        try (var input = ManagedApplications.class.getResourceAsStream("/managed-read/read-profile.value.json")) {
             require(input != null, "Production preview template absent");
             value = JSON.readValue(input.readAllBytes(), Map.class);
         }

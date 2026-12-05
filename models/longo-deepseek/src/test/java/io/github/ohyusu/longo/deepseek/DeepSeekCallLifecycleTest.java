@@ -252,6 +252,7 @@ class DeepSeekCallLifecycleTest {
             assertThat(active(model)).isEmpty();
             assertThat(slots(model)).isEqualTo(LIMIT);
             assertThat(((ThreadPoolExecutor) field("parserExecutor").get(model)).isTerminated()).isTrue();
+            assertThat(((ThreadPoolExecutor) field("deliveryExecutor").get(model)).isTerminated()).isTrue();
         } finally {
             model.close();
         }

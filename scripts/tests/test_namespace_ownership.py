@@ -1,4 +1,4 @@
-"""Offline namespace migration checks; inert JARs never prove execution qualification."""
+"""Check namespace ownership in source trees and JAR entries."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -37,7 +37,7 @@ class NamespaceOwnershipTest(unittest.TestCase):
                           "compileflow-durable-2.jar!/db/compileflow/V1.sql"}, set(result))
         self.assertTrue(all(len(digest) == 64 for digest in result.values()))
 
-    def test_local_runtime_keeps_upstream_exclusion_after_namespace_split(self):
+    def test_local_runtime_rejects_upstream_classes(self):
         own = self.jar("longo-api-1.jar", {"io/github/ohyusu/longo/api/Agent.class": b"inert"})
         local.check_jars([own], direct=True)
         foreign = self.jar("renamed-runtime-1.jar", {"com/alibaba/compileflow/api/Process.class": b"inert"})

@@ -1,6 +1,6 @@
 package io.github.ohyusu.longo.durable.postgres;
 
-import io.github.ohyusu.longo.service.application.ManagedReadApplications;
+import io.github.ohyusu.longo.service.application.ManagedApplications;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,7 +25,7 @@ public final class RetainedArtifactRecoveryProbe {
             }
             case "reject-missing" -> {
                 try {
-                    ManagedReadApplications.load(factory(), bundle.resolve("parent"));
+                    ManagedApplications.load(factory(), bundle.resolve("parent"));
                     throw new AssertionError("A missing original runtime JAR was accepted");
                 } catch (IOException refused) {
                     ChildCollectDeadlineProbe.require(
@@ -36,7 +36,7 @@ public final class RetainedArtifactRecoveryProbe {
             }
             case "reject-changed" -> {
                 try {
-                    ManagedReadApplications.load(factory(), bundle.resolve("parent"));
+                    ManagedApplications.load(factory(), bundle.resolve("parent"));
                     throw new AssertionError("Different complete application JAR bytes were accepted");
                 } catch (IllegalArgumentException refused) {
                     ChildCollectDeadlineProbe.require(
@@ -61,17 +61,17 @@ public final class RetainedArtifactRecoveryProbe {
     private static void writeOriginalBundles(Path bundle) throws Exception {
         Files.createDirectory(bundle);
         var factory = factory();
-        ManagedReadApplications.prepareChildren(factory, ChildCollectProbeFactory.definition("parent"))
+        ManagedApplications.prepareChildren(factory, ChildCollectProbeFactory.definition("parent"))
                 .write(bundle.resolve("parent"));
-        ManagedReadApplications.prepare(factory, ChildCollectProbeFactory.definition("target"))
+        ManagedApplications.prepare(factory, ChildCollectProbeFactory.definition("target"))
                 .write(bundle.resolve("target"));
     }
 
     private static void verifyOriginalBundles(Path bundle, Path checkpoint) throws Exception {
         var original = JsonMapper.builder().build().readTree(Files.readAllBytes(checkpoint));
         var factory = factory();
-        var parent = ManagedReadApplications.load(factory, bundle.resolve("parent"));
-        var target = ManagedReadApplications.load(factory, bundle.resolve("target"));
+        var parent = ManagedApplications.load(factory, bundle.resolve("parent"));
+        var target = ManagedApplications.load(factory, bundle.resolve("target"));
         ChildCollectDeadlineProbe.require(parent.releaseRef().equals(original.get("parentRelease").stringValue())
                 && target.releaseRef().equals(original.get("targetRelease").stringValue()),
                 "Restoration selected a different original Release");

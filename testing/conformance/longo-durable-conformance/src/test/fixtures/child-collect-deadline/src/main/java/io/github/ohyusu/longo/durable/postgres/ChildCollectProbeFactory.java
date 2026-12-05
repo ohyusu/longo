@@ -12,7 +12,7 @@ import io.github.ohyusu.longo.api.tool.ToolResult;
 import io.github.ohyusu.longo.api.content.MessageContent;
 import io.github.ohyusu.longo.api.wire.InternalMaterialCodec;
 import io.github.ohyusu.longo.protocol.runtime.AgentObservationCodec;
-import io.github.ohyusu.longo.service.application.ManagedReadApplicationFactory;
+import io.github.ohyusu.longo.service.application.ManagedApplicationFactory;
 import java.net.URI;
 import java.time.Duration;
 import java.util.*;
@@ -22,7 +22,7 @@ import java.util.function.Consumer;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Independent consumer application. Its only substitute is the deterministic model provider. */
-public final class ChildCollectProbeFactory implements ManagedReadApplicationFactory {
+public final class ChildCollectProbeFactory implements ManagedApplicationFactory {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Credential CREDENTIAL = new Credential("collect-probe", "in-process-model");
     private final Controls controls;

@@ -30,9 +30,9 @@ model_sources = [
     'examples/managed-context-standalone/host/src/main/java/example/managedcontext/ContextApplicationFactory.java',
     'examples/managed-memory-standalone/host/src/main/java/example/managedmemory/ControlledMemoryModel.java',
     'examples/managed-summary-standalone/host/src/main/java/example/managedsummary/ControlledSummaryModel.java',
-    'services/longo-service/src/main/java/io/github/ohyusu/longo/service/application/ManagedReadApplicationFactory.java',
+    'services/longo-service/src/main/java/io/github/ohyusu/longo/service/application/ManagedApplicationFactory.java',
 ]
-probe_path = str(Path(__file__).parent.relative_to(root) / 'src/main/java/example/managedcontext/ControlledModelDeadlineProbe.java')
+probe_path = str(Path(__file__).resolve().parent.relative_to(root) / 'src/main/java/example/managedcontext/ControlledModelDeadlineProbe.java')
 model_sources.append(probe_path)
 
 def sha(path):

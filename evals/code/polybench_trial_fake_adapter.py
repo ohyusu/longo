@@ -7,6 +7,8 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
+import subprocess
 from pathlib import Path
 
 
@@ -39,6 +41,30 @@ def main() -> int:
         or not (artifacts / "execution-home" / ".m2" / "repository").is_dir()
     ):
         raise SystemExit("trial did not provide the prepared task-image Maven repository")
+    cpus = os.environ["LONGO_COMMAND_CONTAINER_CPUS"]
+    memory = os.environ["LONGO_COMMAND_CONTAINER_MEMORY"]
+    pids = int(os.environ["LONGO_COMMAND_CONTAINER_PIDS"])
+    flags = [f"--pids-limit={pids}", f"--memory={memory}", f"--cpus={cpus}"]
+    fake_runtime = Path(__file__).with_name("polybench_evaluator_fake_runtime.py")
+    if runtime.read_bytes() != fake_runtime.read_bytes():
+        raise SystemExit("the synthetic adapter requires its fixture OCI runtime")
+    control = artifacts / "execution-control"
+    control.mkdir(exist_ok=True)
+    engine_env = {**os.environ, "LONGO_FAKE_OCI_ROOT": str(control / "fixture-oci")}
+    created = subprocess.run(
+        [runtime, "create", "--pull=never", "--network=none", *flags,
+         os.environ["LONGO_COMMAND_CONTAINER_IMAGE"], "true"],
+        env=engine_env, capture_output=True, text=True, check=True, timeout=5,
+    )
+    container_id = created.stdout.strip()
+    if re.fullmatch(r"[0-9a-f]{64}", container_id) is None:
+        raise SystemExit("fixture OCI create returned an invalid container id")
+    subprocess.run([runtime, "rm", "-f", container_id], env=engine_env, check=True, timeout=5)
+    (control / "oci-resource-profile.json").write_text(json.dumps({
+        "schemaVersion": 1, "containerId": container_id,
+        "resources": {"cpus": cpus, "memory": memory, "pids": pids},
+        "ociArguments": flags,
+    }), encoding="utf-8")
     product_state = Path(os.environ["LONGO_SESSION_DIRECTORY"]).parent
     if (
         not product_state.is_absolute()

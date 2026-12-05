@@ -74,6 +74,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
@@ -3260,7 +3261,8 @@ class AgentLoopRunnerConformanceTest {
 
             assertThat(result.termination()).isEqualTo(RunTermination.MODEL_OUTCOME_UNKNOWN);
             assertThat(result.terminalFailure().orElseThrow().reasonCode()).isEqualTo("model.cancelled-outcome-unknown");
-            assertThat(pending.isCancelled()).isTrue();
+            assertThatThrownBy(() -> pending.get(1, TimeUnit.SECONDS))
+                .isInstanceOf(CancellationException.class);
         }
     }
 

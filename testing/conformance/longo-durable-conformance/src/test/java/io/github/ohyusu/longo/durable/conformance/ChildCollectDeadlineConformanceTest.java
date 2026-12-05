@@ -227,12 +227,11 @@ class ChildCollectDeadlineConformanceTest {
                 .isGreaterThanOrEqualTo(21);
         var compiler = ToolProvider.getSystemJavaCompiler();
         assertThat(compiler).as("Independent fixture requires a JDK compiler").isNotNull();
-        Path fixture = Path.of("src", "test", "fixtures", "child-collect-deadline", "src", "main", "java",
-                "com", "alibaba", "compileflow", "agent", "durable", "postgres");
-        Path probe = fixture.resolve("ChildCollectDeadlineProbe.java");
-        Path factory = fixture.resolve("ChildCollectProbeFactory.java");
-        Path multiple = fixture.resolve("MultiChildRecoveryProbe.java");
-        Path retained = fixture.resolve("RetainedArtifactRecoveryProbe.java");
+        Path probe = Path.of("src/test/fixtures/child-collect-deadline/src/main/java")
+                .resolve(MAIN.replace('.', '/') + ".java");
+        Path factory = probe.resolveSibling("ChildCollectProbeFactory.java");
+        Path multiple = probe.resolveSibling("MultiChildRecoveryProbe.java");
+        Path retained = probe.resolveSibling("RetainedArtifactRecoveryProbe.java");
         assertThat(probe).isRegularFile();
         assertThat(factory).isRegularFile();
         assertThat(multiple).isRegularFile();

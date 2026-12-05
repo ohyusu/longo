@@ -79,6 +79,10 @@ task = {
     "passToPass": ["example.TargetTest.keepsBehavior"],
     "image": "ghcr.io/timesler/swe-polybench.eval.x86_64.example__project-1@sha256:" + "2" * 64,
 }
+prompts = root / "prompts"
+prompts.mkdir()
+for task_id in ("example__project-1", "example__project-2"):
+    (prompts / f"{task_id}.md").write_text(f"For {task_id}, change the example output from old to new and preserve existing working cases.\n", encoding="utf-8")
 (root / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
 (root / "verifier" / "example__project-1.json").write_text(json.dumps(task), encoding="utf-8")
 task_two = dict(task)
@@ -161,7 +165,7 @@ if classification["taskSuccessEvaluated"] or classification["modelResults"] != 0
     raise SystemExit("offline probe invented task success or model evidence")
 
 build = read("build-failure")
-if build["classification"]["offlineEnvelopeReady"] or build["notReadyReason"] != "build-failure":
+if build["classification"]["offlineEnvelopeReady"] or build["notReadyReason"] != "offline-dependency-closure":
     raise SystemExit("build failure was not a stable offline-envelope rejection")
 if not build["classification"]["preparationReady"] or build["classification"]["testEvidenceReady"]:
     raise SystemExit("build failure was not separated from workspace preparation")
@@ -191,6 +195,41 @@ PYTHONDONTWRITEBYTECODE=1 "$python_bin" "$admission" \
     --output "$verification_root/admission.json" \
     >"$verification_root/admission.stdout.json"
 
+# Keep the release review lock intact. Give the identical admission program a lock for these two fixtures.
+reviewed_cli="$verification_root/reviewed-cli"
+mkdir -p "$reviewed_cli/corpus"
+cp "$admission" "$probe" "$project_root/evals/code/polybench_workspace.py" "$reviewed_cli/"
+PYTHONDONTWRITEBYTECODE=1 "$python_bin" - "$verification_root/materialized" "$reviewed_cli/corpus" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+materialized, locks = map(Path, sys.argv[1:])
+reviews = []
+for task_id in ("example__project-1", "example__project-2"):
+    reviews.append({
+        "taskId": task_id,
+        "promptSha256": hashlib.sha256((materialized / "prompts" / f"{task_id}.md").read_bytes()).hexdigest(),
+        "verifierSha256": hashlib.sha256((materialized / "verifier" / f"{task_id}.json").read_bytes()).hexdigest(),
+        "disposition": "ALIGNED",
+        "reasonCodes": ["PUBLIC_CONTRACT_ALIGNED"],
+        "rationale": "The prompt specifies the output change and preservation of working cases checked by the fixture.",
+    })
+(locks / "polybench-java-development-v1-contract-reviews.lock.json").write_text(json.dumps({
+    "schemaVersion": 1,
+    "lock": "compileflow-polybench-prompt-verifier-contract-reviews-v1",
+    "corpusId": "longo-code-polybench-java-development-v1",
+    "reviews": reviews,
+}), encoding="utf-8")
+PY
+
+PYTHONPATH="$project_root/evals/code" PYTHONDONTWRITEBYTECODE=1 "$python_bin" "$reviewed_cli/polybench_offline_admission.py" \
+    --materialized "$verification_root/materialized" \
+    --evidence "$verification_root/results/ready/offline-envelope.json" \
+    --evidence "$verification_root/results/ready-second/offline-envelope.json" \
+    --output "$verification_root/reviewed-admission.json" >"$verification_root/reviewed-admission.stdout.json"
+
 PYTHONDONTWRITEBYTECODE=1 "$python_bin" - "$verification_root" <<'PY'
 import hashlib
 import json
@@ -200,13 +239,22 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 admission = json.loads((root / "admission.json").read_text(encoding="utf-8"))
+reviewed = json.loads((root / "reviewed-admission.json").read_text(encoding="utf-8"))
+for count in ("reverifiedEnvelopeTasks", "promptVerifierContractsReviewed", "admittedTasks", "officialImagesEligibleForModelTrial"):
+    if reviewed["counts"][count] != 2:
+        raise SystemExit(f"two hash-locked reviewed tasks did not pass {count}")
+if (not reviewed["allInputsFullyReverified"] or not reviewed["allPromptVerifierContractsAligned"]
+        or not reviewed["allModelTrialEligible"] or reviewed["modelResults"] != 0):
+    raise SystemExit("reviewed fixtures did not retain model-free admission evidence")
 if admission["counts"] != {
-    "admittedTasks": 2,
+    "reverifiedEnvelopeTasks": 2,
+    "admittedTasks": 0,
     "repositories": 1,
     "officialImagesExecutedWithRealEngine": 2,
     "officialImagesProvenPreparationReady": 2,
     "officialImagesProvenOfflineTestReady": 2,
-    "officialImagesEligibleForModelTrial": 2,
+    "promptVerifierContractsReviewed": 0,
+    "officialImagesEligibleForModelTrial": 0,
 }:
     raise SystemExit("portable admission did not retain the exact two-task denominator")
 if [task["taskId"] for task in admission["tasks"]] != [
@@ -215,6 +263,8 @@ if [task["taskId"] for task in admission["tasks"]] != [
     raise SystemExit("portable admission did not sort and preserve task identities")
 if not admission["allInputsFullyReverified"] or not admission["allOfflineEnvelopeReady"]:
     raise SystemExit("portable admission did not fully reverify raw task evidence")
+if admission["allPromptVerifierContractsAligned"] or admission["allModelTrialEligible"]:
+    raise SystemExit("unreviewed synthetic contracts were admitted to model trials")
 if admission["taskSuccessEvaluated"] or admission["modelResults"] != 0:
     raise SystemExit("portable admission invented task success or model results")
 
@@ -318,4 +368,4 @@ if ! grep -F -q 'output already exists; refusing overwrite' "$verification_root/
     exit 1
 fi
 
-printf 'PolyBench offline envelope verified: preparation_separate=yes product_probe_staging=yes podman_remote_symlink=yes frozen_maven_cache_policy=yes raw_xml_reparsed=yes healthy_unresolved_baseline=yes build_failure_rejected=yes cleanup_required=yes portable_admission_tasks=2 workspace_tamper_rejected=yes command_home_tamper_rejected=yes truncated_stdout_rejected=yes xml_result_tamper_rejected=yes no_vm_required=yes no_overwrite=yes model_results=0\n'
+printf 'PolyBench offline envelope verified: preparation_separate=yes product_probe_staging=yes podman_remote_symlink=yes frozen_maven_cache_policy=yes raw_xml_reparsed=yes healthy_unresolved_baseline=yes build_failure_rejected=yes cleanup_required=yes reverified_envelopes=2 admitted_unreviewed_tasks=0 admitted_reviewed_tasks=2 workspace_tamper_rejected=yes command_home_tamper_rejected=yes truncated_stdout_rejected=yes xml_result_tamper_rejected=yes no_vm_required=yes no_overwrite=yes model_results=0\n'

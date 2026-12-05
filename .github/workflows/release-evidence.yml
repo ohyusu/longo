@@ -45,11 +45,16 @@ jobs:
         run: sh scripts/verify-release-reproducibility.sh
       - name: Verify Central publication scope
         run: sh scripts/verify-publication-scope.sh
-      - name: Resolve candidate from a clean Maven consumer
-        if: github.ref_type == 'tag'
+      - name: Resolve non-SNAPSHOT artifacts from a clean Maven consumer
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: sh scripts/verify-release-consumer.sh "${RELEASE_TAG#v}"
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(jq -er '.metadata.component.version' target/release-staging/longo-*-bom.json)
+          [ -z "$RELEASE_TAG" ] || test "$RELEASE_TAG" = "v$version"
+          case "$version" in
+            *-SNAPSHOT) echo "Consumer verification requires a non-SNAPSHOT candidate." ;;
+            *) sh scripts/verify-release-consumer.sh "$version" ;;
+          esac
       - name: Collect the evaluation report for this commit
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:

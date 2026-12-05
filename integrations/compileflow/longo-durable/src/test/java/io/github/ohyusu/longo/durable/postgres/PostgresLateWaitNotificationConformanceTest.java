@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.spec.SecretKeySpec;
 import org.flywaydb.core.Flyway;
 import org.postgresql.ds.PGSimpleDataSource;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,20 +41,45 @@ import static org.assertj.core.api.Assertions.*;
  */
 @EnabledIfEnvironmentVariable(named="LONGO_DURABLE_TEST_URL",matches=".+")
 class PostgresLateWaitNotificationConformanceTest {
-    static PGSimpleDataSource database;
-    @BeforeAll static void schema()throws Exception {
-        database=new PGSimpleDataSource();database.setURL(System.getenv("LONGO_DURABLE_TEST_URL"));
-        database.setUser(System.getenv().getOrDefault("LONGO_DURABLE_TEST_USER","postgres"));
-        database.setPassword(System.getenv().getOrDefault("LONGO_DURABLE_TEST_PASSWORD",""));
-        Flyway.configure().dataSource(database).locations("classpath:db/compileflow-durable/postgres/migration").load().migrate();
-        String schema="cfa_wait_late_"+UUID.randomUUID().toString().replace("-","");
-        try(var c=database.getConnection();var s=c.createStatement()){s.execute("CREATE SCHEMA "+schema);}
-        database.setCurrentSchema(schema+",public");
+    private static PGSimpleDataSource admin;
+    private static PGSimpleDataSource database;
+    private static String ownedDatabase;
+
+    @BeforeAll static void schema() throws SQLException {
+        admin = configuredDataSource();
+        String name = "longo_late_wait_" + UUID.randomUUID().toString().replace("-", "");
+        try (var connection = admin.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE " + name + " TEMPLATE template0");
+            ownedDatabase = name;
+        }
+        database = configuredDataSource();
+        database.setDatabaseName(name);
+        database.setCurrentSchema("public");
+        Flyway.configure().dataSource(database).schemas("public").defaultSchema("public")
+                .locations("classpath:db/compileflow-durable/postgres/migration").load().migrate();
+        String schema = "longo_wait_evidence";
+        database.setCurrentSchema(schema + ",public");
         Flyway.configure().dataSource(database).schemas(schema).defaultSchema(schema)
                 .table("cfa_evidence_schema_history").locations("classpath:db/longo/durable").load().migrate();
         // Only the columns consumed by the production Inbox closure participant are needed here.
         try(var c=database.getConnection();var s=c.createStatement()) {
             s.execute("ALTER TABLE cfa_durable_inbox ADD context_request_id varchar(160), ADD context_wake_observed_at timestamptz, ADD context_wake_resolution varchar(16)");
+        }
+    }
+
+    private static PGSimpleDataSource configuredDataSource() {
+        var source = new PGSimpleDataSource();
+        source.setURL(System.getenv("LONGO_DURABLE_TEST_URL"));
+        source.setUser(System.getenv().getOrDefault("LONGO_DURABLE_TEST_USER", "postgres"));
+        source.setPassword(System.getenv().getOrDefault("LONGO_DURABLE_TEST_PASSWORD", ""));
+        return source;
+    }
+
+    @AfterAll static void dropOwnedDatabase() throws SQLException {
+        if (ownedDatabase == null) return;
+        try (var connection = admin.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("DROP DATABASE " + ownedDatabase);
+            ownedDatabase = null;
         }
     }
 

@@ -38,6 +38,12 @@ def main() -> int:
             "Server": {"Version": "fake-1", "Platform": "linux/amd64"},
         }, sort_keys=True))
         return 0
+    if len(argv) == 5 and argv[:2] == ["image", "inspect"] and argv[3:] == ["--format", "{{.Id}}"]:
+        image, separator, digest = argv[2].rpartition("@sha256:")
+        if not image or not separator or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            return 2
+        print("sha256:" + "b" * 64)
+        return 0
     if argv[0] == "create":
         print(CID)
         return 0
@@ -98,7 +104,7 @@ def main() -> int:
     if command[:2] == ["bash", "-lc"]:
         if mode == "build-failure-no-xml":
             print("[INFO] BUILD FAILURE")
-            print("[ERROR] Could not resolve required offline artifact")
+            print("[ERROR] Could not resolve dependencies for project example:fixture:jar:1.0")
             return 0
         print("[INFO] BUILD SUCCESS")
         return 7 if mode == "nonzero-test" else 0

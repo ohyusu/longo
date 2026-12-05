@@ -26,8 +26,8 @@ import io.github.ohyusu.longo.protocol.json.RawJsonDocument;
 import io.github.ohyusu.longo.protocol.json.StrictJsonReader;
 import io.github.ohyusu.longo.service.ManagedServiceMain;
 import io.github.ohyusu.longo.service.RegisteredManagedExecutionHost;
-import io.github.ohyusu.longo.service.application.ManagedReadApplicationFactory;
-import io.github.ohyusu.longo.service.application.ManagedReadApplications;
+import io.github.ohyusu.longo.service.application.ManagedApplicationFactory;
+import io.github.ohyusu.longo.service.application.ManagedApplications;
 import io.github.ohyusu.longo.service.application.release.OrderedRuntimeArtifacts;
 import com.alibaba.compileflow.durable.api.run.ProcessRunId;
 import com.alibaba.compileflow.durable.api.run.ProcessStopPolicy;
@@ -263,7 +263,7 @@ public final class ChildHistorySourceProbe {
         final String domain = "collect-" + UUID.randomUUID(), namespace = "material-" + UUID.randomUUID();
         final ScopeContext scope = new ScopeContext("collect-probe", "fixture-tenant", "fixture-app");
         final ChildHistorySourceProbeFactory.Controls controls = new ChildHistorySourceProbeFactory.Controls();
-        final List<ManagedReadApplications.Opened> opened = new ArrayList<>();
+        final List<ManagedApplications.Opened> opened = new ArrayList<>();
         final MaterializeSelectionBarrier barrier;
         final PostgresDurableAgentApplication application;
         final SessionContractSettings settings;
@@ -286,18 +286,18 @@ public final class ChildHistorySourceProbe {
         Fixture(DataSource database, ProcessRuntimeMode mode) throws Exception {
             this.database = database; this.mode = mode; this.barrier = new MaterializeSelectionBarrier(database);
             var factory = new ChildHistorySourceProbeFactory(controls);
-            var parent = ManagedReadApplications.prepareChildren(factory, ChildHistorySourceProbeFactory.definition("parent"));
-            var target = ManagedReadApplications.prepare(factory, ChildHistorySourceProbeFactory.definition("target"));
-            ManagedReadApplicationFactory.Credentials credentials = reference -> "fixture-no-external-secret";
-            opened.add(ManagedReadApplications.open(parent, factory, credentials, scope));
-            opened.add(ManagedReadApplications.open(target, factory, credentials, scope));
+            var parent = ManagedApplications.prepareChildren(factory, ChildHistorySourceProbeFactory.definition("parent"));
+            var target = ManagedApplications.prepare(factory, ChildHistorySourceProbeFactory.definition("target"));
+            ManagedApplicationFactory.Credentials credentials = reference -> "fixture-no-external-secret";
+            opened.add(ManagedApplications.open(parent, factory, credentials, scope));
+            opened.add(ManagedApplications.open(target, factory, credentials, scope));
             EffectiveProfile targetProfile = EffectiveProfile.withTurnPublication(EffectiveProfile.withSessionUpdates(profile(domain), 4));
             EffectiveProfile parentProfile = EffectiveProfile.withSessionForks(
                     EffectiveProfile.withManagedChildSessions(targetProfile, 2, 4), EffectiveProfile.ForkLimits.standard());
             var creation = CreateSessionRequest.of(Optional.of(target.releaseRef()), Optional.empty(), Optional.empty());
             var registration = new PostgresChildTargetRegistration("child", targetProfile, childOwner, creation, RunLimits.defaults());
             var assembly = RegisteredManagedExecutionHost.createWithChildren(
-                    opened.stream().map(ManagedReadApplications.Opened::publication).toList(), List.of(registration),
+                    opened.stream().map(ManagedApplications.Opened::publication).toList(), List.of(registration),
                     (actor, owner, action) -> ACTOR.equals(actor) && (OWNER.equals(owner) || CHILD_OWNER.equals(owner)));
             var key = new MaterialEnvelope.KeyMaterial("fixture-material", "k1", new SecretKeySpec(TEST_KEY, "AES"));
             var protection = new MaterialProtection(new MaterialEnvelope.StorageIdentity(namespace, scope), key, MaterialEnvelope.KeyRing.of(key));
@@ -398,7 +398,7 @@ public final class ChildHistorySourceProbe {
     @SuppressWarnings("unchecked")
     private static EffectiveProfile profile(String domain) throws Exception {
         Map<String, Object> value;
-        try (var input = ManagedReadApplications.class.getResourceAsStream("/managed-read/read-profile.value.json")) {
+        try (var input = ManagedApplications.class.getResourceAsStream("/managed-read/read-profile.value.json")) {
             require(input != null, "Production preview template absent");
             value = JSON.readValue(input.readAllBytes(), Map.class);
         }

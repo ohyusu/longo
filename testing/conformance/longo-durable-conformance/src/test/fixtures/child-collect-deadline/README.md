@@ -86,7 +86,7 @@ fairness under arbitrary load.
 The additional `originalRuntimeJarLossAndReplacementFailClosedThenOriginalRunResumes`
 method runs in both native modes against real independent JAR processes and the
 original database. `RetainedArtifactRecoveryProbe` first writes the original
-parent and target bundles through the public `ManagedReadApplications.Prepared`
+parent and target bundles through the public `ManagedApplications.Prepared`
 API, then halts the two-child run after both accepted results enter a committed
 CF checkpoint but before parent adoption.
 
@@ -94,7 +94,7 @@ The host-side test physically removes the declared SnakeYAML Engine runtime
 JAR while leaving its explicit classpath entry unchanged. That dependency belongs
 to the actual Skills closure; this JSON-only fixture does not load a skill before
 the public artifact guard. No dependency is added for this test. A new process must reach
-`ManagedReadApplications.load` and receive the production complete-JAR guard's
+`ManagedApplications.load` and receive the production complete-JAR guard's
 specific refusal. It then restores those exact bytes and replaces the consumer
 application JAR with a valid JAR that retains the entrypoint classes but adds one
 resource. Another new process must receive the production manifest mismatch

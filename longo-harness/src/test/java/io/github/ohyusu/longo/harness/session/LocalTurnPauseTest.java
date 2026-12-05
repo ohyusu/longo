@@ -120,32 +120,49 @@ class LocalTurnPauseTest {
 
     @Test
     void stoppingCannotBeClearedByResumeAndInFlightSourceHasItsOwnStateIdentity() throws Exception {
-        CompletableFuture<ControlResult> cancelAck = new CompletableFuture<>();
-        CountDownLatch entered = new CountDownLatch(1); CompletableFuture<ModelResponse> held = new CompletableFuture<>();
-        AgentModel model = model((r,c) -> { entered.countDown(); return held; });
-        var definition = agent(model,null);
-        try (AgentSession s = new AgentSession(definition,AgentHarness.builder().build(),AgentRunnerOptions.defaults(),8,
-                new AgentSession.ControlHooks() { public CompletionStage<ControlResult> apply(AgentRunHandle h,String reason) {
-                    h.cancel(reason); return cancelAck;
-                } })) {
-            bind(s,1); var work=s.submit("held","work");var turn=turn(s,work);assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
-            var pause=s.pauseTurn(turn,PAUSE,"pause",s.actor,()->{});
-            var before=state(s,turn);
-            held.complete(answer()); var settled=until(s,turn,v->v.gate()==TurnPauseResponse.Gate.PAUSED);
+        CompletableFuture<Void> releaseCancellation = new CompletableFuture<>();
+        CountDownLatch entered = new CountDownLatch(1);
+        CompletableFuture<ModelResponse> held = new CompletableFuture<>();
+        AgentModel model = model((request, context) -> {
+            var occurrence = context.occurrence();
+            var attempt = occurrence.beginAttempt();
+            entered.countDown();
+            return held.thenApply(response -> {
+                occurrence.settleKnown(attempt, false);
+                return response;
+            });
+        });
+        var definition = agent(model, null);
+        try (AgentSession s = new AgentSession(definition, AgentHarness.builder().build(),
+                AgentRunnerOptions.defaults(), 8, new AgentSession.ControlHooks() {
+                    @Override
+                    public CompletionStage<ControlResult> apply(AgentRunHandle handle, String reason) {
+                        return releaseCancellation.thenCompose(ignored -> handle.cancel(reason));
+                    }
+                })) {
+            bind(s, 1);
+            var work = s.submit("held", "work");
+            var turn = turn(s, work);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var pause = s.pauseTurn(turn, PAUSE, "pause", s.actor, () -> {});
+            var before = state(s, turn);
+            assertThat(before.gate()).isEqualTo(TurnPauseResponse.Gate.PAUSE_REQUESTED);
+            assertThat(held.complete(answer())).isTrue();
+            var settled = until(s, turn, value -> value.gate() == TurnPauseResponse.Gate.PAUSED);
             assertThat(settled.readCut().samePrefix(before.readCut())).isTrue();
             assertThat(settled.source().causeRevision()).isEqualTo(before.source().causeRevision());
             assertThat(settled.source().stateRef()).isNotEqualTo(before.source().stateRef());
-            s.cancel(work.targetTurn().orElseThrow().turnId(),"cancel");
-            synchronized (s.lock) {
-                // Keep this conditional assertion within one authority cut; cancellation may otherwise settle between reads.
-                var stop=state(s,turn);assertThat(stop.gate()).isIn(TurnPauseResponse.Gate.STOPPING,TurnPauseResponse.Gate.TERMINAL);
-                if(stop.gate()!=TurnPauseResponse.Gate.TERMINAL) {
-                    s.resumeTurn(turn,new ResumeTurnRequest(cause(pause)),"resume",s.actor,()->{});
-                    assertThat(state(s,turn).gate()).isIn(TurnPauseResponse.Gate.STOPPING,TurnPauseResponse.Gate.TERMINAL);
-                }
-            }
-            assertThat(await(s.completion(work.targetTurn().orElseThrow().turnId())).status()).isEqualTo(TurnStatus.CANCELLED);
-        } finally { held.complete(answer()); cancelAck.complete(new ControlResult(true,"cancelled")); }
+
+            s.cancel(turn.turnId(), "cancel");
+            assertThat(state(s, turn).gate()).isEqualTo(TurnPauseResponse.Gate.STOPPING);
+            s.resumeTurn(turn, new ResumeTurnRequest(cause(pause)), "resume", s.actor, () -> {});
+            assertThat(state(s, turn).gate()).isEqualTo(TurnPauseResponse.Gate.STOPPING);
+            releaseCancellation.complete(null);
+            assertThat(await(s.completion(turn.turnId())).status()).isEqualTo(TurnStatus.CANCELLED);
+        } finally {
+            held.complete(answer());
+            releaseCancellation.complete(null);
+        }
     }
 
     @Test

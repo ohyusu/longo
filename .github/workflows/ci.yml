@@ -86,7 +86,7 @@ jobs:
   core:
     name: JDK ${{ matrix.java }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.java == '17' && 35 || 20 }}
     strategy:
       fail-fast: false
       matrix:

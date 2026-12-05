@@ -166,7 +166,7 @@ if not build_failure["testEvidence"]["buildFailure"]:
     raise SystemExit("explicit build failure was not retained in test evidence")
 if build_failure["testEvidence"]["parsedXmlFiles"] != 0:
     raise SystemExit("zero-XML build-failure fixture unexpectedly produced parsed reports")
-if build_failure["unresolvedReason"] != "build-failure":
+if build_failure["unresolvedReason"] != "offline-dependency-closure":
     raise SystemExit("specific build failure did not take precedence over absent XML")
 
 candidate_apply = json.loads((root / "results/candidate-apply-failure.json").read_text())

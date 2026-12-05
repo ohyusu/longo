@@ -131,6 +131,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     private final Duration streamIdleTimeout;
     private final String id;
     private final ExecutorService parserExecutor;
+    private final ExecutorService deliveryExecutor;
     private final ScheduledThreadPoolExecutor deadlineExecutor;
     private final Set<ActiveCall> activeCalls = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Semaphore callSlots = new Semaphore(MAX_CONCURRENT_CALLS, true);
@@ -191,14 +192,8 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         this.modelTimeout = positive(modelTimeout, "modelTimeout");
         this.streamIdleTimeout = positive(streamIdleTimeout, "streamIdleTimeout");
         this.id = PROVIDER_ID + ':' + model + ":thinking-" + effort.configurationValue();
-        AtomicInteger parserThreadIndex = new AtomicInteger();
-        this.parserExecutor = new ThreadPoolExecutor(MAX_CONCURRENT_CALLS, MAX_CONCURRENT_CALLS, 0L,
-                TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(MAX_CONCURRENT_CALLS),
-                task -> {
-                    Thread thread = new Thread(task, "longo-deepseek-sse-" + parserThreadIndex.incrementAndGet());
-                    thread.setDaemon(true);
-                    return thread;
-                }, new ThreadPoolExecutor.AbortPolicy());
+        this.parserExecutor = callExecutor("sse");
+        this.deliveryExecutor = callExecutor("delivery");
         this.deadlineExecutor = new ScheduledThreadPoolExecutor(1, task -> {
             Thread thread = new Thread(task, "longo-deepseek-deadline");
             thread.setDaemon(true);
@@ -212,6 +207,17 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             .followRedirects(HttpClient.Redirect.NEVER)
             .version(HttpClient.Version.HTTP_2)
             .build();
+    }
+
+    private static ExecutorService callExecutor(String role) {
+        AtomicInteger threadIndex = new AtomicInteger();
+        return new ThreadPoolExecutor(MAX_CONCURRENT_CALLS, MAX_CONCURRENT_CALLS, 0L,
+                TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(MAX_CONCURRENT_CALLS),
+                task -> {
+                    Thread thread = new Thread(task, "longo-deepseek-" + role + "-" + threadIndex.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                }, new ThreadPoolExecutor.AbortPolicy());
     }
 
     @Override
@@ -583,6 +589,10 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             }
             if (!parserStopped || !deadlineStopped || !activeCalls.isEmpty()) {
                 throw new IllegalStateException("DeepSeek owned executors or calls did not terminate");
+            }
+            deliveryExecutor.shutdown();
+            if (!deliveryExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("DeepSeek result deliveries did not terminate");
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -1297,7 +1307,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 throw new IllegalStateException("DeepSeek result delivery has no remaining owner");
             }
             // The retained call slot bounds pending deliveries as well as parser work.
-            CompletableFuture.runAsync(() -> {
+            deliveryExecutor.execute(() -> {
                 try {
                     completeDelivery(response, failure);
                 } finally {
@@ -1334,6 +1344,9 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 activeCalls.remove(this);
                 callSlots.release();
                 synchronized (callsFinished) {
+                    if (closed.get() && activeCalls.isEmpty()) {
+                        deliveryExecutor.shutdown();
+                    }
                     callsFinished.notifyAll();
                 }
             }

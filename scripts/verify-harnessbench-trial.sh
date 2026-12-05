@@ -254,6 +254,15 @@ if comparison["commandHomeSha256"] != passed["preparation"]["commandHome"]["tree
     raise SystemExit("comparison identity omitted the prepared task-image command home")
 if len(comparison["commandHomeSha256"]) != 64:
     raise SystemExit("prepared task-image command home has no stable digest")
+receipt_root = root / "results/pass/preparation/agent-artifacts/execution-control"
+receipt = json.loads((receipt_root / "oci-resource-profile.json").read_text())
+commands = [json.loads(line)["argv"] for line in (receipt_root / "fixture-oci/argv.jsonl").read_text().splitlines()]
+expected_flags = ["--pids-limit=64", "--memory=512m", "--cpus=1"]
+if (len(commands) != 2 or commands[0][0] != "create"
+        or not all(flag in commands[0] for flag in expected_flags)
+        or commands[1] != ["rm", "-f", receipt["containerId"]]
+        or receipt["ociArguments"] != expected_flags):
+    raise SystemExit("synthetic resource receipt does not match the observed OCI calls")
 if comparison["modelExecutionDeclared"]:
     raise SystemExit("model-free trial comparison input was marked model-executed")
 if comparison["budgets"] != {

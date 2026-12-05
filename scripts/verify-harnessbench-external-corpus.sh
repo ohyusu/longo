@@ -107,15 +107,16 @@ if plan.get("manifest", {}).get("purpose") != "development":
     raise SystemExit("public PolyBench plan was not development-only")
 if len(plan.get("manifest", {}).get("tasks", [])) != 30:
     raise SystemExit("public PolyBench plan did not bind all 30 contracts")
-if plan.get("modelProfile", {}).get("model") != "deepseek-v4-flash":
-    raise SystemExit("public PolyBench plan is not Flash-first")
+model = plan.get("modelProfile", {}).get("model")
+if model != "deepseek-flash":
+    raise SystemExit(f"public PolyBench plan selected {model!r}; expected 'deepseek-flash'")
 if plan.get("execution", {}).get("executionProfile") != "polybench-unattended":
     raise SystemExit("public PolyBench plan did not bind the unattended profile")
 if plan.get("execution", {}).get("networkPolicy") != "none":
     raise SystemExit("public PolyBench plan did not bind the networkless tool envelope")
 if "_adapterArgv" in plan or "must-not-enter-public-plan" in encoded:
     raise SystemExit("public PolyBench plan leaked private adapter or credential material")
-print("PolyBench same-OCI paired plan verified: tasks=30 flash-first=yes secret-free=yes")
+print("PolyBench same-OCI paired plan verified: tasks=30 model=deepseek-flash secret-free=yes")
 PY
 
 if python3 "$project_root/evals/code/polybench_corpus.py" \
