@@ -1,7 +1,6 @@
 # Longo Harness Contract
 
 > Status: Normative
-> Adopted: 2026-08-14
 > Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
 
 ## Mission

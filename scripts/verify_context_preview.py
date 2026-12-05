@@ -19,7 +19,7 @@ END = "\n[End preview. Omitted text is unknown here. Read original Turn outputs 
 def parse_preview(text):
     header, payload = text.split("\nheadPreview:\n", 1)
     lines = header.splitlines()
-    require(len(lines) == 6 and lines[0] == "[CompileFlow tool text preview; incomplete=true]", "EXPLICIT_INCOMPLETE_MARKER")
+    require(len(lines) == 6 and lines[0] == "[Longo tool text preview; incomplete=true]", "EXPLICIT_INCOMPLETE_MARKER")
     require(lines[1].startswith("source=") and lines[2].startswith("textSha256=") and lines[3].startswith("textUtf8Bytes="), "EXACT_PREVIEW_SOURCE_HEADER")
     source = json.loads(lines[1][len("source="):])
     head_range = re.fullmatch(r"headRange=\[0,(\d+)\)", lines[4]); tail_range = re.fullmatch(r"tailRange=\[(\d+),(\d+)\)", lines[5])

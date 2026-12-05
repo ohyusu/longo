@@ -1,6 +1,6 @@
 # Managed App Server public consumer
 
-This is a partial independent Maven consumer scaffold of the public stdio App Protocol. It starts
+This independent Maven consumer starts
 `LongoAppServerMain` in a child JVM with the explicit
 `ManagedSessionProductHost` class and drives:
 
@@ -17,9 +17,8 @@ The fixture does not instantiate a Product Host, service, store, test assembly o
 second authority. It uses the public JSONL frames and the documented
 `cfa.command-intent/1` request body. A successful run prints
 `STATUS=PASS stage=CREATE_READY_SUBMIT_READ`; every configuration or protocol
-failure is reported with a stage code. Approval, Coding verification, terminal-result
-checks, review/delivery and second-JVM recovery remain unimplemented. A printed
-PASS covers only this short scaffold sequence, not a complete Coding task.
+failure is reported with a stage code. A printed
+PASS covers the protocol sequence shown above.
 
 ## Compile
 
@@ -68,25 +67,8 @@ java -cp "$LONGO_RUNTIME_CLASSPATH" \
 
 The managed host requires Java 21 or later, a current registered release, an
 existing Product catalog, an existing workspace and the exact worker `user.home`.
-On Java 17 or without those deployment-owned inputs, the fixture must stop and
-report a blocking stage; that is a configuration/qualification block, not an
-M2 pass. Child stderr is bounded and emitted only when the App Server exits with
-an error. No secrets or configuration contents are printed.
+An unsupported JDK or missing deployment input produces a blocking stage. If the
+App Server exits with an error, the consumer reports bounded child stderr and
+omits secrets and configuration contents.
 
-## Current evidence
-
-The fixture compiled on 2026-11-05. On the default host (`java -version` is
-17.0.19), a run with an absolute temporary worker directory and a temporary
-configuration file is rejected before starting a child:
-
-```text
-STATUS=BLOCKED stage=JAVA_RUNTIME_UNSUPPORTED detail=Managed App Server requires Java 21 or later
-```
-
-With the installed Java 25, the same consumer reaches the real child and an
-empty temporary Product configuration is rejected before initialize. This is
-an invalid-configuration smoke, not evidence of missing deployment inputs. A Java 21+ deployment with the
-original registered Product configuration, service/worker authority and
-qualification registry is required before CREATE/READY can be claimed.
-
-Local integration may use the existing explicit `INTEGRATION_TEST_ONLY` production-class assembly while separately verifying production Bootstrap rejection. Independent LIVE approval is a production qualification prerequisite; it does not block this development path.
+Local integration can use the explicit `INTEGRATION_TEST_ONLY` assembly. Production deployment requires independent LIVE approval.

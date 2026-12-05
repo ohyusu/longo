@@ -22,8 +22,7 @@
   丢弃，不进入 TUI、普通事件或诊断；
 - OpenAI pack 直接把官方 Java SDK 的 Responses API 映射到 `AgentModel`，保留 exact ToolCall ID、
   加密 reasoning/response output item 的无状态 continuation、structured output、response identity 与显式 usage；SDK transport
-  retry 固定为 0，Tool loop、failure truth 和 Session 仍由 Longo 的 Java Host 拥有。Spring AI 不再是 OpenAI
-  产品路径的必选依赖；Anthropic 暂留在可选 Spring bridge，直到独立 fidelity evidence 证明值得原生晋级；
+  retry 固定为 0，Tool loop、failure truth 和 Session 仍由 Longo 的 Java Host 拥有。Anthropic 通过可选的 Spring bridge 接入；
 - 进程启动时完整校验环境、workspace 与 OCI 配置，但只在每次 `run/start` 打开全新任务时构造已选
   Provider；同一进程最多 256 个严格顺序任务，下一任务前关闭上一轮 Runner、Workspace 与 Provider
   handle，避免协议初始化预加载 Provider，也不跨轮共享任务资源；
@@ -188,7 +187,7 @@ Podman Machine 连接，并以双向随机 sentinel 证明 daemon 与 Host 共�
 
 ### 2.1 Product Artifact ingress
 
-Web Composer 的大段 paste，以及通过文件选择、拖放或剪贴板文件进入的 UTF-8 文本/日志/报告，不再内联进
+Web Composer 的大段 paste，以及通过文件选择、拖放或剪贴板文件进入的 UTF-8 文本、日志和报告通过暂存区传输。原文不会内联进
 Lexical、Product state、App Protocol event 或 Session。四种入口共用同一个 Renderer staging seam；拖放只提供
 可访问的交互状态，不读取本机路径、不另建 Browser 文件权威。Renderer 用
 `product/artifact/stage` 按最多 256 KiB chunk 上传，Java 在

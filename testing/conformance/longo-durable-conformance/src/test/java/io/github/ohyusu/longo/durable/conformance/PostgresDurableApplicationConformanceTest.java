@@ -76,14 +76,18 @@ class PostgresDurableApplicationConformanceTest {
 
     @BeforeAll
     static void schema() {
+        database = applicationDataSource();
+        DurablePostgresFixture.migrate(database);
+    }
+
+    private static PGSimpleDataSource applicationDataSource() {
         var source = new PGSimpleDataSource();
         source.setURL(System.getenv("LONGO_DURABLE_APPLICATION_TEST_URL"));
         source.setUser(System.getenv().getOrDefault("LONGO_PROTOCOL_TEST_USER", "postgres"));
         source.setPassword(System.getenv().getOrDefault("LONGO_PROTOCOL_TEST_PASSWORD", ""));
         source.setConnectTimeout(3);
         source.setSocketTimeout(10);
-        database = source;
-        DurablePostgresFixture.migrate(database);
+        return source;
     }
 
     @ParameterizedTest
@@ -482,7 +486,9 @@ class PostgresDurableApplicationConformanceTest {
     void recoveredProjectionIsRetriedWhileNewCompletedRunsKeepArriving() throws Exception {
         Fixture fixture = new Fixture(ProcessRuntimeMode.INTERPRETED, false);
         long identityPrefix = UUID.randomUUID().getMostSignificantBits();
-        try (var application = fixture.application(binding -> Optional.of(fixture.deployment), 1);
+        var reader = applicationDataSource();
+        reader.setOptions("-c lock_timeout=250ms");
+        try (var application = fixture.application(reader, binding -> Optional.of(fixture.deployment), 1);
                 var nativeEngine = (DefaultDurableProcessEngine) DurableProcessEngineFactory.create(DurableProcessEngineConfig
             .builder(fixture.store)
             .extensionResources(DurablePostgresFixture.controlOnlyResources(database, java.util.UUID.randomUUID().toString()))
@@ -491,26 +497,16 @@ class PostgresDurableApplicationConformanceTest {
                             Duration.ofSeconds(1), 100, 16, 1, 1, 1))
             .build())) {
             var old = sealProjection(fixture, application, nativeEngine, new UUID(identityPrefix, 1));
-            var fact = fixture.store.listEmissions(old, 0, 10).items().get(0);
-            try (var connection = database.getConnection();
-                    var delete =
-                    connection.prepareStatement(
-                            "DELETE FROM public.cf_durable_emission WHERE run_id=? AND emission_seq=1")) {
-                delete.setObject(1, UUID.fromString(old.value()));
-                assertThat(delete.executeUpdate()).isOne();
+            String digest = fixture.store.listEmissions(old, 0, 10).items().get(0).digest();
+            try (var blocker = database.getConnection(); var statement = blocker.createStatement()) {
+                blocker.setAutoCommit(false);
+                statement.execute("LOCK TABLE public.cf_durable_emission IN ACCESS EXCLUSIVE MODE");
+                application.recoverOnce();
+                assertThat(application.protocol().inspect(old).orElseThrow().settled()).isFalse();
+                assertThat(application.lastDeliveryFailure()).isPresent();
+                blocker.rollback();
             }
-            application.recoverOnce();
-            assertThat(application.protocol().inspect(old).orElseThrow().settled()).isFalse();
-            assertThat(application.lastDeliveryFailure()).isPresent();
-            try (var connection = database.getConnection();
-                    var restore =
-                    connection.prepareStatement("INSERT INTO public.cf_durable_emission VALUES (?,1,?,?,?)")) {
-                restore.setObject(1, UUID.fromString(old.value()));
-                restore.setString(2, fact.schema());
-                restore.setBytes(3, fact.payload().bytes());
-                restore.setString(4, fact.digest());
-                assertThat(restore.executeUpdate()).isOne();
-            }
+            assertThat(fixture.store.listEmissions(old, 0, 10).items().get(0).digest()).isEqualTo(digest);
             var runs = new ArrayList<ProcessRunId>();
             runs.add(old);
             for (int index = 0; index < 12; index++) {
@@ -740,7 +736,7 @@ class PostgresDurableApplicationConformanceTest {
             // Leave the original queued command unadmitted; closing must not create a Run.
             return Optional.empty();
         });
-        try {
+        try (var observer = fixture.application()) {
             try (application) {
                 try {
                     assertThat(application.enqueue(command, command.deadline()).state()).isEqualTo(State.PENDING);
@@ -768,8 +764,8 @@ class PostgresDurableApplicationConformanceTest {
                     assertThat(resolverExpired.get()).as("test released the resolver before its safety deadline").isFalse();
                     assertThat(application.isRunning()).isFalse();
                     assertThat(fixture.model.requests()).isEmpty();
-                    assertThat(application.protocol().lookup(command.requestId(), command.encode())).isEmpty();
-                    var retained = application.submissions().lookup(command.requestId()).orElseThrow();
+                    assertThat(observer.protocol().lookup(command.requestId(), command.encode())).isEmpty();
+                    var retained = observer.submissions().lookup(command.requestId()).orElseThrow();
                     assertThat(retained.state()).isEqualTo(State.PENDING);
                     assertThat(retained.runId()).isNull();
                     try (var connection = database.getConnection();
@@ -781,15 +777,13 @@ class PostgresDurableApplicationConformanceTest {
                 } finally {
                     release.countDown();
                 }
+            } finally {
+                Thread originalDelivery = delivery.get();
+                if (originalDelivery != null) {
+                    originalDelivery.join(5_000);
+                }
+                observer.submissions().withdraw(command.requestId(), command.encode());
             }
-        } finally {
-            // Also release on an oracle failure; the try-with-resources close then joins the real scheduler.
-            release.countDown();
-            Thread originalDelivery = delivery.get();
-            if (originalDelivery != null) {
-                originalDelivery.join(5_000);
-            }
-            application.submissions().withdraw(command.requestId(), command.encode());
         }
     }
 

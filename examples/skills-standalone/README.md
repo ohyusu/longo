@@ -40,7 +40,7 @@ python3 scripts/verify_local_skills.py \
 
 ## 固定完整包材料
 
-`longo-skills`现在提供`SkillSnapshot`和`SkillReview`材料API。快照保存整个包的原始文件字节；调用方可以保留manifest和分块，之后严格读回，不再依赖原作者目录。
+`longo-skills` 提供 `SkillSnapshot` 和 `SkillReview`。快照保存整个包的原始字节。调用方可通过保存的清单和分块重建并校验包内容。
 
 ```java
 var origin = new SkillSnapshot.Origin(

@@ -1756,21 +1756,12 @@ class AgentLoopRunnerConformanceTest {
         ToolCall firstCall = new ToolCall(ToolCallId.of("call_1"), "readOne", "{}");
         ToolCall secondCall = new ToolCall(ToolCallId.of("call_2"), "readTwo", "{}");
         ScriptedModel model = new ScriptedModel("scripted").enqueue(toolResponse("m1", List.of(firstCall, secondCall)));
-        CountDownLatch bothStarted = new CountDownLatch(2);
-        CompletableFuture<ToolResult> firstPending = new CompletableFuture<>();
-        CompletableFuture<ToolResult> secondPending = new CompletableFuture<>();
-        Tool first = exactTool("readOne", "First read", "{\"type\":\"object\"}", EffectKind.READ_ONLY, (invocation,
-                                                                                                               context
-                                                                                                       ) -> {
-            bothStarted.countDown();
-            return firstPending;
-        });
-        Tool second = exactTool("readTwo", "Second read", "{\"type\":\"object\"}", EffectKind.READ_ONLY, (invocation,
-                                                                                                                 context
-                                                                                                         ) -> {
-            bothStarted.countDown();
-            return secondPending;
-        });
+        var firstPending = new SubscribedFuture<ToolResult>();
+        var secondPending = new SubscribedFuture<ToolResult>();
+        Tool first = exactTool("readOne", "First read", "{\"type\":\"object\"}", EffectKind.READ_ONLY,
+                (invocation, context) -> firstPending);
+        Tool second = exactTool("readTwo", "Second read", "{\"type\":\"object\"}", EffectKind.READ_ONLY,
+                (invocation, context) -> secondPending);
         Agent definition = definition(model).tool(first).tool(second).build();
 
         try (AgentRunner runner = AgentRunners.create(baseOptions()
@@ -1778,7 +1769,8 @@ class AgentLoopRunnerConformanceTest {
             .parallelReadOnlyTools(Set.of("readOne", "readTwo"))
             .build())) {
             AgentRunHandle handle = runner.start(definition, request("u1", "read both"));
-            assertThat(bothStarted.await(1, TimeUnit.SECONDS)).isTrue();
+            awaitLatch(firstPending.subscribed);
+            awaitLatch(secondPending.subscribed);
 
             assertThat(handle.cancel("stop reads").toCompletableFuture().join().accepted()).isTrue();
             AgentResult result = handle.result().toCompletableFuture().get(1, TimeUnit.SECONDS);
@@ -2517,7 +2509,7 @@ class AgentLoopRunnerConformanceTest {
 
     @Test
     void abortCancelsAnInFlightSessionLoad() throws Exception {
-        var pendingLoad = new PendingSessionBoundary<SessionHead>();
+        var pendingLoad = new SubscribedFuture<SessionHead>();
         SessionStore store = new PageOnlySessionStore() {
             @Override
             public CompletionStage<SessionHead> head(SessionId requested) {
@@ -2918,7 +2910,7 @@ class AgentLoopRunnerConformanceTest {
 
     @Test
     void abortAfterSessionAppendDispatchPreservesUnknownCommitOutcome() throws Exception {
-        var pendingAppend = new PendingSessionBoundary<SessionCommit>();
+        var pendingAppend = new SubscribedFuture<SessionCommit>();
         SessionId sessionId = SessionId.of("session_cancelled_append");
         SessionStore store = new PageOnlySessionStore() {
             @Override
@@ -3493,7 +3485,7 @@ class AgentLoopRunnerConformanceTest {
         }
     }
 
-    private static final class PendingSessionBoundary<T> extends CompletableFuture<T> {
+    private static final class SubscribedFuture<T> extends CompletableFuture<T> {
         private final CountDownLatch subscribed = new CountDownLatch(1);
 
         @Override

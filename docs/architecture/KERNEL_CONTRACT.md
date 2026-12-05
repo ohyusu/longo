@@ -1,7 +1,6 @@
 # Longo Kernel Contract
 
 > Status: Normative
-> Adopted: 2026-08-14
 > Engineering law: [Architecture & Engineering Principles](ARCHITECTURE_PRINCIPLES.md)
 > Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
 

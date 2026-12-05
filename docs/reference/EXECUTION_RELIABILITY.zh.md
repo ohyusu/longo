@@ -105,8 +105,7 @@ OCI 只隔离模型请求的 `run_command`。Provider 调用、Runtime、文件�
   client binary SHA-256，并把 policy version、client digest、image digest、platform 与资源上限写入
   command occurrence digest；
 - 初始化只用宿主标准配置发现一次连接，之后所有 run/rm 都显式固定 Docker unix endpoint，或 Podman
-  unix endpoint / loopback Podman Machine SSH endpoint 与绝对 identity；ambient context/host/SSH 环境不再
-  参与 workload control，远端 TCP/SSH fail closed；
+  unix endpoint / loopback Podman Machine SSH endpoint 与绝对 identity；ambient context/host/SSH 环境不参与 workload control，远端 TCP/SSH fail closed；
 - 正式捕获 baseline 前，用同一 connection/image/workspace mount 执行随机双向 sentinel；容器必须读到
   宿主 nonce，且其输出必须在宿主以普通文件精确可见。任何 split daemon/world、只单向可见或输出截断
   都拒绝创建 workspace；sentinel 总会清理；

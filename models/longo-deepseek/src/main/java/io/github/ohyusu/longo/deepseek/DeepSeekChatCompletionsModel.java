@@ -1461,14 +1461,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         }
     }
 
-    /**
-     * Returns normalized transport timing evidence without exposing HTTP headers.
-     * This hint does not authorize a retry; the caller must still check certainty,
-     * response identity, attempt budget and its own deadline.
-     *
-     * @param failure the exact adapter failure
-     * @return server-requested minimum wait, when supplied
-     */
     private static final class HttpStatusFailure extends IOException {
         private final int statusCode;
         private final Duration retryAfter;

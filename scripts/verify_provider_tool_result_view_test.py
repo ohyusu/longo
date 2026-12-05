@@ -83,7 +83,7 @@ def preview_text():
                   output=dict(outputId="fixture-output", kind="TOOL_RESULT",
                               contentRef="sha256:" + "0" * 64, byteLength=str(len(raw)),
                               mediaType="application/json"))
-    return ("[CompileFlow tool text preview; incomplete=true]\nsource=" + compact(source)
+    return ("[Longo tool text preview; incomplete=true]\nsource=" + compact(source)
             + "\ntextSha256=sha256:" + hashlib.sha256(raw).hexdigest()
             + "\ntextUtf8Bytes=" + str(len(raw))
             + "\nheadRange=[0," + str(head_end) + ")"

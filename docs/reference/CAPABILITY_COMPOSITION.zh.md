@@ -94,7 +94,7 @@ Managed 已接受的 SUBMIT 若在有效 canonical snapshot 上被明确判定�
 
 实际入口见[独立 READ 应用](../../examples/managed-application-standalone/README.md)、[通用业务 WRITE 消费者](../../examples/campaign-publish-consumer/MANAGED.md)和 [Service 装配](../../services/longo-service/README.md)。运行门禁由 [`ManagedSessionProductHost`](../../product/longo-product-host/src/main/java/io/github/ohyusu/longo/producthost/session/ManagedSessionProductHost.java)、[`ManagedProductConfiguration`](../../product/longo-product-host/src/main/java/io/github/ohyusu/longo/producthost/session/ManagedProductConfiguration.java) 与 [`GitResourceWorkerMain`](../../product/longo-product-host/src/main/java/io/github/ohyusu/longo/producthost/session/GitResourceWorkerMain.java)核实。当前支持范围以本表及现行装配为准。
 
-当前 READ starter 的 Host 配置只接受 `cfa.managed-read-host/v1` 的完整当前形状。`sessionControls`、`sessionForks`、`children` 是闭合的可选声明，不再用 schema 版本号选择能力组合，也不另增一份 Host capabilities 真值。该 READ 配置不会隐式切换为 Business 或 Workspace 写入装配。
+当前 READ starter 的 Host 配置只接受 `cfa.managed-read-host/v1` 的完整当前形状。`sessionControls`、`sessionForks`、`children` 是闭合的可选声明，Host 根据这些声明确定启用的能力。该 READ 配置不会隐式切换为 Business 或 Workspace 写入装配。
 
 `sessionControls` 的两个字段分别为规范字符串计数：Updates 0..65536，Pause 0..1024；只为正额度加入对应能力。两者均为 0 时必须省略声明，显式的 0/0 对象会被拒绝。Fork 不要求 controls。
 

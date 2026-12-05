@@ -1,5 +1,6 @@
 """Offline executable contracts for the dependency gate and release launch steps."""
 from pathlib import Path
+import json
 import os
 import subprocess
 import sys
@@ -403,17 +404,33 @@ class BuildContracts(unittest.TestCase):
                 self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
                 self.assertIn(message, rejected.stderr)
 
-    def test_release_consumer_receives_verified_tag_version(self):
+    def test_release_consumer_receives_verified_candidate_version(self):
         workflow = (ROOT / ".github/workflows/release-evidence.yml").read_text()
-        step = workflow.split("- name: Resolve candidate from a clean Maven consumer", 1)[1].split("- name:", 1)[0]
-        command = next(line.strip().removeprefix("run: ") for line in step.splitlines()
-                       if line.strip().startswith("run: "))
-        script = self.root / "scripts/verify-release-consumer.sh"
-        script.parent.mkdir()
-        script.write_text('test "$#" -eq 1 || exit 2\nprintf "%s" "$1"\n')
-        result = self.run_command(["sh", "-c", command], env={**os.environ, "RELEASE_TAG": "v1.2.3"})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "1.2.3")
+        step, = (part for part in workflow.split("\n      - ") if "sh scripts/verify-release-consumer.sh" in part)
+        self.assertNotIn("\n        if:", step, "Branch candidates must reach the consumer check")
+        command = textwrap.dedent(step.split("\n        run: |\n", 1)[1])
+        consumer = self.root / "scripts/verify-release-consumer.sh"
+        consumer.parent.mkdir()
+        consumer.write_text('test "$#" -eq 1 || exit 2\nprintf "%s" "$1" > consumer-version\n')
+        staged = self.root / "target/release-staging/longo-fixture-bom.json"
+        staged.parent.mkdir(parents=True)
+        received = self.root / "consumer-version"
+        cases = [
+            ("1.2.3", "", True, True),
+            ("1.2.3", "v1.2.3", True, True),
+            ("1.2.3", "v1.2.4", False, False),
+            ("1.2.3-SNAPSHOT", "", True, False),
+            (None, "", False, False),
+        ]
+        for version, tag, succeeds, invokes in cases:
+            with self.subTest(version=version, tag=tag):
+                staged.write_text(json.dumps({"metadata": {"component": {"version": version}}}))
+                received.unlink(missing_ok=True)
+                result = self.run_command(["sh", "-e", "-c", command], env={**os.environ, "RELEASE_TAG": tag})
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+                self.assertEqual(received.exists(), invokes)
+                if invokes:
+                    self.assertEqual(received.read_text(), version)
 
     def test_reactor_assemblies_do_not_resolve_omitted_current_modules(self):
         namespace = {"m": "http://maven.apache.org/POM/4.0.0"}

@@ -383,7 +383,7 @@ Session、Context、Governance 等细节由所属模块的 `reasonCode` 表达�
 
 ### 6.4 Events
 
-保留一个有界 event envelope；每个领域拥有自己的 code vocabulary。Kernel 不再通过一个中央 `AgentEventCodes` 类声明 Session、Approval、Attestation、Product code。
+各领域共享有界的 event envelope。Kernel、Session、Approval、Attestation 和 Product 分别定义自己的事件代码。
 
 Observer 永远被动：失败被隔离，不能改变 reducer、dispatch 或 terminal result。
 
@@ -391,8 +391,7 @@ Observer 永远被动：失败被隔离，不能改变 reducer、dispatch 或 te
 
 ### 7.1 一个物理模块、两类内部责任
 
-`longo-core` 不再用“共享两个构件”暗示某个 class topology 就是
-Constitution。当前内部实现包含：
+`longo-core` 将因果约束与参考解释器的实现分开。
 
 1. **Contract-supporting semantics/mechanisms**：identity、transcript
    integrity、contract/final validation、possible-start evidence、UNKNOWN、
@@ -827,14 +826,12 @@ Kernel 只看 composed Tool 与一个 named finalization gate，不建设 middle
 
 CompileFlow Durable 已接受并实现以下模型：
 
-- Effect 仍然是 Process Definition 中的 Action execution semantics；
+- Effect 是 Process Definition 中的 Action execution semantics；
 - `ActionExecution.REPLAYABLE | EFFECT` 属于定义中的 Action；
 - `EffectPolicy` 拥有 `manual | retry | reconcile`、attempt、delay、recovery deadline 和 reconcile Action；
 - Process 可以在 occurrence issue 前从确定性状态解析 closed `EffectRecoveryPlan`，Kernel 将解析结果随该 occurrence 一次性冻结；
-- Runtime 从 exact Process definition 解析 Action，不存在第二套 `ProcessEffectBinding` registry；
+- Runtime 从对应的 Process definition 直接解析 Action；
 - Agent Durable 使用一个 bundled TBBPM `ProcessDefinition.Classpath`；Start 解析后由 CompileFlow 以 definition digest 注册 exact Local Process，BPMN/TBBPM frontend 差异不进入 Agent runtime protocol。
-
-因此旧 Agent Durable 代码引用的 `ProcessEffectRef`、`ProcessEffectDefinition`、`ProcessEffectBinding`、`PureActionBinding` 已被删除，不再是可冻结边界。
 
 ### 10.2 正确 lowering
 
@@ -866,7 +863,7 @@ external FinalizationGate decision
 - Tool batch 结构校验是 replayable；没有 Host gate 或整批无可执行调用时直接放行，只有真实外部 admission 才创建 Effect；
 - 所有 Tool 共享一个 Tool Effect topology；不建立第二 registry、静态 policy route 或每 Tool Process 分支；
 - CompileFlow stored Process 冻结已解析 source；Local source 的语义变化形成新的 definition digest/process identity。只有 managed catalog 发布路径才显式使用 `ProcessRef.Version`；application implementation 的历史保留由部署者负责。
-- Worker 仅注入 `metadata="effectId"`，作为 retry/reconcile 共享的稳定 idempotency key；不再依赖或模拟 `__cf_effect_attempt`，也不依赖 process-local `ActionExecutionContext`；
+- Worker 注入 `metadata="effectId"`。retry 与 reconcile 使用同一个稳定的幂等键；
 - 正常 Tool 成功与 reconcile confirmed result 使用同一 output schema validator；UNKNOWN 跨出 Effect 并交还 CompileFlow recovery；
 - Tool executor 是同步 application adapter，deadline 为协作式；不能把 Java 线程强杀包装成保证。
 

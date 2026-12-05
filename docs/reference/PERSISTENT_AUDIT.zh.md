@@ -1,9 +1,6 @@
 # 持久审计运行契约
 
-`FileStepAttestor` 是 Longo 的第一个具体持久审计后端。它验证的
-不是“日志能写出来”，而是 Harness 在每个 Provider dispatch 前，已经对唯一的
-`HarnessStepSnapshot` 完成一条可恢复校验的审计提交。Governance 不再维护平行的
-Run/Turn snapshot，也不创建第二种 Runner。
+`FileStepAttestor` 在每次 Provider 调用前，将 Harness 生成的 `HarnessStepSnapshot` 写入审计文件。恢复时使用同一份快照校验提交记录。
 
 ## 使用方式
 

@@ -192,7 +192,7 @@ Coding、成本和因果/故障门禁的统一机器入口见 [Evaluation Baseli
 Reliability manifest 已有的权威 oracle，不建立平行评分逻辑。
 
 改变上下文投影、请求形状、并发或最终结果策略时，应分别建立对照实验，固定其余任务、模型、预算和环境条件。保留全部失败与未知结果，并检查实验机制是否实际触发；执行顺序、缓存状态和轨迹差异必须进入结果解释。
-当 PolyBench trial 注入完整 OCI command 配置时，Minimal Baseline 不再在 Host shell 执行，而由独立的
+当 PolyBench trial 注入完整 OCI command 配置时，Minimal Baseline 由独立的
 `minimal_oci_shell.ts` 使用与 Product 相同的冻结机械信封：digest image、明确 Linux platform、`/testbed`、
 network none、read-only root、drop-all capabilities、资源上界、三个受控 writable mount、Provider 凭据隔离、
 cidfile 创建证明和显式 `rm --force` 清理证明。它没有复用 Java CodeWorkspace 或 Product Tool 语义，避免把

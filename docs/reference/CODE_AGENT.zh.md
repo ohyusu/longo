@@ -161,7 +161,7 @@ CLI 继续复用 `longo-cli` 的 `AgentApplication` 组合面，不引入 Code �
 - 不读取 `.git/info/exclude`、用户 global excludes 或 Git index tracked state，保证相同 workspace bytes
   不受机器个性化配置影响；最多读取 128 个规则文件、64 KiB/文件、256 KiB aggregate、4,096 条规则，
   unsafe/非法 UTF-8/超限/竞态均 fail-open 但让 ignore 与语料 coverage 明确 `PARTIAL`；
-  binary、非法 UTF-8、oversized 与 unreadable file 不再静默跳过，而会计入部分覆盖；
+  binary、非法 UTF-8、oversized 与 unreadable file 都计入部分覆盖；
 - 候选集合固定为全局 workspace-relative 字典序最小的 10,000 个文件，不在文件系统遍历顺序上直接截断；
   单目录最多保留字典序最小的 10,000 项，遍历最多 64 层，任一上限都显式 `PARTIAL`；
 - 单文件最多 4 MiB、返回 500 个 match、结构化 match payload 1 MiB；

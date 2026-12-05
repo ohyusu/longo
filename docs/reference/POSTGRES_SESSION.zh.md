@@ -25,7 +25,7 @@ artifact 以唯一的 `V1__create_agent_session.sql` 直接建立当前模型：
 - `compileflow_agent_session_entry`：sequence、message BYTEA 唯一键、entry schema、完整 BYTEA payload；
 - namespace/session/message 键均是构造后原字符串的无 BOM UTF16BE，2..320 偶数字节，不走数据库文本转换；
 - payload 由共享 `SessionEntryCodec` 保存完整消息、工具事实、continuation、metadata 和纳秒 `Instant`；内部未配对 surrogate 使用显式保真编码；
-- 读回校验 payload 的 Session、sequence、message identity 与查询投影一致；内容不再拆成 JSONB 列；
+- 读回校验 payload 的 Session、sequence、message identity 与查询投影一致；
 - 每条 `payload_bytes` 是 `octet_length(entry_payload) + 1` 的生成列，与 File JSONL 的逻辑 charge 一致。它不表示 PostgreSQL 实际磁盘占用。
 
 V1 在 Flyway 事务内创建当前表和 generation 标记。它不转换、清空或替换旧开发数据；

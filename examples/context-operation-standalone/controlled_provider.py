@@ -8,6 +8,13 @@ from pathlib import Path
 MODEL = 'context-operation-fixture'
 DOCUMENT = 'HEAD_VALUE: edge-amber-7\n' + 'filler 检索🙂 alpha beta gamma\n' * 220 + 'MIDDLE_VALUE: mid-cobalt-29\n' + 'filler 检索🙂 alpha beta gamma\n' * 220 + 'TAIL_VALUE: tail-olive-3\n'
 
+READ_DOCUMENT_FACTS = (
+    '[CompileFlow tool result facts v1]\n'
+    '{"toolName":"read_document","outcome":"SUCCEEDED","admission":"NOT_APPLICABLE",'
+    '"disposition":"CONTINUE","errorCode":"","admissionCode":""}\n'
+    '[Tool-owned output follows]\n'
+)
+
 def require(ok, code):
     if not ok: raise RuntimeError(code)
 def canonical(value): return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
@@ -80,7 +87,7 @@ class ContextProvider:
         if case=='seed' and step==0:
             delta={'tool_calls':[{'index':0,'id':'read-original','type':'function','function':{'name':'read_document','arguments':'{}'}}]};finish='tool_calls'
         elif case=='seed':
-            outputs=[m for m in messages if m.get('role')=='tool'];require(len(outputs)==1 and outputs[0].get('tool_call_id')=='read-original' and outputs[0].get('content')==DOCUMENT,'ORIGINAL_FULL_TOOL_RESULT')
+            outputs=[m for m in messages if m.get('role')=='tool'];require(len(outputs)==1 and outputs[0].get('tool_call_id')=='read-original' and outputs[0].get('content')==READ_DOCUMENT_FACTS+DOCUMENT,'ORIGINAL_FULL_TOOL_RESULT')
             delta,finish={'content':'SEED_RECORDED'},'stop'
         elif case=='origin':
             require(middle is not None,'ORIGIN_HAS_EXACT_SOURCE');write(self.control/'origin-entered.json',entry);self.gate('origin');delta,finish={'content':'ORIGIN_COMPLETED'},'stop'

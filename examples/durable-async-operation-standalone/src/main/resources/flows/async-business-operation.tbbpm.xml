@@ -21,9 +21,9 @@
       <output target="deadline" dataType="java.time.Instant"/>
     </action><transition to="businessResult"/>
   </autoTask>
-  <waitEventTask id="businessResult" event="completed" deadlineAtExpression="deadline" outcomeVariable="waitOutcome">
+  <waitTask id="businessResult" event="completed" deadlineAtExpression="deadline" outcomeVariable="waitOutcome">
     <output source="receiptDigest" target="receiptDigest"/><transition to="adopt"/>
-  </waitEventTask>
+  </waitTask>
   <autoTask id="adopt">
     <action type="bean" execution="effect" bean="operationActions" class="example.OperationActions" method="adopt">
       <input source="prepared" target="prepared" dataType="example.OperationProtocol$Prepared"/>
