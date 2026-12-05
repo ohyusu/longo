@@ -119,7 +119,7 @@ def fixture(root: Path, outcomes: dict[str, str], fabricate_pass: bool = False) 
     home_sha, home_files, home_bytes = snapshot_workspace(execution_home, allow_symlinks=False)
     required_free = workspace_bytes + home_bytes + HOST_STORAGE_COPY_MARGIN
     preparation = {
-        **common, "preparer": "compileflow-polybench-workspace-v1",
+        **common, "preparer": "longo-polybench-workspace-v1",
         "preparerRevision": source_revision(OWNER.with_name("polybench_workspace.py")),
         "prepared": True, "settled": True, "cleanupVerified": True,
         "containerCreated": True, "infrastructureFailure": "",
@@ -152,7 +152,7 @@ def fixture(root: Path, outcomes: dict[str, str], fabricate_pass: bool = False) 
     if fabricate_pass:
         passed = sorted(passed + ["fixture.Case.second"])
     verification = {
-        **common, "evaluator": "compileflow-polybench-oci-v1",
+        **common, "evaluator": "longo-polybench-oci-v1",
         "evaluatorRevision": evaluator.evaluator_revision(),
         "settled": True, "cleanupVerified": True, "infrastructureFailure": "",
         "testPatchApplied": True, "candidatePatchApplied": True, "resolved": False,
@@ -196,7 +196,7 @@ def fixture(root: Path, outcomes: dict[str, str], fabricate_pass: bool = False) 
     })
     classification.update({"contractEvidenceMode": "baseline-failing-tests", "modelResults": 0})
     summary = {
-        **common, "probe": "compileflow-polybench-offline-envelope-v1",
+        **common, "probe": "longo-polybench-offline-envelope-v1",
         "probeRevision": evaluator.sha256_file(OWNER.with_name("polybench_offline_envelope.py")),
         "notReadyReason": "", "classification": classification, "runtime": runtime,
         "probeCandidate": {

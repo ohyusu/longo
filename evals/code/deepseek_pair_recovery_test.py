@@ -144,7 +144,7 @@ class DeepSeekPairRecoveryTest(unittest.TestCase):
                 "providerBoundaryMeter": {"enabled": False},
                 "armOrderByTask": {task: ["baseline", "candidate"] for task in tasks},
                 "offlineAdmission": {
-                    "evidence": "compileflow-polybench-offline-admission-v2", "modelResults": 0,
+                    "evidence": "longo-polybench-offline-admission-v2", "modelResults": 0,
                     "admissionRevision": "6" * 64, "runtimeSha256": "7" * 64, "admissionSha256": "8" * 64,
                     "tasks": [{"taskId": task, "offlineEnvelopeSha256": "9" * 64,
                                "preparationSha256": "a" * 64, "verificationSha256": "b" * 64} for task in tasks],
@@ -197,7 +197,7 @@ class DeepSeekPairRecoveryTest(unittest.TestCase):
             "experiment": facts["experiment"], "budgets": resources,
         }
         trial = {
-            "schemaVersion": 1, "trial": "compileflow-polybench-product-v1", "taskId": task,
+            "schemaVersion": 1, "trial": "longo-polybench-product-v1", "taskId": task,
             "settled": True, "infrastructureFailure": "", "modelResults": 1,
             "agentDurationMs": 900, "agentDurationSource": "trajectory-runtime-terminal", "durationMs": 1000,
             "productCompleted": not unknown, "behaviorResolved": not unknown, "verifiedTaskSuccess": not unknown,

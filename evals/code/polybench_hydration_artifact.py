@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 
-HYDRATION_EVIDENCE = "compileflow-polybench-maven-hydration-v1"
+HYDRATION_EVIDENCE = "longo-polybench-maven-hydration-v1"
 HYDRATION_JSON_LIMIT = 4 * 1024 * 1024
 CACHE_FILE_LIMIT = 500_000
 CACHE_BYTE_LIMIT = 8 * 1024 * 1024 * 1024

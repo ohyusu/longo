@@ -44,9 +44,9 @@ from polybench_workspace import snapshot_workspace
 
 MAX_EVIDENCE = 30
 VERIFICATION_JSON_LIMIT = 64 * 1024 * 1024
-OFFLINE_PROBE = "compileflow-polybench-offline-envelope-v1"
-PREPARER = "compileflow-polybench-workspace-v1"
-EVALUATOR = "compileflow-polybench-oci-v1"
+OFFLINE_PROBE = "longo-polybench-offline-envelope-v1"
+PREPARER = "longo-polybench-workspace-v1"
+EVALUATOR = "longo-polybench-oci-v1"
 CONTRACT_REVIEW_LOCK = (
     Path(__file__).with_name("corpus")
     / "polybench-java-development-v1-contract-reviews.lock.json"
@@ -1182,7 +1182,7 @@ def run(arguments: argparse.Namespace) -> dict[str, Any]:
     eligible = sum(1 for item in admitted if item["modelTrialEligible"])
     return {
         "schemaVersion": 1,
-        "evidence": "compileflow-polybench-offline-admission-v2",
+        "evidence": "longo-polybench-offline-admission-v2",
         "admissionRevision": sha256_file(Path(__file__)),
         "recordedAt": utc_now(),
         "corpus": campaign_corpus,

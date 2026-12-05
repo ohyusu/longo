@@ -971,7 +971,7 @@ def offline_admission_plan_facts(
     tasks = admission.get("tasks")
     counts = admission.get("counts")
     if (admission.get("schemaVersion") != 1
-            or admission.get("evidence") != "compileflow-polybench-offline-admission-v2"
+            or admission.get("evidence") != "longo-polybench-offline-admission-v2"
             or not isinstance(admission.get("admissionRevision"), str)
             or not isinstance(corpus, dict)
             or not isinstance(tasks, list)
@@ -1846,7 +1846,7 @@ def validate_polybench_trial(
     arm_facts = plan["arms"][arm]
     if (not isinstance(result, dict)
             or result.get("schemaVersion") != 1
-            or result.get("trial") != "compileflow-polybench-product-v1"
+            or result.get("trial") != "longo-polybench-product-v1"
             or result.get("taskId") != task):
         raise PairError(f"{arm}/{task} is not an exact PolyBench trial result")
     if result.get("settled") is not True or result.get("infrastructureFailure") not in ("", None):
@@ -2208,7 +2208,7 @@ def aggregate_reasoning_polybench(arguments: argparse.Namespace) -> int:
             raise PairError(f"reasoning pair sources use inconsistent {name}")
         common_admission_fields[name] = next(iter(values))
     base_plan["execution"]["offlineAdmission"] = {
-        "evidence": "compileflow-polybench-offline-admission-aggregate-v1",
+        "evidence": "longo-polybench-offline-admission-aggregate-v1",
         "modelResults": 0,
         **common_admission_fields,
         "tasks": offline_tasks,
@@ -2341,7 +2341,7 @@ def recover_reasoning_polybench(arguments: argparse.Namespace) -> int:
     if {item["taskId"] for item in selected_admission_tasks} != set(selected):
         raise PairError("recovered reasoning tasks lack exact offline admission")
     recovered_plan["execution"]["offlineAdmission"] = {
-        "evidence": "compileflow-polybench-offline-admission-subset-recovery-v1",
+        "evidence": "longo-polybench-offline-admission-subset-recovery-v1",
         "modelResults": 0,
         "admissionRevision": admission.get("admissionRevision"),
         "runtimeSha256": admission.get("runtimeSha256"),

@@ -1275,10 +1275,9 @@ test("prepends frozen session history without moving the row being read", async 
   expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(2);
   expect(await timeline.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 
-  await timeline.evaluate((element) => {
-    element.scrollTop = 0;
-    element.dispatchEvent(new Event("scroll"));
-  });
+  await timeline.hover();
+  const scrollHeight = await timeline.evaluate((element) => element.scrollHeight);
+  await page.mouse.wheel(0, -scrollHeight);
   await expect(page.locator("[data-timeline-key^='long-0-']")).toBeVisible();
 });
 
@@ -3756,11 +3755,13 @@ test("resizes the persistent task rail and the on-demand Review pane", async ({ 
   await page.getByRole("button", { name: "查看变更" }).click();
   const review = page.getByRole("complementary", { name: "审查与交付" });
   const reviewResize = page.getByRole("separator", { name: "调整审查栏宽度" });
-  const beforeReview = await review.boundingBox();
+  await expect(reviewResize).toBeVisible();
   const beforeReviewValue = Number(await reviewResize.getAttribute("aria-valuenow"));
+  expect(beforeReviewValue).toBeGreaterThan(0);
+  await expect.poll(async () => (await review.boundingBox())?.width).toBe(beforeReviewValue);
   await reviewResize.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(async () => (await review.boundingBox())?.width).toBe((beforeReview?.width ?? 0) + 16);
+  await expect.poll(async () => (await review.boundingBox())?.width).toBe(beforeReviewValue + 16);
   await expect(reviewResize).toHaveAttribute("aria-valuenow", String(beforeReviewValue + 16));
   await expect(page.getByRole("button", { name: "关闭审查面板" })).toBeVisible();
 });

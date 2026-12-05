@@ -156,10 +156,10 @@ def prepare(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
 
     image = verifier["image"]
     run_id = str(uuid.uuid4())
-    name = f"compileflow-polybench-prepare-{run_id}"
+    name = f"longo-polybench-prepare-{run_id}"
     result: dict[str, Any] = {
         "schemaVersion": 1,
-        "preparer": "compileflow-polybench-workspace-v1",
+        "preparer": "longo-polybench-workspace-v1",
         "preparerRevision": source_revision(Path(__file__)),
         "runId": run_id,
         "startedAt": utc_now(),

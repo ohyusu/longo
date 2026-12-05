@@ -525,7 +525,7 @@ def run_trial(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     if not prepared:
         result = {
             "schemaVersion": 1,
-            "trial": "compileflow-polybench-product-v1",
+            "trial": "longo-polybench-product-v1",
             "startedAt": utc_now(),
             "finishedAt": utc_now(),
             "taskId": arguments.task,
@@ -779,7 +779,7 @@ def run_trial(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     }
     result = {
         "schemaVersion": 1,
-        "trial": "compileflow-polybench-product-v1",
+        "trial": "longo-polybench-product-v1",
         "runId": run_id,
         "startedAt": preparation["startedAt"],
         "finishedAt": utc_now(),

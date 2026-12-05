@@ -84,6 +84,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -2515,12 +2516,10 @@ class AgentLoopRunnerConformanceTest {
 
     @Test
     void abortCancelsAnInFlightSessionLoad() throws Exception {
-        CountDownLatch loadStarted = new CountDownLatch(1);
-        CompletableFuture<SessionHead> pendingLoad = new CompletableFuture<>();
+        var pendingLoad = new PendingSessionBoundary<SessionHead>();
         SessionStore store = new PageOnlySessionStore() {
             @Override
             public CompletionStage<SessionHead> head(SessionId requested) {
-                loadStarted.countDown();
                 return pendingLoad;
             }
 
@@ -2541,7 +2540,7 @@ class AgentLoopRunnerConformanceTest {
         SessionId sessionId = SessionId.of("session_blocked");
         try (SessionAgentRunner runner = new SessionAgentRunner(sessionId, store, options)) {
             AgentRunHandle handle = runner.start(definition(model).build(), request("u1", "wait"));
-            assertThat(loadStarted.await(1, TimeUnit.SECONDS)).isTrue();
+            awaitLatch(pendingLoad.subscribed);
 
             assertThat(handle.cancel("cancel session load").toCompletableFuture().join().accepted()).isTrue();
             AgentResult result = handle.result().toCompletableFuture().get(1, TimeUnit.SECONDS);
@@ -2918,8 +2917,7 @@ class AgentLoopRunnerConformanceTest {
 
     @Test
     void abortAfterSessionAppendDispatchPreservesUnknownCommitOutcome() throws Exception {
-        CountDownLatch appendStarted = new CountDownLatch(1);
-        CompletableFuture<SessionCommit> pendingAppend = new CompletableFuture<>();
+        var pendingAppend = new PendingSessionBoundary<SessionCommit>();
         SessionId sessionId = SessionId.of("session_cancelled_append");
         SessionStore store = new PageOnlySessionStore() {
             @Override
@@ -2929,7 +2927,6 @@ class AgentLoopRunnerConformanceTest {
 
             @Override
             public CompletionStage<SessionCommit> append(SessionId id, long expectedVersion, List<SessionEntry> entries) {
-                appendStarted.countDown();
                 return pendingAppend;
             }
         };
@@ -2937,7 +2934,7 @@ class AgentLoopRunnerConformanceTest {
 
         try (SessionAgentRunner runner = new SessionAgentRunner(sessionId, store, baseOptions().build())) {
             AgentRunHandle handle = runner.start(definition(model).build(), request("u1", "persist"));
-            awaitLatch(appendStarted);
+            awaitLatch(pendingAppend.subscribed);
 
             assertThat(handle.cancel("cancel after dispatch").toCompletableFuture().join().accepted()).isTrue();
             AgentResult result = handle.result().toCompletableFuture().get(1, TimeUnit.SECONDS);
@@ -3491,6 +3488,17 @@ class AgentLoopRunnerConformanceTest {
     private static void awaitLatch(CountDownLatch latch) throws Exception {
         if (!latch.await(1, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Timed out waiting for test latch");
+        }
+    }
+
+    private static final class PendingSessionBoundary<T> extends CompletableFuture<T> {
+        private final CountDownLatch subscribed = new CountDownLatch(1);
+
+        @Override
+        public CompletableFuture<T> whenComplete(BiConsumer<? super T, ? super Throwable> action) {
+            CompletableFuture<T> completion = super.whenComplete(action);
+            subscribed.countDown();
+            return completion;
         }
     }
 

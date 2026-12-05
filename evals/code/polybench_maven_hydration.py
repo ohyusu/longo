@@ -186,7 +186,7 @@ def hydrate(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     image = verifier["image"]
     family = runtime_family(arguments.runtime)
     run_id = str(uuid.uuid4())
-    name = f"compileflow-polybench-hydrate-{run_id}"
+    name = f"longo-polybench-hydrate-{run_id}"
     result: dict[str, Any] = {
         "schemaVersion": 1,
         "evidence": HYDRATION_EVIDENCE,
@@ -276,7 +276,7 @@ def hydrate(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     cid = ""
     create_attempted = False
     started_monotonic = time.monotonic()
-    scratch = Path(tempfile.mkdtemp(prefix="compileflow-polybench-hydrate-"))
+    scratch = Path(tempfile.mkdtemp(prefix="longo-polybench-hydrate-"))
     settings = scratch / "settings.xml"
     test_patch = scratch / "test.patch"
     settings.write_bytes(HYDRATION_MAVEN_SETTINGS)

@@ -24,7 +24,7 @@ from polybench_evaluator import (
 
 class PolyBenchEvaluatorTest(unittest.TestCase):
     def test_unknown_create_reconciles_name_and_label_before_removing_exact_id(self) -> None:
-        name = "compileflow-polybench-test"
+        name = "longo-polybench-test"
         cid = "a" * 64
         def result(stdout="", code=0):
             return {"startError": None, "exitCode": code, "timedOut": False, "stdout": stdout}

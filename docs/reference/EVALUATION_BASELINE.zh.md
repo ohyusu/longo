@@ -4,7 +4,7 @@
 
 ## 1. 一个入口，四条独立 Lane
 
-运行：
+准备 JDK 21 和配套的 CompileFlow Maven 制品，在仓库根目录执行完整评估。
 
 ```bash
 python3 evals/evaluation_baseline.py

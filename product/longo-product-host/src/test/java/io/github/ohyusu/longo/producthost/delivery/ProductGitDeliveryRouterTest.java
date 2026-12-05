@@ -121,8 +121,8 @@ public class ProductGitDeliveryRouterTest {
     private static void runScenario(String scenario, Path root) throws Exception {
         Path repository = Files.createDirectory(root.resolve("repository"));
         git(repository, "init", "-b", "main");
-        git(repository, "config", "user.name", "CompileFlow Test");
-        git(repository, "config", "user.email", "compileflow@example.test");
+        git(repository, "config", "user.name", "Longo Test");
+        git(repository, "config", "user.email", "longo@example.invalid");
         git(repository, "config", "commit.gpgSign", "false");
         Files.createDirectories(repository.resolve("src"));
         String before = "class OrderService { int retries = 2; }\n";

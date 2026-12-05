@@ -394,7 +394,7 @@ function eventStreamResponse(chunks: readonly unknown[]): Response {
 
 function initializeGitWorkspace(directory: string): void {
   git(directory, ["init", "-b", "main"]);
-  git(directory, ["config", "user.name", "CompileFlow Product Smoke"]);
+  git(directory, ["config", "user.name", "Longo Product Smoke"]);
   git(directory, ["config", "user.email", "product-smoke@invalid.example"]);
   git(directory, ["add", "Main.java", ".gitignore", "staged.txt", "unstaged.txt"]);
   git(directory, ["commit", "-m", "Initial fixture"]);

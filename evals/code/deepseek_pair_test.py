@@ -1416,7 +1416,7 @@ class DeepSeekPairTest(unittest.TestCase):
                     "candidateFailureStopsPair": True,
                     "providerBoundaryMeter": {"enabled": False},
                     "offlineAdmission": {
-                        "evidence": "compileflow-polybench-offline-admission-v2",
+                        "evidence": "longo-polybench-offline-admission-v2",
                         "modelResults": 0,
                         "admissionSha256": f"{index + 1}" * 64,
                         "admissionRevision": "a" * 64,
@@ -2365,7 +2365,7 @@ class DeepSeekPairTest(unittest.TestCase):
         digest = pair.sha256_file(runtime)
         return {
             "schemaVersion": 1,
-            "evidence": "compileflow-polybench-offline-admission-v2",
+            "evidence": "longo-polybench-offline-admission-v2",
             "admissionRevision": "f" * 64,
             "corpus": {
                 "id": "polybench-development-v1",
@@ -2453,7 +2453,7 @@ class DeepSeekPairTest(unittest.TestCase):
         }) + b"\n")
         return {
             "schemaVersion": 1,
-            "trial": "compileflow-polybench-product-v1",
+            "trial": "longo-polybench-product-v1",
             "taskId": "example__project-1",
             "settled": True,
             "infrastructureFailure": "",

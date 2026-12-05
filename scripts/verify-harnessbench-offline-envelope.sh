@@ -7,11 +7,11 @@ probe=$project_root/evals/code/polybench_offline_envelope.py
 admission=$project_root/evals/code/polybench_offline_admission.py
 fake_source=$project_root/evals/code/polybench_evaluator_fake_runtime.py
 product_stage_gate=$project_root/scripts/verify-harnessbench-product-probe-stage.sh
-verification_root=$(mktemp -d "${TMPDIR:-/tmp}/compileflow-polybench-offline.XXXXXX")
+verification_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-polybench-offline.XXXXXX")
 
 cleanup() {
     case "$verification_root" in
-        "${TMPDIR:-/tmp}"/compileflow-polybench-offline.*) rm -rf "$verification_root" ;;
+        "${TMPDIR:-/tmp}"/longo-polybench-offline.*) rm -rf "$verification_root" ;;
         *) echo "Refusing to remove unexpected verification path: $verification_root" >&2 ;;
     esac
 }

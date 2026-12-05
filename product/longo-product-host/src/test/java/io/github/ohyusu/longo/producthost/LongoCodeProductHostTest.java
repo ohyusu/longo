@@ -579,8 +579,8 @@ class LongoCodeProductHostTest {
         Path source = workspace.resolve("Main.java");
         Files.writeString(source, "final class Main { static int value() { return 1; } }\n");
         git(workspace, "init");
-        git(workspace, "config", "user.email", "compileflow@example.test");
-        git(workspace, "config", "user.name", "CompileFlow Test");
+        git(workspace, "config", "user.email", "longo@example.invalid");
+        git(workspace, "config", "user.name", "Longo Test");
         git(workspace, "add", "Main.java");
         git(workspace, "commit", "-m", "initial");
 
@@ -2170,8 +2170,8 @@ class LongoCodeProductHostTest {
         Files.writeString(workspace.resolve(".gitignore"), "target/\n");
         Files.createDirectories(workspace.resolve("target/classes"));
         git(workspace, "init", "-b", "main");
-        git(workspace, "config", "user.name", "CompileFlow Test");
-        git(workspace, "config", "user.email", "compileflow@example.test");
+        git(workspace, "config", "user.name", "Longo Test");
+        git(workspace, "config", "user.email", "longo@example.invalid");
         git(workspace, "config", "commit.gpgSign", "false");
         git(workspace, "add", ".");
         git(workspace, "commit", "-m", "baseline");

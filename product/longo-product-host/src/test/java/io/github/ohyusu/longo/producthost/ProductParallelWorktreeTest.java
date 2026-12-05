@@ -46,8 +46,8 @@ class ProductParallelWorktreeTest {
         String original = "final class Main { static int value() { return 1; } }\n";
         Files.writeString(workspace.resolve("Main.java"), original);
         git(workspace, "init");
-        git(workspace, "config", "user.email", "compileflow@example.test");
-        git(workspace, "config", "user.name", "CompileFlow Test");
+        git(workspace, "config", "user.email", "longo@example.invalid");
+        git(workspace, "config", "user.name", "Longo Test");
         git(workspace, "add", "Main.java");
         git(workspace, "commit", "-m", "initial");
         ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of("LONGO_"

@@ -158,7 +158,7 @@ longo doctor --check-credential
 longo --web
 ```
 
-产品 Session 会话界面目前使用 Web / Desktop。Terminal 包提供启动、配置、诊断及 `--web` 入口；交互式 TUI 仍支持原 App 协议。启用 Session authority 的产品运行时会明确引导 TUI 用户使用 `longo --web`。
+Web 和 Desktop 提供产品会话界面。Terminal 包提供启动、配置和诊断命令，交互式 TUI 使用 App 协议。启用 Session authority 时，运行 `longo --web` 打开会话。
 
 可选 Provider 由当前产品包决定；模型目录、配置文件和凭据管理规则见 [Product Host](docs/reference/PRODUCT_HOST.zh.md)。凭据通过系统凭据存储或 Provider 环境变量提供。当前客户端包保持 private，源码仓库不提供 npm 安装入口。
 

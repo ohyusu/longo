@@ -891,10 +891,10 @@ def evaluate(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     image_digest = image.rsplit("@sha256:", 1)[1]
     runtime_digest = sha256_file(runtime)
     run_id = str(uuid.uuid4())
-    name = f"compileflow-polybench-{run_id}"
+    name = f"longo-polybench-{run_id}"
     result: dict[str, Any] = {
         "schemaVersion": 1,
-        "evaluator": "compileflow-polybench-oci-v1",
+        "evaluator": "longo-polybench-oci-v1",
         "evaluatorRevision": evaluator_revision(),
         "upstreamEvaluator": {
             "repository": metadata["evaluator"]["repository"],
@@ -997,7 +997,7 @@ def evaluate(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     cid = ""
     create_attempted = False
     result["containerName"] = name
-    scratch = Path(tempfile.mkdtemp(prefix="compileflow-polybench-control-"))
+    scratch = Path(tempfile.mkdtemp(prefix="longo-polybench-control-"))
     maven_settings = scratch / "maven-settings.xml"
     test_patch = scratch / "test.patch"
     candidate_patch = scratch / "candidate.patch"

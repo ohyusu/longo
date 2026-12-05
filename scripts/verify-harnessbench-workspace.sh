@@ -5,11 +5,11 @@ project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 python_bin=${PYTHON:-python3}
 preparer=$project_root/evals/code/polybench_workspace.py
 fake_source=$project_root/evals/code/polybench_evaluator_fake_runtime.py
-verification_root=$(mktemp -d "${TMPDIR:-/tmp}/compileflow-polybench-workspace.XXXXXX")
+verification_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-polybench-workspace.XXXXXX")
 
 cleanup() {
     case "$verification_root" in
-        "${TMPDIR:-/tmp}"/compileflow-polybench-workspace.*) rm -rf "$verification_root" ;;
+        "${TMPDIR:-/tmp}"/longo-polybench-workspace.*) rm -rf "$verification_root" ;;
         *) echo "Refusing to remove unexpected verification path: $verification_root" >&2 ;;
     esac
 }

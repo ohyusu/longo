@@ -3308,12 +3308,14 @@ class LongoAppServerTest {
                             + "\"approvalPolicy\":\"REQUEST_APPROVAL\",\"collaborationMode\":\"DEFAULT\",\"modelProfileId\":\"\",\"metadata\":{}}"));
             connection.response("start");
             connection.event("assistant/start");
+            model.awaitEntered();
 
             connection.send(request("stop", "runtime/shutdown", "{}"));
             assertThat(connection.response("stop").get("result").get("accepted").booleanValue()).isTrue();
-            assertThat(shutdownResponseWritten).isTrue();
             model.awaitCancellation();
+            assertThat(shutdownResponseWritten).isTrue();
             assertThat(model.cancelledBeforeAcknowledgement()).isFalse();
+            connection.awaitServer();
         }
     }
 
@@ -3610,6 +3612,7 @@ class LongoAppServerTest {
     private static final class ShutdownOrderingModel implements AgentModel {
         private final AtomicBoolean shutdownResponseWritten;
         private final AtomicBoolean cancelledBeforeAcknowledgement = new AtomicBoolean();
+        private final CountDownLatch entered = new CountDownLatch(1);
         private final CountDownLatch cancelled = new CountDownLatch(1);
         private final CompletableFuture<ModelResponse> response = new CompletableFuture<>() {
             @Override
@@ -3639,7 +3642,12 @@ class LongoAppServerTest {
         @Override
         public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
                 Consumer<ModelStreamEvent> eventSink) {
+            entered.countDown();
             return response;
+        }
+
+        private void awaitEntered() throws InterruptedException {
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         }
 
         private void awaitCancellation() throws InterruptedException {

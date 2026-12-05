@@ -18,6 +18,9 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -71,6 +74,25 @@ final class SessionHttpTransport {
                 throw new CompletionException(failure);
             }
             return response;
+        }, SessionHttpTransport::deliverCompletion);
+    }
+
+    private static void deliverCompletion(Runnable completion) {
+        ForkJoinPool.commonPool().execute(() -> {
+            // Completing a public future may synchronously run blocking caller code.
+            FutureTask<Void> task = new FutureTask<>(completion, null);
+            try {
+                ForkJoinPool.managedBlock(new ForkJoinPool.ManagedBlocker() {
+                    @Override public boolean isReleasable() { return task.isDone(); }
+                    @Override public boolean block() { task.run(); return true; }
+                });
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                task.run();
+            } catch (RejectedExecutionException saturated) {
+                // The pool has no spare worker. Deliver on this worker, outside the deadline thread.
+                task.run();
+            }
         });
     }
 

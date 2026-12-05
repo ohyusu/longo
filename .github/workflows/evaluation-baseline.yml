@@ -1,0 +1,51 @@
+name: Evaluation baseline
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    name: Coding, cost, causal and chaos checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require an immutable CompileFlow revision
+        env:
+          COMPILEFLOW_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+        run: '[[ "$COMPILEFLOW_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: alibaba/compileflow
+          ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+          path: target/compileflow-upstream
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the Managed evaluation dependencies
+        working-directory: target/compileflow-upstream
+        env:
+          COMPILEFLOW_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$COMPILEFLOW_REF"
+          ./mvnw -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/evaluation-m2" \
+            -pl :compileflow-bom,:compileflow-tbbpm,:compileflow-bpmn,:compileflow-durable-runtime,:compileflow-durable-postgresql \
+            -am -DskipTests install
+      - name: Run the evaluation baseline
+        id: evaluation
+        env:
+          MAVEN_ARGS: -Dmaven.repo.local=${{ runner.temp }}/evaluation-m2
+        run: python3 evals/evaluation_baseline.py
+      - name: Preserve the evaluation report
+        if: always() && (steps.evaluation.outcome == 'success' || steps.evaluation.outcome == 'failure')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: evaluation-baseline-${{ github.run_id }}
+          path: target/evaluation-baseline-report.json
+          if-no-files-found: error
+          retention-days: 30

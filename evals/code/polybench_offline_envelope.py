@@ -385,7 +385,7 @@ def run(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
                 contract,
             )
             reference_scratch = Path(
-                tempfile.mkdtemp(prefix="compileflow-polybench-reference-")
+                tempfile.mkdtemp(prefix="longo-polybench-reference-")
             )
             reference_patch_path = reference_scratch / "reference.patch"
             try:
@@ -423,7 +423,7 @@ def run(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     expected = set(contract["failToPass"]) | set(contract["passToPass"])
     summary: dict[str, Any] = {
         "schemaVersion": 1,
-        "probe": "compileflow-polybench-offline-envelope-v1",
+        "probe": "longo-polybench-offline-envelope-v1",
         "probeRevision": sha256_bytes(Path(__file__).read_bytes()),
         "startedAt": started,
         "finishedAt": utc_now(),

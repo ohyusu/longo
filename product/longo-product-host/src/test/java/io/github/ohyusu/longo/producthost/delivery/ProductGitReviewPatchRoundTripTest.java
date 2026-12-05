@@ -82,8 +82,8 @@ class ProductGitReviewPatchRoundTripTest {
 
     private String baseline(Path root, Path file, String content) throws Exception {
         git(root, "init");
-        git(root, "config", "user.name", "CompileFlow Test");
-        git(root, "config", "user.email", "compileflow@example.test");
+        git(root, "config", "user.name", "Longo Test");
+        git(root, "config", "user.email", "longo@example.invalid");
         replace(file, content);
         git(root, "add", "--all");
         git(root, "commit", "--allow-empty", "-m", "original base");

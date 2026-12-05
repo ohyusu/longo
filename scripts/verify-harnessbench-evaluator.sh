@@ -13,11 +13,11 @@ PYTHONDONTWRITEBYTECODE=1 "$python_bin" -m unittest discover \
 PYTHONDONTWRITEBYTECODE=1 "$python_bin" -m unittest discover \
     -s "$project_root/evals/code" -p 'polybench_utf8_integrity_test.py'
 
-verification_root=$(mktemp -d "${TMPDIR:-/tmp}/compileflow-polybench-evaluator.XXXXXX")
+verification_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-polybench-evaluator.XXXXXX")
 
 cleanup() {
     case "$verification_root" in
-        "${TMPDIR:-/tmp}"/compileflow-polybench-evaluator.*) rm -rf "$verification_root" ;;
+        "${TMPDIR:-/tmp}"/longo-polybench-evaluator.*) rm -rf "$verification_root" ;;
         *) echo "Refusing to remove unexpected verification path: $verification_root" >&2 ;;
     esac
 }
@@ -214,7 +214,7 @@ if (
     len(copy_calls) != 3
     or not copy_calls[0][1].endswith("maven-settings.xml")
     or not copy_calls[0][2].endswith(":/root/.m2/settings.xml")
-    or "compileflow-polybench-control-" not in copy_calls[2][1]
+    or "longo-polybench-control-" not in copy_calls[2][1]
 ):
     raise SystemExit("candidate bytes were not copied from the evaluator's private control snapshot")
 if copy_calls[2][1] == str(root / "candidate.patch"):

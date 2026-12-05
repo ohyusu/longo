@@ -243,9 +243,10 @@ class DeepSeekCallLifecycleTest {
                 }
             });
             client.completeAll();
-            assertThat(result.get(5, TimeUnit.SECONDS).message().requireTextOnly()).isEqualTo("done");
+            // A thread waiting on the result can execute its synchronous completion callback.
             assertThat(callbackExited.await(16, TimeUnit.SECONDS)).isTrue();
-            assertThat(unconfirmed.get()).as("an owned callback cannot confirm its own parser exit")
+            assertThat(result.get(5, TimeUnit.SECONDS).message().requireTextOnly()).isEqualTo("done");
+            assertThat(unconfirmed.get()).as("an owned callback cannot confirm its own delivery has exited")
                     .isInstanceOf(IllegalStateException.class);
             model.close();
             assertThat(active(model)).isEmpty();

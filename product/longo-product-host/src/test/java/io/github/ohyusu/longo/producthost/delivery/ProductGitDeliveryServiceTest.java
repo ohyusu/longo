@@ -432,8 +432,8 @@ class ProductGitDeliveryServiceTest {
             throws Exception {
         Path repository = Files.createTempDirectory(temporary, "repository-");
         git(repository, "init", "-b", "main");
-        git(repository, "config", "user.name", "CompileFlow Test");
-        git(repository, "config", "user.email", "compileflow@example.test");
+        git(repository, "config", "user.name", "Longo Test");
+        git(repository, "config", "user.email", "longo@example.invalid");
         Files.createDirectories(repository.resolve("src"));
         Path file = repository.resolve("src/OrderService.java");
         Files.writeString(file, headContent);

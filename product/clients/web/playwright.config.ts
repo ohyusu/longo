@@ -18,6 +18,7 @@ export default defineConfig({
   use: {
     baseURL: testOrigin,
     locale: "zh-CN",
+    timezoneId: "Asia/Shanghai",
     trace: "retain-on-failure",
   },
   webServer: {

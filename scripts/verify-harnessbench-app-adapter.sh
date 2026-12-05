@@ -4,11 +4,11 @@ set -eu
 
 project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 python_bin=${PYTHON:-python3}
-verification_root=$(mktemp -d "${TMPDIR:-/tmp}/compileflow-harnessbench-app.XXXXXX")
+verification_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-harnessbench-app.XXXXXX")
 
 cleanup() {
     case "$verification_root" in
-        "${TMPDIR:-/tmp}"/compileflow-harnessbench-app.*)
+        "${TMPDIR:-/tmp}"/longo-harnessbench-app.*)
             rm -rf "$verification_root"
             ;;
         *)

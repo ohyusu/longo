@@ -70,8 +70,8 @@ class ManagedWorktreeBindingOwnershipTest {
     private Fixture fixture() throws Exception {
         Path repository = Files.createDirectories(temporary.resolve("repository")).toRealPath();
         runGit(repository, "init", "--quiet");
-        runGit(repository, "config", "user.name", "CompileFlow Test");
-        runGit(repository, "config", "user.email", "compileflow@example.invalid");
+        runGit(repository, "config", "user.name", "Longo Test");
+        runGit(repository, "config", "user.email", "longo@example.invalid");
         runGit(repository, "config", "commit.gpgSign", "false");
         Files.writeString(repository.resolve("tracked.txt"), "fixture\n");
         runGit(repository, "add", "tracked.txt");

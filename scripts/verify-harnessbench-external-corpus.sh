@@ -4,13 +4,13 @@ set -eu
 
 project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 lock=$project_root/evals/code/corpus/polybench-java-development-v1.lock.json
-verification_root=$(mktemp -d "${TMPDIR:-/tmp}/compileflow-polybench-corpus.XXXXXX")
+verification_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-polybench-corpus.XXXXXX")
 dataset=$verification_root/test.csv
 materialized=$verification_root/materialized
 
 cleanup() {
     case "$verification_root" in
-        "${TMPDIR:-/tmp}"/compileflow-polybench-corpus.*)
+        "${TMPDIR:-/tmp}"/longo-polybench-corpus.*)
             rm -rf "$verification_root"
             ;;
         *)

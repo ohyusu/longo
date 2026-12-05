@@ -184,7 +184,7 @@ const transport = spawnAppServer({
   },
 });
 const client = new LongoAppClient(transport, {
-  clientVersion: "compileflow-harnessbench-adapter/1",
+  clientVersion: "longo-harnessbench-adapter/1",
 });
 const removeListener = client.onEvent((event) => observe(event));
 
@@ -193,7 +193,7 @@ try {
   assertExpectedModelProfile(initialized.result.productHost);
   const started = await client.startRun({
     prompt: plainPromptSubmission(polybenchPrompt(prompt), {
-      client: "compileflow-harnessbench-adapter",
+      client: "longo-harnessbench-adapter",
       taskId,
     }),
     inputId,
@@ -201,7 +201,7 @@ try {
     intent: "NORMAL",
     approvalPolicy: "REQUEST_APPROVAL",
     metadata: {
-      client: "compileflow-harnessbench-adapter",
+      client: "longo-harnessbench-adapter",
       taskId,
       ...(argumentsValue.requireWorkspaceChange ? { "code.delivery": "workspace-change" } : {}),
     },
@@ -345,7 +345,7 @@ async function probeRestartSafeSession(
     },
   });
   const resumeClient = new LongoAppClient(resumeTransport, {
-    clientVersion: "compileflow-harnessbench-resume-probe/1",
+    clientVersion: "longo-harnessbench-resume-probe/1",
   });
   try {
     const initialized = await resumeClient.initialize();

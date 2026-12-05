@@ -6,11 +6,11 @@ python_bin=${PYTHON:-python3}
 trial=$project_root/evals/code/polybench_trial.py
 adapter=$project_root/evals/code/polybench_trial_fake_adapter.py
 fake_source=$project_root/evals/code/polybench_evaluator_fake_runtime.py
-verification_root=$(mktemp -d "${TMPDIR:-/tmp}/compileflow-polybench-trial.XXXXXX")
+verification_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-polybench-trial.XXXXXX")
 
 cleanup() {
     case "$verification_root" in
-        "${TMPDIR:-/tmp}"/compileflow-polybench-trial.*) rm -rf "$verification_root" ;;
+        "${TMPDIR:-/tmp}"/longo-polybench-trial.*) rm -rf "$verification_root" ;;
         *) echo "Refusing to remove unexpected verification path: $verification_root" >&2 ;;
     esac
 }
@@ -52,7 +52,7 @@ PY
 "$git_bin" -C "$verification_root/template" add -- Main.java Test.java
 GIT_AUTHOR_DATE=2026-08-09T00:00:00Z \
 GIT_COMMITTER_DATE=2026-08-09T00:00:00Z \
-    "$git_bin" -c user.name=CompileFlow -c user.email=compileflow@example.invalid \
+    "$git_bin" -c user.name=Longo -c user.email=longo@example.invalid \
     -c commit.gpgsign=false -C "$verification_root/template" \
     commit -q -m 'Synthetic PolyBench base'
 base_commit=$("$git_bin" -C "$verification_root/template" rev-parse --verify HEAD)
