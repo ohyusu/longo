@@ -1,0 +1,216 @@
+{
+  "formatVersion": 1,
+  "protocolVersion": "2",
+  "maxFrameBytes": 1048576,
+  "methods": [
+    "initialize",
+    "session/authority",
+    "session/creationScope",
+    "session/create",
+    "session/submit",
+    "session/creationCommand",
+    "session/creationReceipt",
+    "session/command",
+    "session/workspaceReadiness",
+    "session/workspaceReview",
+    "session/deliveryPreview",
+    "session/deliveryCommit",
+    "session/deliveryReconcile",
+    "session/snapshot",
+    "turn/read",
+    "turn/modelProgress",
+    "turn/cancel",
+    "turn/pause",
+    "turn/resume",
+    "turn/pauseState",
+    "turn/outputs",
+    "session/content",
+    "interaction/preparedView",
+    "interaction/read",
+    "interaction/respond",
+    "runtime/snapshot",
+    "runtime/attach",
+    "runtime/list",
+    "provider/status",
+    "project/list",
+    "project/taskSearch",
+    "session/list",
+    "session/rename",
+    "session/archive",
+    "session/delete",
+    "session/lineage",
+    "session/fork",
+    "session/recover",
+    "session/open",
+    "session/transcript",
+    "session/input/list",
+    "session/input/read",
+    "session/input/replace",
+    "session/input/discard",
+    "session/input/promote",
+    "session/run/evidence",
+    "session/run/diff",
+    "product/state/read",
+    "product/state/update",
+    "task/brief/read",
+    "task/brief/update",
+    "delivery/git/preview",
+    "delivery/git/commit",
+    "delivery/git/reconcile",
+    "delivery/git/push/preview",
+    "delivery/git/push",
+    "delivery/git/push/reconcile",
+    "delivery/git/pull-request/preview",
+    "delivery/git/pull-request/create",
+    "delivery/git/pull-request/reconcile",
+    "workspace/revert/preview",
+    "workspace/revert/apply",
+    "workspace/revert/reconcile",
+    "product/artifact/stage",
+    "product/artifact/read",
+    "product/artifact/delete",
+    "workspace/reference/search",
+    "workspace/reference/searchSession",
+    "workspace/reference/searchSession/stop",
+    "workspace/file/preview",
+    "workspace/file/open",
+    "workspace/worktree/create",
+    "terminal/list",
+    "terminal/open",
+    "terminal/read",
+    "terminal/write",
+    "terminal/resize",
+    "terminal/close",
+    "skill/catalog/search",
+    "run/start",
+    "run/cancel",
+    "run/steer",
+    "run/followUp",
+    "approval/respond",
+    "question/answer",
+    "approval/grant/list",
+    "approval/grant/revoke",
+    "artifact/read",
+    "workspace/diff",
+    "runtime/shutdown"
+  ],
+  "errorReasons": [
+    "protocol.parse-error",
+    "protocol.invalid-request",
+    "protocol.frame-too-large",
+    "protocol.invalid-params",
+    "protocol.invalid-state",
+    "protocol.internal-error",
+    "protocol.duplicate-not-replayable",
+    "protocol.not-initialized",
+    "protocol.method-not-found",
+    "protocol.version-mismatch",
+    "protocol.approval-not-found",
+    "protocol.capability-not-negotiated",
+    "protocol.artifact-not-found",
+    "protocol.product-artifact-not-found",
+    "protocol.run-not-found",
+    "protocol.session-input-not-found",
+    "protocol.session-input-id-reused",
+    "protocol.task-input-id-reused",
+    "protocol.run-capacity",
+    "protocol.request-capacity",
+    "protocol.request-id-reused"
+  ],
+  "frames": {
+    "validInitializeRequest": "{\"jsonrpc\":\"2.0\",\"id\":\" exact identity \",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2\",\"clientVersion\":\"golden-😀\",\"capabilities\":{\"assistantDeltas\":true,\"approvalRequests\":true,\"questionRequests\":false,\"artifactRanges\":true,\"workspaceDiffPages\":true}}}",
+    "validUnicodeNotification": "{\"jsonrpc\":\"2.0\",\"method\":\"run/event\",\"params\":{\"schemaVersion\":1,\"eventId\":\"appevt_golden_unicode\",\"sessionId\":\"\",\"runId\":\"\",\"turnId\":\"\",\"toolCallId\":\"\",\"sequence\":1,\"occurredAt\":\"2026-08-09T00:00:00Z\",\"type\":\"initialized\",\"authoritative\":true,\"data\":{\"text\":\"A😀B\"}}}",
+    "validApprovalNotification": "{\"jsonrpc\":\"2.0\",\"method\":\"run/event\",\"params\":{\"schemaVersion\":1,\"eventId\":\"appevt_golden_approval\",\"sessionId\":\"session-golden\",\"runId\":\"run-golden\",\"turnId\":\"turn-golden\",\"toolCallId\":\"call-golden\",\"sequence\":1,\"occurredAt\":\"2026-08-09T00:00:01Z\",\"type\":\"approval/requested\",\"authoritative\":false,\"data\":{\"approvalId\":\"approval-golden\",\"policy\":\"human-exact-call\",\"expiresAt\":\"2026-08-09T00:01:01Z\",\"representable\":true,\"autoApproved\":false,\"call\":{\"callId\":\"call-golden\",\"toolName\":\"write_file\",\"argumentsSha256\":\"c99e157d367d951a84dd8d609bea46c4e0a02ca69be0ba3ce03c79879444361b\",\"argumentsJson\":\"{\\\"path\\\":\\\"src/Main.java\\\"}\"},\"tool\":{\"name\":\"write_file\",\"description\":\"Writes an exact file\",\"effect\":{\"kind\":\"WRITE\",\"timeout\":\"PT30S\"}}}}}",
+    "duplicateKeyRequest": "{\"jsonrpc\":\"2.0\",\"id\":\"one\",\"id\":\"two\",\"method\":\"initialize\",\"params\":{}}",
+    "unknownRequestField": "{\"jsonrpc\":\"2.0\",\"id\":\"one\",\"method\":\"initialize\",\"params\":{},\"unknown\":true}",
+    "unknownInitializeParam": "{\"jsonrpc\":\"2.0\",\"id\":\"one\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2\",\"clientVersion\":\"golden\",\"capabilities\":{\"assistantDeltas\":true,\"approvalRequests\":true,\"questionRequests\":false,\"artifactRanges\":true,\"workspaceDiffPages\":true},\"unknown\":true}}",
+    "invalidUtf8Base64": "/w==",
+    "unknownServerEnvelope": "{\"jsonrpc\":\"2.0\",\"method\":\"run/event\",\"params\":{\"schemaVersion\":1,\"eventId\":\"appevt_golden_unicode\",\"sessionId\":\"\",\"runId\":\"\",\"turnId\":\"\",\"toolCallId\":\"\",\"sequence\":1,\"occurredAt\":\"2026-08-09T00:00:00Z\",\"type\":\"initialized\",\"authoritative\":true,\"data\":{\"text\":\"A😀B\"}},\"unknown\":true}"
+  },
+  "errorFrames": [
+    {
+      "reasonCode": "protocol.parse-error",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.parse-error\"}}}"
+    },
+    {
+      "reasonCode": "protocol.invalid-request",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.invalid-request\"}}}"
+    },
+    {
+      "reasonCode": "protocol.frame-too-large",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.frame-too-large\"}}}"
+    },
+    {
+      "reasonCode": "protocol.invalid-params",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.invalid-params\"}}}"
+    },
+    {
+      "reasonCode": "protocol.invalid-state",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.invalid-state\"}}}"
+    },
+    {
+      "reasonCode": "protocol.internal-error",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.internal-error\"}}}"
+    },
+    {
+      "reasonCode": "protocol.duplicate-not-replayable",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.duplicate-not-replayable\"}}}"
+    },
+    {
+      "reasonCode": "protocol.not-initialized",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.not-initialized\"}}}"
+    },
+    {
+      "reasonCode": "protocol.method-not-found",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.method-not-found\"}}}"
+    },
+    {
+      "reasonCode": "protocol.version-mismatch",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.version-mismatch\"}}}"
+    },
+    {
+      "reasonCode": "protocol.approval-not-found",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.approval-not-found\"}}}"
+    },
+    {
+      "reasonCode": "protocol.capability-not-negotiated",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.capability-not-negotiated\"}}}"
+    },
+    {
+      "reasonCode": "protocol.artifact-not-found",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.artifact-not-found\"}}}"
+    },
+    {
+      "reasonCode": "protocol.product-artifact-not-found",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.product-artifact-not-found\"}}}"
+    },
+    {
+      "reasonCode": "protocol.run-not-found",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.run-not-found\"}}}"
+    },
+    {
+      "reasonCode": "protocol.session-input-not-found",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.session-input-not-found\"}}}"
+    },
+    {
+      "reasonCode": "protocol.session-input-id-reused",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.session-input-id-reused\"}}}"
+    },
+    {
+      "reasonCode": "protocol.task-input-id-reused",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.task-input-id-reused\"}}}"
+    },
+    {
+      "reasonCode": "protocol.run-capacity",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.run-capacity\"}}}"
+    },
+    {
+      "reasonCode": "protocol.request-capacity",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.request-capacity\"}}}"
+    },
+    {
+      "reasonCode": "protocol.request-id-reused",
+      "frame": "{\"jsonrpc\":\"2.0\",\"id\":\"golden-error\",\"error\":{\"code\":-32000,\"message\":\"Golden protocol error\",\"data\":{\"reasonCode\":\"protocol.request-id-reused\"}}}"
+    }
+  ]
+}

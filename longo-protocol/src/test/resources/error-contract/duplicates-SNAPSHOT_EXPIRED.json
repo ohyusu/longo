@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"UNDETERMINED","code":"SNAPSHOT_EXPIRED","phase":"OBSERVE","recovery":[{"kind":"NEW_SNAPSHOT"},{"kind":"NEW_SNAPSHOT"},{"kind":"MANUAL_RECONCILIATION"},{"kind":"DO_NOT_AUTOMATICALLY_RETRY"}]},"reply":"error"}

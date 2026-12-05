@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+usage() {
+    printf '%s\n' 'Usage: longo prepare read|orders SPEC NEW_BUNDLE | inspect BUNDLE | serve CONFIG | admin-install CONFIG' >&2
+    exit 2
+}
+[ "$#" -ge 1 ] || usage
+command=$1
+shift
+case "$command" in
+    prepare) [ "$#" -eq 3 ] || usage; case "$1" in read|orders) ;; *) usage ;; esac ;;
+    inspect|serve|admin-install) [ "$#" -eq 1 ] || usage ;;
+    *) usage ;;
+esac
+
+bin=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH= cd -P -- "$bin/.." && pwd)
+case "$root" in *:*|*'
+'*) fail 'Runtime path contains an unsupported classpath separator' ;; esac
+[ -f "$root/classpath.list" ] && [ ! -L "$root/classpath.list" ] || fail 'Runtime classpath list is missing'
+classpath=
+count=0
+seen='|'
+while IFS= read -r relative || [ -n "$relative" ]; do
+    case "$relative" in lib/*.jar) ;; *) fail 'Invalid runtime classpath entry' ;; esac
+    name=${relative#lib/}
+    case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._+-]*) fail 'Invalid runtime JAR name' ;; esac
+    case "$seen" in *"|$relative|"*) fail 'Duplicate runtime classpath entry' ;; esac
+    [ -f "$root/$relative" ] && [ ! -L "$root/$relative" ] || fail 'Runtime JAR is missing'
+    seen="$seen$relative|"
+    count=$((count + 1))
+    [ "$count" -le 512 ] || fail 'Runtime classpath entry limit exceeded'
+    if [ -z "$classpath" ]; then classpath="$root/$relative"; else classpath="$classpath:$root/$relative"; fi
+done < "$root/classpath.list"
+[ "$count" -gt 0 ] || fail 'Runtime classpath list is empty'
+
+java=java
+if [ -n "${JAVA_HOME:-}" ]; then java="$JAVA_HOME/bin/java"; fi
+case "$command" in
+    prepare|inspect)
+        exec "$java" -cp "$classpath" io.github.ohyusu.longo.example.managed.ManagedReleaseCli "$command" "$@" ;;
+    serve)
+        exec "$java" -cp "$classpath" io.github.ohyusu.longo.service.ManagedServiceMain io.github.ohyusu.longo.example.managed.ManagedBootstrap "$@" ;;
+    admin-install)
+        exec "$java" -cp "$classpath" io.github.ohyusu.longo.example.managed.ManagedAdmin "$@" ;;
+esac

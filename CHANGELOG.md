@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.1.0-alpha.1
+
+First Developer Preview of Longo.
+
+### JVM framework
+
+- Embeddable Java Agent runtime with a provider-neutral model/tool loop, streaming,
+  structured output and explicit execution limits.
+- Local Harness with typed extensions, Session management, skills, governance and
+  observable model attempts.
+- OpenAI, DeepSeek and Spring AI adapters; HTTP and Java Session client.
+- Optional CompileFlow-backed Durable execution and Managed applications with
+  PostgreSQL persistence, approval, recovery and external-effect reconciliation.
+
+### Longo Code
+
+- Terminal, browser and desktop entry points for project-scoped coding tasks.
+- Java-owned execution, workspace isolation, approval, session recovery and delivery.
+- Shared client protocol and renderer, with explicit runtime and packaging boundaries.
+
+### Compatibility and availability
+
+- Owned Java packages and Maven coordinates use `io.github.ohyusu.longo`.
+- The SDK targets Java 17+. Managed and product hosts have additional prerequisites.
+- This is a pre-release; APIs and implementation details may change. Optional
+  integrations and platform distributions have independent qualification requirements.
+  See [release criteria](docs/reference/RELEASE_CRITERIA.zh.md) and the
+  [compatibility policy](docs/COMPATIBILITY_POLICY.md).
+- Source availability does not imply Maven Central, npm or signed installer availability.
+  Use the [README](README.md) to build from the matching source version.

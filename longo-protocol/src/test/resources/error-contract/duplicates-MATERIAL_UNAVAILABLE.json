@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"NOT_ACCEPTED_THIS_ATTEMPT","code":"MATERIAL_UNAVAILABLE","phase":"ADMIT","recovery":[{"kind":"RESTORE_EXACT_MATERIAL"},{"kind":"RESTORE_EXACT_MATERIAL"},{"kind":"MANUAL_RECONCILIATION"},{"kind":"DO_NOT_AUTOMATICALLY_RETRY"}]},"reply":"error"}

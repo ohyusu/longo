@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Longo 运行处理</title>
+  <link rel="stylesheet" href="./operations.css">
+  <script src="./operations.js" defer></script>
+</head>
+<body>
+<header><div class="brand">LONGO</div><h1>运行处理</h1><p>查看运行状态、核验原业务凭证，处理尚未结清的操作。</p></header>
+<main>
+  <section aria-labelledby="lookup-title">
+    <h2 id="lookup-title">查找运行</h2>
+    <form id="lookup"><label for="run-id">运行编号</label><div class="row"><input id="run-id" name="runId" required autocomplete="off" placeholder="输入业务记录关联的运行编号"><button type="submit">查询</button></div></form>
+    <p class="muted">使用企业现有登录身份。可访问的运行、原调用和核验动作分别由当前权限决定。</p>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="summary-section" hidden aria-labelledby="summary-title"><h2 id="summary-title">当前状态</h2><dl id="summary"></dl><button id="refresh" type="button">刷新状态</button></section>
+  <section id="work-section" hidden aria-labelledby="work-title">
+    <h2 id="work-title">待处理记录</h2><p class="muted">核验只查询原业务凭证并提交已证实的原结果。凭证不足时保留待处理状态。</p>
+    <div class="table-wrap"><table><thead><tr><th scope="col">类型</th><th scope="col">记录</th><th scope="col">状态</th><th scope="col">处理</th></tr></thead><tbody id="work"></tbody></table></div>
+    <button id="more-work" type="button" hidden>下一页待处理记录</button>
+  </section>
+  <section id="reconcile-section" hidden aria-labelledby="reconcile-title">
+    <h2 id="reconcile-title">核验业务凭证</h2><p id="selection"></p>
+    <form id="reconcile"><label for="reason">处理理由</label><textarea id="reason" rows="3" maxlength="2048" required></textarea><label for="audit-context">关联工单编号（可选）</label><input id="audit-context" maxlength="128" autocomplete="off"><div class="row"><button id="confirm" type="submit">查询凭证并核验</button><button id="inspect" type="button">查看原调用</button></div></form>
+    <pre id="inspection" hidden></pre>
+  </section>
+  <section id="resolution-section" hidden aria-labelledby="resolution-title"><h2 id="resolution-title">核验处理记录</h2><p id="reconcile-result" role="status" aria-live="polite"></p><button id="retry" type="button" hidden>重试同一核验请求</button></section>
+  <section id="timeline-section" hidden aria-labelledby="timeline-title"><h2 id="timeline-title">处理时间线</h2><ol id="timeline"></ol><button id="more-timeline" type="button" hidden>下一页时间线</button></section>
+</main>
+<footer>运行取消后仍可核验已发生的业务事实；结清事实不会撤销取消，也不会重新发起业务操作。</footer>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.github.ohyusu.longo</groupId>
+        <artifactId>longo-parent</artifactId>
+        <version>0.1.0-alpha.1</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>longo-core</artifactId>
+    <name>Longo Core</name>
+    <description>Provider-neutral local agent loop and execution runtime.</description>
+
+    <properties>
+        <longo.module.name>io.github.ohyusu.longo.core</longo.module.name>
+        <longo.javadoc.doclint>all</longo.javadoc.doclint>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.ohyusu.longo</groupId>
+            <artifactId>longo-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.ohyusu.longo</groupId>
+            <artifactId>longo-protocol</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <exclusions>
+                <!-- Tool contracts and invocations are JSON-only. -->
+                <exclusion>
+                    <groupId>tools.jackson.dataformat</groupId>
+                    <artifactId>jackson-dataformat-yaml</artifactId>
+                </exclusion>
+                <!-- java.time is sufficient; format assertions are annotations. -->
+                <exclusion>
+                    <groupId>com.ethlo.time</groupId>
+                    <artifactId>itu</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Publish the managed SLF4J API baseline for standalone consumers;
+             this selects no logging binding or implementation. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- Used directly for deterministic parsing and dialect inspection;
+             both artifacts already belong to the validator runtime graph. -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <!-- The repository publishes the authoritative POM as a
+                         separate artifact. Avoid duplicating it inside the
+                         size-budgeted reference kernel. -->
+                    <archive>
+                        <addMavenDescriptor>false</addMavenDescriptor>
+                    </archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <configuration>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

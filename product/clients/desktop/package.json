@@ -1,0 +1,68 @@
+{
+  "name": "@ohyusu/longo-desktop",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "packageManager": "bun@1.3.14",
+  "type": "module",
+  "description": "Thin Electron host for the shared Longo Code renderer and Java local host.",
+  "author": "Yusu (https://github.com/ohyusu)",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/ohyusu/longo",
+  "desktopName": "io.github.ohyusu.longo.code.desktop",
+  "main": "dist/main.js",
+  "scripts": {
+    "verify:toolchain": "bun scripts/verify-bun.ts",
+    "build": "bun build main/index.ts --outfile dist/main.js --target node --format esm --define LONGO_LOCAL_DIRECTORY_BUILD=false --external electron --external electron-updater && bun build preload/index.ts --outfile dist/preload.cjs --target node --format cjs --external electron && bun build preload/onboarding.ts --outfile dist/onboarding-preload.cjs --target node --format cjs --external electron",
+    "build:local-directory": "bun build main/index.ts --outfile dist/main.js --target node --format esm --define LONGO_LOCAL_DIRECTORY_BUILD=true --external electron --external electron-updater && bun build preload/index.ts --outfile dist/preload.cjs --target node --format cjs --external electron && bun build preload/onboarding.ts --outfile dist/onboarding-preload.cjs --target node --format cjs --external electron",
+    "build:renderer": "bun run --cwd ../web build",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
+    "check:native-addons": "bun scripts/check-no-native-addons.ts",
+    "package:prepare": "bun run verify:toolchain && bun scripts/prepare-packaging.ts",
+    "package:prepare:local-directory": "bun run verify:toolchain && bun scripts/prepare-packaging.ts --local-directory",
+    "package:dir": "bun run package:prepare && electron-builder --dir --config electron-builder.config.cjs && bun run verify:packaged && bun run smoke:packaged",
+    "package:local-dir": "bun run package:prepare:local-directory && electron-builder --dir --config electron-builder.config.cjs && bun run verify:packaged:local-directory",
+    "package:mac": "bun scripts/verify-release-environment.ts && bun run package:prepare && electron-builder --mac dmg zip --publish never --config electron-builder.config.cjs && bun run verify:packaged && bun run smoke:packaged",
+    "package:win": "bun scripts/verify-release-environment.ts && bun run package:prepare && electron-builder --win nsis --publish never --config electron-builder.config.cjs && bun run verify:packaged && bun run smoke:packaged",
+    "package:linux": "bun run package:prepare && electron-builder --linux AppImage deb --publish never --config electron-builder.config.cjs && bun run verify:packaged && bun run smoke:packaged",
+    "verify:packaged": "bun run verify:toolchain && bun scripts/verify-packaged-layout.ts",
+    "verify:packaged:local-directory": "bun run verify:toolchain && bun scripts/verify-packaged-layout.ts --local-directory",
+    "smoke:packaged": "bun run verify:toolchain && bun scripts/smoke-packaged-app.ts",
+    "smoke:source": "bun run verify:toolchain && bun run check && bun run build:renderer && bun run build:local-directory && bun scripts/smoke-source-onboarding.ts --prepared && bun scripts/smoke-source-app.ts --prepared",
+    "smoke:workflow-source": "bun run verify:toolchain && bun run check && bun run build:renderer && bun run build:local-directory && bun scripts/smoke-source-app.ts --prepared",
+    "smoke:onboarding-source": "bun run verify:toolchain && bun run build:renderer && bun run build:local-directory && bun scripts/smoke-source-onboarding.ts --prepared",
+    "test": "bun test",
+    "start": "bun run verify:toolchain && bun run build:renderer && bun run build && electron .",
+    "start:fixture": "bun run verify:toolchain && bun run build && bun scripts/start-fixture.ts",
+    "dogfood:packaged": "bun run verify:toolchain && bun scripts/start-isolated-packaged.ts",
+    "verify": "bun run verify:toolchain && bun run check && bun run check:native-addons && bun run test && bun run build",
+    "update:lock": "bun run prepare:client && bun scripts/update-lock.ts",
+    "prepare:client": "bun ../prepare-app-client.ts",
+    "precheck": "bun run prepare:client",
+    "pretest": "bun run prepare:client",
+    "prebuild": "bun run prepare:client",
+    "prebuild:local-directory": "bun run prepare:client"
+  },
+  "dependencies": {
+    "@ohyusu/longo-app-client": "file:./.app-client",
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "2.1.3",
+    "@types/bun": "1.3.14",
+    "@types/node": "26.2.0",
+    "@types/semver": "7.8.0",
+    "electron": "43.9.1",
+    "electron-builder": "26.18.0",
+    "typescript": "6.0.3"
+  },
+  "build": {
+    "appId": "io.github.ohyusu.longo.code",
+    "productName": "Longo Code"
+  },
+  "overrides": {
+    "minimatch@^9.0.0": "11.0.10",
+    "minimatch@^10.0.0": "11.0.10",
+    "tar": "8.1.3"
+  }
+}

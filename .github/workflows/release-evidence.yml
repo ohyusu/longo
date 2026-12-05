@@ -1,0 +1,84 @@
+name: Release evidence
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    name: Build and attest release candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17.0.20+8'
+          cache: maven
+      - name: Verify source, tag and project version
+        env:
+          ALLOW_SNAPSHOT_RELEASE: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: sh scripts/check-release-source.sh "$RELEASE_TAG"
+      - name: Build candidate and SBOM
+        run: ./mvnw -B -ntp -Prelease-artifacts clean verify
+      - name: Verify reproducible release evidence
+        env:
+          ALLOW_SNAPSHOT_RELEASE: ${{ github.ref_type == 'tag' && '0' || '1' }}
+        run: sh scripts/verify-release-reproducibility.sh
+      - name: Verify Central publication scope
+        run: sh scripts/verify-publication-scope.sh
+      - name: Resolve candidate from a clean Maven consumer
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: sh scripts/verify-release-consumer.sh "${RELEASE_TAG#v}"
+      - name: Verify Coding, Cost, Causal and Chaos evaluation baseline
+        run: python3 evals/evaluation_baseline.py
+      - name: Prepare the verified dependency inventory for OSV
+        run: |
+          mkdir -p target/release-scan
+          cp target/release-staging/longo-*-bom.json target/release-scan/bom.json
+      - name: Upload candidate evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: longo-${{ github.ref_name }}
+          path: |
+            target/release-staging/
+            target/evaluation-baseline-report.json
+            target/release-scan/bom.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Attest release artifacts
+        if: github.ref_type == 'tag' && (github.event.repository.private != true || vars.PRIVATE_ARTIFACT_ATTESTATIONS == 'true' || !contains(github.ref_name, '-'))
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+        with:
+          subject-path: target/release-staging/*
+
+  runtime-vulnerabilities:
+    name: Scan resolved release dependencies
+    needs: candidate
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@9a498708959aeaef5ef730655706c5a1df1edbc2 # v2.3.8
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    with:
+      download-artifact: longo-${{ github.ref_name }}
+      scan-args: |-
+        --offline
+        --download-offline-databases
+        --sbom=release-scan/bom.json
+      fail-on-vuln: true
+      upload-sarif: ${{ github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-')) }}

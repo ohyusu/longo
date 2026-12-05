@@ -1,0 +1,255 @@
+package io.github.ohyusu.longo.producthost.delivery;
+
+import java.io.IOException;
+import static org.assertj.core.api.Assertions.assertThat;
+import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ProductGitHubPullRequestServiceTest {
+    private static final String SESSION = "session-pr";
+    private static final String RUN = "run-pr";
+    private static final String COMMIT = "a".repeat(40);
+    @TempDir
+    Path temporary;
+
+    @Test
+    void previewsAndCreatesOneExactPullRequestUsingAHostOwnedBodyFile() {
+        List<List<String>> commands = new ArrayList<>();
+        AtomicBoolean created = new AtomicBoolean();
+        ProductGitHubPullRequestService service = service((directory, command) -> {
+            commands.add(command);
+            if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            }
+            if (command.subList(0, 3).equals(List.of("gh", "pr", "list"))) {
+                return success(created.get() ? requests(41, "OPEN") : "[]");
+            }
+            assertThat(command.subList(0, 3)).isEqualTo(List.of("gh", "pr", "create"));
+            int bodyIndex = command.indexOf("--body-file") + 1;
+            assertThat(readString(Path.of(command.get(bodyIndex))))
+                .contains("## Summary")
+                .contains("Reviewed and verified in Longo Code");
+            assertThat(command).containsSubsequence("--base", "main", "--head", "longo/task-41").doesNotContain(
+                    "--draft");
+            created.set(true);
+            return success("https://github.com/acme/orders/pull/41\n");
+        });
+
+        AppProtocol.GitPullRequestPreviewResult preview =
+                service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.READY);
+        assertThat(preview.repository()).isEqualTo("acme/orders");
+        assertThat(preview.baseBranch()).isEqualTo("main");
+        assertThat(preview.headBranch()).isEqualTo("longo/task-41");
+        assertThat(preview.previousRequestNumber()).isZero();
+
+        AppProtocol.GitPullRequestResult result = service.create(params(preview, false));
+
+        assertThat(result.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.CREATED);
+        assertThat(result.receipt())
+            .singleElement()
+            .satisfies(receipt -> {
+                assertThat(receipt.number()).isEqualTo(41);
+                assertThat(receipt.url()).isEqualTo("https://github.com/acme/orders/pull/41");
+                assertThat(receipt.commitOid()).isEqualTo(COMMIT);
+            });
+        assertThat(commands).anySatisfy(command -> assertThat(command).contains("--body-file"));
+    }
+
+    @Test
+    void neverRetriesAnUnknownCreationAndReconcilesByARequestNewerThanThePreview() {
+        AtomicBoolean dispatched = new AtomicBoolean();
+        AtomicBoolean observable = new AtomicBoolean();
+        ProductGitHubPullRequestService service = service((directory, command) -> {
+            if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            }
+            if (command.subList(0, 3).equals(List.of("gh", "pr", "create"))) {
+                dispatched.set(true);
+                return success("");
+            }
+            if (dispatched.get() && !observable.get()) {
+                return ProductGitHubPullRequestService.CommandResult.failed("network response lost");
+            }
+            return success(observable.get() ? requests(52, "OPEN") : requests(39, "CLOSED", "c".repeat(40)));
+        });
+        AppProtocol.GitPullRequestPreviewResult preview =
+                service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+        assertThat(preview.previousRequestNumber()).isEqualTo(39);
+        AppProtocol.GitPullRequestParams params = params(preview, true);
+
+        AppProtocol.GitPullRequestResult unknown = service.create(params);
+
+        assertThat(unknown.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.UNKNOWN);
+        assertThat(dispatched.get()).isTrue();
+        observable.set(true);
+        AppProtocol.GitPullRequestResult reconciled = service.reconcile(params);
+        assertThat(reconciled.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.ALREADY_CREATED);
+        assertThat(reconciled.receipt()).singleElement().extracting(AppProtocol.GitPullRequestReceipt::number).isEqualTo(
+                52L);
+    }
+
+    @Test
+    void returnsAnExistingOpenRequestInsteadOfCreatingADuplicate() {
+        ProductGitHubPullRequestService service = service((directory, command) -> {
+            if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            }
+            assertThat(command.subList(0, 3)).isEqualTo(List.of("gh", "pr", "list"));
+            return success(requests(63, "OPEN"));
+        });
+
+        AppProtocol.GitPullRequestPreviewResult preview =
+                service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.ALREADY_EXISTS);
+        assertThat(preview.receipt()).singleElement().extracting(AppProtocol.GitPullRequestReceipt::number).isEqualTo(
+                63L);
+    }
+
+    @Test
+    void returnsAnExistingOpenRequestWhenItsHeadMovedAfterPushObservation() {
+        String hostedOid = "d".repeat(40);
+        ProductGitHubPullRequestService service = service((directory, command) -> {
+            if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            }
+            assertThat(command.subList(0, 3)).isEqualTo(List.of("gh", "pr", "list"));
+            return success(requests(64, "OPEN", hostedOid));
+        });
+
+        AppProtocol.GitPullRequestPreviewResult preview =
+                service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.ALREADY_EXISTS);
+        assertThat(preview.receipt())
+            .singleElement()
+            .extracting(AppProtocol.GitPullRequestReceipt::commitOid)
+            .isEqualTo(hostedOid);
+    }
+
+    @Test
+    void recoversAnExactClosedRequestInsteadOfOfferingADuplicateAfterRestart() {
+        ProductGitHubPullRequestService service = service((directory, command) -> {
+            if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            }
+            assertThat(command.subList(0, 3)).isEqualTo(List.of("gh", "pr", "list"));
+            return success(requests(65, "CLOSED"));
+        });
+
+        AppProtocol.GitPullRequestPreviewResult preview =
+                service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.ALREADY_EXISTS);
+        assertThat(preview.receipt())
+            .singleElement()
+            .satisfies(receipt -> {
+                assertThat(receipt.number()).isEqualTo(65);
+                assertThat(receipt.state()).isEqualTo("CLOSED");
+            });
+    }
+
+    @Test
+    void rejectsCredentialBearingOrAmbiguousHostedTargetsBeforeRunningGitHubCli() {
+        List<String> unsafe = List.of("https://token@github.com/acme/orders.git",
+                "https://github.com/acme/orders.git?token=secret", "https://github.com/acme/orders.git#fragment",
+                "ftp://github.com/acme/orders.git", "https://github.com:443/acme/orders.git",
+                "git@github.com:acme/orders.git");
+
+        unsafe.forEach(remote -> {
+            AtomicBoolean invoked = new AtomicBoolean();
+            ProductGitHubPullRequestService service = service(remote, (directory, command) -> {
+                invoked.set(true);
+                return ProductGitHubPullRequestService.CommandResult.failed("must not run");
+            });
+
+            AppProtocol.GitPullRequestPreviewResult preview =
+                    service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+
+            assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.UNAVAILABLE);
+            assertThat(preview.reasonCode()).isEqualTo("git.pull-request-host-unsupported");
+            assertThat(invoked).isFalse();
+        });
+    }
+
+    @Test
+    void acceptsTheCredentialFreeScpAndSshGitHubForms() {
+        List<String> supported = List.of("github.com:acme/orders.git", "ssh://github.com/acme/orders.git");
+
+        supported.forEach(remote -> {
+            ProductGitHubPullRequestService service = service(remote, (directory, command) -> {
+                if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                    return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+                }
+                return success("[]");
+            });
+
+            AppProtocol.GitPullRequestPreviewResult preview =
+                    service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+
+            assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.READY);
+            assertThat(preview.host()).isEqualTo("github.com");
+            assertThat(preview.repository()).isEqualTo("acme/orders");
+        });
+    }
+
+    private ProductGitHubPullRequestService service(ProductGitHubPullRequestService.CommandRunner runner) {
+        return service("https://github.com/acme/orders.git", runner);
+    }
+
+    private ProductGitHubPullRequestService service(String remoteLocation,
+            ProductGitHubPullRequestService.CommandRunner runner) {
+        AppProtocol.GitPushReceipt pushed = new AppProtocol.GitPushReceipt(SESSION, RUN, "origin", remoteLocation,
+                "longo/task-41", "refs/heads/longo/task-41", COMMIT, "b".repeat(40),
+                Instant.now().toString());
+        AppProtocol.GitPushPreviewResult push = new AppProtocol.GitPushPreviewResult(AppProtocol.GitPushPreviewOutcome.ALREADY_PUSHED,
+                SESSION, RUN, "origin", remoteLocation, "longo/task-41", "refs/heads/longo/task-41", COMMIT,
+                COMMIT, "", List.of(pushed), "", "");
+        AppProtocol.GitCommitReceipt commit = new AppProtocol.GitCommitReceipt(UUID.randomUUID().toString(), SESSION,
+                RUN, COMMIT, "b".repeat(40), "c".repeat(40), "longo/task-41", "Fix order retries",
+                Instant.now().toString());
+        return new ProductGitHubPullRequestService(temporary, ignored -> push, (sessionId, runId) -> Optional.of(commit),
+                Optional.empty(), runner);
+    }
+
+    private static AppProtocol.GitPullRequestParams params(AppProtocol.GitPullRequestPreviewResult preview,
+            boolean draft) {
+        return new AppProtocol.GitPullRequestParams(UUID.randomUUID().toString(), preview.sessionId(), preview.runId(),
+                preview.host(), preview.repository(), preview.baseBranch(), preview.headBranch(), preview.commitOid(),
+                preview.previousRequestNumber(), preview.suggestedTitle(), preview.suggestedBody(), draft,
+                preview.previewDigest());
+    }
+
+    private static ProductGitHubPullRequestService.CommandResult success(String stdout) {
+        return ProductGitHubPullRequestService.CommandResult.success(stdout);
+    }
+
+    private static String readString(Path path) {
+        try {
+            return Files.readString(path);
+        } catch (IOException failure) {
+            throw new AssertionError("Could not read staged pull-request body", failure);
+        }
+    }
+
+    private static String requests(long number, String state) {
+        return requests(number, state, COMMIT);
+    }
+
+    private static String requests(long number, String state, String commitOid) {
+        return "[{\"number\":" + number + ",\"url\":\"https://github.com/acme/orders/pull/" + number
+                + "\",\"title\":\"Fix order retries\",\"isDraft\":false,\"state\":\"" + state
+                + "\",\"baseRefName\":\"main\",\"headRefName\":\"longo/task-41\",\"headRefOid\":\"" + commitOid
+                + "\",\"isCrossRepository\":false}]";
+    }
+}

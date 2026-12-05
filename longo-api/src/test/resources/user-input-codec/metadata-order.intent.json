@@ -1,0 +1,1 @@
+{"actor":{"issuerId":"issuer-A","kind":"HUMAN","subjectId":"subject-A"},"intentVersion":"cfa.command-intent/1","kind":"SUBMIT","request":{"input":{"content":[{"text":"keys","type":"text"}],"metadata":{"a":"nul:\u0000","😀":"astral","":"private-use"}}},"scope":"scope-A","target":{"sessionId":"session-A"}}

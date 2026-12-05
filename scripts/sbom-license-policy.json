@@ -1,0 +1,21 @@
+{
+  "allowed": [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSD-4-Clause",
+    "BSD licence",
+    "BlueOak-1.0.0",
+    "CC0-1.0",
+    "EPL-1.0",
+    "EPL-2.0",
+    "EPL-2.0 OR GPL-2.0-with-classpath-exception",
+    "GPL-2.0-with-classpath-exception",
+    "Go License",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "MIT",
+    "MIT-0",
+    "Python-2.0"
+  ]
+}

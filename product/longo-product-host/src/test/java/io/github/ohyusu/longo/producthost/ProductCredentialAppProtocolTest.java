@@ -1,0 +1,271 @@
+package io.github.ohyusu.longo.producthost;
+
+import java.io.UncheckedIOException;
+import io.github.ohyusu.longo.appserver.LongoAppServer;
+import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ProductCredentialAppProtocolTest {
+    private static final ObjectMapper JSON = JsonMapper.builder().build();
+    private static final String CREDENTIAL_CANARY = "sk-app-protocol-secret-canary-never-persist";
+    @TempDir
+    Path workspace;
+    @TempDir
+    Path runtimeRoot;
+
+    @Test
+    @Timeout(30)
+    void sendsCredentialOnlyAsProviderAuthorizationAndNeverProjectsOrPersistsIt() throws Exception {
+        try (MockWebServer provider = new MockWebServer()) {
+            provider.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                        """
+                        data: {"id":"credential-gate","object":"chat.completion.chunk","created":1786320000,"model":"deepseek-v4-flash","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"confirm boundary"},"finish_reason":null}]}
+
+                        data: {"id":"credential-gate","object":"chat.completion.chunk","created":1786320000,"model":"deepseek-v4-flash","choices":[{"index":0,"delta":{"role":"assistant","content":"Credential boundary verified"},"finish_reason":null}]}
+
+                        data: {"id":"credential-gate","object":"chat.completion.chunk","created":1786320000,"model":"deepseek-v4-flash","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+                        data: {"id":"credential-gate","object":"chat.completion.chunk","created":1786320000,"model":"deepseek-v4-flash","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":3,"total_tokens":11,"prompt_cache_hit_tokens":5,"prompt_cache_miss_tokens":3,"completion_tokens_details":{"reasoning_tokens":2}}}
+
+                        data: [DONE]
+
+                        """));
+            Path sessions = runtimeRoot.resolve("sessions");
+            ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of("LONGO_PROVIDER", "deepseek", "LONGO_MODEL", "deepseek-v4-flash",
+                            "LONGO_DEEPSEEK_REASONING_EFFORT", "high", "DEEPSEEK_API_KEY", CREDENTIAL_CANARY,
+                            "LONGO_BASE_URL", provider.url("/v1").toString(), "LONGO_WORKSPACE",
+                            workspace.toString(), "LONGO_SESSION_DIRECTORY", sessions.toString()), workspace);
+            LongoAppServer server =
+                    new LongoAppServer("credential-gate-runtime",
+                            new LongoCodeProductHost(configuration));
+
+            try (Connection connection = new Connection(server)) {
+                connection.send(
+                        request("init", "initialize",
+                                "{\"protocolVersion\":\"2\"," + "\"clientVersion\":\"credential-gate\",\"capabilities\":{" + capabilities() + "}}"));
+                connection.response("init");
+                connection.event("initialized");
+
+                connection.send(
+                        request("start", "run/start",
+                                "{\"prompt\":" + promptJson("Reply with a short confirmation")
+                                + ",\"inputId\":\"credential-gate-input\",\"sessionId\":\"\",\"intent\":\"NORMAL\","
+                                + "\"approvalPolicy\":\"REQUEST_APPROVAL\",\"collaborationMode\":\"DEFAULT\","
+                                + "\"modelProfileId\":\"\",\"metadata\":{}}"));
+                JsonNode started = connection.response("start");
+                assertThat(started.get("error")).isNull();
+                assertThat(started.at("/result/runId").stringValue()).isNotBlank();
+                RecordedRequest providerRequest = provider.takeRequest(5, TimeUnit.SECONDS);
+                assertThat(providerRequest).isNotNull();
+                assertThat(providerRequest.getHeader("Authorization")).isEqualTo("Bearer " + CREDENTIAL_CANARY);
+                assertThat(providerRequest.getBody().readUtf8()).doesNotContain(CREDENTIAL_CANARY);
+                JsonNode terminal = connection.terminalEvent();
+                assertThat(terminal.at("/params/type").stringValue()).isEqualTo("run/completed");
+                assertThat(terminal.at("/params/data/status").stringValue()).isEqualTo("ANSWERED");
+                JsonNode usage = terminal.at("/params/data/usage");
+                assertThat(usage.get("cacheReadInputTokens").stringValue()).isEqualTo("5");
+                assertThat(usage.get("cacheReadInputTokensReported").booleanValue()).isTrue();
+                assertThat(usage.get("reasoningOutputTokens").stringValue()).isEqualTo("2");
+                assertThat(usage.get("reasoningOutputTokensReported").booleanValue()).isTrue();
+                assertThat(usage.get("providerCalls").longValue()).isEqualTo(1);
+                assertThat(usage.get("settledProviderCalls").longValue()).isEqualTo(1);
+
+                connection.send(
+                        request("snapshot", "runtime/snapshot",
+                                "{\"snapshotSequence\":0,\"cursor\":0,\"maxEvents\":128}"));
+                connection.response("snapshot");
+                connection.send(request("shutdown", "runtime/shutdown", "{}"));
+                connection.response("shutdown");
+
+                assertThat(String.join("\n", connection.frames())).doesNotContain(CREDENTIAL_CANARY);
+            }
+
+            assertThat(configuration.toString()).doesNotContain(CREDENTIAL_CANARY);
+
+            try (var paths = Files.walk(runtimeRoot)) {
+                List<String> persisted = paths
+                    .filter(Files::isRegularFile)
+                    .map(path -> {
+                        try {
+                            return Files.readString(path);
+                        } catch (IOException failure) {
+                            throw new UncheckedIOException(failure);
+                        }
+                    })
+                    .toList();
+                assertThat(persisted)
+                    .isNotEmpty()
+                    .allSatisfy(content -> assertThat(content).doesNotContain(CREDENTIAL_CANARY));
+            }
+        }
+    }
+
+    private static String request(String id, String method, String params) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"" + method + "\",\"params\":" + params + "}\n";
+    }
+
+    private static String promptJson(String text) {
+        return "{\"version\":1,\"parts\":[{\"kind\":\"TEXT\",\"text\":\"" + text
+                + "\",\"referenceType\":\"\",\"referenceId\":\"\",\"referenceLabel\":\"\","
+                + "\"attributes\":{}}],\"attachments\":[],\"metadata\":{}}";
+    }
+
+    private static String capabilities() {
+        return "\"assistantDeltas\":true,\"approvalRequests\":true,\"questionRequests\":true,"
+                + "\"artifactRanges\":true,\"workspaceDiffPages\":true";
+    }
+
+    private static final class Connection implements AutoCloseable {
+        private final PipedOutputStream requests = new PipedOutputStream();
+        private final PipedInputStream serverInput;
+        private final PipedOutputStream serverOutput = new PipedOutputStream();
+        private final PipedInputStream responses;
+        private final BufferedWriter requestWriter;
+        private final BufferedReader responseReader;
+        private final ExecutorService executor = Executors.newSingleThreadExecutor();
+        private final Future<?> server;
+        private final List<JsonNode> events = new ArrayList<>();
+        private final List<String> frames = new ArrayList<>();
+
+        private Connection(LongoAppServer appServer) throws IOException {
+            serverInput = new PipedInputStream(requests, 1_048_576);
+            responses = new PipedInputStream(serverOutput, 1_048_576);
+            requestWriter = new BufferedWriter(new OutputStreamWriter(requests, StandardCharsets.UTF_8));
+            responseReader = new BufferedReader(new InputStreamReader(responses, StandardCharsets.UTF_8));
+            server = executor.submit(() -> {
+                try {
+                    appServer.serve(serverInput, serverOutput);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+            });
+        }
+
+        private void send(String frame) throws IOException {
+            requestWriter.write(frame);
+            requestWriter.flush();
+        }
+
+        private JsonNode response(String id) throws Exception {
+            for (int index = 0; index < 2_048; index++) {
+                JsonNode frame = next();
+                observe(frame);
+                JsonNode frameId = frame.get("id");
+                if (frameId != null && frameId.isString() && frameId.stringValue().equals(id)) {
+                    return frame;
+                }
+            }
+            throw new AssertionError("Response not observed: " + id);
+        }
+
+        private JsonNode event(String type) throws Exception {
+            for (int index = 0; index < 4_096; index++) {
+                for (JsonNode event : events) {
+                    if (event.at("/params/type").stringValue().equals(type)) {
+                        return event;
+                    }
+                }
+                observe(next());
+            }
+            throw new AssertionError("Event not observed: " + type);
+        }
+
+        private JsonNode terminalEvent() throws Exception {
+            for (int index = 0; index < 4_096; index++) {
+                for (JsonNode event : events) {
+                    String type = event.at("/params/type").stringValue();
+                    if (type.equals("run/completed") || type.equals("run/failed") || type.equals("run/cancelled")
+                            || type.equals("run/unknown")) {
+                        return event;
+                    }
+                }
+                observe(next());
+            }
+            throw new AssertionError("Terminal event not observed");
+        }
+
+        private JsonNode next() throws Exception {
+            String line = responseReader.readLine();
+            if (line == null) {
+                server.get(5, TimeUnit.SECONDS);
+                throw new AssertionError("Protocol output closed unexpectedly");
+            }
+            frames.add(line);
+            return JSON.readTree(line);
+        }
+
+        private void observe(JsonNode frame) {
+            JsonNode method = frame.get("method");
+            if (method != null && method.isString() && "run/event".equals(method.stringValue())) {
+                events.add(frame);
+            }
+        }
+
+        private List<String> frames() {
+            return List.copyOf(frames);
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                requestWriter.close();
+                responses.close();
+                awaitServer();
+            } finally {
+                serverInput.close();
+                serverOutput.close();
+                executor.shutdownNow();
+                try {
+                    if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                        throw new IOException("Protocol server executor did not terminate");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while closing test connection", interrupted);
+                }
+            }
+        }
+
+        private void awaitServer() throws IOException {
+            try {
+                server.get(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while awaiting protocol server", interrupted);
+            } catch (ExecutionException | TimeoutException failure) {
+                throw new IOException("Protocol server did not close cleanly", failure);
+            }
+        }
+    }
+}

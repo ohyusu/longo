@@ -1,0 +1,119 @@
+{
+  "schema": "cfa.managed-read-host/v1",
+  "mode": "PREVIEW",
+  "scope": {
+    "authorityId": "child-source",
+    "tenantId": "child-tenant",
+    "applicationId": "child-application"
+  },
+  "executionScope": "child-public-execution",
+  "source": {
+    "url": "jdbc:postgresql://127.0.0.1:PORT/OWNED_DATABASE",
+    "user": "SOURCE_USER",
+    "password": {
+      "file": "/absolute/private/database-password"
+    }
+  },
+  "inboxKey": {
+    "file": "/absolute/private/inbox-key-base64"
+  },
+  "material": {
+    "namespace": "child-public-materials",
+    "keyAuthorityId": "child-public-keys",
+    "writeKeyId": "v1",
+    "keys": [
+      {
+        "keyId": "v1",
+        "secret": {
+          "file": "/absolute/private/material-key-base64"
+        }
+      }
+    ]
+  },
+  "releases": [
+    {
+      "bundle": "/absolute/parent-bundle",
+      "credentials": [
+        {
+          "authorityId": "child-peer",
+          "logicalId": "model",
+          "secret": {
+            "file": "/absolute/private/model-token"
+          }
+        }
+      ]
+    },
+    {
+      "bundle": "/absolute/target-bundle",
+      "credentials": [
+        {
+          "authorityId": "child-peer",
+          "logicalId": "model",
+          "secret": {
+            "file": "/absolute/private/model-token"
+          }
+        }
+      ]
+    }
+  ],
+  "defaultReleaseRef": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "auth": {
+    "business": [
+      {
+        "actor": {
+          "issuer": "child-consumer",
+          "subject": "child-owner",
+          "kind": "SERVICE"
+        },
+        "ownerBindingRef": "sha256:2a84140bc23535a4441cfc3cc6b77348fd7253e6bbfb417ac48f15f93e36c1e5",
+        "permissions": [
+          "CREATE_SESSION",
+          "SUBMIT",
+          "READ",
+          "SUBMIT_CHILD",
+          "UPDATE_SESSION",
+          "CANCEL_TURN",
+          "SETTLE_CHILD_WORK",
+          "CLOSE_NEW_WORK",
+          "SEAL_COMMANDS"
+        ],
+        "tokens": [
+          {
+            "file": "/absolute/private/business-token"
+          }
+        ]
+      }
+    ],
+    "management": [],
+    "approvers": []
+  },
+  "listen": {
+    "host": "127.0.0.1",
+    "port": 0
+  },
+  "children": {
+    "maxChildSessions": "2",
+    "maxChildGoals": "4",
+    "state": {
+      "path": "child-target-state.json",
+      "mode": "RESTORE"
+    },
+    "targets": [
+      {
+        "targetId": "controlled-child",
+        "releaseRef": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "actor": {
+          "issuer": "child-consumer",
+          "subject": "child-owner",
+          "kind": "SERVICE"
+        },
+        "runLimits": {
+          "maxProviderTurns": "16",
+          "maxToolCalls": "64",
+          "maxOutputCharacters": "4194304",
+          "maxInputMessages": "4096"
+        }
+      }
+    ]
+  }
+}

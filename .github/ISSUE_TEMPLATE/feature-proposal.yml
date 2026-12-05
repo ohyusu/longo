@@ -1,0 +1,72 @@
+name: Product or architecture proposal
+description: Propose a user workflow or correctness improvement with a clear owner
+title: "[Proposal] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues and the current roadmap first. Feature count is not a goal: prefer the shortest change that improves a real workflow without creating another Agent loop or state owner.
+  - type: textarea
+    id: workflow
+    attributes:
+      label: User workflow and current friction
+      description: Describe who is doing what, where they get blocked, and why the existing product cannot express the outcome.
+    validations:
+      required: true
+  - type: dropdown
+    id: owner
+    attributes:
+      label: Proposed semantic owner
+      options:
+        - Shared Renderer product presentation
+        - Electron native shell or lifecycle
+        - Java Product Host
+        - Java Harness or Agent Runtime
+        - Governance
+        - Durable recovery
+        - Provider or Tool adapter
+        - Documentation, evaluation, or release engineering
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Smallest complete outcome
+      description: Define observable acceptance criteria, including Browser/Desktop parity when the workflow is shared.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Existing ecosystem and alternatives considered
+      description: Name mature projects or libraries checked and the minimum principle worth reusing. Explain why an existing layer cannot already solve it.
+    validations:
+      required: true
+  - type: textarea
+    id: gates
+    attributes:
+      label: Admission criteria for the owning layer
+      description: >
+        For a new or expanded semantic concept, identify its owner and apply that contract.
+        Kernel uses Universal, Causal, Unliftable and Stable; Harness Core uses Runtime-wide,
+        Protocol-neutral, Authority-stable and De-duplicating. For other owners, including
+        Durable and Host, cite the relevant correctness, recovery or resource-ownership contract.
+        For a local fix within an existing contract, concept admission may be `Not applicable`;
+        owner, invariant and verification remain required.
+      placeholder: |
+        Semantic owner and contract:
+        Applicable admission criteria:
+        Invariant or guarantee changed:
+        Required evidence:
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Verification and dogfood plan
+      description: Identify the real scenario, deterministic regression, and any held-out evidence needed before promotion.
+    validations:
+      required: true

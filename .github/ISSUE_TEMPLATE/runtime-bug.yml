@@ -1,0 +1,72 @@
+name: Java Runtime or Harness bug
+description: Report a reproducible causal Runtime, Harness, Governance, or Durable defect
+title: "[Runtime] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first and reduce the problem to the smallest public reproducer. Report vulnerabilities privately.
+
+        A timeout or cancellation after dispatch is not proof that an external operation did not occur. Preserve UNKNOWN in the report and do not retry a write solely because the caller observed a failure.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: Affected module or artifact
+      placeholder: longo-core
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: JDK, operating system, and architecture
+      placeholder: Temurin 17.0.12 / Linux / x64
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproducer
+      description: Provide the smallest code or repository link and exact command. Do not include credentials or private Provider data.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual event sequence or result
+      description: Include exact occurrence IDs and sanitized events only when they are necessary to show the causal defect.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected contract
+      description: Link the public API or operational contract when one exists.
+    validations:
+      required: true
+  - type: dropdown
+    id: effect
+    attributes:
+      label: External effect outcome
+      options:
+        - Proven not dispatched
+        - Proven completed
+        - Proven failed
+        - UNKNOWN after dispatch
+        - Not applicable
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public-data check
+      options:
+        - label: I removed credentials, prompts, Tool arguments, model transcripts, and Session data from this report.
+          required: true

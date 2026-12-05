@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"KEY_OCCUPIED_BY_OTHER_INTENT","code":"COMMAND_CONFLICT","phase":"MATCH","recovery":[{"kind":"RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED"}]},"reply":"error"}

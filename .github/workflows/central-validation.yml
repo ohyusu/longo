@@ -1,0 +1,160 @@
+name: Maven Central validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Immutable release tag to validate (for example v0.1.0-alpha.1)
+        required: true
+        type: string
+      upload_for_validation:
+        description: Upload the verified sealed bundle as USER_MANAGED (never publish)
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maven-central-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify tagged candidate without publishing credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      verified_commit: ${{ steps.release_source.outputs.commit }}
+      verified_version: ${{ steps.release_source.outputs.version }}
+      staging_manifest_sha256: ${{ steps.staged.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag }}
+          fetch-depth: 0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17.0.20+8'
+          cache: maven
+      - name: Verify source, tag and project version
+        id: release_source
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          sh scripts/check-release-source.sh "$RELEASE_TAG"
+          printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Verify tests and candidate metadata
+        run: ./mvnw -B -ntp -Prelease-artifacts clean verify
+      - name: Verify reproducible release artifacts
+        run: sh scripts/verify-release-reproducibility.sh
+      - name: Verify Central publication scope
+        run: sh scripts/verify-publication-scope.sh
+      - name: Resolve candidate from a clean Maven consumer
+        env:
+          VERIFIED_VERSION: ${{ steps.release_source.outputs.version }}
+        run: sh scripts/verify-release-consumer.sh "$VERIFIED_VERSION"
+      - name: Bind verified unsigned bytes
+        id: staged
+        run: printf 'sha256=%s\n' "$(sha256sum target/release-staging/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Preserve reviewed release evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: central-candidate-${{ inputs.release_tag }}
+          path: |
+            target/release-staging/
+            target/release-evidence/
+          if-no-files-found: error
+          retention-days: 90
+
+  validate:
+    name: Prepare and verify sealed Central bundle; optional explicit upload
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: maven-central
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A remote tag can be moved while the protected environment waits.
+          # Build only the commit whose source and artifacts the verify job reviewed.
+          ref: ${{ needs.verify.outputs.verified_commit }}
+          fetch-depth: 0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17.0.20+8'
+          cache: maven
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - name: Re-verify protected source
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: sh scripts/check-release-source.sh "$RELEASE_TAG"
+      - name: Sign and prepare actual bundle without Central credentials
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: >-
+          ./mvnw -B -ntp -Prelease-artifacts
+          -Dcentral.publish=true clean deploy
+      - name: Verify exact unsigned payloads and signed bundle
+        id: sealed
+        env:
+          VERIFIED_VERSION: ${{ needs.verify.outputs.verified_version }}
+          VERIFIED_COMMIT: ${{ needs.verify.outputs.verified_commit }}
+          VERIFIED_STAGING_SHA256: ${{ needs.verify.outputs.staging_manifest_sha256 }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SIGNER_PRIMARY: ${{ vars.MAVEN_GPG_PRIMARY_FINGERPRINT }}
+        run: |
+          sh scripts/verify-release-candidate.sh
+          test "$(sha256sum target/release-staging/SHA256SUMS | cut -d ' ' -f 1)" = "$VERIFIED_STAGING_SHA256"
+          mkdir -p target/release-evidence/central
+          cp target/central-publishing/central-bundle.zip target/release-evidence/central/central-bundle.zip
+          chmod 400 target/release-evidence/central/central-bundle.zip
+          python3 scripts/release_artifacts.py bundle --root "$PWD" --version "$VERIFIED_VERSION" \
+            --staging target/release-staging --bundle target/release-evidence/central/central-bundle.zip \
+            --primary-fingerprint "$SIGNER_PRIMARY" --gnupg-home "$HOME/.gnupg" \
+            --commit "$VERIFIED_COMMIT" --tree "$(git rev-parse 'HEAD^{tree}')" --tag "$RELEASE_TAG" \
+            --output target/release-evidence/central/bundle-receipt.json
+          {
+            printf 'bundle_sha256=%s\n' "$(sha256sum target/release-evidence/central/central-bundle.zip | cut -d ' ' -f 1)"
+            printf 'receipt_sha256=%s\n' "$(sha256sum target/release-evidence/central/bundle-receipt.json | cut -d ' ' -f 1)"
+            printf 'source_tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
+          } >> "$GITHUB_OUTPUT"
+      - name: Explicitly upload the same verified ZIP for USER_MANAGED validation
+        if: ${{ inputs.upload_for_validation }}
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          VERIFIED_VERSION: ${{ needs.verify.outputs.verified_version }}
+          VERIFIED_COMMIT: ${{ needs.verify.outputs.verified_commit }}
+          VERIFIED_TREE: ${{ steps.sealed.outputs.source_tree }}
+          VERIFIED_STAGING_SHA256: ${{ needs.verify.outputs.staging_manifest_sha256 }}
+          BUNDLE_SHA256: ${{ steps.sealed.outputs.bundle_sha256 }}
+          RECEIPT_SHA256: ${{ steps.sealed.outputs.receipt_sha256 }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          python3 scripts/upload-central-bundle.py --upload-user-managed \
+            --bundle target/release-evidence/central/central-bundle.zip \
+            --receipt target/release-evidence/central/bundle-receipt.json \
+            --expected-receipt-sha256 "$RECEIPT_SHA256" --expected-bundle-sha256 "$BUNDLE_SHA256" \
+            --expected-staging-sha256 "$VERIFIED_STAGING_SHA256" \
+            --expected-commit "$VERIFIED_COMMIT" --expected-tree "$VERIFIED_TREE" \
+            --version "$VERIFIED_VERSION" --tag "$RELEASE_TAG" \
+            --output target/release-evidence/central/upload-receipt.json
+      - name: Preserve bundle and diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: central-sealed-${{ inputs.release_tag }}
+          path: |
+            target/release-evidence/
+            target/release-staging/
+            target/central-publishing/
+          if-no-files-found: warn
+          retention-days: 90

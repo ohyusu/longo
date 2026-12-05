@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"COVERAGE_UNAVAILABLE","code":"RECEIPT_EXPIRED","phase":"LOOKUP","recovery":[{"kind":"RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED"}]},"reply":"error"}

@@ -1,0 +1,838 @@
+Longo Web Renderer third-party licenses
+
+Licensing materials for the installed production dependency closure.
+Original upstream text and explicit declaration-based supplements are distinguished in inventory.json.
+Optional peers may be included conservatively; this inventory is not proof of bundle inclusion.
+Native dependency notices supplied in a package are retained alongside its primary license.
+The Bun, Electron and Java runtimes require their own upstream license materials.
+
+@babel/runtime@7.29.17 (MIT)
+  licenses/%40babel%2Fruntime%407.29.17/LICENSE  SHA-256 117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76
+    Origin: installed-package-file; source: installed-package
+
+@base-ui/react@1.7.0 (MIT)
+  licenses/%40base-ui%2Freact%401.7.0/LICENSE  SHA-256 07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a
+    Origin: installed-package-file; source: installed-package
+
+@base-ui/utils@0.3.2 (MIT)
+  licenses/%40base-ui%2Futils%400.3.2/LICENSE  SHA-256 07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a
+    Origin: installed-package-file; source: installed-package
+
+@floating-ui/core@1.8.0 (MIT)
+  licenses/%40floating-ui%2Fcore%401.8.0/LICENSE  SHA-256 0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce
+    Origin: installed-package-file; source: installed-package
+
+@floating-ui/dom@1.8.0 (MIT)
+  licenses/%40floating-ui%2Fdom%401.8.0/LICENSE  SHA-256 0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce
+    Origin: installed-package-file; source: installed-package
+
+@floating-ui/react-dom@2.1.9 (MIT)
+  licenses/%40floating-ui%2Freact-dom%402.1.9/LICENSE  SHA-256 0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce
+    Origin: installed-package-file; source: installed-package
+
+@floating-ui/react@0.27.20 (MIT)
+  licenses/%40floating-ui%2Freact%400.27.20/LICENSE  SHA-256 0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce
+    Origin: installed-package-file; source: installed-package
+
+@floating-ui/utils@0.2.12 (MIT)
+  licenses/%40floating-ui%2Futils%400.2.12/LICENSE  SHA-256 0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce
+    Origin: installed-package-file; source: installed-package
+
+@lexical/a11y@0.49.0 (MIT)
+  licenses/%40lexical%2Fa11y%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/clipboard@0.49.0 (MIT)
+  licenses/%40lexical%2Fclipboard%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/code-core@0.49.0 (MIT)
+  licenses/%40lexical%2Fcode-core%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/devtools-core@0.49.0 (MIT)
+  licenses/%40lexical%2Fdevtools-core%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/dragon@0.49.0 (MIT)
+  licenses/%40lexical%2Fdragon%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/extension@0.49.0 (MIT)
+  licenses/%40lexical%2Fextension%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/hashtag@0.49.0 (MIT)
+  licenses/%40lexical%2Fhashtag%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/history@0.49.0 (MIT)
+  licenses/%40lexical%2Fhistory%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/html@0.49.0 (MIT)
+  licenses/%40lexical%2Fhtml%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/internal@0.49.0 (MIT)
+  licenses/%40lexical%2Finternal%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/link@0.49.0 (MIT)
+  licenses/%40lexical%2Flink%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/list@0.49.0 (MIT)
+  licenses/%40lexical%2Flist%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/mark@0.49.0 (MIT)
+  licenses/%40lexical%2Fmark%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/markdown@0.49.0 (MIT)
+  licenses/%40lexical%2Fmarkdown%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/overflow@0.49.0 (MIT)
+  licenses/%40lexical%2Foverflow%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/plain-text@0.49.0 (MIT)
+  licenses/%40lexical%2Fplain-text%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/react@0.49.0 (MIT)
+  licenses/%40lexical%2Freact%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/rich-text@0.49.0 (MIT)
+  licenses/%40lexical%2Frich-text%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/selection@0.49.0 (MIT)
+  licenses/%40lexical%2Fselection%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/table@0.49.0 (MIT)
+  licenses/%40lexical%2Ftable%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/text@0.49.0 (MIT)
+  licenses/%40lexical%2Ftext%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/utils@0.49.0 (MIT)
+  licenses/%40lexical%2Futils%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@lexical/yjs@0.49.0 (MIT)
+  licenses/%40lexical%2Fyjs%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+@ohyusu/longo-app-client@0.0.0 (Apache-2.0)
+  licenses/%40ohyusu%2Flongo-app-client%400.0.0/LICENSE  SHA-256 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+    Origin: project-license-file; source: project-root/LICENSE
+  licenses/%40ohyusu%2Flongo-app-client%400.0.0/NOTICE  SHA-256 75d78b730c3c23ad08a5b44630f7cf049e5a3ad7f81ad7c6573fb5193293b65f
+    Origin: project-license-file; source: project-root/NOTICE
+
+@pierre/diffs@1.3.5 (apache-2.0)
+  licenses/%40pierre%2Fdiffs%401.3.5/LICENSE.md  SHA-256 13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98
+    Origin: installed-package-file; source: installed-package
+
+@pierre/theme@2.0.0 (apache-2.0)
+  licenses/%40pierre%2Ftheme%402.0.0/LICENSE  SHA-256 13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98
+    Origin: installed-package-file; source: installed-package
+  licenses/%40pierre%2Ftheme%402.0.0/NOTICE.md  SHA-256 d64db9acda54bde8eb5ca1a679166b9376fc8bd8059967a396a156b3db8a1983
+    Origin: installed-package-file; source: installed-package
+
+@pierre/theming@1.0.1 (apache-2.0)
+  licenses/%40pierre%2Ftheming%401.0.1/LICENSE.md  SHA-256 13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98
+    Origin: installed-package-file; source: installed-package
+
+@preact/signals-core@1.14.5 (MIT)
+  licenses/%40preact%2Fsignals-core%401.14.5/LICENSE  SHA-256 a11fc89e4c6b118854c7a667734a0b2e6bf2af5e45c6686de31adbccc8f3ae8d
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/core@3.23.0 (MIT)
+  licenses/%40shikijs%2Fcore%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/core@4.6.0 (MIT)
+  licenses/%40shikijs%2Fcore%404.6.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/engine-javascript@3.23.0 (MIT)
+  licenses/%40shikijs%2Fengine-javascript%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/engine-oniguruma@3.23.0 (MIT)
+  licenses/%40shikijs%2Fengine-oniguruma%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/langs@3.23.0 (MIT)
+  licenses/%40shikijs%2Flangs%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/primitive@4.6.0 (MIT)
+  licenses/%40shikijs%2Fprimitive%404.6.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/themes@3.23.0 (MIT)
+  licenses/%40shikijs%2Fthemes%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/transformers@4.6.0 (MIT)
+  licenses/%40shikijs%2Ftransformers%404.6.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/types@3.23.0 (MIT)
+  licenses/%40shikijs%2Ftypes%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/types@4.6.0 (MIT)
+  licenses/%40shikijs%2Ftypes%404.6.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+@shikijs/vscode-textmate@10.1.0 (MIT)
+  licenses/%40shikijs%2Fvscode-textmate%4010.1.0/LICENSE.md  SHA-256 b5cb7ff7859e7d282d98fc43ab081b0dda5dc659dc3385cf65740c759a7e6a6c
+    Origin: installed-package-file; source: installed-package
+
+@streamdown/cjk@1.0.3 (Apache-2.0)
+  licenses/%40streamdown%2Fcjk%401.0.3/LICENSE  SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529
+    Origin: installed-package-file; source: installed-package
+
+@streamdown/code@1.1.1 (Apache-2.0)
+  licenses/%40streamdown%2Fcode%401.1.1/LICENSE  SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529
+    Origin: installed-package-file; source: installed-package
+
+@tanstack/react-virtual@3.14.9 (MIT)
+  licenses/%40tanstack%2Freact-virtual%403.14.9/LICENSE  SHA-256 a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7
+    Origin: installed-package-file; source: installed-package
+
+@tanstack/virtual-core@3.17.7 (MIT)
+  licenses/%40tanstack%2Fvirtual-core%403.17.7/LICENSE  SHA-256 a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7
+    Origin: installed-package-file; source: installed-package
+
+@types/debug@4.1.13 (MIT)
+  licenses/%40types%2Fdebug%404.1.13/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/estree-jsx@1.0.5 (MIT)
+  licenses/%40types%2Festree-jsx%401.0.5/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/estree@1.0.11 (MIT)
+  licenses/%40types%2Festree%401.0.11/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/hast@3.0.5 (MIT)
+  licenses/%40types%2Fhast%403.0.5/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/mdast@4.0.4 (MIT)
+  licenses/%40types%2Fmdast%404.0.4/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/ms@2.1.0 (MIT)
+  licenses/%40types%2Fms%402.1.0/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/node@26.2.0 (MIT)
+  licenses/%40types%2Fnode%4026.2.0/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/react@19.2.18 (MIT)
+  licenses/%40types%2Freact%4019.2.18/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/trusted-types@2.0.7 (MIT)
+  licenses/%40types%2Ftrusted-types%402.0.7/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/unist@2.0.11 (MIT)
+  licenses/%40types%2Funist%402.0.11/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@types/unist@3.0.3 (MIT)
+  licenses/%40types%2Funist%403.0.3/LICENSE  SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+    Origin: installed-package-file; source: installed-package
+
+@ungap/structured-clone@1.4.0 (ISC)
+  licenses/%40ungap%2Fstructured-clone%401.4.0/LICENSE  SHA-256 dc6d4961d8b6ee747231582ae9c53ce1d66bf76bc9f5a28f554c0e97210953bf
+    Origin: installed-package-file; source: installed-package
+
+@xterm/addon-fit@0.11.0 (MIT)
+  licenses/%40xterm%2Faddon-fit%400.11.0/LICENSE  SHA-256 e256f01188af527e4d06d21d06fbf785ae9c50d4b328bf03cbe0ba7f0aa4228f
+    Origin: installed-package-file; source: installed-package
+
+@xterm/xterm@6.0.0 (MIT)
+  licenses/%40xterm%2Fxterm%406.0.0/LICENSE  SHA-256 b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd
+    Origin: installed-package-file; source: installed-package
+
+bail@2.0.2 (MIT)
+  licenses/bail%402.0.2/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+ccount@2.0.1 (MIT)
+  licenses/ccount%402.0.1/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+character-entities-html4@2.1.0 (MIT)
+  licenses/character-entities-html4%402.1.0/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+character-entities-legacy@3.0.0 (MIT)
+  licenses/character-entities-legacy%403.0.0/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+character-entities@2.0.2 (MIT)
+  licenses/character-entities%402.0.2/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+character-reference-invalid@2.0.1 (MIT)
+  licenses/character-reference-invalid%402.0.1/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+clsx@2.1.1 (MIT)
+  licenses/clsx%402.1.1/license  SHA-256 9a9edad7baae52622bddf3c15b2ef8a33d2c89f2d25408ad13e8a7481c6b0c97
+    Origin: installed-package-file; source: installed-package
+
+comma-separated-tokens@2.0.3 (MIT)
+  licenses/comma-separated-tokens%402.0.3/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+csstype@3.2.4 (MIT)
+  licenses/csstype%403.2.4/LICENSE  SHA-256 11d55bd4541c75ee7879547ac49089c489163dae49551389713c3d026cab383e
+    Origin: installed-package-file; source: installed-package
+
+debug@4.4.3 (MIT)
+  licenses/debug%404.4.3/LICENSE  SHA-256 3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95
+    Origin: installed-package-file; source: installed-package
+
+decode-named-character-reference@1.3.0 (MIT)
+  licenses/decode-named-character-reference%401.3.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+dequal@2.0.3 (MIT)
+  licenses/dequal%402.0.3/license  SHA-256 306fa513e39b23a6e8747520de761809d206b99800ef41907b530226574c59ae
+    Origin: installed-package-file; source: installed-package
+
+devlop@1.1.0 (MIT)
+  licenses/devlop%401.1.0/license  SHA-256 6f296a5eccc1dc96714bb94ebaa9cac25b0a1467d74cc5263ac4d0646ab01f62
+    Origin: installed-package-file; source: installed-package
+
+diff@9.0.0 (BSD-3-Clause)
+  licenses/diff%409.0.0/LICENSE  SHA-256 eda81a415869e67809f6a9f3fd6056062cb83a462118e07eec5e92b2e0c40ce9
+    Origin: installed-package-file; source: installed-package
+
+entities@9.0.0 (BSD-2-Clause)
+  licenses/entities%409.0.0/LICENSE  SHA-256 cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164
+    Origin: installed-package-file; source: installed-package
+
+escape-string-regexp@5.0.0 (MIT)
+  licenses/escape-string-regexp%405.0.0/license  SHA-256 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
+    Origin: installed-package-file; source: installed-package
+
+estree-util-is-identifier-name@3.0.0 (MIT)
+  licenses/estree-util-is-identifier-name%403.0.0/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+extend@3.0.2 (MIT)
+  licenses/extend%403.0.2/LICENSE  SHA-256 97af7428f93afbab9bf79cd09254da1357161794f4255eb1b4599f04dd2d2e7c
+    Origin: installed-package-file; source: installed-package
+
+get-east-asian-width@1.7.0 (MIT)
+  licenses/get-east-asian-width%401.7.0/license  SHA-256 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
+    Origin: installed-package-file; source: installed-package
+
+hast-util-from-parse5@8.0.4 (MIT)
+  licenses/hast-util-from-parse5%408.0.4/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-parse-selector@4.0.0 (MIT)
+  licenses/hast-util-parse-selector%404.0.0/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+hast-util-raw@9.2.2 (MIT)
+  licenses/hast-util-raw%409.2.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-sanitize@5.0.2 (MIT)
+  licenses/hast-util-sanitize%405.0.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-to-html@9.0.5 (MIT)
+  licenses/hast-util-to-html%409.0.5/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-to-html@9.0.7 (MIT)
+  licenses/hast-util-to-html%409.0.7/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-to-jsx-runtime@2.3.7 (MIT)
+  licenses/hast-util-to-jsx-runtime%402.3.7/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-to-parse5@8.0.1 (MIT)
+  licenses/hast-util-to-parse5%408.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+hast-util-whitespace@3.0.0 (MIT)
+  licenses/hast-util-whitespace%403.0.0/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+hastscript@9.0.3 (MIT)
+  licenses/hastscript%409.0.3/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+html-url-attributes@3.0.1 (MIT)
+  licenses/html-url-attributes%403.0.1/license  SHA-256 e18cf5173e928f808f0cd208097fee8fbec9d28fc0255213938e4c559e29ff58
+    Origin: installed-package-file; source: installed-package
+
+html-void-elements@3.0.0 (MIT)
+  licenses/html-void-elements%403.0.0/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+inline-style-parser@0.2.9 (MIT)
+  licenses/inline-style-parser%400.2.9/LICENSE  SHA-256 395c95f20598da653ff1eb1cb9d74947c7fac689697147f1d192fd0242a0e635
+    Origin: installed-package-file; source: installed-package
+
+is-alphabetical@2.0.1 (MIT)
+  licenses/is-alphabetical%402.0.1/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+is-alphanumerical@2.0.1 (MIT)
+  licenses/is-alphanumerical%402.0.1/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+is-decimal@2.0.1 (MIT)
+  licenses/is-decimal%402.0.1/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+is-hexadecimal@2.0.1 (MIT)
+  licenses/is-hexadecimal%402.0.1/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+is-plain-obj@4.1.0 (MIT)
+  licenses/is-plain-obj%404.1.0/license  SHA-256 5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3
+    Origin: installed-package-file; source: installed-package
+
+isomorphic.js@0.2.5 (MIT)
+  licenses/isomorphic.js%400.2.5/LICENSE  SHA-256 dd6488c9c1a4ce2dc978ecee067e5b6a725b52e6057a450b24f1a23bc373b057
+    Origin: installed-package-file; source: installed-package
+
+lexical@0.49.0 (MIT)
+  licenses/lexical%400.49.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+lib0@0.2.120 (MIT)
+  licenses/lib0%400.2.120/LICENSE  SHA-256 5446db1e43fe52faf3faab7e9959fe3762ac11bdc61c0945934c498affd52d73
+    Origin: installed-package-file; source: installed-package
+
+longest-streak@3.1.0 (MIT)
+  licenses/longest-streak%403.1.0/license  SHA-256 9f084fac69d8cf1e6ce983ba5a3499c7695ed74a26ec625c38f0fd19fddd5e10
+    Origin: installed-package-file; source: installed-package
+
+lru_map@0.4.1 (MIT)
+  licenses/lru_map%400.4.1/LICENSE  SHA-256 6d1ba2d02cd55eebb60dc5991c64617fd3a5c87ac863606ff89dddec03e1cfa7
+    Origin: upstream-license-section; source: https://raw.githubusercontent.com/rsms/js-lru/77c51e90dbcf4ffc0d27e6bc04a012a6b54a05e1/README.md
+    The published package omits a separate license file. Its exact npm gitHead README contains the full MIT license section.
+
+lucide-react@1.31.0 (ISC)
+  licenses/lucide-react%401.31.0/LICENSE  SHA-256 b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57
+    Origin: installed-package-file; source: installed-package
+
+markdown-table@3.1.0 (MIT)
+  licenses/markdown-table%403.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+marked@17.0.6 (MIT)
+  licenses/marked%4017.0.6/LICENSE.md  SHA-256 8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-find-and-replace@3.0.5 (MIT)
+  licenses/mdast-util-find-and-replace%403.0.5/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-from-markdown@2.1.0 (MIT)
+  licenses/mdast-util-from-markdown%402.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-gfm-autolink-literal@2.1.2 (MIT)
+  licenses/mdast-util-gfm-autolink-literal%402.1.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-gfm-footnote@2.1.0 (MIT)
+  licenses/mdast-util-gfm-footnote%402.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-gfm-strikethrough@2.0.1 (MIT)
+  licenses/mdast-util-gfm-strikethrough%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-gfm-table@2.0.1 (MIT)
+  licenses/mdast-util-gfm-table%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-gfm-task-list-item@2.0.1 (MIT)
+  licenses/mdast-util-gfm-task-list-item%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-gfm@3.1.0 (MIT)
+  licenses/mdast-util-gfm%403.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-mdx-expression@2.0.1 (MIT)
+  licenses/mdast-util-mdx-expression%402.0.1/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-mdx-jsx@3.2.2 (MIT)
+  licenses/mdast-util-mdx-jsx%403.2.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-mdxjs-esm@2.0.1 (MIT)
+  licenses/mdast-util-mdxjs-esm%402.0.1/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-phrasing@4.1.0 (MIT)
+  licenses/mdast-util-phrasing%404.1.0/license  SHA-256 b6d1a4e1831b177acc96f22a817d4f0f4c18419355badc3125754445fc69e3a7
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-to-hast@13.2.2 (MIT)
+  licenses/mdast-util-to-hast%4013.2.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-to-markdown-cjk-friendly-gfm-strikethrough@1.0.2 (MIT)
+  licenses/mdast-util-to-markdown-cjk-friendly-gfm-strikethrough%401.0.2/LICENSE  SHA-256 f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-to-markdown-cjk-friendly@1.0.2 (MIT)
+  licenses/mdast-util-to-markdown-cjk-friendly%401.0.2/LICENSE  SHA-256 f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-to-markdown@2.2.6 (MIT)
+  licenses/mdast-util-to-markdown%402.2.6/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+mdast-util-to-string@4.0.0 (MIT)
+  licenses/mdast-util-to-string%404.0.0/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+micromark-core-commonmark@2.0.4 (MIT)
+  licenses/micromark-core-commonmark%402.0.4/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-cjk-friendly-gfm-strikethrough@2.0.1 (MIT)
+  licenses/micromark-extension-cjk-friendly-gfm-strikethrough%402.0.1/LICENSE  SHA-256 a7b294523dccbe77fb59b2b941de6ec179c72b21602621e4aca4a24f4a24eca5
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-cjk-friendly-util@3.0.1 (MIT)
+  licenses/micromark-extension-cjk-friendly-util%403.0.1/LICENSE  SHA-256 e4078c730a92cb9c2803a46b6f288a26bf196433e2b009e90ef4789217b49907
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-cjk-friendly@2.0.2 (MIT)
+  licenses/micromark-extension-cjk-friendly%402.0.2/LICENSE  SHA-256 ba752b39ec76e0887ed1b66d3eb4507d41dd3cff41be66d475d556e15d6a9520
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm-autolink-literal@2.1.0 (MIT)
+  licenses/micromark-extension-gfm-autolink-literal%402.1.0/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm-footnote@2.1.0 (MIT)
+  licenses/micromark-extension-gfm-footnote%402.1.0/license  SHA-256 807a88522a850092aece49486207c17c313c4d5708ac276524840fe1caa0b0fa
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm-strikethrough@2.1.0 (MIT)
+  licenses/micromark-extension-gfm-strikethrough%402.1.0/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm-table@2.1.2 (MIT)
+  licenses/micromark-extension-gfm-table%402.1.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm-tagfilter@2.0.0 (MIT)
+  licenses/micromark-extension-gfm-tagfilter%402.0.0/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm-task-list-item@2.1.0 (MIT)
+  licenses/micromark-extension-gfm-task-list-item%402.1.0/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+micromark-extension-gfm@3.0.0 (MIT)
+  licenses/micromark-extension-gfm%403.0.0/license  SHA-256 536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61
+    Origin: installed-package-file; source: installed-package
+
+micromark-factory-destination@2.0.1 (MIT)
+  licenses/micromark-factory-destination%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-factory-label@2.0.1 (MIT)
+  licenses/micromark-factory-label%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-factory-space@2.1.0 (MIT)
+  licenses/micromark-factory-space%402.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-factory-title@2.0.1 (MIT)
+  licenses/micromark-factory-title%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-factory-whitespace@2.0.1 (MIT)
+  licenses/micromark-factory-whitespace%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-character@2.1.1 (MIT)
+  licenses/micromark-util-character%402.1.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-chunked@2.0.1 (MIT)
+  licenses/micromark-util-chunked%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-classify-character@2.0.1 (MIT)
+  licenses/micromark-util-classify-character%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-combine-extensions@2.0.1 (MIT)
+  licenses/micromark-util-combine-extensions%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-decode-numeric-character-reference@2.0.2 (MIT)
+  licenses/micromark-util-decode-numeric-character-reference%402.0.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-decode-string@2.0.1 (MIT)
+  licenses/micromark-util-decode-string%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-edit-map@1.0.0 (MIT)
+  licenses/micromark-util-edit-map%401.0.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-encode@2.0.1 (MIT)
+  licenses/micromark-util-encode%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-html-tag-name@2.0.1 (MIT)
+  licenses/micromark-util-html-tag-name%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-normalize-identifier@2.0.1 (MIT)
+  licenses/micromark-util-normalize-identifier%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-resolve-all@2.0.1 (MIT)
+  licenses/micromark-util-resolve-all%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-sanitize-uri@2.0.1 (MIT)
+  licenses/micromark-util-sanitize-uri%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-subtokenize@2.1.0 (MIT)
+  licenses/micromark-util-subtokenize%402.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-symbol@2.0.1 (MIT)
+  licenses/micromark-util-symbol%402.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark-util-types@2.0.3 (MIT)
+  licenses/micromark-util-types%402.0.3/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+micromark@4.0.3 (MIT)
+  licenses/micromark%404.0.3/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+ms@2.1.3 (MIT)
+  licenses/ms%402.1.3/license.md  SHA-256 1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801
+    Origin: installed-package-file; source: installed-package
+
+oniguruma-parser@0.12.2 (MIT)
+  licenses/oniguruma-parser%400.12.2/LICENSE  SHA-256 5fe78c91b36c6147ed0b6ab1631ce731165b7dd5e00482be1f027d46d12a8082
+    Origin: installed-package-file; source: installed-package
+
+oniguruma-to-es@4.3.6 (MIT)
+  licenses/oniguruma-to-es%404.3.6/LICENSE  SHA-256 c1a5a1ebc88f3e0f3caa04c0af52bf8f3a5405a467337a09594ae1ad149cec83
+    Origin: installed-package-file; source: installed-package
+
+parse-entities@4.0.2 (MIT)
+  licenses/parse-entities%404.0.2/license  SHA-256 5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b
+    Origin: installed-package-file; source: installed-package
+
+parse5@8.1.1 (MIT)
+  licenses/parse5%408.1.1/LICENSE  SHA-256 8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d
+    Origin: installed-package-file; source: installed-package
+
+property-information@7.2.0 (MIT)
+  licenses/property-information%407.2.0/license  SHA-256 5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b
+    Origin: installed-package-file; source: installed-package
+
+react-dom@19.2.8 (MIT)
+  licenses/react-dom%4019.2.8/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+react@19.2.8 (MIT)
+  licenses/react%4019.2.8/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+regex-recursion@6.0.2 (MIT)
+  licenses/regex-recursion%406.0.2/LICENSE  SHA-256 3d19c2b6246b3072547af2bd05e6b4c09bd3d15955590f1f1e1d20382c919a49
+    Origin: installed-package-file; source: installed-package
+
+regex-utilities@2.3.0 (MIT)
+  licenses/regex-utilities%402.3.0/LICENSE  SHA-256 8ca7af4f6c753e5ab8388e1078d94ce4650723bba4b0d4dfe562fbd45fb4a4e6
+    Origin: installed-package-file; source: installed-package
+
+regex@6.1.0 (MIT)
+  licenses/regex%406.1.0/LICENSE  SHA-256 3d19c2b6246b3072547af2bd05e6b4c09bd3d15955590f1f1e1d20382c919a49
+    Origin: installed-package-file; source: installed-package
+
+rehype-harden@1.1.9 (MIT)
+  licenses/rehype-harden%401.1.9/LICENSE.md  SHA-256 19a348dadee07bc9a8b0c0b5dfba98458329d86b983715a4ddf6d1a0b196c144
+    Origin: installed-package-file; source: installed-package
+
+rehype-raw@7.0.0 (MIT)
+  licenses/rehype-raw%407.0.0/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+rehype-sanitize@6.0.0 (MIT)
+  licenses/rehype-sanitize%406.0.0/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+remark-cjk-friendly-gfm-strikethrough@2.3.3 (MIT)
+  licenses/remark-cjk-friendly-gfm-strikethrough%402.3.3/LICENSE  SHA-256 f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f
+    Origin: installed-package-file; source: installed-package
+
+remark-cjk-friendly@2.3.4 (MIT)
+  licenses/remark-cjk-friendly%402.3.4/LICENSE  SHA-256 f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f
+    Origin: installed-package-file; source: installed-package
+
+remark-gfm@4.0.1 (MIT)
+  licenses/remark-gfm%404.0.1/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+remark-parse@11.0.0 (MIT)
+  licenses/remark-parse%4011.0.0/license  SHA-256 413654b0a78b98661dce96d2aff2e4d075603d220b8483e28b1aa010ccc138b4
+    Origin: installed-package-file; source: installed-package
+
+remark-rehype@11.1.2 (MIT)
+  licenses/remark-rehype%4011.1.2/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+remark-stringify@11.0.0 (MIT)
+  licenses/remark-stringify%4011.0.0/license  SHA-256 413654b0a78b98661dce96d2aff2e4d075603d220b8483e28b1aa010ccc138b4
+    Origin: installed-package-file; source: installed-package
+
+remend@1.3.1 (Apache-2.0)
+  licenses/remend%401.3.1/LICENSE  SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529
+    Origin: installed-package-file; source: installed-package
+
+reselect@5.3.0 (MIT)
+  licenses/reselect%405.3.0/LICENSE  SHA-256 e98047a5dee068b33f82e8c4b7a63037b5108c93393198efd4097753004af5dd
+    Origin: installed-package-file; source: installed-package
+
+scheduler@0.27.0 (MIT)
+  licenses/scheduler%400.27.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+shiki@3.23.0 (MIT)
+  licenses/shiki%403.23.0/LICENSE  SHA-256 7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee
+    Origin: installed-package-file; source: installed-package
+
+space-separated-tokens@2.0.2 (MIT)
+  licenses/space-separated-tokens%402.0.2/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+streamdown@2.6.0 (Apache-2.0)
+  licenses/streamdown%402.6.0/LICENSE  SHA-256 b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529
+    Origin: installed-package-file; source: installed-package
+
+stringify-entities@4.0.5 (MIT)
+  licenses/stringify-entities%404.0.5/license  SHA-256 5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b
+    Origin: installed-package-file; source: installed-package
+
+style-to-object@2.0.2 (MIT)
+  licenses/style-to-object%402.0.2/LICENSE  SHA-256 896c9fd6b5fc48ac31800b9d29a6e3ffcb0c2d534ed077ebfa5c2fa388cc38b7
+    Origin: installed-package-file; source: installed-package
+
+tabbable@6.5.2 (MIT)
+  licenses/tabbable%406.5.2/LICENSE  SHA-256 8e714750725e75c8b31172ef84c0805f94873f86e3b5cfca8a948553f0778fa1
+    Origin: installed-package-file; source: installed-package
+
+tailwind-merge@3.7.3 (MIT)
+  licenses/tailwind-merge%403.7.3/LICENSE.md  SHA-256 d4c70c7ce38cea8778f0aed3fc0bef0a9dbd27f13bd8b6773cbd6d37941971e5
+    Origin: installed-package-file; source: installed-package
+
+trim-lines@3.0.1 (MIT)
+  licenses/trim-lines%403.0.1/license  SHA-256 9f084fac69d8cf1e6ce983ba5a3499c7695ed74a26ec625c38f0fd19fddd5e10
+    Origin: installed-package-file; source: installed-package
+
+trough@2.2.0 (MIT)
+  licenses/trough%402.2.0/license  SHA-256 6c03fd41cfd7c92d8aa8a2fa521b94b2683f059123281dcf921ddea9216b6254
+    Origin: installed-package-file; source: installed-package
+
+typescript@6.0.3 (Apache-2.0)
+  licenses/typescript%406.0.3/LICENSE.txt  SHA-256 a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47
+    Origin: installed-package-file; source: installed-package
+  licenses/typescript%406.0.3/ThirdPartyNoticeText.txt  SHA-256 1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c
+    Origin: installed-package-file; source: installed-package
+
+undici-types@8.3.0 (MIT)
+  licenses/undici-types%408.3.0/LICENSE  SHA-256 a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27
+    Origin: installed-package-file; source: installed-package
+
+unified@11.0.5 (MIT)
+  licenses/unified%4011.0.5/license  SHA-256 05811400116ed61f1a7693b78fe8ca6598c155a12f3978e609db4df648a4cb3d
+    Origin: installed-package-file; source: installed-package
+
+unist-util-is@6.0.1 (MIT)
+  licenses/unist-util-is%406.0.1/license  SHA-256 82974dbf2639d13edab95c32ed9cb6c0867ede272cd2e07ce47ce8548fe55c05
+    Origin: installed-package-file; source: installed-package
+
+unist-util-position@5.0.0 (MIT)
+  licenses/unist-util-position%405.0.0/license  SHA-256 63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf
+    Origin: installed-package-file; source: installed-package
+
+unist-util-stringify-position@4.0.0 (MIT)
+  licenses/unist-util-stringify-position%404.0.0/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+unist-util-visit-parents@6.1.0 (MIT)
+  licenses/unist-util-visit-parents%406.1.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+unist-util-visit@5.2.0 (MIT)
+  licenses/unist-util-visit%405.2.0/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+use-sync-external-store@1.7.0 (MIT)
+  licenses/use-sync-external-store%401.7.0/LICENSE  SHA-256 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93
+    Origin: installed-package-file; source: installed-package
+
+vfile-location@5.0.4 (MIT)
+  licenses/vfile-location%405.0.4/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+vfile-message@4.0.4 (MIT)
+  licenses/vfile-message%404.0.4/license  SHA-256 dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb
+    Origin: installed-package-file; source: installed-package
+
+vfile@6.0.3 (MIT)
+  licenses/vfile%406.0.3/license  SHA-256 05811400116ed61f1a7693b78fe8ca6598c155a12f3978e609db4df648a4cb3d
+    Origin: installed-package-file; source: installed-package
+
+web-namespaces@2.0.1 (MIT)
+  licenses/web-namespaces%402.0.1/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package
+
+yjs@13.6.33 (MIT)
+  licenses/yjs%4013.6.33/LICENSE  SHA-256 341baa53605ed85d6f95782322854cca56c655ebc7fd4712649b8e7afc6020ff
+    Origin: installed-package-file; source: installed-package
+
+zwitch@2.0.4 (MIT)
+  licenses/zwitch%402.0.4/license  SHA-256 ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d
+    Origin: installed-package-file; source: installed-package

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" />
+    <title>Longo Code</title>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body>
+    <main>
+      <button id="language" type="button" class="language" aria-label="Switch language">English</button>
+      <div class="mark" aria-hidden="true">L</div>
+      <p class="eyebrow" data-i18n="eyebrow">本地优先的智能编码工作台</p>
+      <h1 data-i18n="title">连接模型服务</h1>
+      <p class="intro" data-i18n="intro">选择模型服务并添加 API 密钥即可开始；之后可在设置或新任务中切换模型。</p>
+      <form id="setup-form" aria-busy="true">
+        <fieldset>
+          <legend data-i18n="provider">模型服务</legend>
+          <div class="provider-grid">
+            <label class="effort-choice"><input type="radio" name="provider" value="deepseek" required checked disabled /><span>DeepSeek</span></label>
+            <label class="effort-choice"><input type="radio" name="provider" value="openai" required disabled /><span>OpenAI</span></label>
+            <label class="effort-choice"><input type="radio" name="provider" value="openai-compatible" required disabled /><span data-i18n="providerOpenAiCompatible">OpenAI 兼容</span></label>
+            <label class="effort-choice"><input type="radio" name="provider" value="zhipu" required disabled /><span>智谱 GLM</span></label>
+          </div>
+        </fieldset>
+        <label id="base-url-field" hidden>
+          <span data-i18n="baseUrl">API Base URL</span>
+          <input id="base-url" type="url" maxlength="2048" autocomplete="url" spellcheck="false" inputmode="url" placeholder="https://gateway.example.com/v1" aria-describedby="base-url-help" disabled />
+          <small id="base-url-help" data-i18n="baseUrlHelp">填写兼容 OpenAI Responses API 的 HTTPS 地址；模型目录从该地址的 /models 获取。</small>
+        </label>
+        <label>
+          <span id="api-key-label">DeepSeek API 密钥</span>
+          <div class="secret-row">
+            <input id="api-key" type="password" maxlength="16384" autocomplete="new-password" spellcheck="false" aria-describedby="key-help" placeholder="输入 sk-…" disabled />
+            <button id="reveal" type="button" class="secondary" data-i18n="show" disabled>显示</button>
+          </div>
+          <small id="key-help" data-i18n="keyHelp">已有密钥时可留空；应用不会显示这台设备上安全保存的值。</small>
+        </label>
+        <button id="get-key" type="button" class="link-button" disabled>获取 DeepSeek API 密钥 ↗</button>
+        <div class="privacy-note">
+          <span aria-hidden="true">✓</span>
+          <span data-i18n="privacy">密钥只保存在这台设备的受保护凭据存储中；不会进入项目、产品配置或任务记录。</span>
+        </div>
+        <details class="advanced-settings">
+          <summary>
+            <span data-i18n="advancedSettings">模型与推理设置</span>
+            <small id="advanced-settings-summary">DeepSeek V4.1 Flash · 自动</small>
+          </summary>
+          <div class="advanced-content">
+            <fieldset>
+              <legend data-i18n="model">模型</legend>
+              <div class="model-grid">
+                <label class="model-card" data-provider-model="deepseek">
+                  <input type="radio" name="model" value="deepseek-flash" required checked disabled />
+                  <span class="model-heading">
+                    <strong data-i18n="modelFlash">DeepSeek V4.1 Flash</strong>
+                    <small class="tag" data-i18n="modelFlashTag">推荐</small>
+                  </span>
+                  <small data-i18n="modelFlashDescription">适合日常编码、快速迭代与频繁交互</small>
+                </label>
+                <label class="model-card" data-provider-model="deepseek">
+                  <input type="radio" name="model" value="deepseek-v4-pro" disabled />
+                  <span class="model-heading">
+                    <strong data-i18n="modelPro">DeepSeek V4 Pro</strong>
+                    <small class="tag" data-i18n="modelProTag">复杂任务</small>
+                  </span>
+                  <small data-i18n="modelProDescription">适合复杂架构、深度调试与高难任务</small>
+                </label>
+                <label class="model-card" data-provider-model="deepseek">
+                  <input type="radio" name="model" value="deepseek-v4-flash" disabled />
+                  <span class="model-heading">
+                    <strong data-i18n="modelV4Flash">DeepSeek V4 Flash</strong>
+                    <small class="tag" data-i18n="modelV4FlashTag">兼容标识</small>
+                  </span>
+                  <small data-i18n="modelV4FlashDescription">保留 V4 标识；当前路由与 V4.1 Flash 一致</small>
+                </label>
+                <label class="model-card" data-provider-model="openai" hidden>
+                  <input type="radio" name="model" value="gpt-5.6-terra" disabled />
+                  <span class="model-heading"><strong>GPT-5.6 Terra</strong><small class="tag" data-i18n="modelFlashTag">推荐</small></span>
+                  <small data-i18n="modelOpenAiTerraDescription">速度、能力与成本均衡，适合大多数编码任务</small>
+                </label>
+                <label class="model-card" data-provider-model="openai" hidden>
+                  <input type="radio" name="model" value="gpt-5.6-sol" disabled />
+                  <span class="model-heading"><strong>GPT-5.6 Sol</strong><small class="tag" data-i18n="modelProTag">复杂任务</small></span>
+                  <small data-i18n="modelOpenAiSolDescription">能力优先，适合复杂架构、深度调试与高难任务</small>
+                </label>
+                <label class="model-card" data-provider-model="openai" hidden>
+                  <input type="radio" name="model" value="gpt-5.6-luna" disabled />
+                  <span class="model-heading"><strong>GPT-5.6 Luna</strong><small class="tag" data-i18n="modelFastTag">快速</small></span>
+                  <small data-i18n="modelOpenAiLunaDescription">低延迟与成本优先，适合轻量修改和高频交互</small>
+                </label>
+                <label class="model-card" data-provider-model="zhipu" hidden>
+                  <input type="radio" name="model" value="glm-5.2" disabled />
+                  <span class="model-heading"><strong>GLM-5.2</strong><small class="tag" data-i18n="modelFlashTag">推荐</small></span>
+                  <small data-i18n="modelZhipuDescription">最新旗舰模型，适合复杂编码、推理与智能体任务</small>
+                </label>
+                <label class="model-card" data-provider-model="zhipu" hidden>
+                  <input type="radio" name="model" value="glm-4.7-flash" disabled />
+                  <span class="model-heading"><strong>GLM-4.7 Flash</strong><small class="tag" data-i18n="modelFastTag">快速</small></span>
+                  <small data-i18n="modelZhipuFlashDescription">适合日常编码、快速迭代与成本敏感任务</small>
+                </label>
+                <label class="model-card">
+                  <input type="radio" name="model" value="__custom__" disabled />
+                  <span class="model-heading"><strong data-i18n="modelCustom">自定义模型</strong></span>
+                  <small data-i18n="modelCustomDescription">填写模型服务提供的精确标识</small>
+                </label>
+              </div>
+              <label id="custom-model-field" hidden>
+                <span id="model-id-label" data-i18n="modelId">模型 ID</span>
+                <input id="custom-model" type="text" maxlength="256" list="provider-models" autocomplete="off" spellcheck="false" aria-labelledby="model-id-label" aria-describedby="model-id-help" disabled />
+                <small id="model-id-help" data-i18n="modelIdHelp">填写服务支持的模型 ID；模型建议不可用时仍可手动填写。</small>
+              </label>
+              <datalist id="provider-models"></datalist>
+              <button id="load-models" type="button" class="secondary" data-i18n="modelDirectoryLoad" hidden disabled>读取模型列表</button>
+              <small id="model-directory-status" class="field-help" role="status" aria-live="polite"></small>
+              <small class="field-help" data-i18n="modelHelp">两种模型都支持思考与工具调用，可随时在设置中切换。</small>
+            </fieldset>
+            <fieldset id="reasoning-settings">
+              <legend data-i18n="reasoning">推理强度</legend>
+              <div class="effort-grid">
+                <label class="effort-choice">
+                  <input type="radio" name="effort" value="auto" required checked disabled />
+                  <span data-i18n="reasoningAuto">自动</span>
+                </label>
+                <label class="effort-choice">
+                  <input type="radio" name="effort" value="off" disabled />
+                  <span data-i18n="reasoningOff">关闭</span>
+                </label>
+                <label class="effort-choice">
+                  <input type="radio" name="effort" value="low" disabled />
+                  <span data-i18n="reasoningLow">低</span>
+                </label>
+                <label class="effort-choice">
+                  <input type="radio" name="effort" value="high" disabled />
+                  <span data-i18n="reasoningHigh">高</span>
+                </label>
+                <label class="effort-choice">
+                  <input type="radio" name="effort" value="max" disabled />
+                  <span data-i18n="reasoningMax">最高</span>
+                </label>
+              </div>
+              <small class="field-help" data-i18n="reasoningHelp">推理强度越高，模型可投入的思考预算越多。</small>
+            </fieldset>
+          </div>
+        </details>
+        <p id="status" role="status" aria-live="polite" data-tone="progress" data-i18n="loading">正在读取这台设备上的安全配置…</p>
+        <div class="actions">
+          <button id="cancel" type="button" class="secondary" data-i18n="exit">退出</button>
+          <button id="retry-load" type="button" class="secondary" data-i18n="retryLoad" hidden>重新读取</button>
+          <button id="continue-offline" type="button" class="secondary" data-i18n="continueOffline" hidden>离线进入工作台</button>
+          <button id="save" type="submit" class="primary" data-i18n="save" disabled>保存并启动</button>
+        </div>
+      </form>
+    </main>
+    <script type="module" src="./index.js"></script>
+  </body>
+</html>

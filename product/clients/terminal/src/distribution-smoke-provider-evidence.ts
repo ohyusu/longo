@@ -1,0 +1,162 @@
+import { PRIVATE_TOOL_REASONING } from "./distribution-smoke-scenario.js";
+
+export function assertToolRoundTrip(bodyValue: unknown): void {
+  const body = record(bodyValue, "Provider request body");
+  if (!Array.isArray(body.messages)) {
+    throw new Error("Provider request messages were missing");
+  }
+  const toolResult = body.messages.find((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const message = value as Record<string, unknown>;
+    return message.role === "tool"
+      && message.tool_call_id === "call_product_inventory"
+      && typeof message.content === "string";
+  });
+  if (toolResult === undefined) {
+    throw new Error("DeepSeek-compatible request did not return the exact list_files result");
+  }
+  const content = (toolResult as Record<string, unknown>).content;
+  if (typeof content !== "string") {
+    throw new Error("DeepSeek-compatible list_files result was not text JSON");
+  }
+  const discovery = record(JSON.parse(content), "Packaged list_files result");
+  const ignore = record(discovery.ignore, "Packaged list_files ignore facts");
+  if (discovery.coverage !== "COMPLETE"
+      || ignore.policy !== "WORKSPACE_GITIGNORE_ONLY"
+      || ignore.coverage !== "COMPLETE"
+      || ignore.filesLoaded !== 1
+      || ignore.rulesLoaded !== 1
+      || ignore.disabledForExplicitRoot !== false
+      || !Array.isArray(discovery.entries)
+      || discovery.entries.length !== 1
+      || record(discovery.entries[0], "Packaged list_files entry").path !== "README.md"
+      || content.includes("ignored-noise/README.md")) {
+    throw new Error(
+      `Packaged list_files did not apply its reproducible ignore snapshot: ${content}`,
+    );
+  }
+  const assistant = body.messages.find((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const message = value as Record<string, unknown>;
+    return message.role === "assistant" && Array.isArray(message.tool_calls);
+  });
+  if (assistant === undefined
+      || (assistant as Record<string, unknown>).reasoning_content
+        !== PRIVATE_TOOL_REASONING) {
+    throw new Error("DeepSeek private reasoning continuation was not replayed exactly");
+  }
+}
+
+export function assertToolResult(
+  bodyValue: unknown,
+  callId: string,
+  expectedFragments: readonly string[],
+): void {
+  const body = record(bodyValue, "Provider request body");
+  if (!Array.isArray(body.messages)) {
+    throw new Error("Provider request messages were missing");
+  }
+  const toolResult = body.messages.find((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const message = value as Record<string, unknown>;
+    return message.role === "tool" && message.tool_call_id === callId;
+  }) as Record<string, unknown> | undefined;
+  const toolContent = toolResult?.content;
+  if (toolResult === undefined
+      || typeof toolContent !== "string"
+      || expectedFragments.some((fragment) => !toolContent.includes(fragment))) {
+    throw new Error(
+      `DeepSeek-compatible request omitted exact Tool result ${callId}: ${JSON.stringify(body.messages)}`,
+    );
+  }
+  const assistant = body.messages.find((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const message = value as Record<string, unknown>;
+    return message.role === "assistant"
+      && Array.isArray(message.tool_calls)
+      && message.tool_calls.some((toolCall) =>
+        typeof toolCall === "object" && toolCall !== null && !Array.isArray(toolCall)
+        && (toolCall as Record<string, unknown>).id === callId);
+  }) as Record<string, unknown> | undefined;
+  if (assistant?.reasoning_content !== PRIVATE_TOOL_REASONING) {
+    throw new Error(
+      `DeepSeek private reasoning for ${callId} was not replayed exactly`,
+    );
+  }
+}
+
+export function assertMessageSubsequence(
+  bodyValue: unknown,
+  expected: readonly (readonly [string, string])[],
+): void {
+  const body = record(bodyValue, "Provider request body");
+  if (!Array.isArray(body.messages)) {
+    throw new Error("Provider request messages were missing");
+  }
+  const messages = body.messages.flatMap((value): [string, string][] => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+    const message = value as Record<string, unknown>;
+    return typeof message.role === "string" && typeof message.content === "string"
+      ? [[message.role, message.content]]
+      : [];
+  });
+  let cursor = 0;
+  for (const message of messages) {
+    const wanted = expected[cursor];
+    const contentMatches = wanted !== undefined
+      && (message[1] === wanted[1]
+        || (wanted[0] === "user" && message[1].endsWith(`\n\n${wanted[1]}`)));
+    if (wanted !== undefined && message[0] === wanted[0] && contentMatches) {
+      cursor++;
+    }
+  }
+  if (cursor !== expected.length) {
+    const observed = messages.map(([role, content]) => [
+      role,
+      content.length <= 160 ? content : `${content.slice(0, 80)}…${content.slice(-80)}`,
+    ]);
+    throw new Error(
+      `Provider history did not contain the exact ordered transcript; expected=${JSON.stringify(expected)}; observed=${JSON.stringify(observed)}`,
+    );
+  }
+}
+
+export function record(value: unknown, name: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${name} must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+export function boundedTail(value: string, maximum: number): string {
+  return value.length <= maximum ? value : value.slice(value.length - maximum);
+}
+
+export function lastProviderToolResults(
+  requests: readonly RecordedProviderRequest[],
+): string {
+  const latest = requests.at(-1)?.body;
+  if (typeof latest !== "object" || latest === null || Array.isArray(latest)) {
+    return "[]";
+  }
+  const messages = (latest as Record<string, unknown>).messages;
+  if (!Array.isArray(messages)) return "[]";
+  const results = messages.flatMap((message): string[] => {
+    if (typeof message !== "object"
+        || message === null
+        || Array.isArray(message)) return [];
+    const candidate = message as Record<string, unknown>;
+    return candidate.role === "tool" && typeof candidate.content === "string"
+      ? [boundedTail(candidate.content, 2_000)]
+      : [];
+  });
+  return JSON.stringify(results.slice(-2));
+}
+
+export interface RecordedProviderRequest {
+  readonly authorization: string;
+  readonly contentType: string;
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}

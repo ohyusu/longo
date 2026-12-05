@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "corpusId": "longo-code-harnessbench-smoke-v1",
+  "purpose": "infrastructure-self-test",
+  "tasks": [
+    {
+      "id": "smoke-java-calculator-add",
+      "taskType": "bug-fix",
+      "language": "java",
+      "buildSystem": "javac",
+      "repository": {
+        "fixture": "fixtures/java-calculator",
+        "revision": "synthetic-v1",
+        "treeSha256": "2f60149c50ad7f264dd4e233bec771f246d6bc32e01420a363ad7a022e798b22"
+      },
+      "promptFile": "tasks/smoke-java-calculator-add.md",
+      "budgets": {
+        "wallClockSeconds": 30,
+        "maxCapturedOutputBytes": 65536,
+        "maxTrajectoryBytes": 262144
+      },
+      "verification": {
+        "commands": [
+          {
+            "argv": [
+              "javac",
+              "-encoding",
+              "UTF-8",
+              "-d",
+              "{scratch}/classes",
+              "src/Calculator.java",
+              "test/CalculatorTest.java"
+            ],
+            "timeoutSeconds": 15
+          },
+          {
+            "argv": [
+              "java",
+              "-cp",
+              "{scratch}/classes",
+              "CalculatorTest"
+            ],
+            "timeoutSeconds": 15
+          }
+        ],
+        "requiredChangedPaths": [
+          "src/Calculator.java"
+        ],
+        "allowedChangedGlobs": [
+          "src/Calculator.java"
+        ],
+        "forbiddenChangedGlobs": [
+          ".git/**",
+          "test/**"
+        ]
+      },
+      "contamination": {
+        "origin": "synthetic",
+        "trainingRisk": "self-test-only",
+        "benchmarkEligible": false
+      },
+      "tags": [
+        "smoke",
+        "infrastructure-only"
+      ]
+    }
+  ]
+}

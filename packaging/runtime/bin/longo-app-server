@@ -1,0 +1,36 @@
+#!/usr/bin/env sh
+
+set -eu
+
+script_directory=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+runtime_root=$(CDPATH= cd -- "$script_directory/.." && pwd)
+java_executable=$runtime_root/jre/bin/java
+
+if [ ! -x "$java_executable" ]; then
+    echo "longo-app-server: bundled Java launcher is missing" >&2
+    exit 126
+fi
+if [ ! -d "$runtime_root/lib" ]; then
+    echo "longo-app-server: bundled Runtime libraries are missing" >&2
+    exit 126
+fi
+
+# Keep the trusted capability manifest aligned with the Provider packs shipped
+# in runtime/lib so direct Runtime invocation cannot select an absent pack.
+LONGO_AVAILABLE_PROVIDERS=deepseek,openai,openai-compatible,zhipu
+export LONGO_AVAILABLE_PROVIDERS
+
+. "$script_directory/longo-host-mode"
+
+exec "$java_executable" \
+    -Xms16m \
+    -Xmx4g \
+    -Xshare:on \
+    -XX:+UseSerialGC \
+    -XX:TieredStopAtLevel=1 \
+    -Dfile.encoding=UTF-8 \
+    -Djava.awt.headless=true \
+    "-Dlongo.appserver.host=$product_host_class" \
+    -Dlongo.appserver.statusHost=io.github.ohyusu.longo.producthost.LongoCodeProductHost \
+    -cp "$runtime_root/lib/*" \
+    io.github.ohyusu.longo.appserver.LongoAppServerMain

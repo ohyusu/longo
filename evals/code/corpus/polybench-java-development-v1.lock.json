@@ -1,0 +1,247 @@
+{
+  "schemaVersion": 1,
+  "corpusId": "longo-code-polybench-java-development-v1",
+  "purpose": "development",
+  "source": {
+    "dataset": "AmazonScience/SWE-PolyBench_Verified",
+    "url": "https://huggingface.co/datasets/AmazonScience/SWE-PolyBench_Verified/resolve/main/test.csv",
+    "sha256": "0c8138e73c34fa29a5276b675b146b72d78ce001fcc4560d76302c908b4808a5",
+    "bytes": 12410402,
+    "license": "MIT"
+  },
+  "evaluator": {
+    "repository": "https://github.com/amazon-science/SWE-PolyBench",
+    "revision": "9c836c5d7f3cb991934132b77d29e6941d912a07",
+    "registryPrefix": "ghcr.io/timesler/swe-polybench.eval.x86_64.",
+    "imageTag": "v1.1",
+    "architecture": "linux/amd64"
+  },
+  "selection": {
+    "taskCount": 30,
+    "repositoryCount": 6,
+    "categories": {
+      "Bug Fix": 17,
+      "Feature": 8,
+      "Refactoring": 5
+    },
+    "selectedRecordsSha256": "34b0860199b27df74f09d96a63bc7c6bd5c1b7702c24132db75897427d5949a6"
+  },
+  "contamination": {
+    "origin": "upstream-public-benchmark",
+    "trainingRisk": "high-public-task-exposure",
+    "benchmarkEligible": false,
+    "notes": "Public verified tasks are a reproducible development set, never a held-out product score."
+  },
+  "tasks": [
+    {
+      "id": "google__gson-2337",
+      "repository": "google/gson",
+      "baseCommit": "0adcdc80d5ef3a40086a8abd6e2f55164a7c2597",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:8088c84003215eb07f9d927358eeb7259e5e9a5005fc7b17ec8b0e670ea8ab2c"
+    },
+    {
+      "id": "google__gson-2498",
+      "repository": "google/gson",
+      "baseCommit": "2032818ecb1a5d0932d4702ff36a8cc5b3bc20aa",
+      "category": "Feature",
+      "imageDigest": "sha256:825ebe61f873e2843708d7c15e0864e6457cb46f7d7b3f1d58b7d1d451758d85"
+    },
+    {
+      "id": "google__gson-2410",
+      "repository": "google/gson",
+      "baseCommit": "cf50a5aaf152a34b3fb8bfd34ed12a07f1b8ed2d",
+      "category": "Refactoring",
+      "imageDigest": "sha256:e45a1d939c60d006f32a60d8b35dee2007b47bfe09b5f8b4d32db6a3a5e67d11"
+    },
+    {
+      "id": "google__gson-2376",
+      "repository": "google/gson",
+      "baseCommit": "77b566ced0127baf8d9ebf071b50c0f36e296538",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:01fa4b5aa069443838a0cf635460cd1337407e36ac13ca860ef1c1b82908a4d2"
+    },
+    {
+      "id": "google__gson-1904",
+      "repository": "google/gson",
+      "baseCommit": "97938283a77707cdf231a7ebdcbee937f289ad31",
+      "category": "Feature",
+      "imageDigest": "sha256:ff821645240b7d9b9862ea8bbea24741904635ee473016bb5dd5196130cff974"
+    },
+    {
+      "id": "google__gson-2549",
+      "repository": "google/gson",
+      "baseCommit": "5471932375be4bb0c27a8a1d38f9f4566d6da7db",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:0babceda9ba919037873fe6811fc43fbfcc7c7ecc9b29ebcdf07b60aab359553"
+    },
+    {
+      "id": "google__gson-2134",
+      "repository": "google/gson",
+      "baseCommit": "96ab171eb48dcea94fd9b8f425f65c531e6c3aad",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:505b01f5db0005d15d2b33d23f3aaa3e51febf782060d3dfbe877ff5a7e18d9a"
+    },
+    {
+      "id": "apache__dubbo-3317",
+      "repository": "apache/dubbo",
+      "baseCommit": "d27fb1f5aa46706a52f63b336932dc24ab95b82f",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:feadae809e42ef2b0879e90616b17afe3f24031b7e9a90840e0a74457a6ebea8"
+    },
+    {
+      "id": "apache__dubbo-3855",
+      "repository": "apache/dubbo",
+      "baseCommit": "b7bd6ada884f49be2676fdf044741ddee2af8443",
+      "category": "Refactoring",
+      "imageDigest": "sha256:8336ea0ec1e7b9af97b0edfefd69177fb1baa673251a9dd56bd85920f02848b3"
+    },
+    {
+      "id": "apache__dubbo-3093",
+      "repository": "apache/dubbo",
+      "baseCommit": "95fc75a05fbbdc23319e49dc9fd54084def3bb92",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:73eb26f5a9236aa21c6bd5c19fc7c03cc692cf40265e35947dba9d65405a98a5"
+    },
+    {
+      "id": "apache__dubbo-5356",
+      "repository": "apache/dubbo",
+      "baseCommit": "0438ee72bdfb7cc0fd9d97bf3f8283783d865bb8",
+      "category": "Refactoring",
+      "imageDigest": "sha256:8129272e8fd9ae08d8211fc1359a6a34dab714f76b54a93f299d5f6cdffd72a7"
+    },
+    {
+      "id": "apache__dubbo-8623",
+      "repository": "apache/dubbo",
+      "baseCommit": "f62ca3f71a6db624cd4e3b23a58ed7dacf736d91",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:6e357a14970c16903ee290b6205742445fbb9c989ba195d1dc06367f15ad27a9"
+    },
+    {
+      "id": "apache__rocketmq-7563",
+      "repository": "apache/rocketmq",
+      "baseCommit": "4791d9a1f1a7c39e005da15f228473c04eafd007",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:a3d0392a4f0b5388ac583b73bfcba2e0f750ae69dd5c2452a6d18d47cb9d0004"
+    },
+    {
+      "id": "apache__rocketmq-7655",
+      "repository": "apache/rocketmq",
+      "baseCommit": "a376fbcdb82e818cfa239da677669f1118e4c40f",
+      "category": "Feature",
+      "imageDigest": "sha256:dab03a00dc7efb053b97fdeef7cb50fae5f925aa10de36dbc080d6a34698a8cd"
+    },
+    {
+      "id": "apache__rocketmq-7346",
+      "repository": "apache/rocketmq",
+      "baseCommit": "57f04c95d3a2ba6b91583058a6e4eda209f72d6e",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:aeaf3dd0ec7c77d22e821d23ecf01a5a37b2d6da2ecb0b49bb034e09192a5d07"
+    },
+    {
+      "id": "apache__rocketmq-7964",
+      "repository": "apache/rocketmq",
+      "baseCommit": "b6efbb11ca599cdf0c0899479d1221d9cc65eeea",
+      "category": "Feature",
+      "imageDigest": "sha256:dd5da87923ea219923a495558956ec36c6a11e40f544b9bebca5dfdb158459b2"
+    },
+    {
+      "id": "apache__rocketmq-7420",
+      "repository": "apache/rocketmq",
+      "baseCommit": "4f1b42a7c5557bcadd6b9982a0c9bd876622c69e",
+      "category": "Refactoring",
+      "imageDigest": "sha256:8f1f5ff2681cc5995209f14472b4949c2380569e1a3adb57a97573a5237b82bc"
+    },
+    {
+      "id": "apache__rocketmq-5841",
+      "repository": "apache/rocketmq",
+      "baseCommit": "98ebcef71c09e0157b6ae0b9f245b3de855c134d",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:ec813f531d57f304a6a1d46666bf78cbb6f186b13a4267a6e7ac64f513e578ee"
+    },
+    {
+      "id": "trinodb__trino-2707",
+      "repository": "trinodb/trino",
+      "baseCommit": "2dd60c71da052d299ead42f4e3f1bb7ce9664086",
+      "category": "Refactoring",
+      "imageDigest": "sha256:f553a215be1b8f3a1f48391509c2abbaa650203fe53727addcd70545adf3b3ba"
+    },
+    {
+      "id": "trinodb__trino-4393",
+      "repository": "trinodb/trino",
+      "baseCommit": "50b0646ba869ff59568daed9dae5f3dd57933671",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:b3ee7e5eb39fa9467dc96fb40069eab89cceae0ccba783f161ca0871ea1849c6"
+    },
+    {
+      "id": "trinodb__trino-3208",
+      "repository": "trinodb/trino",
+      "baseCommit": "b66262b87ded75cf00a9628956339b8e34f9b934",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:e5da55a2ccd65477fb2e6bf57236ed88461b410eb3b47bbaf3dbb7dec23b625b"
+    },
+    {
+      "id": "trinodb__trino-2081",
+      "repository": "trinodb/trino",
+      "baseCommit": "14a301a6f79d8ad6eebf5a59856d7e7739624b46",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:76b086b40c61d606aecf4db22489c9d93b9a23450674b75ece37569414da0810"
+    },
+    {
+      "id": "trinodb__trino-3392",
+      "repository": "trinodb/trino",
+      "baseCommit": "840d589dbb3c389abfea8d08bdb0d496431cf97f",
+      "category": "Feature",
+      "imageDigest": "sha256:d05a9fdbdfc3c97710197ccd5c9cadbd8e49b97bbe6227c274ac4ee046b2ad25"
+    },
+    {
+      "id": "trinodb__trino-3859",
+      "repository": "trinodb/trino",
+      "baseCommit": "2f902bd6b092fe214a87ded5ca2b2500eff3a7d9",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:019100e9257d74af3d6bb4bfd56c2b5ec333e4811454cb95af3a97c0177d08f4"
+    },
+    {
+      "id": "apolloconfig__apollo-4568",
+      "repository": "apolloconfig/apollo",
+      "baseCommit": "526a93506ee380a009dc20a9ab870a37367f983f",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:628a8afc4c3387ce38f426d8aec70f2978d676f592a7f7e3ee0f425b04d15c05"
+    },
+    {
+      "id": "apolloconfig__apollo-4207",
+      "repository": "apolloconfig/apollo",
+      "baseCommit": "96ee53a2c98da763ef0e7557af33c03a8d2ae297",
+      "category": "Feature",
+      "imageDigest": "sha256:51e041d290a4aec7e52ec700eb78ac15f47e76ccf1def32cb3404d535bd9afad"
+    },
+    {
+      "id": "apolloconfig__apollo-1894",
+      "repository": "apolloconfig/apollo",
+      "baseCommit": "b794f38a8f80df4448e8354da915ff0911e89ed1",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:a587db26aed75513ddc2b0952154aab58e6a1a7fdc51e6a33049ded837e324cb"
+    },
+    {
+      "id": "apolloconfig__apollo-4464",
+      "repository": "apolloconfig/apollo",
+      "baseCommit": "63c16c117a869426f2cbbfdaa099de449789fd18",
+      "category": "Feature",
+      "imageDigest": "sha256:8ff3844b4b6052670aba13c7b36a328b1a9a791cda28b39e9c00f7ef570cf79c"
+    },
+    {
+      "id": "google__guava-3971",
+      "repository": "google/guava",
+      "baseCommit": "02811634236ccef4b38d319007cffdf96ea5b7c0",
+      "category": "Feature",
+      "imageDigest": "sha256:a9054891092fe1e3d32c2fe7c9429adc85608ac2488fea3a2e4b08112a6ddf92"
+    },
+    {
+      "id": "google__guava-5696",
+      "repository": "google/guava",
+      "baseCommit": "d2c202add26837e05a931bb281a65e9ea1f29f56",
+      "category": "Bug Fix",
+      "imageDigest": "sha256:efa70e8ac5877d3ba739b2d045752908e5480272c8ccdde38ea6a08441235b77"
+    }
+  ]
+}

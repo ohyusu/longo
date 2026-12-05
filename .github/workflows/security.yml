@@ -1,0 +1,140 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency and license review
+    if: github.event_name == 'pull_request' && (github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Reject vulnerable or unreviewed dependency changes
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: moderate
+          fail-on-scopes: runtime, development, unknown
+          license-check: true
+          allow-licenses: >-
+            Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSD-4-Clause,
+            BlueOak-1.0.0, CC0-1.0, EPL-2.0,
+            GPL-2.0-with-classpath-exception, ISC, MIT, MIT-0, Python-2.0
+
+  private-license-review:
+    name: Dependency license inventory
+    if: github.event_name == 'pull_request' && github.event.repository.private && vars.PRIVATE_CODE_SECURITY != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Verify dependency licenses from the release reactor
+        run: |
+          ./mvnw -B -ntp -Prelease-artifacts clean verify
+          sh scripts/verify-sbom-policy.sh target/longo-*-bom.json
+
+  paired-product:
+    uses: ./.github/workflows/compileflow-upstream.yml
+    with:
+      compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+
+  codeql:
+    name: CodeQL Java security analysis
+    if: github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: paired-product
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Receive this run's freshly built CompileFlow inputs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ needs.paired-product.outputs.upstream_artifact }}
+          path: ${{ runner.temp }}/upstream-transfer
+      - name: Verify upstream commit, paired manifest and every transferred JAR/POM
+        env:
+          COMPILEFLOW_UPSTREAM_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+        run: >-
+          python3 scripts/verify-paired-sources.py verify-upstream-transfer
+          --directory "$RUNNER_TEMP/upstream-transfer"
+          --compileflow-ref "$COMPILEFLOW_UPSTREAM_REF"
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+      - name: Compile Core, Service, Product, Provider and protocol Java sources
+        run: >-
+          ./mvnw -B -ntp
+          -Dmaven.repo.local="$RUNNER_TEMP/upstream-transfer/repository"
+          -Pcompileflow-integration,acp,mcp,managed-product,desktop-product-providers
+          -DskipTests clean compile
+      - name: Analyze
+        uses: github/codeql-action/analyze@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          category: /language:java-kotlin
+
+  codeql-javascript:
+    name: CodeQL JavaScript and TypeScript security analysis
+    if: github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+      - name: Analyze
+        uses: github/codeql-action/analyze@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          category: /language:javascript-typescript
+
+  osv-full-scan:
+    name: Full Maven vulnerability scan
+    if: github.event_name != 'pull_request' || (github.event.repository.private && vars.PRIVATE_CODE_SECURITY != 'true')
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@9a498708959aeaef5ef730655706c5a1df1edbc2 # v2.3.8
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    with:
+      scan-args: |-
+        --recursive
+        ./
+      fail-on-vuln: true
+      upload-sarif: ${{ github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-')) }}

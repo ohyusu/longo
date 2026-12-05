@@ -1,0 +1,67 @@
+{
+  "schema": "longo.node-license-overrides/1",
+  "overrides": [
+    {
+      "package": "react-devtools-core",
+      "version": "7.0.1",
+      "reason": "The published package omits its license file; retain the license from its exact npm gitHead.",
+      "sourceMetadata": "https://registry.npmjs.org/react-devtools-core/7.0.1",
+      "sourceCommit": "3cde211b0cb1c707114c27d7fd23683d02086e31",
+      "files": [
+        {
+          "path": "packaging/licenses/react-devtools-core-7.0.1/LICENSE",
+          "name": "LICENSE",
+          "source": "https://raw.githubusercontent.com/facebook/react/3cde211b0cb1c707114c27d7fd23683d02086e31/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "origin": "upstream-license-file"
+        }
+      ],
+      "declaredLicense": "MIT"
+    },
+    {
+      "package": "lru_map",
+      "version": "0.4.1",
+      "declaredLicense": "MIT",
+      "reason": "The published package omits a separate license file. Its exact npm gitHead README contains the full MIT license section.",
+      "sourceMetadata": "https://registry.npmjs.org/lru_map/0.4.1",
+      "sourceCommit": "77c51e90dbcf4ffc0d27e6bc04a012a6b54a05e1",
+      "files": [
+        {
+          "path": "packaging/licenses/lru_map-0.4.1/LICENSE",
+          "name": "LICENSE",
+          "origin": "upstream-license-section",
+          "source": "https://raw.githubusercontent.com/rsms/js-lru/77c51e90dbcf4ffc0d27e6bc04a012a6b54a05e1/README.md",
+          "sha256": "6d1ba2d02cd55eebb60dc5991c64617fd3a5c87ac863606ff89dddec03e1cfa7",
+          "sourceSha256": "d444ac3606db5ac9790b4aa809172b9f7d88fe7a0093a1b01fd0abefb277dc05",
+          "extraction": "Exact bytes from the # MIT license heading through end of the upstream README."
+        }
+      ]
+    },
+    {
+      "package": "lazy-val",
+      "version": "1.0.5",
+      "declaredLicense": "MIT",
+      "reason": "The exact upstream revision declares MIT but contains no license text. Retain that original declaration and separately identify the standard MIT terms; do not infer a copyright holder.",
+      "sourceMetadata": "https://registry.npmjs.org/lazy-val/1.0.5",
+      "sourceCommit": "b69ad4119f1b19bdab13c61ee2fcc88d46b89071",
+      "files": [
+        {
+          "path": "packaging/licenses/lazy-val-1.0.5/UPSTREAM-package.json",
+          "name": "UPSTREAM-package.json",
+          "origin": "upstream-license-declaration",
+          "source": "https://raw.githubusercontent.com/develar/lazy-val/b69ad4119f1b19bdab13c61ee2fcc88d46b89071/package.json",
+          "sha256": "a642078ae0684963e5747e9499487a4c649c150bbddbfdfd8eb357bfcbf9c1c2"
+        },
+        {
+          "path": "packaging/licenses/standard/SPDX-MIT.txt",
+          "name": "SPDX-MIT-supplement.txt",
+          "origin": "declared-license-supplement",
+          "source": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+          "sourceCommit": "31ba1a50e5397e00a304dbadc76531740e89ee48",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "notice": "Supplemental standard MIT terms from SPDX License List 3.29.0. This is not an upstream lazy-val LICENSE file. Copyright placeholders remain unchanged; no copyright holder is inferred."
+        }
+      ]
+    }
+  ]
+}

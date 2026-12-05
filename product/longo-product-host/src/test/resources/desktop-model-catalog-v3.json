@@ -1,0 +1,1 @@
+{"schemaVersion":3,"providers":{"openai-compatible":{"fetchedAt":"2026-10-22T00:00:00.000Z","models":["vendor-reasoner","vendor-chat"],"baseUrl":"https://gateway.example.invalid/v1"}}}

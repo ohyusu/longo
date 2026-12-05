@@ -1,0 +1,1 @@
+{"schema":"compileflow-agent.output-artifact/v1","artifactId":"report-1","mediaType":"application/pdf","byteLength":"1200","contentDigest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","locator":{"type":"reference","mediaType":"application/pdf","uri":"https://example.test/resources/report-1"}}

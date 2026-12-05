@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.github.ohyusu.longo</groupId>
+        <artifactId>longo-parent</artifactId>
+        <version>0.1.0-alpha.1</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>longo-example-quickstart</artifactId>
+    <name>Longo Quickstart</name>
+    <description>Runnable provider-free quickstart demonstrating the owned tool loop.</description>
+
+    <properties>
+        <longo.module.name>io.github.ohyusu.longo.example.quickstart</longo.module.name>
+        <exec.mainClass>io.github.ohyusu.longo.example.quickstart.QuickstartApplication</exec.mainClass>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.ohyusu.longo</groupId>
+            <artifactId>longo-harness</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.ohyusu.longo</groupId>
+            <artifactId>longo-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.ohyusu.longo</groupId>
+            <artifactId>longo-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.ohyusu.longo</groupId>
+            <artifactId>longo-cli</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-nop</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <configuration>
+                    <mainClass>${exec.mainClass}</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

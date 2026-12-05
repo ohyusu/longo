@@ -1,0 +1,26 @@
+# id|numeric UTF16 units|declared C|declared wellFormed|raw hex|canonical Base64
+empty||0|true||
+ascii|0041|1|true|0041|AEE=
+nul|0000|1|true|0000|AAA=
+question|003F|1|true|003f|AD8=
+replacement|FFFD|1|true|fffd|//0=
+bom-as-data|FEFF|1|true|feff|/v8=
+swapped-bom-as-data|FFFE|1|true|fffe|//4=
+bmp-noncharacter|FFFF|1|true|ffff|//8=
+supplementary|D83D,DE00|1|true|d83dde00|2D3eAA==
+lowest-pair|D800,DC00|1|true|d800dc00|2ADcAA==
+highest-pair|DBFF,DFFF|1|true|dbffdfff|2//f/w==
+lone-high|D800|1|false|d800|2AA=
+lone-low|DC00|1|false|dc00|3AA=
+plus-alphabet|DBE0|1|false|dbe0|2+A=
+slash-alphabet|DFFF|1|false|dfff|3/8=
+high-ascii|D800,0041|2|false|d8000041|2AAAQQ==
+high-ascii-ascii|D800,0041,0042|3|false|d80000410042|2AAAQQBC
+high-high-low|D800,D800,DC00|2|false|d800d800dc00|2ADYANwA
+high-low-low|D800,DC00,DC00|2|false|d800dc00dc00|2ADcANwA
+low-high|DC00,D800|2|false|dc00d800|3ADYAA==
+two-pairs|D800,DC00,DBFF,DFFF|2|true|d800dc00dbffdfff|2ADcANv/3/8=
+prefix-bom-malformed|FEFF,D800,0000,0041|4|false|feffd80000000041|/v/YAAAAAEE=
+whitespace-exact|0020,0009,000A,00A0,FEFF|5|true|00200009000a00a0feff|ACAACQAKAKD+/w==
+decomposed|0065,0301|2|true|00650301|AGUDAQ==
+composed|00E9|1|true|00e9|AOk=

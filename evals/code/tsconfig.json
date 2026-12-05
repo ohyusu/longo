@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "useUnknownInCatchVariables": true,
+    "noImplicitOverride": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": false,
+    "types": ["bun", "node"],
+    "typeRoots": ["../../product/clients/typescript/node_modules/@types"]
+  },
+  "include": [
+    "app_protocol_adapter.ts",
+    "app_protocol_provider_profile.ts",
+    "app_protocol_provider_profile.test.ts",
+    "app_protocol_usage.ts",
+    "app_protocol_usage.test.ts",
+    "minimal_oci_shell.ts",
+    "minimal_shell_adapter.ts",
+    "minimal_shell_adapter.test.ts",
+    "minimal_shell_stream_boundary.test.ts",
+    "pinned_product_host.ts",
+    "pinned_product_host_launcher.ts",
+    "pinned_product_host.test.ts",
+    "../../product/clients/typescript/src/**/*.ts",
+    "../../product/clients/protocol/generated/**/*.ts"
+  ]
+}

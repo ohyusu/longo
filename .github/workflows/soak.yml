@@ -1,0 +1,63 @@
+name: Soak
+
+on:
+  schedule:
+    - cron: '43 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      text_runs:
+        description: Concurrent text runs
+        required: false
+        default: '100000'
+      tool_runs:
+        description: Concurrent two-turn tool runs
+        required: false
+        default: '20000'
+      concurrency:
+        description: In-flight run count
+        required: false
+        default: '64'
+      max_seconds:
+        description: Wall-clock safety ceiling
+        required: false
+        default: '600'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-runtime:
+    name: Local runtime load and resource gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Verify concurrent loop and lifecycle envelope
+        env:
+          SOAK_TEXT_RUNS: ${{ inputs.text_runs || '100000' }}
+          SOAK_TOOL_RUNS: ${{ inputs.tool_runs || '20000' }}
+          SOAK_CONCURRENCY: ${{ inputs.concurrency || '64' }}
+          SOAK_MAX_SECONDS: ${{ inputs.max_seconds || '600' }}
+        run: >-
+          ./mvnw -B -ntp -Psoak -pl :longo-soak-tests -am verify
+          -Dlongo.soak.textRuns="$SOAK_TEXT_RUNS"
+          -Dlongo.soak.toolRuns="$SOAK_TOOL_RUNS"
+          -Dlongo.soak.concurrency="$SOAK_CONCURRENCY"
+          -Dlongo.soak.maxSeconds="$SOAK_MAX_SECONDS"
+      - name: Preserve machine-readable evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: local-runtime-soak-${{ github.run_id }}
+          path: testing/longo-soak-tests/target/longo-soak-report.json
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,49 @@
+name: PostgreSQL physical recovery
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-physical-recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    name: Streaming failover and PITR (PostgreSQL 17.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify physical recovery
+        env:
+          POSTGRES_IMAGE: postgres:17.11-alpine3.23@sha256:9ae4e8f8d0284836a505f0b2e825144e32e20499856e7dc5f7b99e19d10eedd6
+        run: |
+          host_uid=$(id -u)
+          docker run --rm --network host \
+            --env HOST_UID="$host_uid" \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            "$POSTGRES_IMAGE" \
+            sh -euc '
+              apk add --no-cache openjdk17-jdk maven perl
+              adduser -D -u "$HOST_UID" recovery
+              install -d -o "$HOST_UID" -g "$HOST_UID" /tmp/recovery-home
+              exec su-exec recovery env \
+                HOME=/tmp/recovery-home \
+                JAVA_HOME=/usr/lib/jvm/java-17-openjdk \
+                LONGO_POSTGRES_PHYSICAL_RECOVERY=1 \
+                sh scripts/run-postgres-physical-recovery-conformance.sh
+            '
+      - name: Preserve physical recovery evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: postgres-physical-recovery-${{ github.run_id }}
+          path: sessions/longo-session-postgres/target/failsafe-reports/
+          if-no-files-found: warn
+          retention-days: 30

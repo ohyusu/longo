@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"NOT_ACCEPTED_THIS_ATTEMPT","code":"COMMAND_CAPACITY","phase":"ADMIT","recovery":[{"kind":"LOOKUP_ORIGINAL"},{"kind":"RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED"},{"kind":"MANUAL_RECONCILIATION"},{"kind":"DO_NOT_AUTOMATICALLY_RETRY"}]},"reply":"error"}

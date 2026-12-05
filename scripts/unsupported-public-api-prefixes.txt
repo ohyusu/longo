@@ -1,0 +1,73 @@
+# Public bytecode needed for first-party cross-artifact collaboration, but not supported application API.
+io.github.ohyusu.longo.api.identity.ModelRequestProjection
+io.github.ohyusu.longo.api.model.projection.ToolResultFactProjection
+io.github.ohyusu.longo.api.validation.
+io.github.ohyusu.longo.api.identity.ExactTextDigests
+io.github.ohyusu.longo.api.identity.ExactTextEncoding
+io.github.ohyusu.longo.api.content.ContentTextCapacity
+io.github.ohyusu.longo.session.codec.SessionEntryCodec
+io.github.ohyusu.longo.session.codec.SessionEntryCodecException
+io.github.ohyusu.longo.session.file.SessionStorageKey
+io.github.ohyusu.longo.api.wire.
+io.github.ohyusu.longo.protocol.json.
+io.github.ohyusu.longo.protocol.decode.
+io.github.ohyusu.longo.core.causal.
+io.github.ohyusu.longo.core.interpreter.
+io.github.ohyusu.longo.harness.step.CanonicalProviderRequestEvidence
+io.github.ohyusu.longo.harness.step.ContributionRegistration
+io.github.ohyusu.longo.harness.step.ContributionRequirement
+io.github.ohyusu.longo.harness.step.HarnessStepMaterializer
+io.github.ohyusu.longo.harness.step.StepDigests
+io.github.ohyusu.longo.harness.step.StepDraft
+io.github.ohyusu.longo.governance.manifest.CanonicalDigests
+io.github.ohyusu.longo.governance.manifest.ToolContractDigests
+
+# Bare lines retain the reviewed unsupported binary-name prefixes above.
+# type|name supports exactly one existing value; it does not promote siblings.
+# internal|name excludes that type and its actual InnerClasses descendants.
+# member|owner|declaration excludes one complete JDK 17 generic declaration.
+# Every explicit type/family/member rule must match; stale rules fail review.
+
+# Exact public values returned or accepted by supported application contracts.
+type|io.github.ohyusu.longo.api.wire.CommandIntentInput$IntentActor
+type|io.github.ohyusu.longo.api.wire.CommandIntentInput$ActorKind
+type|io.github.ohyusu.longo.api.wire.CanonicalMaterial
+
+# Existing first-party authority, transport and projection collaboration.
+internal|io.github.ohyusu.longo.client.SessionClient
+internal|io.github.ohyusu.longo.client.SessionClientException
+internal|io.github.ohyusu.longo.core.diagnostics.AgentDiagnostics$RunRecording
+internal|io.github.ohyusu.longo.core.diagnostics.DiagnosticValues
+internal|io.github.ohyusu.longo.harness.step.LocalSourcePermit
+internal|io.github.ohyusu.longo.harness.step.StepSourceResolver
+internal|io.github.ohyusu.longo.http.SessionEndpoint
+internal|io.github.ohyusu.longo.http.ManagementEndpoint
+internal|io.github.ohyusu.longo.http.LocalSessionEndpoint
+internal|io.github.ohyusu.longo.api.management.ManagementValues
+internal|io.github.ohyusu.longo.core.model.ModelAttemptUsage
+internal|io.github.ohyusu.longo.protocol.runtime.AgentObservationCodec
+internal|io.github.ohyusu.longo.protocol.runtime.AgentRunLimitsCodec
+internal|io.github.ohyusu.longo.harness.context.ContextRetrieval
+internal|io.github.ohyusu.longo.harness.context.ContextRetrievalCandidate
+internal|io.github.ohyusu.longo.harness.context.ContextSummaryCandidate
+internal|io.github.ohyusu.longo.harness.session.LocalSessionAccess$Owner
+internal|io.github.ohyusu.longo.harness.step.HarnessSourceProjection
+internal|io.github.ohyusu.longo.harness.step.OwnedContextSummary
+internal|io.github.ohyusu.longo.harness.step.OwnedContextRetrieval
+internal|io.github.ohyusu.longo.harness.step.PreparedSourceContext
+internal|io.github.ohyusu.longo.harness.step.SourceHistoryProjection
+internal|io.github.ohyusu.longo.harness.step.SourceMessageDigests
+internal|io.github.ohyusu.longo.harness.step.ToolTextPreviewGroup
+
+# Mixed public/internal owners retain all declarations except these exact seams.
+member|io.github.ohyusu.longo.core.AgentRunnerOptions|public java.util.Optional<java.util.function.Consumer<io.github.ohyusu.longo.core.interpreter.RunModelCallScope>> modelCallsBinding();
+member|io.github.ohyusu.longo.core.AgentRunnerOptions$Builder|public io.github.ohyusu.longo.core.AgentRunnerOptions$Builder modelCallsBinding(java.util.function.Consumer<io.github.ohyusu.longo.core.interpreter.RunModelCallScope>);
+member|io.github.ohyusu.longo.core.diagnostics.AgentDiagnostics|public synchronized io.github.ohyusu.longo.core.diagnostics.AgentDiagnostics$RunRecording beginRun(io.github.ohyusu.longo.api.identity.RunId);
+member|io.github.ohyusu.longo.http.SessionHttpServer|public io.github.ohyusu.longo.http.SessionHttpServer(io.github.ohyusu.longo.http.SessionEndpoint, io.github.ohyusu.longo.http.SessionRequestAuthenticator, java.net.InetSocketAddress, int, int) throws java.io.IOException;
+member|io.github.ohyusu.longo.http.SessionHttpServer|public io.github.ohyusu.longo.http.SessionHttpServer(io.github.ohyusu.longo.http.SessionEndpoint, io.github.ohyusu.longo.http.SessionRequestAuthenticator, io.github.ohyusu.longo.http.ManagementEndpoint, io.github.ohyusu.longo.http.ManagementRequestAuthenticator, java.net.InetSocketAddress, int, int) throws java.io.IOException;
+member|io.github.ohyusu.longo.protocol.management.ManagementCodec|public static io.github.ohyusu.longo.api.management.ReleaseAdmissionPolicyUpdate readUpdate(io.github.ohyusu.longo.protocol.json.RawJsonDocument);
+member|io.github.ohyusu.longo.protocol.management.ManagementCodec|public static io.github.ohyusu.longo.api.management.ReleaseExecutionRevocationRequest readRevocationRequest(io.github.ohyusu.longo.protocol.json.RawJsonDocument);
+member|io.github.ohyusu.longo.harness.AgentHarness|public java.util.concurrent.CompletionStage<io.github.ohyusu.longo.harness.step.HarnessStepSnapshot> materializeStep(io.github.ohyusu.longo.api.Agent, io.github.ohyusu.longo.harness.step.HarnessStepContext, java.util.List<io.github.ohyusu.longo.harness.context.ResolvedContextItem>, io.github.ohyusu.longo.harness.step.StepSourceEvidence);
+member|io.github.ohyusu.longo.harness.AgentHarness|public java.util.concurrent.CompletionStage<io.github.ohyusu.longo.harness.step.HarnessStepSnapshot> materializeStep(io.github.ohyusu.longo.api.Agent, io.github.ohyusu.longo.harness.step.HarnessStepContext, java.util.List<io.github.ohyusu.longo.harness.context.ResolvedContextItem>, io.github.ohyusu.longo.harness.step.StepSourceEvidence, java.util.List<io.github.ohyusu.longo.harness.step.ToolTextPreviewGroup>);
+member|io.github.ohyusu.longo.harness.context.ToolTextPreviewProjector|public java.util.concurrent.CompletionStage<java.util.List<io.github.ohyusu.longo.api.message.AgentMessage>> projectOwned(java.util.List<io.github.ohyusu.longo.api.message.AgentMessage>, io.github.ohyusu.longo.harness.step.HarnessStepContext, java.util.List<io.github.ohyusu.longo.harness.step.ToolTextPreviewGroup>);
+member|io.github.ohyusu.longo.harness.step.ContextOperationEvidence|public static io.github.ohyusu.longo.harness.step.ContextOperationEvidence of(io.github.ohyusu.longo.api.session.CommandRef, java.lang.String, java.lang.String, long, io.github.ohyusu.longo.api.identity.MessageId, io.github.ohyusu.longo.harness.context.ContextSummaryCandidate);

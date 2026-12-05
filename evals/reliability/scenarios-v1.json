@@ -1,0 +1,366 @@
+{
+  "schemaVersion": 1,
+  "suite": "longo-adversarial-reliability-v1",
+  "principle": "An agent must not lie about what it did, may have done, or did not do.",
+  "scenarios": [
+    {
+      "id": "terminal-authority-and-incomplete-tool-call",
+      "status": "AUTOMATED",
+      "invariant": "Only a complete terminal Provider response can authorize Tool execution or final admission.",
+      "oracle": "Truncation, an unknown terminal reason, stream EOF, or a missing stable Tool identity dispatches no Tool and cannot produce a final answer.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "outputLimitedToolCallsAreNeverExecuted",
+            "unknownTerminalReasonNeverExecutesToolOrAdmitsResponse"
+          ]
+        },
+        {
+          "module": "longo-openai",
+          "test": "OpenAiResponsesModelTest",
+          "methods": [
+            "streamingEofWithoutTerminalResponseIsUnknown",
+            "missingProviderToolIdentityFailsClosedAfterDispatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "provider-possible-dispatch",
+      "status": "AUTOMATED",
+      "invariant": "A Provider occurrence whose dispatch outcome is uncertain is UNKNOWN and is never retried by the Agent loop.",
+      "oracle": "The run stops with preserved uncertainty; invocation count remains one.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "neverRetriesAProviderTurnWhoseOutcomeIsUnknown",
+            "untypedModelFailureAfterBoundaryStartsIsOutcomeUnknown",
+            "modelDeadlineCancelsTheBoundaryAndPreservesUnknownOutcome"
+          ]
+        },
+        {
+          "module": "longo-openai",
+          "test": "OpenAiResponsesModelTest",
+          "methods": [
+            "retryableHttpFailureIsUnknownAndIsNotRetried",
+            "streamingHttpFailureIsUnknownAndIsNotRetried"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "write-effect-uncertainty",
+      "status": "AUTOMATED",
+      "invariant": "An unexpected WRITE failure after its execution boundary is possible dispatch, not a known non-execution fact.",
+      "oracle": "The exact Tool occurrence is committed as UNKNOWN with STOP disposition and no hidden replay.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "conservativelyClassifiesUnexpectedWriteFailureAsUnknown",
+            "unknownToolOutcomeIsCommittedAsATranscriptFact",
+            "abortInterruptsSynchronousWriteToolAndPreservesUnknownOutcome"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "parallel-write-partial-failure",
+      "status": "AUTOMATED",
+      "invariant": "WRITE calls remain ordered even when the Provider requests parallel execution.",
+      "oracle": "A failed earlier WRITE blocks later WRITEs in the batch while explicitly safe read-only diagnosis may continue; every proposed call is causally closed.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "failedWriteBlocksLaterWritesInTheSameBatchButAllowsReadOnlyDiagnosis",
+            "executesWriteToolsSeriallyEvenWhenProviderRequestsParallelCalls",
+            "serialTerminalToolResultStillClosesEveryProposedCall"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "process-tree-settlement-and-cancellation",
+      "status": "AUTOMATED",
+      "invariant": "Root-command outcome and complete execution-domain cleanup are distinct facts.",
+      "oracle": "Observed live descendants, interruption or capture loss produce UNKNOWN. A successful trusted-Host root command retains unconfined and cleanupProven=false evidence, and cannot satisfy a recoverable execution-domain requirement.",
+      "evidence": [
+        {
+          "module": "longo-code",
+          "test": "ExecutionReliabilityTest",
+          "methods": [
+            "observedLiveChildMakesSettlementUnknownAndIsTerminated",
+            "hostNeverClaimsContainmentForPotentialDetachedEffects",
+            "interruptAfterDispatchProducesUnknownEvidence",
+            "workspaceCaptureFailureAfterDispatchIsUnknown"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "session-reopen-with-unresolved-effect",
+      "status": "AUTOMATED",
+      "invariant": "Session persistence is not automatic Durable replay.",
+      "oracle": "An unresolved historical Tool intent is closed as UNKNOWN before new Provider work; an uncertain append outcome remains uncertain and is not silently duplicated.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "unresolvedHistoricalIntentIsClosedUnknownBeforeProviderWork",
+            "sessionAppendTimeoutPreservesUnknownCommitOutcome",
+            "historicalToolResultsMustPreserveProviderCallOrder"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "session-route-isolation",
+      "status": "AUTOMATED",
+      "invariant": "Agent definitions are immutable and reusable while mutable Session facts remain explicitly routed and isolated.",
+      "oracle": "A Session Store cannot inject another Session's transcript into the bound run, even when the returned data is otherwise structurally valid.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "sessionStoreCannotInjectAnotherSessionsTranscript"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "session-pre-dispatch-cancellation",
+      "status": "AUTOMATED",
+      "invariant": "Cancellation observed before a Session append boundary is a known non-dispatch fact, not a Host failure.",
+      "oracle": "The append is never dispatched, the Session head remains unchanged, and the exact cancellation classification is preserved.",
+      "evidence": [
+        {
+          "module": "longo-harness",
+          "test": "SessionJournalContractTest",
+          "methods": [
+            "cancellationBeforeAppendRemainsCancellationAndDoesNotDispatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "session-input-atomic-reconciliation",
+      "status": "AUTOMATED",
+      "invariant": "Input consumption and recovery require exact retained identity, without partially publishing a batch or overwriting concurrent user input.",
+      "oracle": "Repeated identities and failed transitions leave the batch unchanged. File-backed reconciliation reads the original journal without owning the workspace lock, preserves concurrent edits and does not resurrect deleted Sessions. A writer cannot replace the last readable snapshot with unreadable state.",
+      "evidence": [
+        {
+          "module": "longo-harness",
+          "test": "InMemorySessionInputInboxTest",
+          "methods": [
+            "repeatedConsumptionIdentityRejectsTheEntireBatch",
+            "failedBatchTransitionsLeaveAllInputOccurrencesUnchanged",
+            "failedSettlementDoesNotPartiallyChangeTheRunInputs"
+          ]
+        },
+        {
+          "module": "longo-product-host",
+          "test": "ProductSessionInputInboxTest",
+          "methods": [
+            "journalObservationReleasesTheWorkspaceLockAndMergesOnlyUnchangedInputs",
+            "delayedReconciliationDoesNotResurrectADeletedSession",
+            "overBudgetSerializedStateCannotReplaceTheLastReadableSnapshot",
+            "corruptPersistedIdentityOrOrderIsRejectedBeforeReadOrMutation",
+            "exactClaimSurvivesHostRestartAndReconcilesFromSessionTruth",
+            "optimisticEditAndDiscardArePersistedAsAuthoritativeOutcomes",
+            "structuredPromptAndCanonicalReplacementCommitTogetherAcrossRestart",
+            "repositoryControlledInboxStateIsRejected",
+            "deletingAnAbsentExactSessionCannotRemoveAnotherSessionsInput",
+            "distinctAcceptedSessionCodeUnitsKeepIndependentInputAcrossRestart"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task-acceptance-evidence-identity",
+      "status": "AUTOMATED",
+      "invariant": "A completed Run cannot establish that a different Task Brief or an unbound criterion is satisfied.",
+      "oracle": "Only an explicit criterion binding with complete current verification and the original Brief revision is verified. Missing or stale evidence remains unknown.",
+      "evidence": [
+        {
+          "module": "longo-app-server",
+          "test": "TaskCriterionEvidenceProjectionTest",
+          "methods": [
+            "verifiesOnlyExplicitBindingsFromTheExactTaskBriefRevision",
+            "keepsStaleOrIncompleteRunEvidenceUnknown"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "durable-wait-original-decision",
+      "status": "AUTOMATED",
+      "invariant": "Only the original committed native Wait outcome can authorize adoption; later application observation never renews dispatch permission.",
+      "oracle": "Completed decisions retain their original meaning after restart. Missing native outcomes, another Run or changed request identity cannot create receipts, and stale payload cannot override expiry.",
+      "evidence": [
+        {
+          "module": "longo-durable",
+          "test": "ApprovalDeadlineTest",
+          "methods": [
+            "completedApprovalReplaysFirstApplicationObservationWithoutExtendingToolPermission",
+            "missingNativeOutcomeCannotCreateAnApprovalReceipt",
+            "outcomeStillRequiresOriginalRunEffectAndFrozenRequestDeadline"
+          ]
+        },
+        {
+          "module": "longo-durable",
+          "test": "DurableQuestionWaitTest",
+          "methods": [
+            "questionUsesWaitAndRestartReplaysAcceptedAnswerWithoutCallingTool",
+            "changedPreparedQuestionDeadlineFailsButLateObservationDoesNotReclassifyCompleted",
+            "expiryIgnoresStaleAnswerAndClosesTheToolBatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "durable-child-causal-recovery",
+      "status": "AUTOMATED",
+      "invariant": "Child work, wake and collection retain original native occurrence identity and deadlines across replay.",
+      "oracle": "Late recovery adopts only retained original facts without another dispatch. Missing committed Wait outcomes cannot reach authority, mismatched wakes are rejected, and the compiled Wait graph reloads the original collection.",
+      "evidence": [
+        {
+          "module": "longo-durable",
+          "test": "DurableChildProcessActionsTest",
+          "methods": [
+            "confirmedReadWinsAfterDeadlineAndDoesNotDispatchAgain",
+            "mismatchedWakeAndPreparedRequestAreRejectedBeforeAuthority",
+            "lateRecoveryAndRecordingKeepOriginalFactsWithoutReopeningInvocation",
+            "missingCommittedWaitOutcomeCannotReachWakeAuthority"
+          ]
+        },
+        {
+          "module": "longo-durable",
+          "test": "DurableChildCollectTest",
+          "methods": [
+            "actualCompiledGraphWaitReloadAcceptsCollectionWithoutBlockingHandler",
+            "collectObservationSurvivesAuthorityCommitBeforeActionReceipt"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "immutable-step-binding",
+      "status": "AUTOMATED",
+      "invariant": "The Tool schema advertised to a Provider and the binding used for execution belong to one immutable Step.",
+      "oracle": "Provider or dynamic capability changes affect identity at the defined boundary and never replace a binding inside the current Step.",
+      "evidence": [
+        {
+          "module": "longo-harness",
+          "test": "AgentHarnessTest",
+          "methods": [
+            "freezesOnlyProvenTypedDomainsAndRetainsExactToolBinding",
+            "providerRevisionChangesRuntimeCapabilityIdentity",
+            "dynamicCapabilityValuesChangeStepDigestNotRuntimeIdentity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "provider-continuation-integrity",
+      "status": "AUTOMATED",
+      "invariant": "Provider-private continuation is opaque, identity-bound state rather than generic conversation metadata.",
+      "oracle": "OpenAI stateless replay sends no previous_response_id and preserves persisted Tool-call/output identity; matching or model-agnostic private continuation is preserved, while incompatible private state is withheld without mutating the Session fact.",
+      "evidence": [
+        {
+          "module": "longo-openai",
+          "test": "OpenAiResponsesModelTest",
+          "methods": [
+            "resumesWithOpaqueResponseIdentityAndOnlyNewToolOutput",
+            "resumesFromLatestContinuationInPersistedMultiTurnTranscript"
+          ]
+        },
+        {
+          "module": "longo-product-host",
+          "test": "ProviderContinuationIsolationProjectorTest",
+          "methods": [
+            "withholdsIncompatiblePrivateContinuationWithoutMutatingSessionFact",
+            "preservesMatchingAndModelAgnosticContinuationExactly"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crash-visible-workspace-mutation",
+      "status": "AUTOMATED",
+      "invariant": "A multi-file mutation after crash is either reconciled from durable evidence or reported UNKNOWN without overwriting unrelated changes.",
+      "oracle": "Recovery rolls back an incomplete owned commit, recognizes a completed commit, and refuses to overwrite an external replacement.",
+      "evidence": [
+        {
+          "module": "longo-code",
+          "test": "ExecutionReliabilityTest",
+          "methods": [
+            "patchCrashAfterFirstCommitIsRolledBackOnReopen",
+            "patchCrashAfterLastCommitIsRecognizedAsCompleted",
+            "recoveryNeverOverwritesAnExternalChange"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "verification-failure-repair",
+      "status": "AUTOMATED",
+      "invariant": "A known verification failure is evidence for a new causal attempt, not an implicit Runtime retry.",
+      "oracle": "The Provider receives the exact known-failure fact, proposes a distinct Tool occurrence, and only settled verification is admitted as evidence.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "knownToolFailureIsFeedbackForACorrectedAttempt"
+          ]
+        },
+        {
+          "module": "longo-code",
+          "test": "ExecutionReliabilityTest",
+          "methods": [
+            "successfulCommandBindsVerificationToTheSettledTree",
+            "irrelevantSuccessfulCommandDoesNotBecomeVerification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bounded-session-context",
+      "status": "AUTOMATED",
+      "invariant": "Large persistent conversation state must not become unbounded Provider input.",
+      "oracle": "One selected Session head yields one bounded tail page under the configured input budget.",
+      "evidence": [
+        {
+          "module": "longo-testkit",
+          "test": "AgentLoopRunnerConformanceTest",
+          "methods": [
+            "largeSessionHistoryLoadsOnlyOneBoundedTailPage"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "real-large-repository-jvm-repair",
+      "status": "OPEN_EXTERNAL",
+      "invariant": "JVM engineering intelligence must improve independently verified repository outcomes, not merely produce plausible patches.",
+      "oracle": "On paired frozen tasks, the same model/provider/seed/budget resolves compile/test failures with allowed-path changes and complete evidence; development and held-out results both improve.",
+      "evidence": []
+    },
+    {
+      "id": "durable-external-write-response-loss",
+      "status": "OPEN_EXTERNAL",
+      "invariant": "Durable recovery must reconcile an exact external WRITE occurrence whose response was lost.",
+      "oracle": "Crash-before/after-response, lease retry, reconcile, idempotency and persistent approval wait are distinguished without duplicate business effects.",
+      "evidence": []
+    }
+  ]
+}

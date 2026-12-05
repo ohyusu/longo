@@ -1,0 +1,1 @@
+{"apiVersion":"1","collectionRef":"out-1","readCut":{"scope":"session-scope","revision":"7","viewRef":"view-1","observedAt":"2026-10-23T10:00:00.0000001Z"},"items":[{"outputId":"output-1","kind":"MESSAGE","contentRef":"sha256:1111111111111111111111111111111111111111111111111111111111111111","byteLength":"9223372036854775807","mediaType":"application/json"}]}

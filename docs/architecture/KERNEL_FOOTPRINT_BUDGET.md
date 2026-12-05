@@ -1,0 +1,19 @@
+# Kernel artifact footprint budget
+
+Build the API and Core JARs with JDK 17 and generate the project's CycloneDX SBOM. From the repository root, run `sh scripts/verify-kernel-footprint.sh`. The gate measures each complete JAR, including licenses, notices, Maven metadata and ZIP entries.
+
+| Input | JDK 17 baseline | Fixed allowance | Maximum bytes |
+| --- | ---: | ---: | ---: |
+| `longo-api` | 728,531 | 8,192 | 736,723 |
+| `longo-core` | 261,943 | 8,192 | 270,135 |
+| Core's five approved third-party runtime JARs combined | — | — | 4,194,304 |
+
+The gate reads Core's transitive dependencies from the SBOM and counts the JARs in the Maven local repository. It requires the following five coordinates.
+
+- `com.networknt:json-schema-validator`
+- `tools.jackson.core:jackson-databind`
+- `com.fasterxml.jackson.core:jackson-annotations`
+- `org.slf4j:slf4j-api`
+- `tools.jackson.core:jackson-core`
+
+The limits are fixed independently of the candidate. Changes to the budgets require review of the source and resulting artifacts. The release gate and its numeric constants are in [verify-kernel-footprint.sh](../../scripts/verify-kernel-footprint.sh).

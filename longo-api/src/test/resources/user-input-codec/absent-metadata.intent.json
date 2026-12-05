@@ -1,0 +1,1 @@
+{"actor":{"issuerId":"issuer-A","kind":"HUMAN","subjectId":"subject-A"},"intentVersion":"cfa.command-intent/1","kind":"SUBMIT","request":{"input":{"content":[{"text":" \u0000é汉😀\t\n ","type":"text"}]}},"scope":"scope-A","target":{"sessionId":"session-A"}}

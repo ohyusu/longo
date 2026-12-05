@@ -1,0 +1,1 @@
+{"schema":"compileflow-agent-session-entry/5","sessionId":"s","sequence":9223372036854775807,"runId":"r","createdAt":{"epochSecond":-31557014167219200,"nano":0},"metadata":[],"message":{"id":"m","role":"USER","content":[{"kind":"TEXT","text":"hello"}],"toolCalls":[],"inResponseTo":null,"toolResultPayload":null,"providerContinuation":null,"toolResult":null,"metadata":[]}}

@@ -1,0 +1,17 @@
+Longo
+Copyright 2026 The CompileFlow Agent Authors
+
+This product includes software developed at
+Alibaba Group Holding Limited (https://www.alibaba.com/).
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+The Maven SDK declares third-party libraries as dependencies. Their artifacts
+carry the corresponding license information. The Web renderer includes a
+node-licenses directory with notices for its bundled dependencies. Desktop
+packages also carry notices for the runtimes and components they include.
+
+The optional longo-code module depends on RE2/J 1.8, derived from
+Russ Cox's RE2 in Go, Copyright (c) 2009 The Go Authors, under the Go License
+(the BSD 3-Clause terms published at https://github.com/google/re2j/blob/master/LICENSE).

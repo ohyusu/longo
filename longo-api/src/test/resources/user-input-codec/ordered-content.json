@@ -1,0 +1,1 @@
+{"content":[{"text":"start","type":"text"},{"descriptor":{"dataBase64":"AP8B","mediaType":"application/octet-stream","name":"data.bin","type":"embedded"},"type":"resource"},{"text":"\u0000😀","type":"text"},{"descriptor":{"mediaType":"text/plain","name":"source","type":"reference","uri":"https://example.invalid/a%2Fb?x=1"},"type":"resource"}],"metadata":{"tag":"原文"}}

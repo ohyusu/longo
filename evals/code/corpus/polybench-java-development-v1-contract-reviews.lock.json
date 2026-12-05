@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "lock": "compileflow-polybench-prompt-verifier-contract-reviews-v1",
+  "corpusId": "longo-code-polybench-java-development-v1",
+  "reviews": [
+    {
+      "taskId": "apache__dubbo-3093",
+      "promptSha256": "adec9486cf3f82f3a3debdb686211cb0a7b8d8043b057192252296fcb67b7442",
+      "verifierSha256": "4a2245c372a485f293eb676d52df6faca209d2fb55970ca8f8e273241ab0671f",
+      "disposition": "CONTRADICTORY",
+      "reasonCodes": [
+        "EXPECTED_BEHAVIOR_CONTRADICTS_PROMPT",
+        "HIDDEN_API_NOT_IN_PROMPT"
+      ],
+      "rationale": "The prompt says null or empty input should return null. The verifier instead preserves empty char as NUL and empty boolean as false, and additionally requires a two-argument StringUtils.isNumeric API which the prompt never names or semantically specifies. A candidate can defensibly satisfy the public reproduction while failing this hidden contract."
+    },
+    {
+      "taskId": "apache__dubbo-8623",
+      "promptSha256": "ccecfcb4f9196232b1366cb60b7a0430a7209a2525ff7b9dac09a6ca562f6960",
+      "verifierSha256": "04c81c4105c0fa2faef8c36c8a9b4e4a7a36e7e284bb4735062da60bdb669dec",
+      "disposition": "ALIGNED",
+      "reasonCodes": [
+        "PUBLIC_CONTRACT_ALIGNED"
+      ],
+      "rationale": "The prompt reproduces two interfaces whose force:true default mocks collide and requires both invocations to succeed. The verifier creates those two interface/mock pairs, exercises each default mock, and retains three existing MockInvoker behaviors without requiring an unmentioned public API, owner, signature or diagnostic."
+    },
+    {
+      "taskId": "apache__rocketmq-7346",
+      "promptSha256": "c830ee14e9f5d8b0395231867151dfdb0597d51d50f00739a90b569dab4118c3",
+      "verifierSha256": "bf797d594c35786cb00621d1b19fa1afbc26262295eddbedb02ca152d69afd9f",
+      "disposition": "ALIGNED",
+      "reasonCodes": [
+        "PUBLIC_CONTRACT_ALIGNED"
+      ],
+      "rationale": "The public report identifies TieredFlatFile.getFileByTime, a timestamp below every segment, LOWER boundary selection and the required minimum-offset result. The verifier reproduces that exact case and checks the same method's already-defined upper, lower and exact-boundary behavior without requiring a new API, owner, signature or diagnostic."
+    },
+    {
+      "taskId": "apolloconfig__apollo-4207",
+      "promptSha256": "bf68117985fec5a44aedce4a2d42de4df11a88e88e13c4733a3c8dc80423f0a5",
+      "verifierSha256": "f2d403cbe513ab3953e017553b7494dd60658eaad873f1bccd461aefb1e3998e",
+      "disposition": "AMBIGUOUS",
+      "reasonCodes": [
+        "HIDDEN_ARCHITECTURAL_OWNER_NOT_IN_PROMPT"
+      ],
+      "rationale": "The public request describes configurable password policy behavior but the verifier requires exact PortalConfig constructor wiring and a named getter. That architecture is a reasonable repository convention, not an explicit public contract, so failure is diagnostic development evidence rather than an unqualified task-quality result."
+    },
+    {
+      "taskId": "google__gson-1904",
+      "promptSha256": "7557a1a4da93e7715547f7452366e7e88035b69eee9e35599915d5715a0b05b0",
+      "verifierSha256": "78cf277126a1498ae2f3152593b084e79621c65ef983a2747f70dc998f7acdb7",
+      "disposition": "AMBIGUOUS",
+      "reasonCodes": [
+        "HIDDEN_INTERNAL_SIGNATURE_NOT_IN_PROMPT"
+      ],
+      "rationale": "The public request asks for disableUnsafe or similar. The verifier additionally fixes the position of a new boolean in a package-private high-arity constructor and an exact remediation message; those details are not specified publicly."
+    },
+    {
+      "taskId": "google__gson-2134",
+      "promptSha256": "54753e30a0aa9f0ce80b4dfc326efd325d1385cf4321666e9b8bec480629c354",
+      "verifierSha256": "6260cd30202ae5175c3f4a7afb81e1ba6656f3bdc7c1694866ed6e9977bf0e42",
+      "disposition": "ALIGNED",
+      "reasonCodes": ["PUBLIC_CONTRACT_ALIGNED"],
+      "rationale": "The prompt requires rejection of 2022-14-30 and 2022-12-33 instead of date normalization; the two added tests reproduce exactly those inputs. Its suggested IllegalArgumentException is tentative, while the baseline parse API documents ParseException and already wraps IllegalArgumentException as ParseException. The verifier follows that existing public exception contract and preserves seven existing date/time behaviors without introducing an unmentioned API or diagnostic."
+    },
+    {
+      "taskId": "google__gson-2337",
+      "promptSha256": "9f033b9a3b003cdf1189cf98f3aeeebd1c4a8ef3ea01844be1dde194dd4b6d77",
+      "verifierSha256": "4ec93f890b668ccf1de8a2ae00f12d1e8f04e19ebfdc33e73dfd774bb84fadb4",
+      "disposition": "ALIGNED",
+      "reasonCodes": [
+        "PUBLIC_CONTRACT_ALIGNED"
+      ],
+      "rationale": "The public report explicitly requires MalformedJsonException for malformed Unicode escape sequences instead of NumberFormatException. At the locked base commit, JsonReaderTest.testUnescapingInvalidCharacters reads an invalid Unicode escape ending in non-hex g through nextString. The verifier changes only that existing test catch type to MalformedJsonException; it does not require a new API, hidden signature, owner or diagnostic. The remaining listed tests retain the existing JsonReader contract. This is a static prompt-verifier review, not an executed oracle or a held-out claim."
+    },
+    {
+      "taskId": "google__guava-3971",
+      "promptSha256": "0c712754579cac651b630ef5bd56e14105f2c52f50953dca609d5e855db614bb",
+      "verifierSha256": "0a8a5f68274a216fb6c809fc7fd2e130142aaa8ee6022752a84acc38de92e656",
+      "disposition": "AMBIGUOUS",
+      "reasonCodes": [
+        "HIDDEN_OVERLOAD_NOT_IN_PROMPT"
+      ],
+      "rationale": "The public request names long-plus-TimeUnit and infinite-wait ExecutorService overloads. The verifier additionally requires a java.time.Duration overload which is not named or implied by the dated issue text, so the hidden API surface is broader than the public contract."
+    },
+    {
+      "taskId": "trinodb__trino-3392",
+      "promptSha256": "e208f220d2eb81e8039dfee8080716660978cc8d9e79744fc0b4f7f8157483bc",
+      "verifierSha256": "3d2cf87d2ae8c0cd8b5b13f652d5a653ceccb70e091e71d26ba0e7e2bb3b4779",
+      "disposition": "ALIGNED",
+      "reasonCodes": [
+        "PUBLIC_CONTRACT_ALIGNED"
+      ],
+      "rationale": "The public request defines a boolean starts_with(string, prefix) function and its query-plan use. The verifier exercises only ordinary prefix semantics across equality, empty strings, longer prefixes, substring non-prefixes and Unicode, without requiring an unmentioned API, signature, owner or diagnostic."
+    }
+  ]
+}

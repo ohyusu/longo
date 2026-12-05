@@ -1,0 +1,293 @@
+{
+  "schema": "cfa.test-child-compacted-steps/1",
+  "runId": "6b36ad0e-4e41-4700-b0ae-7641fab651e6",
+  "entries": [
+    {
+      "operation": "materialize:result",
+      "currentStep": {
+        "conversation": [
+          {
+            "content": [
+              {
+                "kind": "TEXT",
+                "text": "Complete the original parent task using the exact original required child deliveries."
+              }
+            ],
+            "id": "dsys_285713908a370d923d381b93d908211dc4da2ed1204ff145",
+            "metadata": {},
+            "role": "SYSTEM",
+            "toolCalls": []
+          },
+          {
+            "content": [
+              {
+                "kind": "TEXT",
+                "text": "MANAGED_CHILD parent ORIGINAL_PARENT"
+              }
+            ],
+            "id": "6274fc75-1af8-4268-a54b-c0c3cedd1220",
+            "metadata": {},
+            "role": "USER",
+            "toolCalls": []
+          }
+        ],
+        "modelId": "controlled-child-http:1",
+        "modelOptions": {},
+        "modelProvider": {
+          "id": "harness.agent-model:managed-child-parent",
+          "revision": "v1"
+        },
+        "problems": [],
+        "providerTurn": 1,
+        "runtimeCapabilityDigest": "553f20b6daccf104cc894a9baaa0bd40e22130e4623da8274518a033154b86c4",
+        "runtimeGeneration": 1,
+        "schemaVersion": 1,
+        "sourceEvidence": {
+          "schema": "cfa.durable-step-sources/1",
+          "claims": [],
+          "sources": [],
+          "history": [],
+          "omitted": [],
+          "operations": []
+        },
+        "stepDigest": "75aa94d4faace51b90853c553416fd053a553243aa6be21c13f3f532ba83d95a",
+        "tools": [
+          {
+            "contractDigest": "c73961609c70e3c557e89e3c61cab13ac250a700506343e5477a43470752e792",
+            "implementationDigest": "6cd8e01d18bc80852dd130bd0b1d723ca20d3bdf10657fcbead668c668a5c82e",
+            "name": "read_original",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          },
+          {
+            "contractDigest": "26828febdf9493839d7ffadb8168b1059d4f75d108d6b4ef12e370eff6ef8364",
+            "implementationDigest": "142818ac9ce59a79a7cf737bfc8c296619cb52766a9e8f3ac067d07291236dfa",
+            "name": "child_collect",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "provider:result",
+      "currentStep": {
+        "conversation": [],
+        "modelId": "controlled-child-http:1",
+        "modelOptions": {},
+        "modelProvider": {
+          "id": "harness.agent-model:managed-child-parent",
+          "revision": "v1"
+        },
+        "problems": [],
+        "providerTurn": 1,
+        "runtimeCapabilityDigest": "553f20b6daccf104cc894a9baaa0bd40e22130e4623da8274518a033154b86c4",
+        "runtimeGeneration": 1,
+        "schemaVersion": 1,
+        "sourceEvidence": {
+          "schema": "cfa.durable-step-sources/1",
+          "claims": [],
+          "sources": [],
+          "history": [],
+          "omitted": [],
+          "operations": []
+        },
+        "stepDigest": "75aa94d4faace51b90853c553416fd053a553243aa6be21c13f3f532ba83d95a",
+        "tools": [
+          {
+            "contractDigest": "c73961609c70e3c557e89e3c61cab13ac250a700506343e5477a43470752e792",
+            "implementationDigest": "6cd8e01d18bc80852dd130bd0b1d723ca20d3bdf10657fcbead668c668a5c82e",
+            "name": "read_original",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          },
+          {
+            "contractDigest": "26828febdf9493839d7ffadb8168b1059d4f75d108d6b4ef12e370eff6ef8364",
+            "implementationDigest": "142818ac9ce59a79a7cf737bfc8c296619cb52766a9e8f3ac067d07291236dfa",
+            "name": "child_collect",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "materialize:result",
+      "currentStep": {
+        "conversation": [
+          {
+            "content": [
+              {
+                "kind": "TEXT",
+                "text": "Complete the original parent task using the exact original required child deliveries."
+              }
+            ],
+            "id": "dsys_285713908a370d923d381b93d908211dc4da2ed1204ff145",
+            "metadata": {},
+            "role": "SYSTEM",
+            "toolCalls": []
+          },
+          {
+            "content": [
+              {
+                "kind": "TEXT",
+                "text": "MANAGED_CHILD parent ORIGINAL_PARENT"
+              }
+            ],
+            "id": "6274fc75-1af8-4268-a54b-c0c3cedd1220",
+            "metadata": {},
+            "role": "USER",
+            "toolCalls": []
+          },
+          {
+            "content": [
+              {
+                "kind": "TEXT",
+                "text": "COLLECT_CHILD_ONE"
+              }
+            ],
+            "id": "answer_dturn_d34316f0f5d17b008ec225444a7679dc898c68c4b0eec85a",
+            "metadata": {},
+            "role": "ASSISTANT",
+            "toolCalls": [
+              {
+                "id": "collect_original_1",
+                "input": "{\"workCommand\":{\"commandId\":\"9dfd9c9f-5fd0-4b17-a740-efe75b2c8517\",\"scope\":\"ee405825-0681-495e-a5f4-ecf9ecd2af05\"},\"goalRevision\":\"1\"}",
+                "inputKind": "JSON",
+                "metadata": {},
+                "toolName": "child_collect"
+              }
+            ]
+          },
+          {
+            "content": [],
+            "id": "dmsg_521ed81bcc928ef967976044e08a9f867b9bc203c1a17a12",
+            "inResponseTo": "collect_original_1",
+            "metadata": {},
+            "role": "TOOL",
+            "toolCalls": [],
+            "toolResult": {
+              "admission": "NOT_APPLICABLE",
+              "admissionCode": "",
+              "disposition": "CONTINUE",
+              "errorCode": "",
+              "outcome": "SUCCEEDED",
+              "toolName": "child_collect"
+            },
+            "toolResultPayload": {
+              "parts": [
+                {
+                  "kind": "TEXT",
+                  "text": "CHILD_RESULT_ONE"
+                }
+              ],
+              "structuredJson": "{\"deliveryRef\":\"sha256:05e8b3237cd3347da3dc1539aff9b33574d3c24fc15169fc7f0094dde0cf47c2\",\"effects\":[],\"goalRevision\":\"1\",\"outputText\":\"CHILD_RESULT_ONE\",\"outputs\":[{\"byteLength\":\"103\",\"contentRef\":\"sha256:d46bd34564f6e6444179ec8c5e4bd4b7af203b264c0bad8f32f0779ddb67419a\",\"kind\":\"MESSAGE\",\"mediaType\":\"application/json\",\"outputId\":\"out_15148394a822c005fde4072d5790d5b3ed7735ffcadb36cd23ed7992d61c7b15\"}],\"schema\":\"cfa.child-delivery/1\",\"source\":{\"apiVersion\":\"1\",\"readCut\":{\"observedAt\":\"2026-10-28T18:13:34.181912Z\",\"revision\":\"6\",\"scope\":\"12a2cf8d-a845-4b06-90d8-a19556fb6635\",\"viewRef\":\"view_abe6c095ce779c34f5d687e29748a4522716d12969b98a2c145c860f6a6ea982\"},\"turn\":{\"acceptedAt\":\"2026-10-28T18:13:32.464221Z\",\"binding\":{\"boundAt\":\"2026-10-28T18:13:32.887841Z\",\"executionRef\":{\"kind\":\"CF_DURABLE\",\"runId\":\"6b9ca461-28d2-4cd3-9123-a2a05947988b\"},\"historyHead\":\"0\",\"kind\":\"BOUND\"},\"delivery\":{\"state\":\"NOT_REQUESTED\"},\"effects\":{\"collectionRef\":\"tc2_AgIBa5ykYSjSTNORI6KgWUeYiwAAAAAAAAAGAAZe6oVtthgABl7ql09ZGAAAAAAAAAACAAAAAAAAAACr5sCVznecNPXWh-KXSKRSJxbRKWm5iiwUXIYPam6pgs_n5Sgiywq8o9Q0r24L46qy_FNMiZRXWJa9YzFRugUoLrlLVM7zQorM5cpgvPK4VRFOMg496bPnGS7jFpbjgqU\",\"coverage\":\"PARTIAL\",\"knownApplied\":\"0\",\"knownNotApplied\":\"0\",\"pending\":\"0\",\"unknown\":\"0\"},\"outputs\":{\"collectionRef\":\"tc2_AgEBa5ykYSjSTNORI6KgWUeYiwAAAAAAAAAGAAZe6oVtthgABl7ql09ZGAAAAAAAAAACAAAAAQAAAACr5sCVznecNPXWh-KXSKRSJxbRKWm5iiwUXIYPam6pgqJ3eWepCTFielSZ4gMyVvlmQMiFx-RMQN2Ivelf_NCTeAVE49QRtfsIFELRF4tRTHBoq_yYGFszVRGWUFukHDM\",\"count\":\"1\"},\"progress\":{\"state\":\"TERMINAL\",\"termination\":{\"at\":\"2026-10-28T18:13:33.764047Z\",\"reason\":\"COMPLETED\"}},\"publication\":{\"evidenceRef\":\"sha256:a93bb653234ca305a8a2b2293b9129dc35c1be809ab7efac9c8df3137c933858\",\"foregroundResult\":{\"reason\":\"COMPLETED\"},\"historyHead\":\"3\",\"publishedAt\":\"2026-10-28T18:13:33.764047Z\",\"schema\":\"cfa.turn-publication-view/1\",\"sealedSequence\":\"2\",\"state\":\"SEALED\"},\"revision\":\"6\",\"submitCommandRef\":{\"commandId\":\"1b5112b8-84d9-447e-a4c8-a5a535f2122c\",\"scope\":\"12a2cf8d-a845-4b06-90d8-a19556fb6635\"},\"turnRef\":{\"sessionRef\":{\"scope\":\"12a2cf8d-a845-4b06-90d8-a19556fb6635\",\"sessionId\":\"25bca23e-8f07-4387-971d-95993d866883\"},\"turnId\":\"793dd08d-c40b-453c-aa7b-afccaa5d8b39\"},\"verification\":{\"state\":\"NOT_REQUESTED\"}}},\"workCommand\":{\"commandId\":\"9dfd9c9f-5fd0-4b17-a740-efe75b2c8517\",\"scope\":\"ee405825-0681-495e-a5f4-ecf9ecd2af05\"}}"
+            }
+          }
+        ],
+        "modelId": "controlled-child-http:1",
+        "modelOptions": {},
+        "modelProvider": {
+          "id": "harness.agent-model:managed-child-parent",
+          "revision": "v1"
+        },
+        "problems": [],
+        "providerTurn": 2,
+        "runtimeCapabilityDigest": "553f20b6daccf104cc894a9baaa0bd40e22130e4623da8274518a033154b86c4",
+        "runtimeGeneration": 1,
+        "schemaVersion": 1,
+        "sourceEvidence": {
+          "schema": "cfa.durable-step-sources/1",
+          "claims": [],
+          "sources": [],
+          "history": [],
+          "omitted": [],
+          "operations": []
+        },
+        "stepDigest": "c3a5cf07ec9131779bd86fa43977033961aeb52c824c07eb31f33166f6eafba6",
+        "tools": [
+          {
+            "contractDigest": "c73961609c70e3c557e89e3c61cab13ac250a700506343e5477a43470752e792",
+            "implementationDigest": "6cd8e01d18bc80852dd130bd0b1d723ca20d3bdf10657fcbead668c668a5c82e",
+            "name": "read_original",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          },
+          {
+            "contractDigest": "26828febdf9493839d7ffadb8168b1059d4f75d108d6b4ef12e370eff6ef8364",
+            "implementationDigest": "142818ac9ce59a79a7cf737bfc8c296619cb52766a9e8f3ac067d07291236dfa",
+            "name": "child_collect",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "provider:result",
+      "currentStep": {
+        "conversation": [],
+        "modelId": "controlled-child-http:1",
+        "modelOptions": {},
+        "modelProvider": {
+          "id": "harness.agent-model:managed-child-parent",
+          "revision": "v1"
+        },
+        "problems": [],
+        "providerTurn": 2,
+        "runtimeCapabilityDigest": "553f20b6daccf104cc894a9baaa0bd40e22130e4623da8274518a033154b86c4",
+        "runtimeGeneration": 1,
+        "schemaVersion": 1,
+        "sourceEvidence": {
+          "schema": "cfa.durable-step-sources/1",
+          "claims": [],
+          "sources": [],
+          "history": [],
+          "omitted": [],
+          "operations": []
+        },
+        "stepDigest": "c3a5cf07ec9131779bd86fa43977033961aeb52c824c07eb31f33166f6eafba6",
+        "tools": [
+          {
+            "contractDigest": "c73961609c70e3c557e89e3c61cab13ac250a700506343e5477a43470752e792",
+            "implementationDigest": "6cd8e01d18bc80852dd130bd0b1d723ca20d3bdf10657fcbead668c668a5c82e",
+            "name": "read_original",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          },
+          {
+            "contractDigest": "26828febdf9493839d7ffadb8168b1059d4f75d108d6b4ef12e370eff6ef8364",
+            "implementationDigest": "142818ac9ce59a79a7cf737bfc8c296619cb52766a9e8f3ac067d07291236dfa",
+            "name": "child_collect",
+            "policyDigest": "0adfc09689fc8b186a6f1f32a389d0a48d0f57f7c0e6eb51d72938a4bec4fd1d",
+            "provider": {
+              "id": "harness.agent:managed-child-parent",
+              "revision": "v1"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

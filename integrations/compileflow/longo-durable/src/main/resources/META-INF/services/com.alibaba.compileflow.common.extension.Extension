@@ -1,0 +1,3 @@
+io.github.ohyusu.longo.durable.runtime.DurableManagedWaitDescriptionProvider
+io.github.ohyusu.longo.durable.extension.DurableAgentOutboxAdapter
+io.github.ohyusu.longo.durable.extension.DurableAgentEmissionAdapter

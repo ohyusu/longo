@@ -1,0 +1,347 @@
+{
+  "INVALID_JSON": {
+    "phases": [
+      "DECODE"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "INVALID_REQUEST": {
+    "phases": [
+      "DECODE"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "REQUEST_TOO_LARGE": {
+    "phases": [
+      "DECODE"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "JSON_REQUIRED": {
+    "phases": [
+      "DECODE"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "UNAUTHENTICATED": {
+    "phases": [
+      "AUTHENTICATE"
+    ],
+    "knowledge": "UNDISCLOSED",
+    "allowed": [
+      "RESTORE_PERMISSION",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "FORBIDDEN": {
+    "phases": [
+      "AUTHORIZE"
+    ],
+    "knowledge": "UNDISCLOSED",
+    "allowed": [
+      "RESTORE_PERMISSION",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "NOT_FOUND": {
+    "phases": [
+      "RESOLVE"
+    ],
+    "knowledge": "UNDISCLOSED",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "RESTORE_PERMISSION",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "COMMAND_CONFLICT": {
+    "phases": [
+      "MATCH"
+    ],
+    "knowledge": "KEY_OCCUPIED_BY_OTHER_INTENT",
+    "allowed": [
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "PRECONDITION_FAILED": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "SESSION_NEW_WORK_CLOSED": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "SESSION_SEALED": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "TARGET_NOT_ACTIONABLE": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "TARGET_TERMINAL": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "ALREADY_NEW_WORK_CLOSED": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "ALREADY_SEALED": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "REQUIRED_GUARANTEE_UNSUPPORTED": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "CORRECT_REQUEST",
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "MATERIAL_UNAVAILABLE": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "RESTORE_EXACT_MATERIAL",
+      "LOOKUP_ORIGINAL",
+      "RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "COMMAND_CAPACITY": {
+    "phases": [
+      "ADMIT"
+    ],
+    "knowledge": "NOT_ACCEPTED_THIS_ATTEMPT",
+    "allowed": [
+      "LOOKUP_ORIGINAL",
+      "RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "INTENT_VERSION_UNAVAILABLE": {
+    "phases": [
+      "MATCH"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "RESTORE_EXACT_MATERIAL",
+      "LOOKUP_ORIGINAL",
+      "RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "ADMISSION_UNCONFIRMED": {
+    "phases": [
+      "COMMIT",
+      "UNKNOWN"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "LOOKUP_ORIGINAL",
+      "RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "INTERNAL_ERROR": {
+    "phases": [
+      "COMMIT",
+      "UNKNOWN"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "LOOKUP_ORIGINAL",
+      "RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "SCOPE_UNAVAILABLE": {
+    "phases": [
+      "LOOKUP"
+    ],
+    "knowledge": "COVERAGE_UNAVAILABLE",
+    "allowed": [
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "RECEIPT_EXPIRED": {
+    "phases": [
+      "LOOKUP"
+    ],
+    "knowledge": "COVERAGE_UNAVAILABLE",
+    "allowed": [
+      "LOOKUP_ORIGINAL",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "SNAPSHOT_EXPIRED": {
+    "phases": [
+      "OBSERVE"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "NEW_SNAPSHOT",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "CURSOR_EXPIRED": {
+    "phases": [
+      "OBSERVE"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "NEW_SNAPSHOT",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "CURSOR_GAP": {
+    "phases": [
+      "OBSERVE"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "NEW_SNAPSHOT",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "INVALID_CURSOR": {
+    "phases": [
+      "OBSERVE"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "NEW_SNAPSHOT",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "OBSERVATION_CAPACITY": {
+    "phases": [
+      "OBSERVE"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "NEW_SNAPSHOT",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  },
+  "VIEW_CHANGED": {
+    "phases": [
+      "OBSERVE"
+    ],
+    "knowledge": "UNDETERMINED",
+    "allowed": [
+      "NEW_SNAPSHOT",
+      "RESTORE_PERMISSION",
+      "MANUAL_RECONCILIATION",
+      "DO_NOT_AUTOMATICALLY_RETRY"
+    ]
+  }
+}

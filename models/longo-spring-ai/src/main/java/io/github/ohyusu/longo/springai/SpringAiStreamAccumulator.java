@@ -1,0 +1,277 @@
+package io.github.ohyusu.longo.springai;
+
+import io.github.ohyusu.longo.api.identity.ToolCallId;
+import io.github.ohyusu.longo.api.message.AgentMessage;
+import io.github.ohyusu.longo.api.model.ModelCallContext;
+import io.github.ohyusu.longo.api.model.ModelResponse;
+import io.github.ohyusu.longo.api.model.ModelResponseStatus;
+import io.github.ohyusu.longo.api.model.ModelStreamEvent;
+import io.github.ohyusu.longo.api.model.ModelUsage;
+import io.github.ohyusu.longo.api.tool.ToolCall;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.model.ChatResponse;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+/**
+ * Bounded, provider-neutral assembly for Spring AI streaming chunks.
+ */
+final class SpringAiStreamAccumulator {
+    private static final int MAX_TEXT_CHARACTERS = 4_194_304;
+    private static final int MAX_ARGUMENT_CHARACTERS = 1_048_576;
+    private static final int MAX_TOOL_CALLS = 4_096;
+    private static final long MAX_TOTAL_CHARACTERS = 67_108_864;
+    private final ModelCallContext context;
+    private final Consumer<ModelStreamEvent> events;
+    private final StringBuilder text = new StringBuilder();
+    private final LinkedHashMap<String, PartialToolCall> calls = new LinkedHashMap<>();
+    private long totalCharacters;
+    private String responseId;
+    private String model;
+    private String finishReason;
+    private boolean conflictingEvidence;
+    private ModelUsage usage = ModelUsage.unreported();
+    private Usage providerUsage;
+
+    SpringAiStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events) {
+        this.context = context;
+        this.events = events;
+    }
+
+    void accept(ChatResponse response) {
+        if (response == null) {
+            throw new Failure("Spring AI stream emitted no primary generation");
+        }
+        if (response.getResult() == null) {
+            Usage candidate = response.getMetadata() == null ? null : response.getMetadata().getUsage();
+            if (!response.getResults().isEmpty() || candidate == null || candidate instanceof EmptyUsage) {
+                throw new Failure("Spring AI stream emitted no primary generation");
+            }
+            // Chat-compatible providers can send accounting after the finish
+            // chunk. It updates usage, never supplies terminal authority.
+            captureResponseMetadata(response);
+            return;
+        }
+        if (response.getResult().getOutput() == null) {
+            throw new Failure("Spring AI stream emitted no primary generation");
+        }
+        boolean terminated = finishReason != null;
+        captureResponseMetadata(response);
+        AssistantMessage output = response.getResult().getOutput();
+        String chunk = output.getText();
+        if (terminated && ((chunk != null && !chunk.isEmpty()) || !output.getToolCalls().isEmpty())) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI emitted output after terminal provider evidence");
+        }
+        if (chunk != null && !chunk.isEmpty()) {
+            if (isReasoning(output)) {
+                events.accept(
+                        new ModelStreamEvent.ProviderEvent("spring-ai.reasoning-progress",
+                                Map.of("characters", Integer.toString(chunk.length()))));
+            } else {
+                appendVisibleText(chunk);
+            }
+        }
+        for (AssistantMessage.ToolCall call : output.getToolCalls()) {
+            acceptToolCall(call);
+        }
+    }
+
+    ModelResponse finish() {
+        if (finishReason == null) {
+            throw new Incomplete("Spring AI stream completed without terminal provider evidence");
+        }
+        List<ToolCall> completedCalls = new ArrayList<>(calls.size());
+        for (PartialToolCall call : calls.values()) {
+            if (call.name == null || call.name.isBlank()) {
+                throw new Failure("Spring AI tool call completed without a name");
+            }
+            events.accept(new ModelStreamEvent.ToolCallDelta(call.index, call.id, call.name, "", true));
+            completedCalls.add(new ToolCall(ToolCallId.of(call.id), call.name, call.arguments.toString()));
+        }
+        AgentMessage message = AgentMessage.assistant(SpringAiModel.localMessageId(context), text.toString(),
+                completedCalls);
+        Optional<String> providerResponseId = Optional
+            .ofNullable(responseId)
+            .filter(value -> !value.isBlank());
+        String effectiveFinishReason = SpringAiModel.normalizeFinishReason(finishReason);
+        Map<String, String> metadata = new LinkedHashMap<>();
+        if (model != null && !model.isBlank()) {
+            metadata.put("spring-ai.model", model);
+        }
+        SpringAiModel.addUsageMetadata(metadata, providerUsage);
+        return new ModelResponse(message, providerResponseId,
+                ModelResponseStatus.fromFinishReason(effectiveFinishReason), effectiveFinishReason, usage,
+                Map.copyOf(metadata));
+    }
+
+    Optional<String> responseId() {
+        return Optional
+            .ofNullable(responseId)
+            .filter(value -> !value.isBlank());
+    }
+
+    ModelUsage observedUsage() {
+        return usage;
+    }
+
+    boolean knownNonSuccess() {
+        ModelResponseStatus status = ModelResponseStatus.fromFinishReason(finishReason);
+        return !conflictingEvidence
+                && (status == ModelResponseStatus.INCOMPLETE || status == ModelResponseStatus.REJECTED);
+    }
+
+    private void captureResponseMetadata(ChatResponse response) {
+        if (response.getResult() != null && response.getResult().getMetadata() != null) {
+            String candidate = response.getResult().getMetadata().getFinishReason();
+            if (candidate != null && !candidate.isBlank() && !"_UNKNOWN".equalsIgnoreCase(candidate.trim())) {
+                finishReason = consistentMetadata(finishReason, SpringAiModel.normalizeFinishReason(candidate),
+                        "finish reason");
+            }
+        }
+        if (response.getMetadata() == null) {
+            return;
+        }
+        responseId = consistentMetadata(responseId, response.getMetadata().getId(), "response ID");
+        model = consistentMetadata(model, response.getMetadata().getModel(), "model");
+        Usage candidateUsage = response.getMetadata().getUsage();
+        ModelUsage candidate = SpringAiModel.toModelUsage(candidateUsage);
+        if (candidate.inputTokensReported() || candidate.outputTokensReported()) {
+            usage = candidate;
+            providerUsage = candidateUsage;
+        }
+    }
+
+    private String consistentMetadata(String previous, String candidate, String field) {
+        if (candidate == null || candidate.isBlank()) {
+            return previous;
+        }
+        if (previous != null && !previous.equals(candidate)) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI stream changed " + field);
+        }
+        return candidate;
+    }
+
+    private void appendVisibleText(String chunk) {
+        reserveCharacters(chunk.length());
+        if ((long) text.length() + chunk.length() > MAX_TEXT_CHARACTERS) {
+            throw new Failure("Spring AI streamed text exceeds 4 MiB");
+        }
+        text.append(chunk);
+        emitTextDeltas(chunk);
+    }
+
+    private void acceptToolCall(AssistantMessage.ToolCall incoming) {
+        String id;
+        try {
+            id = SpringAiModel.requireProviderToolCallId(incoming.id());
+        } catch (IllegalArgumentException invalid) {
+            conflictingEvidence = true;
+            throw new Failure(invalid.getMessage(), invalid);
+        }
+        String key = "id:" + id;
+        PartialToolCall call = calls.get(key);
+        if (call == null) {
+            if (calls.size() >= MAX_TOOL_CALLS) {
+                throw new Failure("Spring AI stream exceeds 4096 tool calls");
+            }
+            call = new PartialToolCall(calls.size(), id);
+            calls.put(key, call);
+            reserveCharacters(id.length());
+        }
+        String incomingName = incoming.name();
+        if (incomingName != null && !incomingName.isBlank()) {
+            if (incomingName.length() > 128) {
+                throw new Failure("Spring AI tool name exceeds 128 characters");
+            }
+            if (call.name != null && !call.name.equals(incomingName)) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI reused a tool call ID with another name");
+            }
+            if (call.name == null) {
+                call.name = incomingName;
+                reserveCharacters(incomingName.length());
+            }
+        }
+        String incomingArguments = incoming.arguments() == null ? "" : incoming.arguments();
+        if (incomingArguments.isEmpty()) {
+            return;
+        }
+        reserveCharacters(incomingArguments.length());
+        if ((long) call.arguments.length() + incomingArguments.length() > MAX_ARGUMENT_CHARACTERS) {
+            throw new Failure("Spring AI tool arguments exceed 1 MiB");
+        }
+        call.arguments.append(incomingArguments);
+        emitToolArgumentDeltas(call, incomingArguments);
+    }
+
+    private void emitTextDeltas(String value) {
+        int start = 0;
+        while (start < value.length()) {
+            int end = SpringAiModel.boundedEnd(value, start);
+            events.accept(new ModelStreamEvent.OutputTextDelta(value.substring(start, end)));
+            start = end;
+        }
+    }
+
+    private void emitToolArgumentDeltas(PartialToolCall call, String value) {
+        int start = 0;
+        while (start < value.length()) {
+            int end = SpringAiModel.boundedEnd(value, start);
+            events.accept(
+                    new ModelStreamEvent.ToolCallDelta(call.index, call.id, call.name == null ? "" : call.name,
+                            value.substring(start, end), false));
+            start = end;
+        }
+    }
+
+    private void reserveCharacters(int count) {
+        try {
+            totalCharacters = Math.addExact(totalCharacters, count);
+        } catch (ArithmeticException overflow) {
+            throw new Failure("Spring AI stream character accounting overflowed");
+        }
+        if (totalCharacters > MAX_TOTAL_CHARACTERS) {
+            throw new Failure("Spring AI stream exceeds the 64 MiB aggregate limit");
+        }
+    }
+
+    private static boolean isReasoning(AssistantMessage message) {
+        return SpringAiModel.isReasoningOnly(message);
+    }
+
+    static final class Failure extends RuntimeException {
+        private Failure(String message) {
+            super(message);
+        }
+
+        private Failure(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    static final class Incomplete extends RuntimeException {
+        private Incomplete(String message) {
+            super(message);
+        }
+    }
+
+    private static final class PartialToolCall {
+        private final int index;
+        private final String id;
+        private final StringBuilder arguments = new StringBuilder();
+        private String name;
+
+        private PartialToolCall(int index, String id) {
+            this.index = index;
+            this.id = id;
+        }
+    }
+}

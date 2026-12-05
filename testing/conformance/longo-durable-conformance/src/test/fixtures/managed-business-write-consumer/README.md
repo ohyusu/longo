@@ -1,0 +1,22 @@
+# Managed business WRITE external consumer
+
+This fixture compiles `example.managedbusiness` against production dependency JARs only, then runs it in a separate JVM with a fresh UUID-named PostgreSQL database. It uses the public `ManagedApplicationFactory.BusinessWrite` and `ManagedBusinessAdapter`, `ManagedApplications.prepare/load/open/businessAssembly`, the original registered Host, the real Session approval protocol, native CF effects, and the target's `PostgresBusinessReceipts.executeReceipt/queryReceipt` transaction and original typed proof.
+
+The two runtime modes each run four scenarios:
+
+Each mode owns one isolated database and one stable application domain, source protection identity, key and qualification. Scenario Hosts and counters are rebuilt independently within that original domain; the database is never rebound to a different authority.
+
+1. Before approval there is no target execution. A different prepared-operation digest is rejected. The actual initiator, approver and service executor remain distinct. Two different Sessions/Runs for the same accepted business key produce one atomic business mutation and one permanent receipt.
+2. The target commits the mutation and receipt, then loses the acknowledgement. The Host is closed and rebuilt from original bundles with v2 as the new default. The original v1 operation is queried and selected without another identity calculation or WRITE dispatch, even after new-write permission is revoked. Before reopening, the fixture requires zero adapter receipt queries and exactly one provider invocation, so draining the old Host cannot satisfy the recovery claim. Native dispatch attempts and actual target mutation counts are checked separately. The target declares APPLIED only inside its real SQL mutation transaction; the exact typed receipt digest must survive replay and recovery.
+3. Cancelling the original Run while approval is pending prevents a later approval from dispatching or reviving it.
+4. Revoking the adapter's permission for new writes before approving prevents the actual mutation. This is not Managed Release revocation.
+
+The ACK-loss checkpoint requires the blocked adapter to observe an actual `InterruptedException`. If the first bounded `close()` reports that workers have not terminated, the fixture records that failure and calls `close()` again on the same application, as the public lifecycle contract requires. Only successful cleanup of that original Host permits the zero-query/one-provider checkpoint and the replacement Host. A natural latch timeout, another close failure, or an unrelated shutdown exception fails the scenario; no shutdown budget is increased.
+
+The model and Host identity/permission authorities are explicit test implementations; HTTP authentication is not exercised. The target is real PostgreSQL SQL and receipt storage. No test-package classes, reflection, fabricated `VerifiedBusinessDispatch`, direct interaction-row edits, or direct native approval confirmations are used. Database reads are observation-only.
+
+The fixture measures the actual running JDK and creates a qualification record explicitly scoped `INTEGRATION_TEST_ONLY`; it asserts that the production reader refuses that same record. It does not qualify a production deployment. Runtime qualification stays ACTIVE while adapter new-write permission is revoked; inactive runtime qualification is not claimed to permit recovery. v1 and v2 are two immutable publication definitions and adapter instances in the same consumer JAR, not a test of physically replacing an artifact. It exercises explicit registered Host assembly; it does not establish that the `launch()` convenience entry point supports business WRITE.
+
+Run only with an explicitly owned loopback PostgreSQL administration URL and `CREATEDB` permission. The outer test creates and drops only its UUID-named databases, never the supplied database. Logs, compiler output, the actual consumer and dependency JARs, and source/JAR SHA-256 manifests are retained under `target/managed-business-write-consumer-conformance`.
+
+Targeted method: `ManagedBusinessWriteConsumerConformanceTest#publicBusinessAuthorPreservesApprovalReceiptAndOriginalRecovery` (INTERPRETED and COMPILED).

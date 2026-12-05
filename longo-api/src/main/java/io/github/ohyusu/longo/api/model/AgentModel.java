@@ -1,0 +1,44 @@
+package io.github.ohyusu.longo.api.model;
+
+import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
+
+/**
+ * Provider-neutral model boundary. Implementations report incremental output to
+ * the supplied sink and complete exactly once with the authoritative response.
+ * Optional reasoning summaries and vendor progress use bounded
+ * {@link ModelStreamEvent.ProviderEvent}; final adapter evidence uses
+ * {@link ModelResponse#metadata()}. {@link #generate} must return promptly;
+ * blocking Provider work belongs on a bounded adapter- or host-owned executor.
+ * Runtime cancellation and deadlines cannot preempt work performed before the
+ * stage is returned.
+ */
+public interface AgentModel {
+    /**
+     * {@return stable provider/model identity captured when an agent is built}
+     */
+    String id();
+
+    /**
+     * {@return capabilities used to reject unsupported agent definitions}
+     */
+    ModelCapabilities capabilities();
+
+    /**
+     * Starts exactly one provider turn.
+     *
+     * <p>The sink accepts concurrent progress while this call is open. The runtime
+     * closes it before adopting the response or leaving the call, completing any
+     * already admitted callback first. Later callbacks are ignored. Progress may be
+     * discarded by observation limits; the response must contain the complete
+     * authoritative output.</p>
+     *
+     * @param request immutable provider-neutral request
+     * @param context run/turn deadline and cancellation facts
+     * @param eventSink bounded incremental-event sink
+     * @return a non-null stage that completes with one non-null authoritative
+     *         response
+     */
+    CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+            Consumer<ModelStreamEvent> eventSink);
+}

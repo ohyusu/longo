@@ -1,0 +1,37 @@
+{
+  "name": "@ohyusu/longo-terminal",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "bun@1.3.14",
+  "type": "module",
+  "description": "First-party OpenTUI terminal product for the Longo App Protocol.",
+  "scripts": {
+    "build": "bun build src/main.tsx --outdir dist --target bun --format esm --sourcemap=external --packages external",
+    "build:standalone": "bun build src/main.tsx --compile --minify --define 'LONGO_PRODUCT_PROVIDERS=[\"deepseek\",\"openai\",\"openai-compatible\",\"zhipu\"]' --outfile dist/longo",
+    "check": "tsc --noEmit",
+    "test": "bun test --max-concurrency=1",
+    "verify:renderer-budget": "bun run test/performance/renderer-budget.ts",
+    "verify:distribution-budget": "bun run src/distribution-benchmark.ts",
+    "verify:product-distribution": "bun run src/product-distribution-smoke.ts",
+    "prepare:client": "bun ../prepare-app-client.ts",
+    "precheck": "bun run prepare:client",
+    "pretest": "bun run prepare:client",
+    "prebuild": "bun run prepare:client",
+    "prebuild:standalone": "bun run prepare:client",
+    "preverify:renderer-budget": "bun run prepare:client",
+    "preverify:distribution-budget": "bun run prepare:client",
+    "preverify:product-distribution": "bun run prepare:client"
+  },
+  "dependencies": {
+    "@opentui/core": "0.5.1",
+    "@opentui/react": "0.5.1",
+    "react": "19.2.1",
+    "@ohyusu/longo-app-client": "file:./.app-client"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "@types/node": "26.2.0",
+    "@types/react": "19.2.14",
+    "typescript": "7.0.2"
+  }
+}

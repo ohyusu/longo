@@ -1,0 +1,58 @@
+name: Persistent audit filesystem conformance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: persistent-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  filesystem:
+    name: Crash, archive, ENOSPC and write soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Mount an isolated bounded filesystem
+        run: |
+          runner_uid=$(id -u)
+          runner_gid=$(id -g)
+          sudo install -d -m 0700 /mnt/longo-audit
+          sudo mount -t tmpfs \
+            -o "size=16m,mode=0700,uid=$runner_uid,gid=$runner_gid,nosuid,nodev,noexec" \
+            tmpfs /mnt/longo-audit
+      - name: Verify persistent audit filesystem boundaries
+        env:
+          LONGO_AUDIT_FILESYSTEM: '1'
+          LONGO_AUDIT_VOLUME: /mnt/longo-audit
+          LONGO_AUDIT_SOAK_RECORDS: '100000'
+        run: sh scripts/run-persistent-audit-conformance.sh
+      - name: Unmount the isolated filesystem
+        if: always()
+        run: |
+          if mountpoint -q /mnt/longo-audit; then
+            sudo umount /mnt/longo-audit
+          fi
+          sudo rmdir /mnt/longo-audit || true
+      - name: Preserve persistent audit evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: persistent-audit-${{ github.run_id }}
+          path: |
+            longo-governance/target/persistent-audit-conformance/archive.cfaudit
+            longo-governance/target/persistent-audit-conformance/disk-full.json
+            longo-governance/target/persistent-audit-conformance/soak.json
+          if-no-files-found: warn
+          retention-days: 30

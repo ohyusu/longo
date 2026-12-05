@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"UNDETERMINED","code":"FUTURE_DIAGNOSTIC","commandRef":{"commandId":"command-secret","scope":"scope-secret"},"diagnosticRef":"diagnostic-secret","message":"","phase":"UNKNOWN","recovery":[{"kind":"LOOKUP_ORIGINAL"},{"kind":"DO_NOT_AUTOMATICALLY_RETRY"},{"kind":"LOOKUP_ORIGINAL"}]},"reply":"error"}

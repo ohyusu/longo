@@ -1,0 +1,1107 @@
+{
+  "schema": "longo.bun-runtime-notices/1",
+  "runtime": {
+    "name": "Bun",
+    "version": "1.3.14",
+    "revision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+    "source": "https://github.com/oven-sh/bun/tree/0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+    "sourceArchive": "https://github.com/oven-sh/bun/archive/0d9b296af33f2b851fcbf4df3e9ec89751734ba4.tar.gz"
+  },
+  "javascriptCore": {
+    "repository": "https://github.com/oven-sh/WebKit",
+    "revision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+    "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+    "versionSource": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/webkit.ts",
+    "versionSourceSha256": "3e9e0e00dbf04d5396094c25fa07eee2b7f1479dd589197d7f0d7c7ead48f6d3"
+  },
+  "scope": "Original upstream runtime and pinned native-input licensing materials, with exact source identities and explicit extraction provenance. Platform-conditional and optional inputs are retained conservatively; this inventory is not proof that every input is linked in a particular target binary.",
+  "files": [
+    {
+      "path": "packaging/licenses/bun-1.3.14/UPSTREAM-NOTICE.txt",
+      "name": "UPSTREAM-NOTICE.txt",
+      "origin": "upstream-license-notice",
+      "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/LICENSE.md",
+      "sha256": "2c6160ec8fb853f7e8f97d9b249e756c9b0ac44860a68b6bf4f1b0bcbc5c3741"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/JavaScriptCore-COPYING.LIB",
+      "name": "JavaScriptCore-COPYING.LIB",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/JavaScriptCore/COPYING.LIB",
+      "sha256": "5094ecb9c9dcd0eadc34f3c11511d9b5535063032bc150164ecd1a5d5a445547"
+    },
+    {
+      "path": "packaging/licenses/standard/SPDX-MIT.txt",
+      "name": "SPDX-MIT-supplement.txt",
+      "origin": "declared-license-supplement",
+      "source": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt",
+      "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+      "notice": "Bun declares its own code MIT-licensed. This separately identified SPDX MIT template is supplemental text, not an upstream Bun license file. Copyright placeholders remain unchanged; no copyright holder is inferred."
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/boringssl/LICENSE",
+      "name": "native/boringssl/LICENSE",
+      "component": "boringssl",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/boringssl/0c5fce43b7ed5eb6001487ee48ac65766f5ddcd1/LICENSE",
+      "sha256": "827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/cares/LICENSE.md",
+      "name": "native/cares/LICENSE.md",
+      "component": "cares",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/c-ares/c-ares/3ac47ee46edd8ea40370222f91613fc16c434853/LICENSE.md",
+      "sha256": "460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/hdrhistogram/COPYING.txt",
+      "name": "native/hdrhistogram/COPYING.txt",
+      "component": "hdrhistogram",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/HdrHistogram/HdrHistogram_c/be60a9987ee48d0abf0d7b6a175bad8d6c1585d1/COPYING.txt",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/hdrhistogram/LICENSE.txt",
+      "name": "native/hdrhistogram/LICENSE.txt",
+      "component": "hdrhistogram",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/HdrHistogram/HdrHistogram_c/be60a9987ee48d0abf0d7b6a175bad8d6c1585d1/LICENSE.txt",
+      "sha256": "93a583ec58cd981232ec6fab797ff6f17f350c97b83ae0700b2d9350c91028af"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/highway/LICENSE",
+      "name": "native/highway/LICENSE",
+      "component": "highway",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/google/highway/2607d3b5b0113992fe84d3848859eae13b3b52c1/LICENSE",
+      "sha256": "e340270d4f64384569a91d546acb5b094d69ce47f0c015db77abb74dc6f815af"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/COPYING",
+      "name": "native/libarchive/COPYING",
+      "component": "libarchive",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/COPYING",
+      "sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libdeflate/COPYING",
+      "name": "native/libdeflate/COPYING",
+      "component": "libdeflate",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/ebiggers/libdeflate/c8c56a20f8f621e6a966b716b31f1dedab6a41e3/COPYING",
+      "sha256": "4ad69099cb4374836fd27583d9991e2838cd86b6e4666ab26b2d32582c91e73a"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libjpeg-turbo/LICENSE.md",
+      "name": "native/libjpeg-turbo/LICENSE.md",
+      "component": "libjpeg-turbo",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/e352b02f794f701407b39af08576035ba3360d60/LICENSE.md",
+      "sha256": "e10114e6e40f3d0311c401ca25245ac5ef459a43c20f976fd63f03e816f5741f"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libjpeg-turbo/README.ijg",
+      "name": "native/libjpeg-turbo/README.ijg",
+      "component": "libjpeg-turbo",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/e352b02f794f701407b39af08576035ba3360d60/README.ijg",
+      "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libspng/LICENSE",
+      "name": "native/libspng/LICENSE",
+      "component": "libspng",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/randy408/libspng/fb768002d4288590083a476af628e51c3f1d47cd/LICENSE",
+      "sha256": "0622b0794d0fecde47d743f1bb70a03e6fdf082be8e71f39de672ed995d96ff9"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libuv/LICENSE",
+      "name": "native/libuv/LICENSE",
+      "component": "libuv",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/libuv/4dcfac4780d394e0dc2d3fb30335ca01b553eb46/LICENSE",
+      "sha256": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libwebp/COPYING",
+      "name": "native/libwebp/COPYING",
+      "component": "libwebp",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/webmproject/libwebp/4fa21912338357f89e4fd51cf2368325b59e9bd9/COPYING",
+      "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libwebp/PATENTS",
+      "name": "native/libwebp/PATENTS",
+      "component": "libwebp",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/webmproject/libwebp/4fa21912338357f89e4fd51cf2368325b59e9bd9/PATENTS",
+      "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libwebp/AUTHORS",
+      "name": "native/libwebp/AUTHORS",
+      "component": "libwebp",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/webmproject/libwebp/4fa21912338357f89e4fd51cf2368325b59e9bd9/AUTHORS",
+      "sha256": "f251be89fd442bd9d701360730aea163cc8e2076ff03528f59267dc2c4f8b60a"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/lolhtml/LICENSE",
+      "name": "native/lolhtml/LICENSE",
+      "component": "lolhtml",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/cloudflare/lol-html/77127cd2b8545998756e8d64e36ee2313c4bb312/LICENSE",
+      "sha256": "e4ddaa9d7391bb9536fcb8c59b570a8b85a0bf6da54df5b3b26f098f6f99c9cc"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/lshpack/LICENSE",
+      "name": "native/lshpack/LICENSE",
+      "component": "lshpack",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/litespeedtech/ls-hpack/8905c024b6d052f083a3d11d0a169b3c2735c8a1/LICENSE",
+      "sha256": "0490f9666828ad1b6b5503102e7ebbe491451b7174511f3b6255caa967caf955"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/lsqpack/LICENSE",
+      "name": "native/lsqpack/LICENSE",
+      "component": "lsqpack",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/litespeedtech/ls-qpack/1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3/LICENSE",
+      "sha256": "6b1aded50331e34502c8d2b00238c6146b1a54314ce94a5c5feb5d340a6d00d6"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/lsquic/LICENSE",
+      "name": "native/lsquic/LICENSE",
+      "component": "lsquic",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/litespeedtech/lsquic/3181911301b1aa4f54c1ed690901abc674ee08fb/LICENSE",
+      "sha256": "9bc22643b3ea2b55c547c83e332253d04ba3df4f26696091e6fa9f7a1ccc65ef"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/lsquic/LICENSE.chrome",
+      "name": "native/lsquic/LICENSE.chrome",
+      "component": "lsquic",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/litespeedtech/lsquic/3181911301b1aa4f54c1ed690901abc674ee08fb/LICENSE.chrome",
+      "sha256": "85d5dcb0d30ea89fa5922451957ff2a1a2c3c24f1ad2bb9ab23b5d6080763fc9"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/mimalloc/LICENSE",
+      "name": "native/mimalloc/LICENSE",
+      "component": "mimalloc",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/mimalloc/f15aecb94fc8096008bf87b90c53ed682026914a/LICENSE",
+      "sha256": "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/tinycc/COPYING",
+      "name": "native/tinycc/COPYING",
+      "component": "tinycc",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/tinycc/12882eee073cfe5c7621bcfadf679e1372d4537b/COPYING",
+      "sha256": "512d2d21b6b3384ba64781abb0208a1b87740bc31e2df48e2b206ddb7e4d5779"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/zlib/LICENSE.md",
+      "name": "native/zlib/LICENSE.md",
+      "component": "zlib",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/zlib-ng/zlib-ng/12731092979c6d07f42da27da673a9f6c7b13586/LICENSE.md",
+      "sha256": "6c9f0d975b41afaa34d22f55bb8986ce69e5cb7ad327cb2b28820cd425edf5ee"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/zstd/LICENSE",
+      "name": "native/zstd/LICENSE",
+      "component": "zstd",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/facebook/zstd/f8745da6ff1ad1e7bab384bd1f9d742439278e99/LICENSE",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/zstd/COPYING",
+      "name": "native/zstd/COPYING",
+      "component": "zstd",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/facebook/zstd/f8745da6ff1ad1e7bab384bd1f9d742439278e99/COPYING",
+      "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/picohttpparser/LICENSE.txt",
+      "name": "native/picohttpparser/LICENSE.txt",
+      "component": "picohttpparser",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/h2o/picohttpparser/066d2b1e9ab820703db0837a7255d92d30f0c9f5/picohttpparser.c",
+      "sha256": "e2ba1996fb878cd57506f466517da7b670ffdc1ce8d6a2a5995a11e9f88b7379",
+      "sourceSha256": "177196a72fb3b480de80485a17b5509578f3e2c1e4343dcb1f2b2cf94255065a",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 1290,
+        "rule": "Complete first upstream copyright and license comment block"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/lshpack/deps/xxhash/LICENSE.txt",
+      "name": "native/lshpack/deps/xxhash/LICENSE.txt",
+      "component": "lshpack",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/litespeedtech/ls-hpack/8905c024b6d052f083a3d11d0a169b3c2735c8a1/deps/xxhash/xxhash.h",
+      "sha256": "46bc89f0b6c8a73b5cfba8b09e10a6e4b00c2df8db1da9df27908864e3c0d18b",
+      "sourceSha256": "d23fb3cc78dd02da7f357d8a21890f90e3ea9d788628b81db363811c72bf1121",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 1582,
+        "rule": "Complete first upstream copyright and license comment block"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/archive_read_support_filter_compress.c-NOTICE.txt",
+      "name": "native/libarchive/source-notices/archive_read_support_filter_compress.c-NOTICE.txt",
+      "component": "libarchive",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/libarchive/archive_read_support_filter_compress.c",
+      "sha256": "3d01a62ac03e6cf0504235f5274909bcc6f5882c2fcd46fb6348fadc32c3f824",
+      "sourceSha256": "cc87b4de78b95dab5c2d189b8b7e4bb3e23f770a3d339f867e708f125e24b1f4",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 3277,
+        "rule": "Complete leading comment blocks before source code"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/archive_write_add_filter_compress.c-NOTICE.txt",
+      "name": "native/libarchive/source-notices/archive_write_add_filter_compress.c-NOTICE.txt",
+      "component": "libarchive",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/libarchive/archive_write_add_filter_compress.c",
+      "sha256": "4425b4a8abe6d5ee47abaa4471a1ac1536b0d25091626f1faba89fe0a774a449",
+      "sourceSha256": "65247e80743a3ce9edc42ed6d33b4b9a3cc8ac0ea49426f7d22b7ca42763d68d",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 3112,
+        "rule": "Complete leading comment blocks before source code"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/archive_blake2.h-NOTICE.txt",
+      "name": "native/libarchive/source-notices/archive_blake2.h-NOTICE.txt",
+      "component": "libarchive",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/libarchive/archive_blake2.h",
+      "sha256": "68a2b171169632db48ff6667b8cc01b5544d9b601f5c5406845429f49f223133",
+      "sourceSha256": "23f9d734a79558f0bd8bba5d0b742e65865b6deb003be39cea8ba8806de321bb",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 600,
+        "rule": "Complete leading comment blocks before source code"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/archive_blake2_impl.h-NOTICE.txt",
+      "name": "native/libarchive/source-notices/archive_blake2_impl.h-NOTICE.txt",
+      "component": "libarchive",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/libarchive/archive_blake2_impl.h",
+      "sha256": "68a2b171169632db48ff6667b8cc01b5544d9b601f5c5406845429f49f223133",
+      "sourceSha256": "2e285a36ccb7c41078514d31585a625c646dd233c940f90f698243ac915f425c",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 600,
+        "rule": "Complete leading comment blocks before source code"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/archive_blake2s_ref.c-NOTICE.txt",
+      "name": "native/libarchive/source-notices/archive_blake2s_ref.c-NOTICE.txt",
+      "component": "libarchive",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/libarchive/archive_blake2s_ref.c",
+      "sha256": "68a2b171169632db48ff6667b8cc01b5544d9b601f5c5406845429f49f223133",
+      "sourceSha256": "bd4217c21aa970cea07fb0a1209fa5370daa2935927b7273317bfbe715e003ca",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 600,
+        "rule": "Complete leading comment blocks before source code"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/archive_blake2sp_ref.c-NOTICE.txt",
+      "name": "native/libarchive/source-notices/archive_blake2sp_ref.c-NOTICE.txt",
+      "component": "libarchive",
+      "origin": "upstream-license-section",
+      "source": "https://raw.githubusercontent.com/libarchive/libarchive/ded82291ab41d5e355831b96b0e1ff49e24d8939/libarchive/archive_blake2sp_ref.c",
+      "sha256": "68a2b171169632db48ff6667b8cc01b5544d9b601f5c5406845429f49f223133",
+      "sourceSha256": "c3891562aa2e1bd043a71a0c7f0cca46378644e384cd65f078efd1d3ea363631",
+      "extraction": {
+        "startByte": 0,
+        "lengthBytes": 600,
+        "rule": "Complete leading comment blocks before source code"
+      }
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/libarchive/source-notices/Apache-2.0-supplement.txt",
+      "name": "native/libarchive/source-notices/Apache-2.0-supplement.txt",
+      "component": "libarchive",
+      "origin": "declared-license-supplement",
+      "source": "https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Apache-2.0.txt",
+      "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "notice": "Original BLAKE2 headers offer CC0, OpenSSL, or Apache-2.0. These separately identified SPDX Apache-2.0 terms retain one offered option in full; original copyright declarations are retained alongside. This is not an upstream libarchive standalone license file."
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/brotli/LICENSE",
+      "name": "native/brotli/LICENSE",
+      "component": "brotli",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/google/brotli/ed738e842d2fbdf2d6459e39267a633c4a9b2f5d/LICENSE",
+      "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/usockets/LICENSE",
+      "name": "native/usockets/LICENSE",
+      "component": "usockets",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/packages/bun-usockets/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/uwebsockets/LICENSE",
+      "name": "native/uwebsockets/LICENSE",
+      "component": "uwebsockets",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/packages/bun-uws/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/uucode/LICENSE.md",
+      "name": "native/uucode/LICENSE.md",
+      "component": "uucode",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/src/unicode/uucode_lib/LICENSE.md",
+      "sha256": "75b52b07e8f6ed6b1700ca6e4bcff93a59258624d4fd1ab7eae4c071c860b69b"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/uucode/licenses/LICENSE_Bjoern_Hoehrmann",
+      "name": "native/uucode/licenses/LICENSE_Bjoern_Hoehrmann",
+      "component": "uucode",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/jacobsandlund/uucode/90a5dfa34a1da9d59b96417d73843c3c658f4816/licenses/LICENSE_Bjoern_Hoehrmann",
+      "sha256": "de219cece932aad5a817bf763393d8d149d378a15d2ad5320e3331eac07626dd",
+      "notice": "Supplement referenced by the unchanged Bun-vendored uucode LICENSE.md. Retained from the original uucode license-introduction revision; the supplemental license blob has not changed in the inspected upstream history. This does not identify the full vendored source revision."
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/uucode/licenses/LICENSE_unicode",
+      "name": "native/uucode/licenses/LICENSE_unicode",
+      "component": "uucode",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/jacobsandlund/uucode/90a5dfa34a1da9d59b96417d73843c3c658f4816/licenses/LICENSE_unicode",
+      "sha256": "1eda5a3b026870c737b22e8bcd4954338612c790db688242e003f41a4fa95175",
+      "notice": "Supplement referenced by the unchanged Bun-vendored uucode LICENSE.md. Retained from the original uucode license-introduction revision; the supplemental license blob has not changed in the inspected upstream history. This does not identify the full vendored source revision."
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/clap/LICENSE",
+      "name": "native/clap/LICENSE",
+      "component": "clap",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/src/clap/LICENSE",
+      "sha256": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/simdutf-webkit/LICENSE-simdutf.txt",
+      "name": "native/simdutf-webkit/LICENSE-simdutf.txt",
+      "component": "simdutf-webkit",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/wtf/simdutf/LICENSE-simdutf.txt",
+      "sha256": "fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-webcore/LICENSE-LGPL-2.1",
+      "name": "native/webkit-webcore/LICENSE-LGPL-2.1",
+      "component": "webkit-webcore",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WebCore/LICENSE-LGPL-2.1",
+      "sha256": "f2b3bd09663381deb99721109d22b47af1213bb43007a8b56a06c6375c8050ce"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-webcore/LICENSE-APPLE",
+      "name": "native/webkit-webcore/LICENSE-APPLE",
+      "component": "webkit-webcore",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WebCore/LICENSE-APPLE",
+      "sha256": "0b5d3a7cc325942567373b0ecd757d07c132e0ebd7c97bfc63f7e1a76094edb4"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-wtf-llvm/LICENSE-LLVM.txt",
+      "name": "native/webkit-wtf-llvm/LICENSE-LLVM.txt",
+      "component": "webkit-wtf-llvm",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/LICENSE-LLVM.txt",
+      "sha256": "f72b120d1385408e9e380acc020756eb6ba1b461d66c328ea67327ba08d7dcfd"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-wtf-dragonbox/LICENSE-dragonbox.txt",
+      "name": "native/webkit-wtf-dragonbox/LICENSE-dragonbox.txt",
+      "component": "webkit-wtf-dragonbox",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/LICENSE-dragonbox.txt",
+      "sha256": "9bb1036ef8dcb42c59e2a23c9e465f43e75003e06898faf0edd18de662f3ecb8"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-wtf-libcxx/LICENSE-libc++.txt",
+      "name": "native/webkit-wtf-libcxx/LICENSE-libc++.txt",
+      "component": "webkit-wtf-libcxx",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/LICENSE-libc++.txt",
+      "sha256": "c1938c0e9e90639d1e8f5a7f6bebaab83a3642e0ee44295a4c69934686d0bda8"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-wtf-simde/LICENSE-simde.txt",
+      "name": "native/webkit-wtf-simde/LICENSE-simde.txt",
+      "component": "webkit-wtf-simde",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/LICENSE-simde.txt",
+      "sha256": "75ce0a8c5a7bff42fbd6f8f3b469b518132132c4f4948fb8d02b1ccb5d0df9d8"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-double-conversion/COPYING",
+      "name": "native/webkit-double-conversion/COPYING",
+      "component": "webkit-double-conversion",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/wtf/dtoa/COPYING",
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-double-conversion/LICENSE",
+      "name": "native/webkit-double-conversion/LICENSE",
+      "component": "webkit-double-conversion",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/wtf/dtoa/LICENSE",
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-fast-float/LICENSE",
+      "name": "native/webkit-fast-float/LICENSE",
+      "component": "webkit-fast-float",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/WTF/wtf/fast_float/LICENSE",
+      "sha256": "097a889aa954d04e088b790b10a4014d6189561d0a6013935a73ce3d4ddaaf06"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/webkit-bmalloc-mimalloc/LICENSE",
+      "name": "native/webkit-bmalloc-mimalloc/LICENSE",
+      "component": "webkit-bmalloc-mimalloc",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/oven-sh/WebKit/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b/Source/bmalloc/mimalloc/mimalloc/LICENSE",
+      "sha256": "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/tigerbeetle-io/LICENSE",
+      "name": "native/tigerbeetle-io/LICENSE",
+      "component": "tigerbeetle-io",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/tigerbeetle/tigerbeetle/532c8b70b9142c17e07737ab6d3da68d7500cbca/LICENSE",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/llvm-libcxxabi/LICENSE.TXT",
+      "name": "native/llvm-libcxxabi/LICENSE.TXT",
+      "component": "llvm-libcxxabi",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/llvm/llvm-project/a4bf6cd7cfb1a1421ba92bca9d017b49936c55e4/libcxxabi/LICENSE.TXT",
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/icu-windows/LICENSE",
+      "name": "native/icu-windows/LICENSE",
+      "component": "icu-windows",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/unicode-org/icu/680f521746a3bd6a86f25f25ee50a62d88b489cf/icu4c/LICENSE",
+      "sha256": "f3005e195ff74d8812cc1f182a1c446fab678d70a10e3dada497585befee5416"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/icu-linux-android/LICENSE",
+      "name": "native/icu-linux-android/LICENSE",
+      "component": "icu-linux-android",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/unicode-org/icu/7750081bda4b3bc1768ae03849ec70f67ea10625/LICENSE",
+      "sha256": "3ae033da0bfd60f4609c5c99fe50c0c840685889d3b705d3f527fd7b52032f5c"
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/llhttp/LICENSE",
+      "name": "native/llhttp/LICENSE",
+      "component": "llhttp",
+      "origin": "upstream-license-file",
+      "source": "https://raw.githubusercontent.com/nodejs/llhttp/36151b9a7d6320072e24e472a769a5e09f9e969d/LICENSE",
+      "sourceRevision": "36151b9a7d6320072e24e472a769a5e09f9e969d",
+      "sha256": "ebca854e0134cd256d673627c20499f42577eb74bacf08b9f25b626a73c91277",
+      "notice": "The pinned Bun src/jsc/bindings/node/http/llhttp/README.md identifies version 9.3.0 and this exact revision."
+    },
+    {
+      "path": "packaging/licenses/bun-1.3.14/native/sqlite/sqliteInt-source-notice.txt",
+      "name": "native/sqlite/sqliteInt-source-notice.txt",
+      "component": "sqlite",
+      "origin": "upstream-source-comment",
+      "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/src/jsc/bindings/sqlite/sqlite3.c",
+      "sourceRevision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "sha256": "39fc4986b224f2f5575dec58ae66c7c9ee2d5d3884ba4971c932f1fd5b40b033",
+      "notice": "Pinned in-tree SQLite 3.53.0 amalgamation. Built with staticSqlite; macOS may use system SQLite. Complete original first sqliteInt.h comment, not a standalone upstream LICENSE file.",
+      "sourceSha256": "f502afd2ece6c219e3595d7554602adacb06ab737f79bbdf26ab7eb84e5212fe",
+      "sourceGitBlob": "30f748593ccb5251738b6035c78eddd595ab60cb",
+      "extraction": {
+        "startByte": 1657,
+        "lengthBytes": 426,
+        "rule": "Complete original sqliteInt.h public-domain source comment from the pinned amalgamation."
+      }
+    }
+  ],
+  "nativeComponents": [
+    {
+      "id": "boringssl",
+      "repository": "https://github.com/oven-sh/boringssl",
+      "sourceRevision": "0c5fce43b7ed5eb6001487ee48ac65766f5ddcd1",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/boringssl.ts",
+        "sha256": "13ce2c8c52282ce6ae566f0a4ea55600adb50177d0873a6c50be02f09ead8b4e",
+        "value": "0c5fce43b7ed5eb6001487ee48ac65766f5ddcd1"
+      },
+      "materials": [
+        "native/boringssl/LICENSE"
+      ],
+      "source": "https://github.com/oven-sh/boringssl/tree/0c5fce43b7ed5eb6001487ee48ac65766f5ddcd1",
+      "sourceArchive": "https://github.com/oven-sh/boringssl/archive/0c5fce43b7ed5eb6001487ee48ac65766f5ddcd1.tar.gz"
+    },
+    {
+      "id": "cares",
+      "repository": "https://github.com/c-ares/c-ares",
+      "sourceRevision": "3ac47ee46edd8ea40370222f91613fc16c434853",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/cares.ts",
+        "sha256": "02c2f9b30972c764dcc4d8cfbff19ea554e24ac0fc72074a963dee2d67346efd",
+        "value": "3ac47ee46edd8ea40370222f91613fc16c434853"
+      },
+      "materials": [
+        "native/cares/LICENSE.md"
+      ],
+      "source": "https://github.com/c-ares/c-ares/tree/3ac47ee46edd8ea40370222f91613fc16c434853",
+      "sourceArchive": "https://github.com/c-ares/c-ares/archive/3ac47ee46edd8ea40370222f91613fc16c434853.tar.gz"
+    },
+    {
+      "id": "hdrhistogram",
+      "repository": "https://github.com/HdrHistogram/HdrHistogram_c",
+      "sourceRevision": "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/hdrhistogram.ts",
+        "sha256": "5f50be6a4f57d7ec957dd082641c75ed487ffea587acadadabfe281c4f02bca1",
+        "value": "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1"
+      },
+      "materials": [
+        "native/hdrhistogram/COPYING.txt",
+        "native/hdrhistogram/LICENSE.txt"
+      ],
+      "source": "https://github.com/HdrHistogram/HdrHistogram_c/tree/be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
+      "sourceArchive": "https://github.com/HdrHistogram/HdrHistogram_c/archive/be60a9987ee48d0abf0d7b6a175bad8d6c1585d1.tar.gz"
+    },
+    {
+      "id": "highway",
+      "repository": "https://github.com/google/highway",
+      "sourceRevision": "2607d3b5b0113992fe84d3848859eae13b3b52c1",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/highway.ts",
+        "sha256": "19df0b66c34bf5b24977b47f3e9ef702dfe5d359cd662a87449a628fa10db1d1",
+        "value": "2607d3b5b0113992fe84d3848859eae13b3b52c1"
+      },
+      "materials": [
+        "native/highway/LICENSE"
+      ],
+      "source": "https://github.com/google/highway/tree/2607d3b5b0113992fe84d3848859eae13b3b52c1",
+      "sourceArchive": "https://github.com/google/highway/archive/2607d3b5b0113992fe84d3848859eae13b3b52c1.tar.gz"
+    },
+    {
+      "id": "libarchive",
+      "repository": "https://github.com/libarchive/libarchive",
+      "sourceRevision": "ded82291ab41d5e355831b96b0e1ff49e24d8939",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/libarchive.ts",
+        "sha256": "3625b85a96df03c674f2e6e6664cb4debed6138f7a271cf223e6b0feb47e1a55",
+        "value": "ded82291ab41d5e355831b96b0e1ff49e24d8939"
+      },
+      "materials": [
+        "native/libarchive/COPYING",
+        "native/libarchive/source-notices/archive_read_support_filter_compress.c-NOTICE.txt",
+        "native/libarchive/source-notices/archive_write_add_filter_compress.c-NOTICE.txt",
+        "native/libarchive/source-notices/archive_blake2.h-NOTICE.txt",
+        "native/libarchive/source-notices/archive_blake2_impl.h-NOTICE.txt",
+        "native/libarchive/source-notices/archive_blake2s_ref.c-NOTICE.txt",
+        "native/libarchive/source-notices/archive_blake2sp_ref.c-NOTICE.txt",
+        "native/libarchive/source-notices/Apache-2.0-supplement.txt"
+      ],
+      "source": "https://github.com/libarchive/libarchive/tree/ded82291ab41d5e355831b96b0e1ff49e24d8939",
+      "sourceArchive": "https://github.com/libarchive/libarchive/archive/ded82291ab41d5e355831b96b0e1ff49e24d8939.tar.gz"
+    },
+    {
+      "id": "libdeflate",
+      "repository": "https://github.com/ebiggers/libdeflate",
+      "sourceRevision": "c8c56a20f8f621e6a966b716b31f1dedab6a41e3",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/libdeflate.ts",
+        "sha256": "a5579e22a93158eebe9e646ef9200ad738944af3194ddfced67f00b5fdba76c5",
+        "value": "c8c56a20f8f621e6a966b716b31f1dedab6a41e3"
+      },
+      "materials": [
+        "native/libdeflate/COPYING"
+      ],
+      "source": "https://github.com/ebiggers/libdeflate/tree/c8c56a20f8f621e6a966b716b31f1dedab6a41e3",
+      "sourceArchive": "https://github.com/ebiggers/libdeflate/archive/c8c56a20f8f621e6a966b716b31f1dedab6a41e3.tar.gz"
+    },
+    {
+      "id": "libjpeg-turbo",
+      "repository": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+      "sourceRevision": "e352b02f794f701407b39af08576035ba3360d60",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/libjpeg-turbo.ts",
+        "sha256": "cc7f4de3324bca7b32455c206f3b730c00ff23e0bf44ef2f110ed49a2a7bf9d9",
+        "value": "e352b02f794f701407b39af08576035ba3360d60"
+      },
+      "materials": [
+        "native/libjpeg-turbo/LICENSE.md",
+        "native/libjpeg-turbo/README.ijg"
+      ],
+      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/e352b02f794f701407b39af08576035ba3360d60",
+      "sourceArchive": "https://github.com/libjpeg-turbo/libjpeg-turbo/archive/e352b02f794f701407b39af08576035ba3360d60.tar.gz"
+    },
+    {
+      "id": "libspng",
+      "repository": "https://github.com/randy408/libspng",
+      "sourceRevision": "fb768002d4288590083a476af628e51c3f1d47cd",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/libspng.ts",
+        "sha256": "74217c1bc88d817b0c3c95cae154c3cb3382dad6e1c09ef9966708393738705a",
+        "value": "fb768002d4288590083a476af628e51c3f1d47cd"
+      },
+      "materials": [
+        "native/libspng/LICENSE"
+      ],
+      "source": "https://github.com/randy408/libspng/tree/fb768002d4288590083a476af628e51c3f1d47cd",
+      "sourceArchive": "https://github.com/randy408/libspng/archive/fb768002d4288590083a476af628e51c3f1d47cd.tar.gz"
+    },
+    {
+      "id": "libuv",
+      "repository": "https://github.com/oven-sh/libuv",
+      "sourceRevision": "4dcfac4780d394e0dc2d3fb30335ca01b553eb46",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/libuv.ts",
+        "sha256": "f4074a7b5d4031ad232a20e5bf1b9ce0e1401ed661efff470cc1ff0acc1f4206",
+        "value": "4dcfac4780d394e0dc2d3fb30335ca01b553eb46"
+      },
+      "materials": [
+        "native/libuv/LICENSE"
+      ],
+      "source": "https://github.com/oven-sh/libuv/tree/4dcfac4780d394e0dc2d3fb30335ca01b553eb46",
+      "sourceArchive": "https://github.com/oven-sh/libuv/archive/4dcfac4780d394e0dc2d3fb30335ca01b553eb46.tar.gz"
+    },
+    {
+      "id": "libwebp",
+      "repository": "https://github.com/webmproject/libwebp",
+      "sourceRevision": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/libwebp.ts",
+        "sha256": "54ad45eea96dc3ad8a021b27377709e383ae43c5864506eaea7e4baf1a677da7",
+        "value": "b7e29b9d75bd31422b00c2a446d49d7af06c328d",
+        "kind": "annotated-tag-object",
+        "tag": "v1.6.0",
+        "peeledCommit": "4fa21912338357f89e4fd51cf2368325b59e9bd9"
+      },
+      "materials": [
+        "native/libwebp/COPYING",
+        "native/libwebp/PATENTS",
+        "native/libwebp/AUTHORS"
+      ],
+      "source": "https://github.com/webmproject/libwebp/tree/4fa21912338357f89e4fd51cf2368325b59e9bd9",
+      "sourceArchive": "https://github.com/webmproject/libwebp/archive/4fa21912338357f89e4fd51cf2368325b59e9bd9.tar.gz"
+    },
+    {
+      "id": "lolhtml",
+      "repository": "https://github.com/cloudflare/lol-html",
+      "sourceRevision": "77127cd2b8545998756e8d64e36ee2313c4bb312",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/lolhtml.ts",
+        "sha256": "cc1342c71a6cc249a1b7731434a75e551e27f13739bd6c854ac1e8074c2cb9fe",
+        "value": "77127cd2b8545998756e8d64e36ee2313c4bb312"
+      },
+      "materials": [
+        "native/lolhtml/LICENSE"
+      ],
+      "source": "https://github.com/cloudflare/lol-html/tree/77127cd2b8545998756e8d64e36ee2313c4bb312",
+      "sourceArchive": "https://github.com/cloudflare/lol-html/archive/77127cd2b8545998756e8d64e36ee2313c4bb312.tar.gz"
+    },
+    {
+      "id": "lshpack",
+      "repository": "https://github.com/litespeedtech/ls-hpack",
+      "sourceRevision": "8905c024b6d052f083a3d11d0a169b3c2735c8a1",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/lshpack.ts",
+        "sha256": "d40711b116f4747f86a2ab84e26ad147aded41d837bb3385729bc92d46d134c3",
+        "value": "8905c024b6d052f083a3d11d0a169b3c2735c8a1"
+      },
+      "materials": [
+        "native/lshpack/LICENSE",
+        "native/lshpack/deps/xxhash/LICENSE.txt"
+      ],
+      "source": "https://github.com/litespeedtech/ls-hpack/tree/8905c024b6d052f083a3d11d0a169b3c2735c8a1",
+      "sourceArchive": "https://github.com/litespeedtech/ls-hpack/archive/8905c024b6d052f083a3d11d0a169b3c2735c8a1.tar.gz"
+    },
+    {
+      "id": "lsqpack",
+      "repository": "https://github.com/litespeedtech/ls-qpack",
+      "sourceRevision": "1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/lsqpack.ts",
+        "sha256": "5759a9e4111e4aaf84e6ad2fc4040500e0a6b06ab8471ed95ea048447f704317",
+        "value": "1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3"
+      },
+      "materials": [
+        "native/lsqpack/LICENSE"
+      ],
+      "source": "https://github.com/litespeedtech/ls-qpack/tree/1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3",
+      "sourceArchive": "https://github.com/litespeedtech/ls-qpack/archive/1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3.tar.gz"
+    },
+    {
+      "id": "lsquic",
+      "repository": "https://github.com/litespeedtech/lsquic",
+      "sourceRevision": "3181911301b1aa4f54c1ed690901abc674ee08fb",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/lsquic.ts",
+        "sha256": "4ca0682970a1e2076484a0055a279dd3643497a1e1c49af50a13064a0fd16677",
+        "value": "3181911301b1aa4f54c1ed690901abc674ee08fb"
+      },
+      "materials": [
+        "native/lsquic/LICENSE",
+        "native/lsquic/LICENSE.chrome"
+      ],
+      "source": "https://github.com/litespeedtech/lsquic/tree/3181911301b1aa4f54c1ed690901abc674ee08fb",
+      "sourceArchive": "https://github.com/litespeedtech/lsquic/archive/3181911301b1aa4f54c1ed690901abc674ee08fb.tar.gz"
+    },
+    {
+      "id": "mimalloc",
+      "repository": "https://github.com/oven-sh/mimalloc",
+      "sourceRevision": "f15aecb94fc8096008bf87b90c53ed682026914a",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/mimalloc.ts",
+        "sha256": "4629d67ca526d2fc113055e0b8caccd7561193736bdcc9d39a36f57461753531",
+        "value": "f15aecb94fc8096008bf87b90c53ed682026914a"
+      },
+      "materials": [
+        "native/mimalloc/LICENSE"
+      ],
+      "source": "https://github.com/oven-sh/mimalloc/tree/f15aecb94fc8096008bf87b90c53ed682026914a",
+      "sourceArchive": "https://github.com/oven-sh/mimalloc/archive/f15aecb94fc8096008bf87b90c53ed682026914a.tar.gz"
+    },
+    {
+      "id": "picohttpparser",
+      "repository": "https://github.com/h2o/picohttpparser",
+      "sourceRevision": "066d2b1e9ab820703db0837a7255d92d30f0c9f5",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/picohttpparser.ts",
+        "sha256": "12c3d58955bcecf4084078ab63f35b68cca5b60e568c7241085cd8207a4eb5b6",
+        "value": "066d2b1e9ab820703db0837a7255d92d30f0c9f5"
+      },
+      "materials": [
+        "native/picohttpparser/LICENSE.txt"
+      ],
+      "source": "https://github.com/h2o/picohttpparser/tree/066d2b1e9ab820703db0837a7255d92d30f0c9f5",
+      "sourceArchive": "https://github.com/h2o/picohttpparser/archive/066d2b1e9ab820703db0837a7255d92d30f0c9f5.tar.gz"
+    },
+    {
+      "id": "tinycc",
+      "repository": "https://github.com/oven-sh/tinycc",
+      "sourceRevision": "12882eee073cfe5c7621bcfadf679e1372d4537b",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/tinycc.ts",
+        "sha256": "322bdc7fdea5c41557aa515985ecdef6f67d59a5f3891de8b9a402e8d7e22500",
+        "value": "12882eee073cfe5c7621bcfadf679e1372d4537b"
+      },
+      "materials": [
+        "native/tinycc/COPYING"
+      ],
+      "source": "https://github.com/oven-sh/tinycc/tree/12882eee073cfe5c7621bcfadf679e1372d4537b",
+      "sourceArchive": "https://github.com/oven-sh/tinycc/archive/12882eee073cfe5c7621bcfadf679e1372d4537b.tar.gz"
+    },
+    {
+      "id": "zlib",
+      "repository": "https://github.com/zlib-ng/zlib-ng",
+      "sourceRevision": "12731092979c6d07f42da27da673a9f6c7b13586",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/zlib.ts",
+        "sha256": "1d240589025ed3a9af56310d35702b1d165013d88ee9afc4815e67f834fb8e8f",
+        "value": "12731092979c6d07f42da27da673a9f6c7b13586"
+      },
+      "materials": [
+        "native/zlib/LICENSE.md"
+      ],
+      "source": "https://github.com/zlib-ng/zlib-ng/tree/12731092979c6d07f42da27da673a9f6c7b13586",
+      "sourceArchive": "https://github.com/zlib-ng/zlib-ng/archive/12731092979c6d07f42da27da673a9f6c7b13586.tar.gz"
+    },
+    {
+      "id": "zstd",
+      "repository": "https://github.com/facebook/zstd",
+      "sourceRevision": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/zstd.ts",
+        "sha256": "b4235364eecc40d0f88bd427904a3066cf58535b6fa77d4034a331870786b296",
+        "value": "f8745da6ff1ad1e7bab384bd1f9d742439278e99"
+      },
+      "materials": [
+        "native/zstd/LICENSE",
+        "native/zstd/COPYING"
+      ],
+      "source": "https://github.com/facebook/zstd/tree/f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+      "sourceArchive": "https://github.com/facebook/zstd/archive/f8745da6ff1ad1e7bab384bd1f9d742439278e99.tar.gz"
+    },
+    {
+      "id": "brotli",
+      "repository": "https://github.com/google/brotli",
+      "sourceRevision": "ed738e842d2fbdf2d6459e39267a633c4a9b2f5d",
+      "source": "https://github.com/google/brotli/tree/ed738e842d2fbdf2d6459e39267a633c4a9b2f5d",
+      "sourceArchive": "https://github.com/google/brotli/archive/ed738e842d2fbdf2d6459e39267a633c4a9b2f5d.tar.gz",
+      "materials": [
+        "native/brotli/LICENSE"
+      ],
+      "buildReference": {
+        "source": "https://raw.githubusercontent.com/oven-sh/bun/0d9b296af33f2b851fcbf4df3e9ec89751734ba4/scripts/build/deps/brotli.ts",
+        "sha256": "3cfcb60f9b95982dd73c8280e17226b1aa8d4823df65878a82a5136cb4bb60a6",
+        "value": "v1.1.0",
+        "kind": "lightweight-tag",
+        "resolvedCommit": "ed738e842d2fbdf2d6459e39267a633c4a9b2f5d"
+      }
+    },
+    {
+      "id": "usockets",
+      "repository": "https://github.com/oven-sh/bun",
+      "sourceRevision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "source": "https://github.com/oven-sh/bun/tree/0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "sourceArchive": "https://github.com/oven-sh/bun/archive/0d9b296af33f2b851fcbf4df3e9ec89751734ba4.tar.gz",
+      "materials": [
+        "native/usockets/LICENSE"
+      ],
+      "sourceSubdirectory": "packages/bun-usockets",
+      "sourceRelationship": "Vendored in the pinned runtime or JavaScriptCore source tree."
+    },
+    {
+      "id": "uwebsockets",
+      "repository": "https://github.com/oven-sh/bun",
+      "sourceRevision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "source": "https://github.com/oven-sh/bun/tree/0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "sourceArchive": "https://github.com/oven-sh/bun/archive/0d9b296af33f2b851fcbf4df3e9ec89751734ba4.tar.gz",
+      "materials": [
+        "native/uwebsockets/LICENSE"
+      ],
+      "sourceSubdirectory": "packages/bun-uws",
+      "sourceRelationship": "Vendored in the pinned runtime or JavaScriptCore source tree."
+    },
+    {
+      "id": "uucode",
+      "repository": "https://github.com/oven-sh/bun",
+      "sourceRevision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "source": "https://github.com/oven-sh/bun/tree/0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "sourceArchive": "https://github.com/oven-sh/bun/archive/0d9b296af33f2b851fcbf4df3e9ec89751734ba4.tar.gz",
+      "materials": [
+        "native/uucode/LICENSE.md",
+        "native/uucode/licenses/LICENSE_Bjoern_Hoehrmann",
+        "native/uucode/licenses/LICENSE_unicode"
+      ],
+      "sourceSubdirectory": "src/unicode/uucode_lib",
+      "sourceRelationship": "Vendored in the pinned runtime or JavaScriptCore source tree."
+    },
+    {
+      "id": "clap",
+      "repository": "https://github.com/oven-sh/bun",
+      "sourceRevision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "source": "https://github.com/oven-sh/bun/tree/0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "sourceArchive": "https://github.com/oven-sh/bun/archive/0d9b296af33f2b851fcbf4df3e9ec89751734ba4.tar.gz",
+      "materials": [
+        "native/clap/LICENSE"
+      ],
+      "sourceSubdirectory": "src/clap",
+      "sourceRelationship": "Vendored in the pinned runtime or JavaScriptCore source tree."
+    },
+    {
+      "id": "simdutf-webkit",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "materials": [
+        "native/simdutf-webkit/LICENSE-simdutf.txt"
+      ],
+      "sourceSubdirectory": "Source/WTF/wtf/simdutf",
+      "sourceRelationship": "Vendored in the pinned runtime or JavaScriptCore source tree."
+    },
+    {
+      "id": "webkit-webcore",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "materials": [
+        "native/webkit-webcore/LICENSE-LGPL-2.1",
+        "native/webkit-webcore/LICENSE-APPLE"
+      ],
+      "sourceSubdirectory": "Source/WebCore",
+      "sourceRelationship": "Vendored in the pinned runtime or JavaScriptCore source tree."
+    },
+    {
+      "id": "webkit-wtf-llvm",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "WTF library source included by pinned WebKit dependency",
+      "materials": [
+        "native/webkit-wtf-llvm/LICENSE-LLVM.txt"
+      ]
+    },
+    {
+      "id": "webkit-wtf-dragonbox",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "WTF library source included by pinned WebKit dependency",
+      "materials": [
+        "native/webkit-wtf-dragonbox/LICENSE-dragonbox.txt"
+      ]
+    },
+    {
+      "id": "webkit-wtf-libcxx",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "WTF library source included by pinned WebKit dependency",
+      "materials": [
+        "native/webkit-wtf-libcxx/LICENSE-libc++.txt"
+      ]
+    },
+    {
+      "id": "webkit-wtf-simde",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "WTF library source included by pinned WebKit dependency",
+      "materials": [
+        "native/webkit-wtf-simde/LICENSE-simde.txt"
+      ]
+    },
+    {
+      "id": "webkit-double-conversion",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "both names preserved; original COPYING and LICENSE blobs are identical",
+      "materials": [
+        "native/webkit-double-conversion/COPYING",
+        "native/webkit-double-conversion/LICENSE"
+      ]
+    },
+    {
+      "id": "webkit-fast-float",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "WTF subtree original license",
+      "materials": [
+        "native/webkit-fast-float/LICENSE"
+      ]
+    },
+    {
+      "id": "webkit-bmalloc-mimalloc",
+      "repository": "https://github.com/oven-sh/WebKit",
+      "sourceRevision": "5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "source": "https://github.com/oven-sh/WebKit/tree/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b",
+      "sourceArchive": "https://github.com/oven-sh/WebKit/archive/5488984d20e0dbfe4be2c3ba8fb18eb81a5e0e8b.tar.gz",
+      "sourceRelationship": "license in pinned bmalloc source; build/platform selection remains conditional",
+      "materials": [
+        "native/webkit-bmalloc-mimalloc/LICENSE"
+      ]
+    },
+    {
+      "id": "tigerbeetle-io",
+      "repository": "https://github.com/tigerbeetle/tigerbeetle",
+      "sourceRevision": "532c8b70b9142c17e07737ab6d3da68d7500cbca",
+      "source": "https://github.com/tigerbeetle/tigerbeetle/tree/532c8b70b9142c17e07737ab6d3da68d7500cbca",
+      "sourceArchive": "https://github.com/tigerbeetle/tigerbeetle/archive/532c8b70b9142c17e07737ab6d3da68d7500cbca.tar.gz",
+      "sourceRelationship": "exact source revision identified in Bun original LICENSE for Windows IO",
+      "materials": [
+        "native/tigerbeetle-io/LICENSE"
+      ]
+    },
+    {
+      "id": "llvm-libcxxabi",
+      "repository": "https://github.com/llvm/llvm-project",
+      "sourceRevision": "a4bf6cd7cfb1a1421ba92bca9d017b49936c55e4",
+      "source": "https://github.com/llvm/llvm-project/tree/a4bf6cd7cfb1a1421ba92bca9d017b49936c55e4",
+      "sourceArchive": "https://github.com/llvm/llvm-project/archive/a4bf6cd7cfb1a1421ba92bca9d017b49936c55e4.tar.gz",
+      "sourceRelationship": "Bun LICENSE links llvmorg-19.1.0; tag object 4adc0e424295c1744456663d0809a71647321aed peels to this commit",
+      "materials": [
+        "native/llvm-libcxxabi/LICENSE.TXT"
+      ]
+    },
+    {
+      "id": "icu-windows",
+      "repository": "https://github.com/unicode-org/icu",
+      "sourceRevision": "680f521746a3bd6a86f25f25ee50a62d88b489cf",
+      "source": "https://github.com/unicode-org/icu/tree/680f521746a3bd6a86f25f25ee50a62d88b489cf",
+      "sourceArchive": "https://github.com/unicode-org/icu/archive/680f521746a3bd6a86f25f25ee50a62d88b489cf.tar.gz",
+      "sourceRelationship": "WebKit pinned build-icu.ps1 uses release-73-2; no inference from NOTICE ICU72",
+      "materials": [
+        "native/icu-windows/LICENSE"
+      ]
+    },
+    {
+      "id": "icu-linux-android",
+      "repository": "https://github.com/unicode-org/icu",
+      "sourceRevision": "7750081bda4b3bc1768ae03849ec70f67ea10625",
+      "source": "https://github.com/unicode-org/icu/tree/7750081bda4b3bc1768ae03849ec70f67ea10625",
+      "sourceArchive": "https://github.com/unicode-org/icu/archive/7750081bda4b3bc1768ae03849ec70f67ea10625.tar.gz",
+      "sourceRelationship": "WebKit pinned Dockerfile and Dockerfile.musl line52/186, Android default use release-75-1",
+      "materials": [
+        "native/icu-linux-android/LICENSE"
+      ]
+    },
+    {
+      "id": "llhttp",
+      "repository": "https://github.com/nodejs/llhttp",
+      "sourceRevision": "36151b9a7d6320072e24e472a769a5e09f9e969d",
+      "source": "https://github.com/nodejs/llhttp/tree/36151b9a7d6320072e24e472a769a5e09f9e969d",
+      "sourceArchive": "https://github.com/nodejs/llhttp/archive/36151b9a7d6320072e24e472a769a5e09f9e969d.tar.gz",
+      "sourceRelationship": "The pinned Bun src/jsc/bindings/node/http/llhttp/README.md identifies version 9.3.0 and this exact revision.",
+      "materials": [
+        "native/llhttp/LICENSE"
+      ]
+    },
+    {
+      "id": "sqlite",
+      "repository": "https://github.com/oven-sh/bun",
+      "sourceRevision": "0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "source": "https://github.com/oven-sh/bun/tree/0d9b296af33f2b851fcbf4df3e9ec89751734ba4",
+      "sourceArchive": "https://github.com/oven-sh/bun/archive/0d9b296af33f2b851fcbf4df3e9ec89751734ba4.tar.gz",
+      "sourceRelationship": "Pinned in-tree SQLite 3.53.0 amalgamation. Built with staticSqlite; macOS may use system SQLite. Complete original first sqliteInt.h comment, not a standalone upstream LICENSE file.",
+      "materials": [
+        "native/sqlite/sqliteInt-source-notice.txt"
+      ]
+    }
+  ],
+  "upstreamNoticeReferencesWithoutSeparateBuildSource": [
+    {
+      "name": "libbase64",
+      "status": "No separate source pin identified in the fixed build inputs",
+      "note": "The original upstream notice is retained unchanged. No current upstream master license is substituted, and this inventory does not claim proven absence from the runtime."
+    }
+  ]
+}

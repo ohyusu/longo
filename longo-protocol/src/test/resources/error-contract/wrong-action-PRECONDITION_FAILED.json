@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"NOT_ACCEPTED_THIS_ATTEMPT","code":"PRECONDITION_FAILED","phase":"ADMIT","recovery":[{"kind":"RESEND_ORIGINAL_IF_AUTHORIZED_AND_COVERED"}]},"reply":"error"}

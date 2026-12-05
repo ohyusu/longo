@@ -1,17 +1,42 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         child.project.url.inherit.append.path="false"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.alibaba.compileflow</groupId>
-    <artifactId>compileflow-agent-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <groupId>io.github.ohyusu.longo</groupId>
+    <artifactId>longo-parent</artifactId>
+    <version>0.1.0-alpha.1</version>
     <packaging>pom</packaging>
 
-    <name>CompileFlow Agent</name>
-    <description>A lightweight, embeddable Java agent runtime with progressive governance and durability.</description>
+    <name>Longo</name>
+    <description>An embeddable AI agent framework and runtime for the JVM.</description>
+    <url>https://github.com/ohyusu/longo</url>
     <inceptionYear>2026</inceptionYear>
+
+
+    <developers>
+        <developer>
+            <id>ohyusu</id>
+            <name>Yusu</name>
+            <url>https://github.com/ohyusu</url>
+        </developer>
+    </developers>
+
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
+        <connection>scm:git:https://github.com/ohyusu/longo.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/ohyusu/longo.git</developerConnection>
+        <url>https://github.com/ohyusu/longo</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub Issues</system>
+        <url>https://github.com/ohyusu/longo/issues</url>
+    </issueManagement>
 
     <licenses>
         <license>
@@ -25,18 +50,41 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-08-01T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-08-02T17:47:27Z</project.build.outputTimestamp>
+        <!-- CompileFlow-dependent modules declare their own dependency version.
+             The published Agent parent has no CompileFlow runtime dependency. -->
+        <!-- Keep CompileFlow core and JGit on one codec ABI for strict convergence. -->
+        <commons-codec.version>1.22.1</commons-codec.version>
 
-        <junit.version>6.0.3</junit.version>
-        <assertj.version>3.27.4</assertj.version>
-        <snakeyaml-engine.version>3.0.1</snakeyaml-engine.version>
-        <json-schema-validator.version>3.0.2</json-schema-validator.version>
-        <jackson.version>3.1.4</jackson.version>
-        <micrometer.version>1.17.0</micrometer.version>
-        <reactor.version>3.8.6</reactor.version>
+        <junit.version>6.1.3</junit.version>
+        <assertj.version>3.27.7</assertj.version>
+        <snakeyaml-engine.version>3.1.1</snakeyaml-engine.version>
+        <json-schema-validator.version>3.0.6</json-schema-validator.version>
+        <jackson.version>3.2.4</jackson.version>
+        <jackson2.version>2.18.12</jackson2.version>
+        <error-prone-annotations.version>2.47.0</error-prone-annotations.version>
+        <re2j.version>1.8</re2j.version>
+        <java-diff-utils.version>4.18</java-diff-utils.version>
+        <micrometer.version>1.17.1</micrometer.version>
+        <reactor.version>3.8.7</reactor.version>
+        <jspecify.version>1.0.1</jspecify.version>
         <slf4j.version>2.0.18</slf4j.version>
-        <spring-ai.version>2.0.0</spring-ai.version>
+        <spring-ai.version>2.0.1</spring-ai.version>
+        <spring-framework.version>7.0.9</spring-framework.version>
+        <openai-java.version>4.51.0</openai-java.version>
         <okhttp.version>4.12.0</okhttp.version>
+        <postgresql.version>42.7.14</postgresql.version>
+        <flyway.version>13.2.0</flyway.version>
+        <hikaricp.version>7.1.0</hikaricp.version>
+        <opentelemetry.version>1.68.0</opentelemetry.version>
+        <acp-java-sdk.version>0.80.0</acp-java-sdk.version>
+        <javalin.version>7.2.2</javalin.version>
+        <kotlin.version>2.2.20</kotlin.version>
+        <pty4j.version>0.13.12</pty4j.version>
+        <jetbrains-annotations.version>24.0.1</jetbrains-annotations.version>
+        <jakarta-annotation.version>2.1.1</jakarta-annotation.version>
+        <skipAgentPostgresITs>true</skipAgentPostgresITs>
+        <skipAgentOtelCollectorITs>true</skipAgentOtelCollectorITs>
 
         <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
@@ -50,28 +98,60 @@
         <maven-site-plugin.version>3.22.0</maven-site-plugin.version>
         <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
         <maven-javadoc-plugin.version>3.11.2</maven-javadoc-plugin.version>
+        <longo.javadoc.doclint>all,-missing</longo.javadoc.doclint>
         <exec-maven-plugin.version>3.6.3</exec-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.15</jacoco-maven-plugin.version>
         <cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
-        <japicmp-maven-plugin.version>0.26.1</japicmp-maven-plugin.version>
         <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
-        <central-publishing-maven-plugin.version>0.11.0</central-publishing-maven-plugin.version>
+        <central-publishing-maven-plugin.version>0.12.0</central-publishing-maven-plugin.version>
+        <spotless-maven-plugin.version>3.10.0</spotless-maven-plugin.version>
     </properties>
 
     <modules>
-        <module>compileflow-agent-api</module>
-        <module>compileflow-agent-core</module>
-        <module>compileflow-agent-governance</module>
-        <module>compileflow-agent-skills</module>
-        <module>compileflow-agent-spring-ai</module>
-        <module>compileflow-agent-session-file</module>
-        <module>compileflow-agent-cli</module>
-        <module>examples/quickstart</module>
-        <module>compileflow-agent-testkit</module>
+        <module>longo-bom</module>
+        <module>longo-api</module>
+        <module>longo-protocol</module>
+        <module>longo-core</module>
+        <module>longo-harness</module>
+        <module>services/longo-http</module>
+        <module>services/longo-client</module>
+        <module>examples/longo-example-harness</module>
+        <module>longo-extension</module>
+        <module>longo-skills</module>
+        <module>longo-governance</module>
+        <module>longo-web-search</module>
+        <module>integrations/web-search/longo-web-search-deepseek</module>
+        <module>models/longo-openai</module>
+        <module>models/longo-deepseek</module>
+        <module>models/longo-spring-ai</module>
+        <module>sessions/longo-session-codec</module>
+        <module>sessions/longo-session-file</module>
+        <module>sessions/longo-session-postgres</module>
+        <module>integrations/longo-opentelemetry</module>
+        <module>extensions/longo-diagnostics</module>
+        <module>longo-cli</module>
+        <module>product/longo-code</module>
+        <module>product/longo-app-server</module>
+        <module>examples/longo-example-quickstart</module>
+        <module>testing/longo-testkit</module>
     </modules>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-bom</artifactId>
+                <version>${opentelemetry.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.ai</groupId>
                 <artifactId>spring-ai-bom</artifactId>
@@ -80,29 +160,208 @@
                 <scope>import</scope>
             </dependency>
             <dependency>
-                <groupId>com.alibaba.compileflow</groupId>
-                <artifactId>compileflow-agent-api</artifactId>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-core</artifactId>
+                <version>${spring-framework.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-codec</groupId>
+                <artifactId>commons-codec</artifactId>
+                <version>${commons-codec.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.alibaba.compileflow</groupId>
-                <artifactId>compileflow-agent-core</artifactId>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-protocol</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.alibaba.compileflow</groupId>
-                <artifactId>compileflow-agent-testkit</artifactId>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.alibaba.compileflow</groupId>
-                <artifactId>compileflow-agent-cli</artifactId>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-diagnostics</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-harness</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-http</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-client</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-service</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-skills</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-extension</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-governance</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-web-search</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-web-search-deepseek</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-code</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-session-codec</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-session-file</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-app-server</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-product-host</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-spring-ai</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-openai</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-deepseek</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.openai</groupId>
+                <artifactId>openai-java-core</artifactId>
+                <version>${openai-java.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.openai</groupId>
+                <artifactId>openai-java-client-okhttp</artifactId>
+                <version>${openai-java.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-testkit</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ohyusu.longo</groupId>
+                <artifactId>longo-cli</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.agentclientprotocol</groupId>
+                <artifactId>acp-core</artifactId>
+                <version>${acp-java-sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.agentclientprotocol</groupId>
+                <artifactId>acp-test</artifactId>
+                <version>${acp-java-sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.agentclientprotocol</groupId>
+                <artifactId>acp-json-jackson3</artifactId>
+                <version>${acp-java-sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.javalin</groupId>
+                <artifactId>javalin</artifactId>
+                <version>${javalin.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-stdlib</artifactId>
+                <version>${kotlin.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jetbrains.pty4j</groupId>
+                <artifactId>pty4j</artifactId>
+                <version>${pty4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jetbrains</groupId>
+                <artifactId>annotations</artifactId>
+                <version>${jetbrains-annotations.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.annotation</groupId>
+                <artifactId>jakarta.annotation-api</artifactId>
+                <version>${jakarta-annotation.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.networknt</groupId>
                 <artifactId>json-schema-validator</artifactId>
                 <version>${json-schema-validator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.errorprone</groupId>
+                <artifactId>error_prone_annotations</artifactId>
+                <version>${error-prone-annotations.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>tools.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson2.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>tools.jackson.core</groupId>
@@ -115,6 +374,16 @@
                 <version>${jackson.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.google.re2j</groupId>
+                <artifactId>re2j</artifactId>
+                <version>${re2j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.java-diff-utils</groupId>
+                <artifactId>java-diff-utils</artifactId>
+                <version>${java-diff-utils.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>io.micrometer</groupId>
                 <artifactId>micrometer-observation</artifactId>
                 <version>${micrometer.version}</version>
@@ -123,6 +392,11 @@
                 <groupId>io.projectreactor</groupId>
                 <artifactId>reactor-core</artifactId>
                 <version>${reactor.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jspecify</groupId>
+                <artifactId>jspecify</artifactId>
+                <version>${jspecify.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.squareup.okhttp3</groupId>
@@ -138,6 +412,11 @@
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-nop</artifactId>
                 <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zaxxer</groupId>
+                <artifactId>HikariCP</artifactId>
+                <version>${hikaricp.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.snakeyaml</groupId>
@@ -227,7 +506,7 @@
                     <artifactId>maven-javadoc-plugin</artifactId>
                     <version>${maven-javadoc-plugin.version}</version>
                     <configuration>
-                        <doclint>all,-missing</doclint>
+                        <doclint>${longo.javadoc.doclint}</doclint>
                         <failOnWarnings>true</failOnWarnings>
                     </configuration>
                 </plugin>
@@ -247,14 +526,14 @@
                     <version>${cyclonedx-maven-plugin.version}</version>
                 </plugin>
                 <plugin>
-                    <groupId>com.github.siom79.japicmp</groupId>
-                    <artifactId>japicmp-maven-plugin</artifactId>
-                    <version>${japicmp-maven-plugin.version}</version>
-                </plugin>
-                <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-gpg-plugin</artifactId>
                     <version>${maven-gpg-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>com.diffplug.spotless</groupId>
+                    <artifactId>spotless-maven-plugin</artifactId>
+                    <version>${spotless-maven-plugin.version}</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -264,16 +543,40 @@
                 <directory>src/main/resources</directory>
             </resource>
             <resource>
-                <directory>${maven.multiModuleProjectDirectory}</directory>
-                <targetPath>META-INF</targetPath>
-                <includes>
-                    <include>LICENSE</include>
-                    <include>NOTICE</include>
-                </includes>
+                <directory>${project.build.directory}/maven-shared-archive-resources</directory>
+                <filtering>false</filtering>
             </resource>
         </resources>
 
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>prepare-project-legal-resources</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <!-- Javadoc includes these shared resources in its archive. -->
+                            <outputDirectory>${project.build.directory}/maven-shared-archive-resources/META-INF</outputDirectory>
+                            <changeDetection>always</changeDetection>
+                            <resources>
+                                <resource>
+                                    <directory>${maven.multiModuleProjectDirectory}</directory>
+                                    <filtering>false</filtering>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
@@ -313,34 +616,30 @@
                 <configuration>
                     <archive>
                         <manifestEntries>
-                            <Automatic-Module-Name>${compileflow.agent.module.name}</Automatic-Module-Name>
+                            <Automatic-Module-Name>${longo.module.name}</Automatic-Module-Name>
                             <Implementation-Title>${project.name}</Implementation-Title>
                             <Implementation-Version>${project.version}</Implementation-Version>
-                            <Implementation-Vendor>Alibaba Group</Implementation-Vendor>
+                            <Implementation-Vendor>Yusu</Implementation-Vendor>
                         </manifestEntries>
                     </archive>
                 </configuration>
             </plugin>
             <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-source-plugin</artifactId>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <configuration>
+                    <java>
+                        <!-- PrinceOfSpace 2.2.0 changes escaped string values. Keep lexical
+                             steps covered by scripts/verify-java-formatting.py instead. -->
+                        <trimTrailingWhitespace/>
+                        <endWithNewline/>
+                    </java>
+                </configuration>
                 <executions>
                     <execution>
-                        <id>attach-sources</id>
+                        <id>check</id>
                         <goals>
-                            <goal>jar-no-fork</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-javadoc-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>attach-javadocs</id>
-                        <goals>
-                            <goal>jar</goal>
+                            <goal>check</goal>
                         </goals>
                     </execution>
                 </executions>
@@ -349,23 +648,77 @@
     </build>
 
     <profiles>
+        <!-- Product Hosts include the Managed assembly even when a product
+             selects Local execution. Keep that complete build closure explicit;
+             the default SDK reactor remains independent of CompileFlow. -->
         <profile>
-            <id>compileflow-integration</id>
+            <id>managed-product</id>
             <modules>
-                <module>compileflow-agent-compileflow</module>
+                <module>integrations/compileflow/longo-durable</module>
+                <module>services/longo-service</module>
+                <module>product/longo-product-host</module>
+                <module>product/longo-web</module>
+                <module>product/provider-packs/longo-product-provider-openai</module>
+                <module>product/provider-packs/longo-product-provider-zhipu</module>
+                <module>product/provider-packs/longo-product-provider-anthropic</module>
             </modules>
         </profile>
         <profile>
-            <id>compileflow-durable-spike</id>
+            <id>compileflow-integration</id>
             <modules>
-                <module>compileflow-agent-durable-spike-tests</module>
+                <module>integrations/compileflow/longo-process</module>
+            </modules>
+        </profile>
+        <profile>
+            <id>acp</id>
+            <modules>
+                <module>product/protocols/longo-acp</module>
+            </modules>
+        </profile>
+        <profile>
+            <id>mcp</id>
+            <modules>
+                <module>integrations/longo-mcp</module>
+            </modules>
+        </profile>
+        <profile>
+            <id>mcp-conformance</id>
+            <modules>
+                <module>testing/conformance/longo-mcp-conformance</module>
+            </modules>
+        </profile>
+        <profile>
+            <id>compileflow-durable-conformance</id>
+            <modules>
+                <!-- Select compileflow-durable or managed-product for the assembly. -->
+                <module>testing/conformance/longo-durable-conformance</module>
             </modules>
         </profile>
         <profile>
             <id>compileflow-durable</id>
             <modules>
-                <module>compileflow-agent-durable</module>
+                <module>integrations/compileflow/longo-durable</module>
+                <module>services/longo-service</module>
+                <module>examples/longo-example-managed</module>
             </modules>
+        </profile>
+        <profile>
+            <id>soak</id>
+            <modules>
+                <module>testing/longo-soak-tests</module>
+            </modules>
+        </profile>
+        <profile>
+            <id>otel-collector</id>
+            <properties>
+                <skipAgentOtelCollectorITs>false</skipAgentOtelCollectorITs>
+            </properties>
+        </profile>
+        <profile>
+            <id>session-postgres</id>
+            <properties>
+                <skipAgentPostgresITs>false</skipAgentPostgresITs>
+            </properties>
         </profile>
         <profile>
             <id>coverage</id>
@@ -391,6 +744,30 @@
             <build>
                 <plugins>
                     <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
                         <groupId>org.cyclonedx</groupId>
                         <artifactId>cyclonedx-maven-plugin</artifactId>
                         <inherited>false</inherited>
@@ -411,7 +788,7 @@
                                     <includeSystemScope>false</includeSystemScope>
                                     <includeTestScope>false</includeTestScope>
                                     <outputFormat>json</outputFormat>
-                                    <outputName>compileflow-agent-${project.version}-bom</outputName>
+                                    <outputName>longo-${project.version}-bom</outputName>
                                     <outputReactorProjects>true</outputReactorProjects>
                                 </configuration>
                             </execution>
@@ -421,52 +798,55 @@
             </build>
         </profile>
         <profile>
-            <id>compatibility</id>
+            <id>central-publish</id>
             <activation>
                 <property>
-                    <name>compatibility.baseline.version</name>
+                    <name>central.publish</name>
                 </property>
             </activation>
             <build>
                 <plugins>
                     <plugin>
-                        <groupId>com.github.siom79.japicmp</groupId>
-                        <artifactId>japicmp-maven-plugin</artifactId>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
                         <executions>
                             <execution>
-                                <id>compare-public-java-api</id>
+                                <id>sign-release-artifacts</id>
                                 <phase>verify</phase>
                                 <goals>
-                                    <goal>cmp</goal>
+                                    <goal>sign</goal>
                                 </goals>
-                                <configuration>
-                                    <oldVersion>
-                                        <dependency>
-                                            <groupId>${project.groupId}</groupId>
-                                            <artifactId>${project.artifactId}</artifactId>
-                                            <version>${compatibility.baseline.version}</version>
-                                            <type>jar</type>
-                                        </dependency>
-                                    </oldVersion>
-                                    <newVersion>
-                                        <file>
-                                            <path>${project.build.directory}/${project.build.finalName}.jar</path>
-                                        </file>
-                                    </newVersion>
-                                    <parameter>
-                                        <onlyModified>true</onlyModified>
-                                        <accessModifier>public</accessModifier>
-                                        <breakBuildOnBinaryIncompatibleModifications>true</breakBuildOnBinaryIncompatibleModifications>
-                                        <breakBuildOnSourceIncompatibleModifications>true</breakBuildOnSourceIncompatibleModifications>
-                                        <ignoreMissingClasses>false</ignoreMissingClasses>
-                                        <ignoreMissingOptionalDependency>true</ignoreMissingOptionalDependency>
-                                        <excludes>
-                                            <exclude>com.alibaba.compileflow.agent.api.internal.*</exclude>
-                                        </excludes>
-                                    </parameter>
-                                </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>${central-publishing-maven-plugin.version}</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <!-- Always prepare locally; the explicit CI upload step uses these exact ZIP bytes. -->
+                            <skipUpload>true</skipUpload>
+                            <ignorePublishedComponents>false</ignorePublishedComponents>
+                            <autoPublish>false</autoPublish>
+                            <waitUntil>validated</waitUntil>
+                            <checksums>all</checksums>
+                            <excludeArtifacts>
+                                <excludeArtifact>longo-code</excludeArtifact>
+                                <excludeArtifact>longo-app-server</excludeArtifact>
+                                <excludeArtifact>longo-web</excludeArtifact>
+                                <excludeArtifact>longo-product-host</excludeArtifact>
+                                <excludeArtifact>longo-product-provider-openai</excludeArtifact>
+                                <excludeArtifact>longo-product-provider-zhipu</excludeArtifact>
+                                <excludeArtifact>longo-product-provider-anthropic</excludeArtifact>
+                                <excludeArtifact>longo-web-search</excludeArtifact>
+                                <excludeArtifact>longo-web-search-deepseek</excludeArtifact>
+                                <excludeArtifact>longo-example-harness</excludeArtifact>
+                                <excludeArtifact>longo-example-quickstart</excludeArtifact>
+                                <excludeArtifact>longo-example-managed</excludeArtifact>
+                            </excludeArtifacts>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

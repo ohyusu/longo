@@ -1,0 +1,17 @@
+name: Live Provider conformance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  live-providers:
+    uses: ./.github/workflows/compileflow-upstream.yml
+    with:
+      compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+      live_providers: true
+    secrets: inherit

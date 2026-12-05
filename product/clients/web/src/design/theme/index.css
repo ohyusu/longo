@@ -1,0 +1,488 @@
+@import "tailwindcss" source(none);
+@import "streamdown/styles.css";
+
+@source "../..";
+@source "../../../node_modules/streamdown/dist/*.js";
+@source "../../../node_modules/@streamdown/code/dist/*.js";
+@source "../../../node_modules/@streamdown/cjk/dist/*.js";
+
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Quiet neutral surfaces keep the task, not the chrome, visually dominant. */
+  --background: #111211;
+  --workspace: #151615;
+  --titlebar: #171817;
+  --sidebar: #131413;
+  --panel: #181918;
+  --card: #1b1c1b;
+  --message-surface: #222322;
+  --surface-raised: #202120;
+  --popover: #242524;
+
+  --foreground: #eff3f0;
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+
+  /* ---- 品牌与主操作 ---- */
+  --brand: #4fb27d;
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+  --primary: #52bd83;                 /* 主按钮 = 品牌绿 */
+  --primary-foreground: #06130b;
+
+  --secondary: #1e2320;
+  --secondary-foreground: #e1e6e3;
+  --muted: #1a1e1c;
+  --muted-foreground: #9aa49d;        /* 对 background 对比 ≈ 6:1 */
+  --accent: #1c211e;                  /* 通用 hover 表面 */
+  --accent-foreground: #f0f4f1;
+
+  /* ---- 语义色（暗色下提亮一档保证对比） ---- */
+  --danger: #f2635e;
+  --warning: #e8a33d;
+  --success: #4cc47e;
+  --unknown: #bb95e8;
+
+  /* ---- 边框：默认近隐，控件才用 strong ---- */
+  --border: #282a28;
+  --border-strong: #444744;
+  --input: #191a19;
+
+  --ring: #57c288;                    /* focus ring 用品牌绿 */
+
+  /* ---- 圆角阶梯 ---- */
+  --radius-sm: 0.375rem;   /* chip、小控件 */
+  --radius: 0.625rem;      /* 按钮、输入框、列表行 */
+  --radius-lg: 0.75rem;    /* 卡片 */
+  --radius-xl: 0.875rem;   /* Composer、对话框 */
+
+  /* ---- 阴影阶梯（分层靠它，不靠边框） ---- */
+  --shadow-1: 0 1px 2px #00000059, 0 0 0 0.5px #00000066;
+  --shadow-2: 0 6px 20px -6px #00000080, 0 0 0 0.5px #00000073;
+  --shadow-3: 0 24px 64px -20px #00000099, 0 0 0 0.5px #00000080;
+  --composer-shadow: inset 0 1px 0 #ffffff0d, 0 0 0 0.5px #00000066,
+    0 12px 34px -24px #000, 0 30px 72px -48px #000;
+
+  /* ---- 动效 ---- */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --session-width: 18.25rem;
+  --review-width: 25rem;
+  --header-height: 3.375rem;
+  --composer-max-height: 16rem;
+  color: var(--foreground);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f1f1ef;
+  --workspace: #fbfbfa;
+  --titlebar: #fbfbfa;
+  --sidebar: #f5f5f3;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --message-surface: #f0f0ed;
+  --surface-raised: #ffffff;
+  --popover: #ffffff;
+
+  --foreground: #20211f;
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+
+  --brand: #158050;
+  --brand-soft: color-mix(in srgb, var(--brand) 10%, transparent);
+  /* Keep the light-theme primary AA-safe even after the shared hover brightness filter. */
+  --primary: #0b6b42;
+  --primary-foreground: #f6fdf9;
+
+  --secondary: #ecefee;
+  --secondary-foreground: #232824;
+  --muted: #f2f2f0;
+  --muted-foreground: #666a66;
+  --accent: #eaeae7;
+  --accent-foreground: #1f201e;
+
+  --danger: #c22a30;
+  --warning: #8a5300;
+  --success: #0b7a3f;
+  --unknown: #7449a5;
+
+  --border: #e2e3e0;
+  --border-strong: #c4c7c2;
+  --input: #f2f2f0;
+  --ring: #178a54;
+
+  --shadow-1: 0 1px 2px #20251f14, 0 0 0 0.5px #20251f0d;
+  --shadow-2: 0 8px 24px -12px #20251f30, 0 0 0 0.5px #20251f14;
+  --shadow-3: 0 24px 64px -24px #20251f42, 0 0 0 0.5px #20251f1a;
+  --composer-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px #20251f10,
+    0 12px 32px -24px #20251f42;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    box-sizing: border-box;
+  }
+
+  :root[data-theme-switching="true"] *,
+  :root[data-theme-switching="true"] *::before,
+  :root[data-theme-switching="true"] *::after {
+    transition: none !important;
+  }
+}
+
+/*
+ * Task titles are a two-line navigation label. Keep the clamp independent of
+ * utility emission order: a later `.block` rule previously replaced
+ * `display: -webkit-box`, so long titles expanded and native button centering
+ * became visible for short titles.
+ */
+[data-session-title] {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25rem;
+  text-align: left;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  min-width: 20rem;
+  overflow: hidden;
+}
+
+body {
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+  font-size: 15px;
+  letter-spacing: -0.006em;
+}
+
+[data-host="desktop"][data-platform="darwin"] [data-session-chrome] {
+  height: calc(var(--header-height) + 2rem);
+  padding: 2rem 0.875rem 0;
+  -webkit-app-region: drag;
+}
+
+[data-host="desktop"] [data-session-chrome] button,
+[data-host="desktop"] [data-session-chrome] [role="button"],
+[data-host="desktop"] [data-session-chrome] a,
+[data-host="desktop"] [data-session-chrome] input,
+[data-host="desktop"] [data-workbench-header] button,
+[data-host="desktop"] [data-workbench-header] [role="button"],
+[data-host="desktop"] [data-workbench-header] a,
+[data-host="desktop"] [data-workbench-header] input {
+  -webkit-app-region: no-drag;
+}
+
+.fatal {
+  display: grid;
+  height: 100%;
+  justify-items: center;
+  place-content: center;
+  padding: 2rem;
+  text-align: center;
+}
+
+.fatal > * {
+  max-width: 34rem;
+}
+
+.fatal-mark {
+  position: relative;
+  display: grid;
+  width: 2.65rem;
+  height: 2.65rem;
+  margin-bottom: 1.1rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: .72rem;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px #1722190d;
+  font-size: 1rem;
+  font-weight: 680;
+  letter-spacing: -.03em;
+}
+
+.fatal-mark::after {
+  position: absolute;
+  right: .3rem;
+  bottom: .28rem;
+  width: .36rem;
+  height: .36rem;
+  border-radius: 999px;
+  background: var(--brand);
+  box-shadow: 0 0 0 1.5px var(--surface-raised);
+  content: "";
+}
+
+.fatal h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 680;
+  letter-spacing: -.025em;
+}
+
+.fatal-message {
+  margin: .65rem 0 0;
+  color: var(--muted-foreground);
+  line-height: 1.65;
+}
+
+.fatal-assurance {
+  margin: 1rem 0 0;
+  color: var(--success);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.fatal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .55rem;
+  margin-top: 1.2rem;
+}
+
+.fatal-restart,
+.fatal-diagnostic-copy {
+  min-width: 7.5rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--primary);
+  border-radius: .62rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  cursor: pointer;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 650;
+  box-shadow: 0 1px 2px #1722191f;
+}
+
+.fatal-restart:hover:not(:disabled) { filter: brightness(.96); }
+.fatal-diagnostic-copy {
+  border-color: var(--border);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: none;
+}
+.fatal-restart:focus-visible,
+.fatal-diagnostic-copy:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.fatal-restart:disabled,
+.fatal-diagnostic-copy:disabled { cursor: wait; opacity: .62; }
+
+.fatal-status {
+  min-height: 1.2rem;
+  margin: .55rem 0 0;
+  color: var(--danger);
+  font-size: .75rem;
+}
+
+[data-brand-mark] {
+  position: relative;
+}
+
+[data-brand-mark]::after {
+  position: absolute;
+  right: 0.22rem;
+  bottom: 0.2rem;
+  width: 0.22rem;
+  height: 0.22rem;
+  border-radius: 999px;
+  background: var(--brand);
+  box-shadow: 0 0 0 1.5px var(--surface-raised);
+  content: "";
+}
+
+[data-composer-surface] {
+  isolation: isolate;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+[data-composer-surface]:focus-within {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--border-strong));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 7%, transparent),
+    0 0 0 3.5px color-mix(in srgb, var(--brand) 14%, transparent),
+    var(--composer-shadow);
+}
+
+[data-workbench-header],
+[data-session-chrome] {
+  background: var(--titlebar);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+[data-work-group] {
+  position: relative;
+}
+
+[data-run-progress] {
+  position: relative;
+}
+
+[data-run-progress][data-expanded="true"]::before {
+  position: absolute;
+  top: 2.55rem;
+  bottom: 0.9rem;
+  left: 1.16rem;
+  width: 1px;
+  background: color-mix(in srgb, var(--brand) 22%, var(--border));
+  content: "";
+}
+
+[data-run-progress-details] [data-event-card],
+[data-run-progress-details] [data-work-group],
+[data-run-progress-details] [data-operation-row] {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+[data-work-group][data-expanded="true"]::before {
+  position: absolute;
+  top: 0.72rem;
+  bottom: 0.72rem;
+  left: 0.22rem;
+  width: 1px;
+  background: color-mix(in srgb, var(--brand) 26%, var(--border));
+  content: "";
+}
+
+[data-tone="warning"],
+[data-tone="danger"],
+[data-tone="positive"],
+[data-tone="unknown"] {
+  background: transparent;
+}
+
+[data-context-status] {
+  position: relative;
+  z-index: 10;
+}
+
+.product-range {
+  width: 100%;
+  height: 1.25rem;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.product-range::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  border-radius: 999px;
+  background: linear-gradient(to right,
+    var(--foreground) 0 var(--range-progress),
+    var(--secondary) var(--range-progress) 100%);
+}
+
+.product-range::-webkit-slider-thumb {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: -0.3125rem;
+  appearance: none;
+  border: 2px solid var(--card);
+  border-radius: 999px;
+  background: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 1px 3px color-mix(in srgb, black 22%, transparent);
+}
+
+.product-range::-moz-range-track {
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--secondary);
+}
+
+.product-range::-moz-range-progress {
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--foreground);
+}
+
+.product-range::-moz-range-thumb {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--card);
+  border-radius: 999px;
+  background: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 1px 3px color-mix(in srgb, black 22%, transparent);
+}
+
+.product-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent), 0 0 0 1px var(--border-strong);
+}
+
+.product-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent), 0 0 0 1px var(--border-strong);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 34%, transparent);
+}
+
+/* 统一 focus ring：品牌绿、双层（内亮外晕） */
+:where(button, [role="button"], a, input, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ring) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* 全局滚动条兜底（timeline 已有局部规则） */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 24%, transparent) transparent;
+}
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted-foreground) 24%, transparent);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+  background-clip: padding-box;
+}
+
+/* 动效降级 */
+@media (prefers-reduced-motion: reduce) {
+  [data-composer-surface] {
+    transition: none;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+[data-timeline-scroll] {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 28%, transparent) transparent;
+}
+
+[data-timeline-scroll]::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--muted-foreground) 28%, transparent);
+}
+
+@media (max-width: 1050px) {
+  :root {
+    --session-width: 16rem;
+    --review-width: 21rem;
+  }
+}
+
+@media (max-width: 960px) {
+  :root {
+    --session-width: 0rem;
+    --review-width: 0rem;
+  }
+}

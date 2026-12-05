@@ -1,0 +1,1 @@
+{"apiVersion":"1","error":{"admissionKnowledge":"COVERAGE_UNAVAILABLE","code":"SCOPE_UNAVAILABLE","phase":"LOOKUP","recovery":[{"kind":"LOOKUP_ORIGINAL"},{"kind":"MANUAL_RECONCILIATION"},{"kind":"DO_NOT_AUTOMATICALLY_RETRY"}]},"reply":"error"}

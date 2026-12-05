@@ -1,0 +1,1 @@
+{"actor":{"issuerId":"issuer","kind":"HUMAN","subjectId":"subject"},"intentVersion":"cfa.command-intent/1","kind":"RESUME_TURN","request":{"causeRef":{"pauseCommandRef":{"commandId":"pause","scope":"scope"},"turnRef":{"sessionRef":{"scope":"scope","sessionId":"session"},"turnId":"turn"}}},"scope":"scope","target":{"sessionId":"session","turnId":"turn"}}

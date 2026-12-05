@@ -1,0 +1,41 @@
+{
+  "lock": "compileflow-polybench-reference-patch-digests-v1",
+  "schemaVersion": 1,
+  "source": {
+    "bytes": 12410402,
+    "dataset": "AmazonScience/SWE-PolyBench_Verified",
+    "sha256": "0c8138e73c34fa29a5276b675b146b72d78ce001fcc4560d76302c908b4808a5"
+  },
+  "tasks": [
+    {"bytes": 14900, "sha256": "6b21f0b47e51720fe41e98d63d1ae3697842ad208deac45b3cc1b8ee11b635fa", "taskId": "apache__dubbo-3093"},
+    {"bytes": 6716, "sha256": "bb324d5ed76d2878e2b36171ca2b58b35430846118648412695e70a9b5702989", "taskId": "apache__dubbo-3317"},
+    {"bytes": 2417, "sha256": "30d217abc7db5a9e47ba7b9419e4d2d72212301c880a55815cc1d1e239de6271", "taskId": "apache__dubbo-3855"},
+    {"bytes": 49760, "sha256": "9904ed501b605d6d231639952c19f9c4576cc0c7d87e7a6bb5989969e801284a", "taskId": "apache__dubbo-5356"},
+    {"bytes": 1309, "sha256": "81198a38f1a00d5bfd3d86769d17b54222af8921616e978b2ffd6f31dc1b90b6", "taskId": "apache__dubbo-8623"},
+    {"bytes": 1784, "sha256": "330c8bcf4266ec5c7e9e75da7be98fcb9a0d733c17ea8d1eb7f77f924632d087", "taskId": "apache__rocketmq-5841"},
+    {"bytes": 1050, "sha256": "09659db48c9067eeb02863b668ed068216e8a6168020e975c578d31e47414502", "taskId": "apache__rocketmq-7346"},
+    {"bytes": 1316, "sha256": "4dd2f27d078030deeaa4a2df56492f7aa4a9ac32ec1eb6d087a1da50bf2026e3", "taskId": "apache__rocketmq-7420"},
+    {"bytes": 3246, "sha256": "c9d0f47a6a2103362632894b3ea4b3340250a612933e3aad979ccfbd5cf6580f", "taskId": "apache__rocketmq-7563"},
+    {"bytes": 2219, "sha256": "88ed41e3c5b6b1ceebe1532c55a7c07a2a0411863434aca3b5c810fd6a10e242", "taskId": "apache__rocketmq-7655"},
+    {"bytes": 1107, "sha256": "0dadd253844bb9f822f42a25a8a8c753ef497ae7e8cd4808bd3af84750e06155", "taskId": "apache__rocketmq-7964"},
+    {"bytes": 2755, "sha256": "65dffa82781eb87ccf14f94c61b472c22dc45f26cb997049f1cdf6061439e823", "taskId": "apolloconfig__apollo-1894"},
+    {"bytes": 5462, "sha256": "bb16f9cf0207a4d99f40c3d66c80e69758d7abf4a4c398f047332ebce1566853", "taskId": "apolloconfig__apollo-4207"},
+    {"bytes": 36254, "sha256": "2b0d2b55637d594f76f200922b17534ee57ceaab3871d1e6d9925031f1375bbe", "taskId": "apolloconfig__apollo-4464"},
+    {"bytes": 2154, "sha256": "c72fa8a6944f19fc1753a1926b7c9a879349a222d2248470227f4e6270d1ce02", "taskId": "apolloconfig__apollo-4568"},
+    {"bytes": 12807, "sha256": "43a32dc07f4dd44068755b23c9af2d94319f67568585236734aafafeecbcbb15", "taskId": "google__gson-1904"},
+    {"bytes": 1238, "sha256": "01b620bc30a9a7e897a4206621716826668bc02598aab6a348bc0a605136df1f", "taskId": "google__gson-2134"},
+    {"bytes": 995, "sha256": "7561b4d17ee971f2cbc8b75ab6402c6c9d058a1af38e95e8d7d073769b89c513", "taskId": "google__gson-2337"},
+    {"bytes": 12593, "sha256": "e5bd19350155eccf036a7a28eb4da05006d49375ae09954fdaa47f87f382f63e", "taskId": "google__gson-2376"},
+    {"bytes": 4438, "sha256": "91dd5496a802ed581cef3f2956205e3338277ec11a49e29978be22f29167270c", "taskId": "google__gson-2410"},
+    {"bytes": 8149, "sha256": "3805f853291ea13fb519715b71e36cc6df8c9642fd762bb67094497ac61ab7db", "taskId": "google__gson-2498"},
+    {"bytes": 3837, "sha256": "79225ef2e59395977bf7c0e882fe6e2f5b2120e9c146eff3e532b1c7cca9258a", "taskId": "google__gson-2549"},
+    {"bytes": 5554, "sha256": "7c7b7fc09fc5b8c65b8f772b40809e8292c8b6efd9e0648647c7af2f07217553", "taskId": "google__guava-3971"},
+    {"bytes": 1216, "sha256": "d3625fdec50023993e386c6cf6698c94a1389f2d7a2c8e4d4c90b47e2ba21faf", "taskId": "google__guava-5696"},
+    {"bytes": 892, "sha256": "f243631f4e1d0c2df432020acef331624517a462053ae9493282f20b0dc23867", "taskId": "trinodb__trino-2081"},
+    {"bytes": 136365, "sha256": "81d0d6218dac00dadc68b94fecf220399f01b2bc111ce5b0884397c25b3a9bbc", "taskId": "trinodb__trino-2707"},
+    {"bytes": 1611, "sha256": "1a36dab873f412c782addb9844a9db6b34b31ffcf58cfdfa9bf402e5297e9b22", "taskId": "trinodb__trino-3208"},
+    {"bytes": 2098, "sha256": "1bcdbe61be50283b79488d4ba7c54e3178b3f8fe34598a2747554e16032db3df", "taskId": "trinodb__trino-3392"},
+    {"bytes": 2020, "sha256": "ae4b33d3248f589e1e50ef0da8af265cca2d524c534d66d3353edb33dfd3811a", "taskId": "trinodb__trino-3859"},
+    {"bytes": 2417, "sha256": "631dad5a9c4bed2b209708375763c4e031d3b70f4867dde7a7f227a2b7affee9", "taskId": "trinodb__trino-4393"}
+  ]
+}

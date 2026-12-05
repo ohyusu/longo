@@ -1,0 +1,146 @@
+{
+  "value": {
+    "schemaVersion": "cfa.effective-profile/1",
+    "id": "local-owner-session",
+    "execution": {
+      "kind": "PROCESS_LOCAL",
+      "authorityIncarnation": "design-owner-incarnation",
+      "actions": [
+        "CANCEL_TURN",
+        "CLOSE_NEW_WORK",
+        "SEAL_COMMANDS",
+        "SUBMIT"
+      ]
+    },
+    "guarantees": [
+      {
+        "id": "cfa.cancel.before-start-zero-dispatch",
+        "version": "1"
+      },
+      {
+        "id": "cfa.cancel.explicit-ack",
+        "version": "1"
+      },
+      {
+        "id": "cfa.command.original-receipt",
+        "version": "1"
+      },
+      {
+        "id": "cfa.command.scope-authoritative-lookup",
+        "version": "1"
+      },
+      {
+        "id": "cfa.observation.consistent-cut",
+        "version": "1"
+      },
+      {
+        "id": "cfa.retention.open-scope-key-preservation",
+        "version": "1"
+      },
+      {
+        "id": "cfa.session.parent-create-recovery",
+        "version": "1"
+      },
+      {
+        "id": "cfa.session.serial-history-at-start",
+        "version": "1"
+      }
+    ],
+    "limits": {
+      "session": {
+        "maxAcceptedTurns": "128",
+        "maxQueuedTurns": "32",
+        "maxActiveTurns": "1",
+        "maxInputBytesPerCommand": "262144",
+        "maxRetainedInputBytes": "16777216",
+        "maxAcceptedCommands": "386",
+        "maxExtraCancelCommands": "128",
+        "maxInteractionsPerTurn": "0",
+        "maxSessionUpdates": "0",
+        "maxSessionPauseCauses": "0",
+        "maxChildSessions": "0",
+        "maxChildGoals": "0"
+      },
+      "observation": {
+        "maxPageItems": "100",
+        "maxPageBytes": "4194304",
+        "snapshotMaxAgeSeconds": "300",
+        "cursorMaxAgeSeconds": "900",
+        "maxConcurrentSnapshotsPerOwner": "32"
+      },
+      "materials": {
+        "maxPayloadBytesPerMaterial": "16777216",
+        "payloadByteMetric": "UTF8_CANONICAL_SCHEMA_BYTES"
+      }
+    },
+    "retention": {
+      "kind": "OWNER_INCARNATION",
+      "receiptRetention": "UNTIL_OWNER_END",
+      "eventRetention": "UNTIL_OWNER_END",
+      "openScopeKeyGc": "DISALLOWED",
+      "parentCreateIndex": "INDEPENDENT_OF_CHILD_PAYLOAD",
+      "unresolvedRootGc": "BLOCKED",
+      "erase": "UNSUPPORTED"
+    },
+    "controlRecovery": {
+      "kind": "SINGLE_DELIVERY",
+      "maxClaimsPerCommand": "1",
+      "applicationBasis": "EXPLICIT_CONTROL_ACK",
+      "lateEvidence": "REFINE_OR_REPORT_CONFLICT"
+    },
+    "formats": {
+      "wireWriter": "1",
+      "wireReaders": [
+        "1"
+      ],
+      "intentWriter": "cfa.command-intent/1",
+      "intentReaders": [
+        "cfa.command-intent/1"
+      ],
+      "profileWriter": "cfa.effective-profile/1",
+      "profileReaders": [
+        "cfa.effective-profile/1"
+      ],
+      "materialWriters": [
+        "cfa.control-authority-ack/1",
+        "cfa.control-integrity-conflict/1",
+        "cfa.control-never-claimed-closure/1",
+        "cfa.session-atomic-control/1",
+        "cfa.turn-barrier/1",
+        "compileflow-agent.command-material/v1",
+        "compileflow-agent.command-trust/v1",
+        "compileflow-agent.effect-evidence/v1",
+        "compileflow-agent.message-payload/v1",
+        "compileflow-agent.output-artifact/v1",
+        "compileflow-agent.release/v1",
+        "compileflow-agent.runtime-attestation/v1",
+        "compileflow-agent.runtime-compatibility/v1",
+        "compileflow-agent.runtime-descriptor/v1",
+        "compileflow-agent.session-binding/v1",
+        "compileflow-agent.step-material/v1",
+        "compileflow-agent.tool-result-payload/v1"
+      ],
+      "materialReaders": [
+        "cfa.control-authority-ack/1",
+        "cfa.control-integrity-conflict/1",
+        "cfa.control-never-claimed-closure/1",
+        "cfa.session-atomic-control/1",
+        "cfa.turn-barrier/1",
+        "compileflow-agent.command-material/v1",
+        "compileflow-agent.command-trust/v1",
+        "compileflow-agent.effect-evidence/v1",
+        "compileflow-agent.message-payload/v1",
+        "compileflow-agent.output-artifact/v1",
+        "compileflow-agent.release/v1",
+        "compileflow-agent.runtime-attestation/v1",
+        "compileflow-agent.runtime-compatibility/v1",
+        "compileflow-agent.runtime-descriptor/v1",
+        "compileflow-agent.session-binding/v1",
+        "compileflow-agent.step-material/v1",
+        "compileflow-agent.tool-result-payload/v1"
+      ]
+    },
+    "capabilities": []
+  },
+  "digest": "sha256:57ae65388bfcb1f0ce7d403e20dc580873b6cc1ec18b4fcd96ed409c40b7b18e"
+}

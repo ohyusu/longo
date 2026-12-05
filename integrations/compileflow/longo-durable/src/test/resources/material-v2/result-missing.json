@@ -1,0 +1,1 @@
+{"amountMinor":"1000","currency":"CNY","orderVersionAfter":"13","refundId":"refund-result1","resource":{"accountId":"merchant","applicationId":"app1","kind":"ORDER","namespace":"orders","resourceId":"O17","targetAuthorityId":"target","tenantId":"t1"},"schema":"compileflow-agent.refund-result/v1"}

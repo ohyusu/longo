@@ -1,0 +1,218 @@
+name: CompileFlow upstream conformance
+
+on:
+  workflow_call:
+    inputs:
+      compileflow_ref:
+        description: Explicit immutable public CompileFlow commit; no default branch or cached snapshot
+        required: true
+        type: string
+      live_providers:
+        description: Run the explicitly requested live Provider gate with caller-provided secrets
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      OPENAI_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      DEEPSEEK_API_KEY:
+        required: false
+    outputs:
+      upstream_artifact:
+        description: This run's verified portable CompileFlow Maven inputs
+        value: ${{ jobs.process-and-durable.outputs.upstream_artifact }}
+  workflow_dispatch:
+    inputs:
+      compileflow_ref:
+        description: Public alibaba/compileflow commit containing Process and Durable APIs
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compileflow-upstream-${{ inputs.compileflow_ref }}
+  cancel-in-progress: false
+
+jobs:
+  process-and-durable:
+    name: Paired Process, Agent and Product Durable conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      upstream_artifact: compileflow-upstream-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+    services:
+      postgres:
+        image: postgres:17.11-alpine3.23@sha256:9ae4e8f8d0284836a505f0b2e825144e32e20499856e7dc5f7b99e19d10eedd6
+        env:
+          POSTGRES_DB: compileflow_agent_durable
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d compileflow_agent_durable"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      LONGO_DURABLE_TEST_URL: jdbc:postgresql://127.0.0.1:5432/compileflow_agent_durable
+      LONGO_DURABLE_TEST_USER: postgres
+      LONGO_DURABLE_TEST_PASSWORD: postgres
+      LONGO_PROTOCOL_TEST_URL: jdbc:postgresql://127.0.0.1:5432/compileflow_agent_protocol
+      LONGO_ADMISSION_CRASH_TEST_URL: jdbc:postgresql://127.0.0.1:5432/compileflow_agent_admission_crash
+      LONGO_SCOPED_TEST_URL: jdbc:postgresql://127.0.0.1:5432/compileflow_agent_scoped
+      LONGO_PROTOCOL_TEST_USER: postgres
+      LONGO_PROTOCOL_TEST_PASSWORD: postgres
+      LONGO_DURABLE_APPLICATION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/compileflow_agent_application
+      LONGO_MATERIAL_STORAGE_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_material_storage
+      LONGO_MANAGED_OBSERVATION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_observation
+      LONGO_MANAGED_CONTROL_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_control
+      LONGO_MANAGED_SESSION_UPDATE_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_session_update
+      LONGO_MANAGED_TURN_PAUSE_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_turn_pause
+      LONGO_MANAGED_RESULT_CONNECTION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_result_connection
+      LONGO_MANAGED_TURN_PUBLICATION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_turn_publication
+      LONGO_MANAGED_CONNECTION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_connection
+      LONGO_DURABLE_HOST_ISOLATION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_host_isolation
+      LONGO_MANAGED_MAIN_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_main
+      LONGO_RECOVERY_ADMIN_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+      LONGO_RECOVERY_ADMIN_USER: postgres
+      LONGO_RECOVERY_ADMIN_PASSWORD: postgres
+      LONGO_POSTGRES_BIN: /usr/lib/postgresql/17/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select a new isolated paired repository
+        run: |
+          printf 'PAIRED_M2=%s/paired-m2\nPAIRED_MANIFEST=%s/paired-sources.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Require an immutable upstream commit
+        env:
+          COMPILEFLOW_UPSTREAM_REF: ${{ inputs.compileflow_ref }}
+        run: |
+          if ! printf '%s\n' "$COMPILEFLOW_UPSTREAM_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo 'Configure vars.COMPILEFLOW_UPSTREAM_REF (or dispatch compileflow_ref) as a reviewed 40-character public CompileFlow commit SHA.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: alibaba/compileflow
+          ref: ${{ inputs.compileflow_ref }}
+          path: .compileflow-upstream
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          # Managed publication and independent consumers require Java 21 at runtime.
+          java-version: '21'
+      - name: Prepare isolated PostgreSQL conformance databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          if [ ! -x "$LONGO_POSTGRES_BIN/pg_dump" ]; then
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo curl --fail --silent --show-error --location \
+              --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+              https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            . /etc/os-release
+            printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+              "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-17
+          fi
+          "$LONGO_POSTGRES_BIN/pg_dump" --version
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres compileflow_agent_protocol
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres compileflow_agent_admission_crash
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres compileflow_agent_scoped
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres compileflow_agent_application
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres compileflow_agent_session
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_material_storage
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_observation
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_control
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_session_update
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_turn_pause
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_result_connection
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_turn_publication
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_connection
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_host_isolation
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_main
+      - name: Capture both working trees before building
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_verify_*.py'
+          python3 scripts/verify-paired-sources.py capture \
+            --root "$GITHUB_WORKSPACE" --upstream "$GITHUB_WORKSPACE/.compileflow-upstream" \
+            --repository "$PAIRED_M2" --manifest "$PAIRED_MANIFEST"
+      - name: Install the reviewed Process and Durable upstream
+        working-directory: .compileflow-upstream
+        run: >-
+          ./mvnw -B -ntp
+          -Dmaven.repo.local="$PAIRED_M2"
+          -pl :compileflow-bom,:compileflow-tbbpm,:compileflow-bpmn,:compileflow-durable-runtime,:compileflow-durable-postgresql -am
+          -DskipTests clean install
+      - name: Bind freshly built upstream artifacts
+        run: python3 scripts/verify-paired-sources.py bind --manifest "$PAIRED_MANIFEST"
+      - name: Verify Process composition, Agent continuation and Managed assembly
+        run: |
+          ./mvnw -B -ntp -Dmaven.repo.local="$PAIRED_M2" \
+            -Pcompileflow-integration,managed-product,compileflow-durable-conformance,desktop-product-providers,session-postgres \
+            -Dlongo.test.postgres.url=jdbc:postgresql://127.0.0.1:5432/compileflow_agent_session \
+            -Dlongo.test.postgres.user=postgres \
+            -Dlongo.test.postgres.password=postgres \
+            -Dlongo.test.postgres.database=compileflow_agent_session \
+            -Dlongo.test.postgres.allowClean=true clean verify
+      - name: Run explicitly requested live Provider boundaries
+        if: inputs.live_providers == true
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LONGO_OPENAI_MODEL: ${{ vars.LONGO_OPENAI_MODEL }}
+          LONGO_ANTHROPIC_MODEL: ${{ vars.LONGO_ANTHROPIC_MODEL }}
+          LONGO_DEEPSEEK_MODEL: ${{ vars.LONGO_DEEPSEEK_MODEL }}
+        run: >-
+          ./mvnw -B -ntp -Dmaven.repo.local="$PAIRED_M2"
+          -pl :longo-openai,:longo-spring-ai,:longo-product-host -am
+          -Pmanaged-product,live-providers verify
+      - name: Require fresh complete evidence from the captured sources
+        run: |
+          reports_not_before=$(python3 -c 'import json,os; print(json.load(open(os.environ["PAIRED_MANIFEST"]))["reportsNotBefore"])')
+          python3 scripts/verify-durable-conformance.py \
+            --reports-not-before "$reports_not_before" \
+            --output target/durable-conformance-evidence.json
+          python3 scripts/verify-paired-sources.py verify --manifest "$PAIRED_MANIFEST" \
+            --evidence target/durable-conformance-evidence.json \
+            --output target/paired-source-evidence.json
+      - name: Export only this run's verified upstream Maven inputs
+        env:
+          COMPILEFLOW_UPSTREAM_REF: ${{ inputs.compileflow_ref }}
+        run: >-
+          python3 scripts/verify-paired-sources.py export-upstream
+          --manifest target/paired-source-evidence.json
+          --compileflow-ref "$COMPILEFLOW_UPSTREAM_REF"
+          --output "${{ runner.temp }}/upstream-transfer"
+      - name: Transfer verified upstream inputs to platform packaging
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compileflow-upstream-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/upstream-transfer/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve CompileFlow integration evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compileflow-upstream-${{ github.run_id }}
+          path: |
+            target/durable-conformance-evidence.json
+            target/paired-source-evidence.json
+            ${{ runner.temp }}/paired-sources.json
+            integrations/compileflow/longo-process/target/surefire-reports/
+            sessions/longo-session-postgres/target/failsafe-reports/
+            integrations/compileflow/longo-durable/target/surefire-reports/
+            testing/conformance/longo-durable-conformance/target/surefire-reports/
+            testing/conformance/longo-durable-conformance/target/postgres-restore-drill/
+            models/longo-openai/target/failsafe-reports/
+            models/longo-spring-ai/target/failsafe-reports/
+            product/longo-product-host/target/failsafe-reports/
+          if-no-files-found: warn
+          retention-days: 30

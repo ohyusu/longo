@@ -1,0 +1,95 @@
+:root {
+  color-scheme: light dark;
+  --startup-background: #f1f1ef;
+  --startup-surface: #ffffff;
+  --startup-foreground: #20211f;
+  --startup-border: #d9dbd7;
+  --startup-brand: #158050;
+}
+
+:root[data-theme="dark"] {
+  --startup-background: #111211;
+  --startup-surface: #202120;
+  --startup-foreground: #eff3f0;
+  --startup-border: #343734;
+  --startup-brand: #52bd83;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--startup-background);
+}
+
+.startup-shell {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  place-items: center;
+  opacity: 0;
+  animation: startup-reveal 140ms ease-out 120ms forwards;
+}
+
+.startup-brand {
+  position: relative;
+  display: grid;
+  width: 2.65rem;
+  height: 2.65rem;
+  place-items: center;
+  border: 1px solid var(--startup-border);
+  border-radius: 0.72rem;
+  background: var(--startup-surface);
+  box-shadow: 0 8px 28px -18px #00000073;
+  color: var(--startup-foreground);
+  font: 680 1rem/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.startup-brand::after {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.28rem;
+  width: 0.36rem;
+  height: 0.36rem;
+  border-radius: 999px;
+  background: var(--startup-brand);
+  box-shadow: 0 0 0 1.5px var(--startup-surface);
+  content: "";
+}
+
+.startup-progress {
+  width: 2.25rem;
+  height: 2px;
+  margin-top: 1rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--startup-foreground) 10%, transparent);
+}
+
+.startup-progress span {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--startup-brand);
+  animation: startup-progress 900ms ease-in-out infinite;
+}
+
+@keyframes startup-reveal {
+  to { opacity: 1; }
+}
+
+@keyframes startup-progress {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(270%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-shell { animation: startup-reveal 1ms linear 120ms forwards; }
+  .startup-progress span { width: 100%; animation: none; opacity: 0.55; }
+}

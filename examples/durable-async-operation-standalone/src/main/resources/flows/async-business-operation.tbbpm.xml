@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpm code="async-business-operation-v1" name="Durable asynchronous business operation">
+  <var name="request" dataType="example.OperationProtocol$Request" inOutType="param"/>
+  <var name="prepared" dataType="example.OperationProtocol$Prepared" inOutType="inner"/>
+  <var name="deadline" dataType="java.time.Instant" inOutType="inner"/>
+  <var name="receiptDigest" dataType="java.lang.String" inOutType="inner"/>
+  <var name="waitOutcome" dataType="com.alibaba.compileflow.durable.api.wait.WaitOutcome" inOutType="inner"/>
+  <var name="outcome" dataType="example.OperationProtocol$Outcome" inOutType="return"/>
+  <start id="start"><transition to="prepare"/></start>
+  <autoTask id="prepare">
+    <action type="bean" execution="effect" bean="operationActions" class="example.OperationActions" method="prepare">
+      <input source="request" target="request" dataType="example.OperationProtocol$Request"/>
+      <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+      <output target="prepared" dataType="example.OperationProtocol$Prepared"/>
+      <effectPolicy recovery="retry" maxAttempts="3" recoveryDelay="PT0.1S" maxRecoveryDuration="PT30S"/>
+    </action><transition to="deadline"/>
+  </autoTask>
+  <autoTask id="deadline">
+    <action type="bean" execution="replayable" bean="operationActions" class="example.OperationActions" method="deadline">
+      <input source="prepared" target="prepared" dataType="example.OperationProtocol$Prepared"/>
+      <output target="deadline" dataType="java.time.Instant"/>
+    </action><transition to="businessResult"/>
+  </autoTask>
+  <waitEventTask id="businessResult" event="completed" deadlineAtExpression="deadline" outcomeVariable="waitOutcome">
+    <output source="receiptDigest" target="receiptDigest"/><transition to="adopt"/>
+  </waitEventTask>
+  <autoTask id="adopt">
+    <action type="bean" execution="effect" bean="operationActions" class="example.OperationActions" method="adopt">
+      <input source="prepared" target="prepared" dataType="example.OperationProtocol$Prepared"/>
+      <input source="waitOutcome" target="waitOutcome" dataType="com.alibaba.compileflow.durable.api.wait.WaitOutcome"/>
+      <input source="receiptDigest" target="receiptDigest" dataType="java.lang.String"/>
+      <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+      <output target="outcome" dataType="example.OperationProtocol$Outcome"/>
+      <effectPolicy recovery="retry" maxAttempts="3" recoveryDelay="PT0.1S" maxRecoveryDuration="PT30S"/>
+    </action><transition to="end"/>
+  </autoTask>
+  <end id="end"/>
+</bpm>

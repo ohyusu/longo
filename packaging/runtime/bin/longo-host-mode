@@ -1,0 +1,20 @@
+# Sourced by the trusted packaged launchers after runtime_root is resolved.
+case "${LONGO_EXECUTION_MODE-local}" in
+    local) product_host_class=io.github.ohyusu.longo.producthost.LongoCodeProductHost ;;
+    managed) product_host_class=io.github.ohyusu.longo.producthost.session.ManagedSessionProductHost ;;
+    *) echo "LONGO_EXECUTION_MODE must be local or managed" >&2; exit 2 ;;
+esac
+if [ ! -r "$runtime_root/../EXECUTION_MODES" ]; then
+    echo "Product Host execution capability manifest is missing" >&2
+    exit 126
+fi
+execution_modes=$(cat "$runtime_root/../EXECUTION_MODES")
+case "$execution_modes" in
+    local|"$(printf 'local\nmanaged')") ;;
+    *) echo "Product Host execution capability manifest is invalid" >&2; exit 126 ;;
+esac
+case "${LONGO_EXECUTION_MODE-local}:$execution_modes" in
+    local:*) ;;
+    "managed:$(printf 'local\nmanaged')") ;;
+    *) echo "This product bundle does not include the selected Product Host" >&2; exit 126 ;;
+esac

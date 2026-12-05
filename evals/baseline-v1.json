@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "suite": "longo-coding-cost-causal-chaos-v1",
+  "lanes": [
+    "coding",
+    "cost",
+    "causal",
+    "chaos"
+  ],
+  "artifacts": [
+    {
+      "id": "polybench-java-development-v1",
+      "path": "evals/code/corpus/polybench-java-development-v1.lock.json",
+      "sha256": "da0da56d178d9f84ac785ff4ed5cb4727c544b5f9897b01d4f971627635ca8bb",
+      "assertions": {
+        "/schemaVersion": 1,
+        "/purpose": "development",
+        "/selection/taskCount": 30,
+        "/selection/repositoryCount": 6,
+        "/contamination/benchmarkEligible": false
+      }
+    },
+    {
+      "id": "adversarial-reliability-v1",
+      "path": "evals/reliability/scenarios-v1.json",
+      "sha256": "9f4b54c95b3cb55b31fe63031dda0b2ca300acef1b2ed1e977f4dc180cbbfb4b",
+      "assertions": {
+        "/schemaVersion": 1,
+        "/suite": "longo-adversarial-reliability-v1"
+      },
+      "scenarioCounts": {
+        "AUTOMATED": 17,
+        "OPEN_EXTERNAL": 2
+      }
+    }
+  ],
+  "checks": [
+    {
+      "id": "baseline-contract",
+      "lanes": [
+        "coding",
+        "cost",
+        "causal",
+        "chaos"
+      ],
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "evals",
+        "-p",
+        "evaluation_baseline_test.py"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "harnessbench-offline",
+      "lanes": [
+        "coding"
+      ],
+      "argv": [
+        "sh",
+        "scripts/verify-harnessbench.sh"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "id": "provider-meter",
+      "lanes": [
+        "cost"
+      ],
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "evals/code",
+        "-p",
+        "provider_meter*_test.py"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "provider-occurrence-evidence",
+      "lanes": [
+        "cost",
+        "causal"
+      ],
+      "argv": [
+        "./mvnw",
+        "-B",
+        "-ntp",
+        "-Pmanaged-product",
+        "-pl",
+        "product/longo-product-host",
+        "-am",
+        "-Dtest=ProductProviderTelemetryModelTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ],
+      "timeoutSeconds": 300,
+      "surefireEvidence": [
+        {
+          "module": "longo-product-host",
+          "test": "ProductProviderTelemetryModelTest",
+          "methods": [
+            "recordsProviderNeutralUsageAndNativeTimingWithoutRetainingContent",
+            "stripsProductPurposeBeforeProviderAndIsolatesAuxiliaryRequestShapeHistory",
+            "retainsOnlyTheBoundedNewestProviderCallEvidence",
+            "invalidOptionalNormalizationCannotChangeTheAuthoritativeResponse",
+            "cancellationPropagatesToTheProviderStage",
+            "providerStageCancellationIsNotMisreportedAsCallerCancellation",
+            "synchronousProviderFailureIsRecordedAsAnUnsettledLatestCall",
+            "preservesContentFreeProviderFailureIdentityAfterAStreamEvent",
+            "validatesSubsetRelationshipsAndPreservesUnknownFactsWhenAccumulating",
+            "aggregatesContentFreeContextProjectionEvidence",
+            "observerErrorCannotHideAnAsynchronousSuccessfulResponse",
+            "observerErrorCannotHideAnAsynchronousProviderFailure",
+            "normalizerErrorCannotHideAnAlreadyKnownProviderResponse",
+            "observerErrorCannotReplaceASynchronousProviderFailure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "adversarial-reliability",
+      "lanes": [
+        "causal",
+        "chaos"
+      ],
+      "argv": [
+        "sh",
+        "scripts/verify-adversarial-reliability.sh"
+      ],
+      "timeoutSeconds": 600
+    }
+  ]
+}

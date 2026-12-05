@@ -1,0 +1,473 @@
+package io.github.ohyusu.longo.core.model;
+
+import io.github.ohyusu.longo.api.message.AgentMessage;
+import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
+import io.github.ohyusu.longo.api.model.AgentModel;
+import io.github.ohyusu.longo.api.model.ModelAttemptCost;
+import io.github.ohyusu.longo.api.model.ModelAttemptPolicy;
+import io.github.ohyusu.longo.api.model.ModelAttemptStore;
+import io.github.ohyusu.longo.api.model.ModelAttemptStore.Attempt;
+import io.github.ohyusu.longo.api.model.ModelAttemptStore.Identity;
+import io.github.ohyusu.longo.api.model.ModelAttemptStore.Outcome;
+import io.github.ohyusu.longo.api.model.ModelAttemptStore.Reservation;
+import io.github.ohyusu.longo.api.model.ModelCallContext;
+import io.github.ohyusu.longo.api.model.ModelCapabilities;
+import io.github.ohyusu.longo.api.model.ModelExecutionException;
+import io.github.ohyusu.longo.api.model.ModelFailureKind;
+import io.github.ohyusu.longo.api.model.ModelRequest;
+import io.github.ohyusu.longo.api.model.ModelResponse;
+import io.github.ohyusu.longo.api.model.ModelStreamEvent;
+import io.github.ohyusu.longo.api.model.ModelUsage;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * Explicit accounting profile usable by both Local and Durable model bindings.
+ * Reservation is committed before each call. Only an attested generation-only
+ * contract can retry after its response acceptance window closes. This adapter
+ * does not own a recovery worker and never reconstructs unknown business results.
+ */
+public final class AccountedAgentModel implements AgentModel, ModelAttemptEvidence {
+    private final AgentModel delegate;
+    private final ModelAttemptStore store;
+    private final ModelAttemptPolicy policy;
+    private final Function<ModelRequest, ModelAttemptCost> cost;
+    private final Clock clock;
+
+    /**
+     * Creates an accounting wrapper around the supplied Provider model.
+     *
+     * @param delegate Provider model invoked for each admitted physical attempt
+     * @param store store retaining pre-dispatch reservations and response-window decisions
+     * @param policy accounting and retry policy for this binding
+     * @param cost function computing the reserved cost for the exact request
+     * @param clock clock used for attempt deadlines and retry timing
+     */
+    public AccountedAgentModel(AgentModel delegate, ModelAttemptStore store, ModelAttemptPolicy policy,
+            Function<ModelRequest, ModelAttemptCost> cost, Clock clock) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+        this.store = Objects.requireNonNull(store, "store");
+        this.policy = Objects.requireNonNull(policy, "policy");
+        this.cost = Objects.requireNonNull(cost, "cost");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    public ModelAttemptPolicy policy() {
+        return policy;
+    }
+
+    /**
+     * Keeps accounting outermost while Host instrumentation wraps each physical Provider call.
+     *
+     * @param decorator instrumentation that returns a non-null Provider with the same model identity
+     * @return new accounting wrapper sharing the store, policy, cost function and clock
+     */
+    public AccountedAgentModel decorateProvider(UnaryOperator<AgentModel> decorator) {
+        AgentModel decorated = Objects.requireNonNull(decorator.apply(delegate), "decorated Provider");
+        if (!decorated.id().equals(delegate.id())) {
+            throw new IllegalArgumentException("Provider instrumentation changed identity");
+        }
+        return new AccountedAgentModel(decorated, store, policy, cost, clock);
+    }
+
+    @Override
+    public String id() {
+        return delegate.id();
+    }
+
+    @Override
+    public String modelId() {
+        return id();
+    }
+
+    @Override
+    public ModelCapabilities capabilities() {
+        return delegate.capabilities();
+    }
+
+    /**
+     * Reads committed response or terminal failure evidence without reserving or dispatching.
+     */
+    public Optional<AcceptedOutcome> acceptedOutcome(ModelRequest request, ModelCallContext context) {
+        String binding = ModelRequestIdentity.digest(id(), policy.identity(), request);
+        for (int n = 1; n <= policy.maxAttempts(); n++) {
+            Optional<Attempt> saved = store.find(new Identity(context.runId().value(), context.turnId().value(), n));
+            if (saved.isEmpty()) {
+                return Optional.empty();
+            }
+            Attempt attempt = saved.orElseThrow();
+            if (!attempt.reservation().bindingDigest().equals(binding) || !attempt
+                .reservation()
+                .policy()
+                .equals(policy) || attempt.reservation().runCostLimit().compareTo(context.runLimits().maxCost()) != 0) {
+                throw new IllegalStateException("Accepted outcome binding conflict");
+            }
+            if (attempt.outcome() == Outcome.KNOWN_RESPONSE) {
+                try {
+                    return Optional.of(
+                            new AcceptedOutcome(Optional.of(response(attempt)), Optional.empty(),
+                                    attempt.acceptedAt().orElseThrow()));
+                } catch (ModelExecutionException rejected) {
+                    return Optional.of(
+                            new AcceptedOutcome(Optional.empty(), Optional.of(rejected.errorCode()),
+                                    attempt.acceptedAt().orElseThrow(), rejected.providerResponseId(), rejected.usage()));
+                }
+            }
+            if (attempt.outcome() == Outcome.KNOWN_FAILURE && !canRetryBefore(attempt, context.deadline())) {
+                var failure = attempt.failure().orElseThrow();
+                return Optional.of(
+                        new AcceptedOutcome(Optional.empty(), Optional.of(failure.errorCode()), failure.observedAt(),
+                                failure.providerResponseId(), failureUsage(attempt)));
+            }
+            if (attempt.outcome() != Outcome.NO_USABLE_RESPONSE && attempt.outcome() != Outcome.KNOWN_FAILURE) {
+                return Optional.empty();
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public List<ModelAttemptStore.AttemptEvidence> physicalAttempts(ModelRequest request,
+            ModelCallContext context) {
+        String binding = physicalAttemptBinding(request, context);
+        return validatePhysicalAttempts(binding, context, store.observeCall(context.runId().value(), context.turnId().value()));
+    }
+
+    /**
+     * Validates already-read original facts without reading storage, authorizing access or binding a Run budget.
+     * The storage participant remains responsible for those checks, including an empty observation.
+     *
+     * @param request exact request of the original logical model call
+     * @param context original logical-call identity and run cost limit
+     * @param observations already-read physical-attempt evidence in original attempt order
+     * @return immutable observations after validating their identity, request, policy and cost-limit bindings
+     */
+    public List<ModelAttemptStore.AttemptEvidence> validatePhysicalAttempts(ModelRequest request,
+            ModelCallContext context, List<ModelAttemptStore.AttemptEvidence> observations) {
+        return validatePhysicalAttempts(physicalAttemptBinding(request, context), context, observations);
+    }
+
+    private String physicalAttemptBinding(ModelRequest request, ModelCallContext context) {
+        Objects.requireNonNull(context, "context");
+        if (context.singlePhysicalAttempt()) throw new IllegalArgumentException("Original logical-call context is required");
+        return ModelRequestIdentity.digest(id(), policy.identity(), Objects.requireNonNull(request, "request"));
+    }
+
+    private List<ModelAttemptStore.AttemptEvidence> validatePhysicalAttempts(String binding,
+            ModelCallContext context, List<ModelAttemptStore.AttemptEvidence> original) {
+        var observations = List.copyOf(original);
+        if (observations.size() > policy.maxAttempts()) throw new IllegalStateException("Attempt evidence exceeds original policy");
+        int number = 1;
+        for (var observation : observations) {
+            var reservation = observation.attempt().reservation();
+            Identity expected = new Identity(context.runId().value(), context.turnId().value(), number++);
+            if (!reservation.identity().equals(expected) || !reservation.bindingDigest().equals(binding)
+                    || !reservation.policy().equals(policy)
+                    || reservation.runCostLimit().compareTo(context.runLimits().maxCost()) != 0) {
+                throw new IllegalStateException("Original physical-attempt evidence binding conflict");
+            }
+        }
+        return observations;
+    }
+
+    @Override
+    public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+            Consumer<ModelStreamEvent> eventSink) {
+        if (context.singlePhysicalAttempt()) {
+            throw new IllegalStateException("Nested attempt accounting is unsupported");
+        }
+        try {
+            Optional<AcceptedOutcome> accepted = acceptedOutcome(request, context);
+            if (accepted.isPresent()) {
+                var outcome = accepted.orElseThrow();
+                return outcome.failureCode().isPresent()
+                        ? CompletableFuture.failedFuture(
+                                new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                                        outcome.failureCode().orElseThrow(), outcome.failureCode().orElseThrow(), null,
+                                        outcome.providerResponseId(), Optional.empty(), outcome.usage()))
+                        : CompletableFuture.completedFuture(outcome.response().orElseThrow());
+            }
+        } catch (RuntimeException conflict) {
+            return CompletableFuture.failedFuture(conflict);
+        }
+        CompletableFuture<ModelResponse> result = new CompletableFuture<>();
+        String binding = ModelRequestIdentity.digest(id(), policy.identity(), request);
+        ModelAttemptCost estimate = Objects.requireNonNull(cost.apply(request), "Provider cost contract");
+        if (policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && !estimate.trustedUpperBound()) {
+            result.completeExceptionally(failure(false, "MODEL_COST_BOUND_UNAVAILABLE"));
+            return result;
+        }
+        start(request, context, eventSink, binding, estimate, 1, result);
+        return result;
+    }
+
+    private void start(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink, String binding,
+            ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result) {
+        if (result.isDone()) {
+            return;
+        }
+        try {
+            if (number > policy.maxAttempts()) {
+                throw failure(false, "MODEL_RESPONSE_WINDOW_EXHAUSTED");
+            }
+            if (context.cancellationToken().isCancellationRequested() || !clock.instant().isBefore(context.deadline())) {
+                throw failure(false, "MODEL_ATTEMPT_CANCELLED");
+            }
+            Identity id = new Identity(context.runId().value(), context.turnId().value(), number);
+            Optional<Attempt> existing = store.find(id);
+            Instant deadline = existing
+                .map(a -> a.reservation().responseDeadline())
+                .orElseGet(() -> minimum(clock.instant().plus(policy.responseWindow()), context.deadline()));
+            Reservation reservation =
+                    new Reservation(id, binding, policy, estimate, context.runLimits().maxCost(), deadline);
+            if (!store.reserve(reservation)) {
+                Attempt prior = store.find(id).orElseThrow();
+                if (prior.outcome() == Outcome.KNOWN_RESPONSE) {
+                    result.complete(response(prior));
+                    return;
+                }
+                if (prior.outcome() == Outcome.OPEN && policy.generationOnly() && !clock.instant().isBefore(deadline)) {
+                    prior = store.closeWindow(id);
+                    if (prior.outcome() == Outcome.KNOWN_RESPONSE) {
+                        result.complete(response(prior));
+                        return;
+                    }
+                }
+                if (prior.outcome() == Outcome.OPEN && policy.generationOnly()) {
+                    scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
+                    return;
+                }
+                if (prior.outcome() == Outcome.NO_USABLE_RESPONSE) {
+                    start(request, context, sink, binding, estimate, number + 1, result);
+                    return;
+                }
+                if (prior.outcome() == Outcome.KNOWN_FAILURE) {
+                    retryFailure(request, context, sink, binding, estimate, number, result, prior);
+                    return;
+                }
+                throw failure(true, "MODEL_ATTEMPT_ALREADY_DISPATCHED");
+            }
+            if (policy.generationOnly()) {
+                scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
+            }
+            ModelCallContext physical = context.physicalAttempt(number, deadline);
+            physical.occurrence().beginAttempt();
+            try {
+                sink.accept(
+                        new ModelStreamEvent.ProviderEvent("model.attempt-reserved",
+                                Map.of("attempt", Integer.toString(number), "binding", binding, "costMode",
+                                        policy.costMode().name())));
+            } catch (RuntimeException ignoredObservationFailure) {
+                /* Reservation is already authoritative. */
+            }
+            CompletionStage<ModelResponse> call;
+            try {
+                call = Objects.requireNonNull(delegate.generate(request, physical, event -> {
+                            if (!result.isDone() && store.find(id).orElseThrow().outcome() == Outcome.OPEN) {
+                                sink.accept(event);
+                            }
+                        }), "Provider returned no completion stage");
+            } catch (RuntimeException failure) {
+                failed(request, context, sink, binding, estimate, number, result, id, failure);
+                return;
+            }
+            call.whenComplete((value, failure) -> {
+                try {
+                    if (failure != null) {
+                        failed(request, context, sink, binding, estimate, number, result, id, failure);
+                        return;
+                    }
+                    Attempt accepted = store.respond(id, Objects.requireNonNull(value, "Provider response"));
+                    if (accepted.outcome() == Outcome.KNOWN_RESPONSE) {
+                        result.complete(response(accepted));
+                    }
+                } catch (RuntimeException | Error unavailable) {
+                    result.completeExceptionally(unavailable);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            result.completeExceptionally(rejected);
+        }
+    }
+
+    private void scheduleWindow(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink,
+            String binding, ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result, Identity id,
+            Instant deadline) {
+        long delay = Math.max(10, Duration.between(clock.instant(), deadline).toMillis() + 1);
+        CompletableFuture
+            .delayedExecutor(delay, TimeUnit.MILLISECONDS)
+            .execute(() -> {
+                try {
+                    Attempt decision = store.closeWindow(id);
+                    if (decision.outcome() == Outcome.KNOWN_RESPONSE) {
+                        result.complete(response(decision));
+                    } else if (decision.outcome() == Outcome.NO_USABLE_RESPONSE) {
+                        start(request, context, sink, binding, estimate, number + 1, result);
+                    } else if (decision.outcome() == Outcome.OPEN && !result.isDone()) {
+                        // The Store clock is authoritative, including when its clock trails the caller.
+                        scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
+                    }
+                } catch (RuntimeException | Error unavailable) {
+                    result.completeExceptionally(unavailable);
+                }
+            });
+    }
+
+    private void failed(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink, String binding,
+            ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result, Identity id,
+            Throwable problem) {
+        Throwable failure = problem;
+        while (failure instanceof CompletionException && failure.getCause() != null) {
+            failure = failure.getCause();
+        }
+        boolean known = failure instanceof ModelExecutionException model && model.kind() == ModelFailureKind.KNOWN_FAILURE;
+        if (!known && policy.generationOnly()) {
+            if (failure instanceof ModelExecutionException model
+                    && (model.providerResponseId().isPresent() || !model.usage().equals(ModelUsage.unreported()))) {
+                store.recordUsage(id, model.providerResponseId().orElse("response"), model.usage());
+            }
+            // Unknown transport completion is not proof of non-execution or zero cost.
+            // The separately scheduled durable acceptance window decides whether retry is legal.
+            return;
+        }
+        Attempt settled = store.fail(id,
+                known ? Optional.of(((ModelExecutionException) failure).errorCode()) : Optional.empty(),
+                known ? ((ModelExecutionException) failure).retryAfter().orElse(Duration.ZERO) : Duration.ZERO,
+                failure instanceof ModelExecutionException model ? model.providerResponseId() : Optional.empty(),
+                failure instanceof ModelExecutionException model ? model.usage() : ModelUsage.unreported());
+        if (settled.outcome() == Outcome.KNOWN_RESPONSE) {
+            result.complete(response(settled));
+            return;
+        }
+        if (settled.outcome() == Outcome.NO_USABLE_RESPONSE) {
+            return;
+        }
+        if (settled.outcome() == Outcome.KNOWN_FAILURE) {
+            retryFailure(request, context, sink, binding, estimate, number, result, settled);
+        } else {
+            result.completeExceptionally(failure);
+        }
+    }
+
+    private void retryFailure(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink,
+            String binding, ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result,
+            Attempt settled) {
+        var decision = settled.failure().orElseThrow();
+        if (!canRetryBefore(settled, context.deadline())) {
+            result.completeExceptionally(
+                    new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, decision.errorCode(),
+                            decision.errorCode(), null, decision.providerResponseId(), Optional.empty(),
+                            failureUsage(settled)));
+            return;
+        }
+        long wait =
+                Math.max(0, Duration.between(clock.instant(), decision.retryNotBefore().orElseThrow()).toMillis() + 1);
+        if (wait == 0) {
+            start(request, context, sink, binding, estimate, number + 1, result);
+        } else {
+            CompletableFuture
+                .delayedExecutor(wait, TimeUnit.MILLISECONDS)
+                .execute(() -> start(request, context, sink, binding, estimate, number + 1, result));
+        }
+    }
+
+    private ModelUsage failureUsage(Attempt accepted) {
+        ModelUsage usage = accepted.failure().orElseThrow().usage();
+        for (int n = 1; n < accepted.reservation().identity().number(); n++) {
+            Identity id = accepted.reservation().identity();
+            Attempt previous = store.find(new Identity(id.runId(), id.callId(), n)).orElseThrow();
+            usage = usage.plus(previous
+                .failure()
+                .map(ModelAttemptStore.FailureDecision::usage)
+                .orElseGet(ModelUsage::unreported));
+        }
+        return usage;
+    }
+
+    private static boolean canRetryBefore(Attempt attempt, Instant deadline) {
+        return attempt
+            .failure()
+            .orElseThrow()
+            .retryNotBefore()
+            .filter(time -> time.isBefore(deadline))
+            .isPresent();
+    }
+
+    private ModelResponse response(Attempt accepted) {
+        ModelResponse response = accepted.response().orElseThrow();
+        boolean unknown = false;
+        ModelUsage earlierUsage = ModelUsage.zero();
+        for (int n = 1; n < accepted.reservation().identity().number(); n++) {
+            Identity id = accepted.reservation().identity();
+            Attempt previous = store.find(new Identity(id.runId(), id.callId(), n)).orElseThrow();
+            ModelUsage observed =
+                    previous
+                .failure()
+                .map(ModelAttemptStore.FailureDecision::usage)
+                .orElseGet(ModelUsage::unreported);
+            earlierUsage = earlierUsage.plus(observed);
+            unknown |= !observed.costReported();
+        }
+        ModelUsage usage = response.usage().plus(earlierUsage);
+        if (policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && response.usage().costReported()
+                && response.usage().cost().compareTo(accepted.reservation().cost().amount()) > 0) {
+            throw new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "MODEL_COST_BOUND_VIOLATED",
+                    "MODEL_COST_BOUND_VIOLATED", null, response.providerResponseId(), Optional.empty(), usage);
+        }
+        var metadata = new LinkedHashMap<>(response.metadata());
+        metadata.put("accounting.attempt", Integer.toString(accepted.reservation().identity().number()));
+        metadata.put("accounting.costMode", policy.costMode().name());
+        metadata.put("accounting.reservedCost", accepted.reservation().cost().amount().toPlainString());
+        metadata.put("accounting.overEstimate",
+                Boolean.toString(
+                        response.usage().costReported() && response
+                            .usage()
+                            .cost()
+                            .compareTo(accepted.reservation().cost().amount()) > 0));
+        metadata.put("accounting.unknownCost", Boolean.toString(unknown || !response.usage().costReported()));
+        var original = response.message();
+        var messageMetadata = new LinkedHashMap<>(original.metadata());
+        messageMetadata.put("runtime.accounting.callId", accepted.reservation().identity().callId());
+        messageMetadata.put("runtime.accounting.acceptedAttempt",
+                Integer.toString(accepted.reservation().identity().number()));
+        messageMetadata.put("runtime.accounting.unknownCost",
+                Boolean.toString(unknown || !response.usage().costReported()));
+        messageMetadata.put("runtime.accounting.policy", policy.identity());
+        var message = AgentMessage
+            .builder(original.id(), original.role())
+            .content(original.content())
+            .toolCalls(original.toolCalls())
+            .metadata(messageMetadata);
+        original.inResponseTo().ifPresent(message::inResponseTo);
+        original.providerContinuation().ifPresent(message::providerContinuation);
+        original.toolResultPayload().ifPresent(message::toolResultPayload);
+        original.toolResult().ifPresent(message::toolResult);
+        try {
+            return new ModelResponse(message.build(), response.providerResponseId(), response.status(),
+                    response.finishReason(), usage, metadata);
+        } catch (IllegalArgumentException boundedEvidence) {
+            throw failure(false, "MODEL_ACCOUNTING_EVIDENCE_LIMIT");
+        }
+    }
+
+    private static Instant minimum(Instant left, Instant right) {
+        return left.isBefore(right) ? left : right;
+    }
+
+    private static ModelExecutionException failure(boolean unknown, String code) {
+        return new ModelExecutionException(unknown ? ModelFailureKind.UNKNOWN : ModelFailureKind.KNOWN_FAILURE, code,
+                code, null, Optional.empty());
+    }
+}

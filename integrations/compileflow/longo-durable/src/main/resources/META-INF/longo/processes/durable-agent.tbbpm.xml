@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpm code="durable-agent" name="CompileFlow Durable Agent">
+  <var name="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation" inOutType="param"/>
+  <var name="result" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation" inOutType="return"/>
+  <var name="recoveryPlan" dataType="com.alibaba.compileflow.durable.api.effect.EffectRecoveryPlan" inOutType="inner"/>
+  <var name="toolApprovalOutcome" dataType="java.lang.String" inOutType="inner"/>
+  <var name="toolApprovalActor" dataType="java.lang.String" inOutType="inner"/>
+  <var name="toolApprovalReason" dataType="java.lang.String" inOutType="inner"/>
+  <var name="approvalDeadline" dataType="java.time.Instant" inOutType="inner"/>
+  <var name="approvalWait" dataType="com.alibaba.compileflow.durable.api.wait.WaitOutcome" inOutType="inner"/>
+  <var name="questionAnswer" dataType="java.lang.String" inOutType="inner"/>
+  <var name="questionActor" dataType="java.lang.String" inOutType="inner"/>
+  <var name="questionDeadline" dataType="java.time.Instant" inOutType="inner"/>
+  <var name="questionWait" dataType="com.alibaba.compileflow.durable.api.wait.WaitOutcome" inOutType="inner"/>
+  <start id="start" g="0,0,32,32"><transition to="agentLoop"/></start>
+  <while id="agentLoop" condition="!continuation.route().equals(&quot;DONE&quot;)" maxIterations="262144" g="50,0,1000,350">
+    <transition to="finish"/>
+    <start id="iterationStart" g="60,20,32,32"><transition to="projectSession"/></start>
+    <autoTask id="projectSession" g="70,70,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="projectSession">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recovery="retry" maxAttempts="3" recoveryDelay="PT0.1S" maxRecoveryDuration="PT30S"/>
+      </action>
+      <transition to="recovery"/>
+    </autoTask>
+    <autoTask id="recovery" g="100,20,120,40">
+      <action type="bean" execution="replayable" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="recovery">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <output target="recoveryPlan" dataType="com.alibaba.compileflow.durable.api.effect.EffectRecoveryPlan"/>
+      </action>
+      <transition to="route"/>
+    </autoTask>
+    <exclusive id="route" g="260,20,80,60">
+      <transition to="materialize" condition="continuation.route().equals(&quot;STEP&quot;)"/>
+      <transition to="provider" condition="continuation.route().equals(&quot;PROVIDER&quot;)"/>
+      <transition to="admission" condition="continuation.route().equals(&quot;ADMISSION&quot;)"/>
+      <transition to="resetApproval" condition="continuation.route().equals(&quot;APPROVAL&quot;)"/>
+      <transition to="resetQuestion" condition="continuation.route().equals(&quot;QUESTION&quot;)"/>
+      <transition to="tool" condition="continuation.route().equals(&quot;TOOL&quot;)"/>
+      <transition to="finalization" condition="continuation.route().equals(&quot;FINALIZATION&quot;)"/>
+    </exclusive>
+    <autoTask id="materialize" g="100,140,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="materialize">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recoveryPlanVariable="recoveryPlan">
+          <reconcileAction type="bean" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="reconcileMaterialize">
+            <input source="input" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+            <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+          </reconcileAction>
+        </effectPolicy>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <autoTask id="provider" g="250,140,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="provider">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recoveryPlanVariable="recoveryPlan">
+          <reconcileAction type="bean" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="reconcileProvider">
+            <input source="input" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+            <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+          </reconcileAction>
+        </effectPolicy>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <autoTask id="admission" g="400,140,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="admission">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recoveryPlanVariable="recoveryPlan">
+          <reconcileAction type="bean" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="reconcileAdmission">
+            <input source="input" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+            <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+          </reconcileAction>
+        </effectPolicy>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <autoTask id="tool" g="550,140,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="tool">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recoveryPlanVariable="recoveryPlan">
+          <reconcileAction type="bean" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="reconcileTool">
+            <input source="input" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+            <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+          </reconcileAction>
+        </effectPolicy>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <autoTask id="finalization" g="700,140,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="finalization">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recoveryPlanVariable="recoveryPlan">
+          <reconcileAction type="bean" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="reconcileFinalization">
+            <input source="input" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+            <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+          </reconcileAction>
+        </effectPolicy>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <autoTask id="resetApproval" g="100,230,120,40">
+      <action type="bean" execution="replayable" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="clearApproval">
+        <output target="toolApprovalOutcome" dataType="java.lang.String"/>
+      </action>
+      <transition to="prepareApprovalDeadline"/>
+    </autoTask>
+    <autoTask id="prepareApprovalDeadline" g="250,180,120,40">
+      <action type="bean" execution="replayable" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="approvalDeadline">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <output target="approvalDeadline" dataType="java.time.Instant"/>
+      </action>
+      <transition to="toolApproval"/>
+    </autoTask>
+    <waitTask id="toolApproval" event="decided" deadlineAtExpression="approvalDeadline" outcomeVariable="approvalWait" g="250,230,120,40">
+      <output source="toolApprovalOutcome" target="toolApprovalOutcome"/>
+      <output source="toolApprovalActor" target="toolApprovalActor"/>
+      <output source="toolApprovalReason" target="toolApprovalReason"/>
+      <transition to="applyApproval"/>
+    </waitTask>
+    <autoTask id="applyApproval" g="400,230,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="approval">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input source="toolApprovalOutcome" target="outcome" dataType="java.lang.String"/>
+        <input source="toolApprovalActor" target="actor" dataType="java.lang.String"/>
+        <input source="toolApprovalReason" target="reason" dataType="java.lang.String"/>
+        <input source="approvalWait" target="waitOutcome" dataType="com.alibaba.compileflow.durable.api.wait.WaitOutcome"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recovery="retry" maxAttempts="3" recoveryDelay="PT0.1S" maxRecoveryDuration="PT30S"/>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <autoTask id="resetQuestion" g="550,230,120,40">
+      <action type="bean" execution="replayable" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="clearApproval">
+        <output target="questionAnswer" dataType="java.lang.String"/>
+      </action>
+      <transition to="prepareQuestionDeadline"/>
+    </autoTask>
+    <autoTask id="prepareQuestionDeadline" g="700,180,120,40">
+      <action type="bean" execution="replayable" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="questionDeadline">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <output target="questionDeadline" dataType="java.time.Instant" />
+      </action>
+      <transition to="userQuestion"/>
+    </autoTask>
+    <waitTask id="userQuestion" event="answered" deadlineAtExpression="questionDeadline" outcomeVariable="questionWait" g="700,230,120,40">
+      <output source="questionAnswer" target="questionAnswer"/>
+      <output source="questionActor" target="questionActor"/>
+      <transition to="applyQuestion"/>
+    </waitTask>
+    <autoTask id="applyQuestion" g="850,230,120,40">
+      <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="question">
+        <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <input source="questionAnswer" target="answer" dataType="java.lang.String"/>
+        <input source="questionActor" target="actor" dataType="java.lang.String"/>
+        <input source="questionWait" target="waitOutcome" dataType="com.alibaba.compileflow.durable.api.wait.WaitOutcome"/>
+        <input metadata="effectId" target="effectId" dataType="java.lang.String"/>
+        <output target="continuation" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+        <effectPolicy recovery="retry" maxAttempts="3" recoveryDelay="PT0.1S" maxRecoveryDuration="PT30S"/>
+      </action>
+      <transition to="iterationEnd"/>
+    </autoTask>
+    <end id="iterationEnd" g="850,280,32,32"/>
+  </while>
+  <autoTask id="finish" g="1100,0,120,40">
+    <action type="bean" execution="effect" bean="compileflowDurableAgentActions" class="io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions" method="finish">
+      <input source="continuation" target="input" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+      <output target="result" dataType="io.github.ohyusu.longo.durable.protocol.DurableAgentContinuation"/>
+      <effectPolicy recovery="retry" maxAttempts="3" recoveryDelay="PT0.1S" maxRecoveryDuration="PT30S"/>
+    </action>
+    <transition to="end"/>
+  </autoTask>
+  <end id="end" g="1250,0,32,32"/>
+</bpm>

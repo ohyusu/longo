@@ -1,0 +1,72 @@
+{
+  "name": "@ohyusu/longo-app-client",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "bun@1.3.14",
+  "type": "module",
+  "description": "First-party TypeScript client for the incubating Longo App Protocol.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/types/typescript/src/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./approval-evidence": {
+      "types": "./dist/types/typescript/src/approval-evidence.d.ts",
+      "import": "./dist/approval-evidence.js",
+      "default": "./dist/approval-evidence.js"
+    },
+    "./approval-inspection": {
+      "types": "./dist/types/typescript/src/approval-inspection.d.ts",
+      "import": "./dist/approval-inspection.js",
+      "default": "./dist/approval-inspection.js"
+    },
+    "./artifact-viewer": {
+      "types": "./dist/types/typescript/src/artifact-viewer.d.ts",
+      "import": "./dist/artifact-viewer.js",
+      "default": "./dist/artifact-viewer.js"
+    },
+    "./client": {
+      "types": "./dist/types/typescript/src/browser-client.d.ts",
+      "import": "./dist/browser-client.js",
+      "default": "./dist/browser-client.js"
+    },
+    "./delivery-evidence": {
+      "types": "./dist/types/typescript/src/delivery-evidence.d.ts",
+      "import": "./dist/delivery-evidence.js",
+      "default": "./dist/delivery-evidence.js"
+    },
+    "./platform": {
+      "types": "./dist/types/typescript/src/platform.d.ts",
+      "import": "./dist/platform.js",
+      "default": "./dist/platform.js"
+    },
+    "./projection": {
+      "types": "./dist/types/typescript/src/projection.d.ts",
+      "import": "./dist/projection.js",
+      "default": "./dist/projection.js"
+    },
+    "./prompt": {
+      "types": "./dist/types/typescript/src/prompt.d.ts",
+      "import": "./dist/prompt.js",
+      "default": "./dist/prompt.js"
+    }
+  },
+  "scripts": {
+    "build": "bun -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && bun build ./src/index.ts ./src/approval-evidence.ts ./src/approval-inspection.ts ./src/artifact-viewer.ts ./src/browser-client.ts ./src/delivery-evidence.ts ./src/platform.ts ./src/projection.ts ./src/prompt.ts --outdir dist --entry-naming '[name].[ext]' --target node --splitting --format esm --sourcemap=external && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "typescript": "7.0.2"
+  },
+  "types": "./dist/types/typescript/src/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@types/node": "26.2.0"
+  }
+}

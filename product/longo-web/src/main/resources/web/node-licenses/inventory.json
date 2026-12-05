@@ -1,0 +1,2927 @@
+{
+  "schema": "longo.node-license-notices/1",
+  "scope": "installed-production-dependency-closure; conservative, not a bundler inclusion proof",
+  "package": {
+    "name": "@ohyusu/longo-web",
+    "version": "0.0.0",
+    "packageJsonSha256": "f42dfe81ece1e9bf37022a526f274bcbbf0eca515ff0da2e0ebbbaf4e801c28b"
+  },
+  "components": [
+    {
+      "name": "@babel/runtime",
+      "version": "7.29.17",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "fe2a587551e3fe14a743957534528197604f7de6b82465e0f00210b75dbbfa5c",
+      "files": [
+        {
+          "path": "licenses/%40babel%2Fruntime%407.29.17/LICENSE",
+          "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@base-ui/react",
+      "version": "1.7.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e0edeb865fbb7b8675c28cc5f7e316b5d0f79f018fb7fe717dd8c666c77653a2",
+      "files": [
+        {
+          "path": "licenses/%40base-ui%2Freact%401.7.0/LICENSE",
+          "sha256": "07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@base-ui/utils",
+      "version": "0.3.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d7838436f2b42434fc238a4c6c532963b4dda25c70dc5fb39869f20bf8e3454f",
+      "files": [
+        {
+          "path": "licenses/%40base-ui%2Futils%400.3.2/LICENSE",
+          "sha256": "07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@floating-ui/core",
+      "version": "1.8.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "2f24216dd2a32b10e6c868173832a0667c3cdbee92886797b219aadac48d8b99",
+      "files": [
+        {
+          "path": "licenses/%40floating-ui%2Fcore%401.8.0/LICENSE",
+          "sha256": "0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@floating-ui/dom",
+      "version": "1.8.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "59643af1b1bfc5a80b172c21ccbe21ea56eaa0115378f6077d9934458db25ac1",
+      "files": [
+        {
+          "path": "licenses/%40floating-ui%2Fdom%401.8.0/LICENSE",
+          "sha256": "0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@floating-ui/react-dom",
+      "version": "2.1.9",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "cec22283072350feca124ff36678d69127725048cdca2a4cf0deb75d69dba3a8",
+      "files": [
+        {
+          "path": "licenses/%40floating-ui%2Freact-dom%402.1.9/LICENSE",
+          "sha256": "0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@floating-ui/react",
+      "version": "0.27.20",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "9165f4600aba78ba637976d7386563d774223761c7c4c45d12d66296663c312e",
+      "files": [
+        {
+          "path": "licenses/%40floating-ui%2Freact%400.27.20/LICENSE",
+          "sha256": "0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@floating-ui/utils",
+      "version": "0.2.12",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b2138e8855520f4313f26ace0d93a9a9c9e6a862f0299a5aeaccb2370dd1bf40",
+      "files": [
+        {
+          "path": "licenses/%40floating-ui%2Futils%400.2.12/LICENSE",
+          "sha256": "0e4c9a9b6c71019cbbea3bdc20b01223110a9035700f9c960c8fcbf78c2325ce",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/a11y",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5da249b84c4ce31f77b88ae332faec00f3a9765088394f59f2a210e4d7cc5b59",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fa11y%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/clipboard",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "8a8298a7884d38d4cfc70b3a376a4caf9fc1accf7cefc23f84ed5d0204917e3a",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fclipboard%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/code-core",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ad81eb90ce338e0ca337178c7bd8ff12be85790b6c11315d0e96f63b57e64730",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fcode-core%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/devtools-core",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "fa53ef22e60b5dc6ad36b8b80e1e5cf5eb56e054699ceba5326092831c315184",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fdevtools-core%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/dragon",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "839f01d5c7bc07316a3d9db552f7293e48e1fcc575da06529f85414d4f30d4f4",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fdragon%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/extension",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c1f19f105a5e008c4c46820ba6014fdd7f24b55167eaf965eea89c13cf334fc7",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fextension%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/hashtag",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3189b6ad26740eae8577e5d9312213d706db813ebf892999c1be4477c3f567f8",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fhashtag%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/history",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e20527997144b7be8e6b8cf413ebec73cd5614c9327c24505ce9930470f38636",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fhistory%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/html",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f366e71b1761c20059ca6ffbcb9f9296176d8e71570b3dcd077c9d4dc4651125",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fhtml%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/internal",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b6eb1a803638aa088d4a03ea32964c86b182e986522dab466c4543bfe105b1b5",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Finternal%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/link",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5d7657fe0d862713b0bbe8f250a0d49d972cb0dd654bde9213c4dc1229049995",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Flink%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/list",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "57004594a9ed2c8873cb866a533b10fa4f4b60b7513021aab7320338a40721db",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Flist%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/mark",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "66955113dcab63fa72b6adbe96f924d0ae8822a8a9473797635dfb1dc5a12d4f",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fmark%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/markdown",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d4f97422edd218150fa53562567d480ab4c9e55d1b4673114f36f997021b8337",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fmarkdown%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/overflow",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "9374068796c836db6c6cc6d41d6ceaea1e2a38030dae4a710fb272b589f14e36",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Foverflow%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/plain-text",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "934e2929feaf79d7023e4dcb805442dcbbce648acac6b8b881d7259f2b289ed1",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fplain-text%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/react",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "241ce4f9289e70ada5508cb6d8a0860fc497c24ceddf4629b11864e7c5ed9408",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Freact%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/rich-text",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d4f93bf8d8763738bf42587689ec8b156856b6e693bc89a627a1ea6719942eab",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Frich-text%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/selection",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "937b6a722253cc30dc5663811a8ea56cae9a9ad08d40a12d28552cbb91b8ed1e",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fselection%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/table",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "50d7208d349c93d246ae42a125e64136882d3351427d0cdb7d02966205677570",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Ftable%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/text",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "1f97691681f03fc6eccb40badf57f61ad4b0da62177ee944987d71738f3b516e",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Ftext%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/utils",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "15c08257f9ef388b35d7d81f42099f30d200788cd05b7b6af2c81659d7f1e434",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Futils%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@lexical/yjs",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "32cc8d8049ab75fc1e821bcd427a18e0f29080d612305e922cf024ab1c1c0d9d",
+      "files": [
+        {
+          "path": "licenses/%40lexical%2Fyjs%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@ohyusu/longo-app-client",
+      "version": "0.0.0",
+      "declaredLicense": "Apache-2.0",
+      "packageJsonSha256": "56e81ad2c8f8675853f64f89529613a712aaf3f7215a89d6ad83cd4e2b0c608f",
+      "files": [
+        {
+          "path": "licenses/%40ohyusu%2Flongo-app-client%400.0.0/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "source": "project-root/LICENSE",
+          "origin": "project-license-file"
+        },
+        {
+          "path": "licenses/%40ohyusu%2Flongo-app-client%400.0.0/NOTICE",
+          "sha256": "75d78b730c3c23ad08a5b44630f7cf049e5a3ad7f81ad7c6573fb5193293b65f",
+          "source": "project-root/NOTICE",
+          "origin": "project-license-file"
+        }
+      ]
+    },
+    {
+      "name": "@pierre/diffs",
+      "version": "1.3.5",
+      "declaredLicense": "apache-2.0",
+      "packageJsonSha256": "8eca7e146f093c324b0f65771f9c64f328f380018dfd993d96d139a68e1a6d9b",
+      "files": [
+        {
+          "path": "licenses/%40pierre%2Fdiffs%401.3.5/LICENSE.md",
+          "sha256": "13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@pierre/theme",
+      "version": "2.0.0",
+      "declaredLicense": "apache-2.0",
+      "packageJsonSha256": "ca0005e203cc8f962535ab57e34dac5a1dc03b300e3bdcce8a4c1c50daedb619",
+      "files": [
+        {
+          "path": "licenses/%40pierre%2Ftheme%402.0.0/LICENSE",
+          "sha256": "13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        },
+        {
+          "path": "licenses/%40pierre%2Ftheme%402.0.0/NOTICE.md",
+          "sha256": "d64db9acda54bde8eb5ca1a679166b9376fc8bd8059967a396a156b3db8a1983",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@pierre/theming",
+      "version": "1.0.1",
+      "declaredLicense": "apache-2.0",
+      "packageJsonSha256": "01f6bf03f02145fdd09125dcb0fbf21b8c2c70534d6c2c598090c726ca60e8f6",
+      "files": [
+        {
+          "path": "licenses/%40pierre%2Ftheming%401.0.1/LICENSE.md",
+          "sha256": "13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@preact/signals-core",
+      "version": "1.14.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "38b48c6414d2395676a9872863a69db2f88ff9b00bc9eee4154ac8e83f81bdf1",
+      "files": [
+        {
+          "path": "licenses/%40preact%2Fsignals-core%401.14.5/LICENSE",
+          "sha256": "a11fc89e4c6b118854c7a667734a0b2e6bf2af5e45c6686de31adbccc8f3ae8d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/core",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "9388ba4ffbd0eb36eddd08a89d96bed6570b83fdb68743afe8a836fbca893785",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fcore%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/core",
+      "version": "4.6.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "7c278b21e30e4f5b7a0819273dae02cdfd0d1f694f80d43f70e358ad20458e4f",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fcore%404.6.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/engine-javascript",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "8b4d8a08ea4664af8bc43c9527fecdff68845c842cc3bf6320df157f65cbfd6d",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fengine-javascript%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/engine-oniguruma",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "4bbc38286aa848fdf265973fb160e13610afcda1b04378d46fa07c6b8c83ffd2",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fengine-oniguruma%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/langs",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "397c8e832648caf85ade2fd3fa98386a0ac08b704e9f68fe6664979fb24fa31e",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Flangs%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/primitive",
+      "version": "4.6.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "86a321fc5203f25ad893400e62cff0dc5aed60ad8223d5ba8358220bb0c3fe83",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fprimitive%404.6.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/themes",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6f76fed63a9dca4747b8b9ca47826aaed0e85f9dd5d8cc806f69f13cdeac48cc",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fthemes%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/transformers",
+      "version": "4.6.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3c86ba6295f875db8ae9de798cbfde3e7f199742878d768d12570321b8aa3562",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Ftransformers%404.6.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/types",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a41fbc88ec1d13be639e3a23cf82046b31519f6b54ce37fd9c81db2110662291",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Ftypes%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/types",
+      "version": "4.6.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "eb40459eab10bedfd10997bd9a4a547e5c66ffe1b2733500d0548f72d178cdf8",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Ftypes%404.6.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@shikijs/vscode-textmate",
+      "version": "10.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c220dbfb34aa7353a9635f5003da7e8609f6330ea5d4f83ee155037fc4aec09c",
+      "files": [
+        {
+          "path": "licenses/%40shikijs%2Fvscode-textmate%4010.1.0/LICENSE.md",
+          "sha256": "b5cb7ff7859e7d282d98fc43ab081b0dda5dc659dc3385cf65740c759a7e6a6c",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@streamdown/cjk",
+      "version": "1.0.3",
+      "declaredLicense": "Apache-2.0",
+      "packageJsonSha256": "abdb5814c905aa197dd8c3f2031d267a5a94d34f4487b481d2de1b1b33f4572d",
+      "files": [
+        {
+          "path": "licenses/%40streamdown%2Fcjk%401.0.3/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@streamdown/code",
+      "version": "1.1.1",
+      "declaredLicense": "Apache-2.0",
+      "packageJsonSha256": "22fcf7c0a4ff4c6eb93b9106ee92f727be7eab1faf0b29ebd6f0b542a57892c7",
+      "files": [
+        {
+          "path": "licenses/%40streamdown%2Fcode%401.1.1/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@tanstack/react-virtual",
+      "version": "3.14.9",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ba8c72f2161c21510d867c36215a7351a2b78979eed261de0c73ba67be74737c",
+      "files": [
+        {
+          "path": "licenses/%40tanstack%2Freact-virtual%403.14.9/LICENSE",
+          "sha256": "a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@tanstack/virtual-core",
+      "version": "3.17.7",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "07e4b21fe280e48123f37c9df37b25c5405c35ea6822f364f9852d0f1344ce84",
+      "files": [
+        {
+          "path": "licenses/%40tanstack%2Fvirtual-core%403.17.7/LICENSE",
+          "sha256": "a405ee70c632bb938acb7ac5f210e814409b3760ea9d2329d8ed8ffcfd11a0e7",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/debug",
+      "version": "4.1.13",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3593dbd35512e263c1a4ed9e30545e7f8ffb2f7efabc4e536dddc0868be4e872",
+      "files": [
+        {
+          "path": "licenses/%40types%2Fdebug%404.1.13/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/estree-jsx",
+      "version": "1.0.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ba60d7c597e351e26bf117d99b6e25981ad8ea4d4f7fae5f936ebb16396fa972",
+      "files": [
+        {
+          "path": "licenses/%40types%2Festree-jsx%401.0.5/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/estree",
+      "version": "1.0.11",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "490c99047b824349a4c56c34d50e70faf3f371f8d1f426fc413a9e230a8baf85",
+      "files": [
+        {
+          "path": "licenses/%40types%2Festree%401.0.11/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/hast",
+      "version": "3.0.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "403fd6e55486fc6d7ebf23c0642649421ca48a291296ba467d298e391e327466",
+      "files": [
+        {
+          "path": "licenses/%40types%2Fhast%403.0.5/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/mdast",
+      "version": "4.0.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5a41865d64d4cedba58313fad775cf56bd0474d724343172bcea9f8ad24db563",
+      "files": [
+        {
+          "path": "licenses/%40types%2Fmdast%404.0.4/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/ms",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "bbd8f5322ea82216e826e522a6a4ec2ed3086b57a25234d0044673eb374b8e2d",
+      "files": [
+        {
+          "path": "licenses/%40types%2Fms%402.1.0/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/node",
+      "version": "26.2.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "7f28d6ce3d40a8243f659ecb1254004c65504205e66428889bfda5985bdf90cb",
+      "files": [
+        {
+          "path": "licenses/%40types%2Fnode%4026.2.0/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/react",
+      "version": "19.2.18",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e6a4794d4b2bd136b02c33752667cc651110b82129d643a7cd238376a99607a9",
+      "files": [
+        {
+          "path": "licenses/%40types%2Freact%4019.2.18/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/trusted-types",
+      "version": "2.0.7",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d94dd03da4746a07038ad9310cffda7070648d0bd3c040a3a3a3f7cd72e9c872",
+      "files": [
+        {
+          "path": "licenses/%40types%2Ftrusted-types%402.0.7/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/unist",
+      "version": "2.0.11",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "018b88713444b719834f13ab3ee85076205adb88d9c351a955458d6112cae2ec",
+      "files": [
+        {
+          "path": "licenses/%40types%2Funist%402.0.11/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@types/unist",
+      "version": "3.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "9aaa6fc2ba9d3eacf1888c727b8b0bf47e4cd9e8e39908a6c91683c39a9bdcd7",
+      "files": [
+        {
+          "path": "licenses/%40types%2Funist%403.0.3/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@ungap/structured-clone",
+      "version": "1.4.0",
+      "declaredLicense": "ISC",
+      "packageJsonSha256": "8f931c21e4c0b37c35d5ffef35e0bc057f3cbd0224b026b21a5bdb82a98cbd8f",
+      "files": [
+        {
+          "path": "licenses/%40ungap%2Fstructured-clone%401.4.0/LICENSE",
+          "sha256": "dc6d4961d8b6ee747231582ae9c53ce1d66bf76bc9f5a28f554c0e97210953bf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@xterm/addon-fit",
+      "version": "0.11.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "2f1016c5683f76ac1250c466afc29164bc82da7c2ef224c7d5ab83397edf1637",
+      "files": [
+        {
+          "path": "licenses/%40xterm%2Faddon-fit%400.11.0/LICENSE",
+          "sha256": "e256f01188af527e4d06d21d06fbf785ae9c50d4b328bf03cbe0ba7f0aa4228f",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "@xterm/xterm",
+      "version": "6.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f5a0dde40a146d6c7a86b22daf6e5740517e5d708ec1d162197e0445431d8f4f",
+      "files": [
+        {
+          "path": "licenses/%40xterm%2Fxterm%406.0.0/LICENSE",
+          "sha256": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "bail",
+      "version": "2.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "337981479ea353a473e2b8126adf545c299e368cf7fa31f21d92fd9b40cb029f",
+      "files": [
+        {
+          "path": "licenses/bail%402.0.2/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "ccount",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "007abbcac7038e503a221330fac2515793aa0dfba231b2d54734d2af76b32ed9",
+      "files": [
+        {
+          "path": "licenses/ccount%402.0.1/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "character-entities-html4",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "20b0c6f32ba0c1a0152d4fa5f6650f7345ac7ac36c1e115f7c50bc7f85178aa6",
+      "files": [
+        {
+          "path": "licenses/character-entities-html4%402.1.0/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "character-entities-legacy",
+      "version": "3.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "51e40ca4e6f95c4bc6f2141f8dbb262ffcc33580c40742702f3579cb3bdf2a64",
+      "files": [
+        {
+          "path": "licenses/character-entities-legacy%403.0.0/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "character-entities",
+      "version": "2.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3eaa974f1a9ede7187797d85eb1c799616144cd5ff75d094d30a44bec7d07d88",
+      "files": [
+        {
+          "path": "licenses/character-entities%402.0.2/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "character-reference-invalid",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e66c10112582a0daee6dc8e1f97db4206ce1920b7f8d65141d7b924762c1384c",
+      "files": [
+        {
+          "path": "licenses/character-reference-invalid%402.0.1/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "clsx",
+      "version": "2.1.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a5e616b9883177fb47c1fca22b6a4ab42be1c3ed6ffae8595a5c7d88630eeec2",
+      "files": [
+        {
+          "path": "licenses/clsx%402.1.1/license",
+          "sha256": "9a9edad7baae52622bddf3c15b2ef8a33d2c89f2d25408ad13e8a7481c6b0c97",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "comma-separated-tokens",
+      "version": "2.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c474231549263b0173a3d66f4fc1c4bac2c7517390b2a8e3f09ea1a1f401726b",
+      "files": [
+        {
+          "path": "licenses/comma-separated-tokens%402.0.3/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "csstype",
+      "version": "3.2.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "37cc471a78ee0c3605071d308b7f124632afd134bf053d01f6151a51f2b63eb6",
+      "files": [
+        {
+          "path": "licenses/csstype%403.2.4/LICENSE",
+          "sha256": "11d55bd4541c75ee7879547ac49089c489163dae49551389713c3d026cab383e",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "debug",
+      "version": "4.4.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ea8e33d63fe5f3a4c36609b6c3df8e2ef1f8b8ba2fc3a2e1e53cb27291f384af",
+      "files": [
+        {
+          "path": "licenses/debug%404.4.3/LICENSE",
+          "sha256": "3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "decode-named-character-reference",
+      "version": "1.3.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b034b006d03650d0995148196898eac08012de40712cb984e968c7b99d96b55e",
+      "files": [
+        {
+          "path": "licenses/decode-named-character-reference%401.3.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "dequal",
+      "version": "2.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a41e430cd3d990700f1544c5ffece552449ab758d778fa34ad5458cf6ec35d6b",
+      "files": [
+        {
+          "path": "licenses/dequal%402.0.3/license",
+          "sha256": "306fa513e39b23a6e8747520de761809d206b99800ef41907b530226574c59ae",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "devlop",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "fbb56102cf3bd0e07a8075bfda80825b3ccd78a37642c92cef54a55fbed709dd",
+      "files": [
+        {
+          "path": "licenses/devlop%401.1.0/license",
+          "sha256": "6f296a5eccc1dc96714bb94ebaa9cac25b0a1467d74cc5263ac4d0646ab01f62",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "diff",
+      "version": "9.0.0",
+      "declaredLicense": "BSD-3-Clause",
+      "packageJsonSha256": "1c625fe9bba43722c8d8fbd8c2b70edcab5473d75f8d66a862f9800b415aa014",
+      "files": [
+        {
+          "path": "licenses/diff%409.0.0/LICENSE",
+          "sha256": "eda81a415869e67809f6a9f3fd6056062cb83a462118e07eec5e92b2e0c40ce9",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "entities",
+      "version": "9.0.0",
+      "declaredLicense": "BSD-2-Clause",
+      "packageJsonSha256": "91021df30616d21086a8b43877198c33f83fcbb8f8b74bdf5127f1fabac5e0eb",
+      "files": [
+        {
+          "path": "licenses/entities%409.0.0/LICENSE",
+          "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "escape-string-regexp",
+      "version": "5.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6d7ae0240943e38cb8a8dd35242584b2c3415a2bca83aa86497d3b7b1bef08ef",
+      "files": [
+        {
+          "path": "licenses/escape-string-regexp%405.0.0/license",
+          "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "estree-util-is-identifier-name",
+      "version": "3.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d0f734156695c70baee2e43c094adde322839ddc23a517ea0039b3ff6a6567f9",
+      "files": [
+        {
+          "path": "licenses/estree-util-is-identifier-name%403.0.0/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "extend",
+      "version": "3.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "8d891b3f00bead114c4741d8a594e7aaa59114f53782ec9a9319a619709dc14f",
+      "files": [
+        {
+          "path": "licenses/extend%403.0.2/LICENSE",
+          "sha256": "97af7428f93afbab9bf79cd09254da1357161794f4255eb1b4599f04dd2d2e7c",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "get-east-asian-width",
+      "version": "1.7.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "25b97bb720e84cdb3b0c3d1c1e804ce6b216d2573ff79cbe531e01bfa05ee9e9",
+      "files": [
+        {
+          "path": "licenses/get-east-asian-width%401.7.0/license",
+          "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-from-parse5",
+      "version": "8.0.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "4f03f785c78f281819feda639cd8036da14d9cdcb5c537ff2b78fdfae2ca1a54",
+      "files": [
+        {
+          "path": "licenses/hast-util-from-parse5%408.0.4/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-parse-selector",
+      "version": "4.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "be420c013af4af1d5df47e294f44af6d7151a2e580f5a1a844a1228d73ee0278",
+      "files": [
+        {
+          "path": "licenses/hast-util-parse-selector%404.0.0/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-raw",
+      "version": "9.2.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "89efcc779c4a561957838265b37acffbc641986e31efe3953288aedb8e803534",
+      "files": [
+        {
+          "path": "licenses/hast-util-raw%409.2.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-sanitize",
+      "version": "5.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c0d256d8aa34d042cc20cae78f944eb53333d6e7d1724509996c81888ac43d0a",
+      "files": [
+        {
+          "path": "licenses/hast-util-sanitize%405.0.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-to-html",
+      "version": "9.0.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e79f8c1a0d5dd456a581956f5d85fa6e65edddb20f2950bfa9d7b3920f5b3f39",
+      "files": [
+        {
+          "path": "licenses/hast-util-to-html%409.0.5/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-to-html",
+      "version": "9.0.7",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b1943a5c696efd29e81eb4407a2d75b5c79dda29b4f9487d9c7f8f462180c533",
+      "files": [
+        {
+          "path": "licenses/hast-util-to-html%409.0.7/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-to-jsx-runtime",
+      "version": "2.3.7",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "29ebcde03f6127d97cb7f98993831954f19411b5965c2697fc85e1e2dd580b02",
+      "files": [
+        {
+          "path": "licenses/hast-util-to-jsx-runtime%402.3.7/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-to-parse5",
+      "version": "8.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5124aa89a201b78ddc242dff5fb45cdf8086300858adb94fc957ecb5fa15a776",
+      "files": [
+        {
+          "path": "licenses/hast-util-to-parse5%408.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hast-util-whitespace",
+      "version": "3.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "50a1eeeab4c354912b9f61e5b7aad22762dcbd96f740e58146f303bc4826f0b4",
+      "files": [
+        {
+          "path": "licenses/hast-util-whitespace%403.0.0/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "hastscript",
+      "version": "9.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "42fff934ab6ba148dfd7fdeac3e66e155a059f1a19394d58c3cf8a901ffa5ae8",
+      "files": [
+        {
+          "path": "licenses/hastscript%409.0.3/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "html-url-attributes",
+      "version": "3.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "0bd29e79398437b88c9647434c40c48168d87b22f7448f5f083f4f2d8ab063d8",
+      "files": [
+        {
+          "path": "licenses/html-url-attributes%403.0.1/license",
+          "sha256": "e18cf5173e928f808f0cd208097fee8fbec9d28fc0255213938e4c559e29ff58",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "html-void-elements",
+      "version": "3.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d891d652c57b77d4a14970d348bf99cb483b8074b835a5a9382d2936330ce049",
+      "files": [
+        {
+          "path": "licenses/html-void-elements%403.0.0/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "inline-style-parser",
+      "version": "0.2.9",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "54bfc652cbe4bdc962672b8ff3823bb1da386efa30a48853d3b44bf02b45b654",
+      "files": [
+        {
+          "path": "licenses/inline-style-parser%400.2.9/LICENSE",
+          "sha256": "395c95f20598da653ff1eb1cb9d74947c7fac689697147f1d192fd0242a0e635",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "is-alphabetical",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "764861182abad511ee66eea255053304c637a9ff1928f52a5800ac7043ba6a3b",
+      "files": [
+        {
+          "path": "licenses/is-alphabetical%402.0.1/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "is-alphanumerical",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e6ac8f7e567d2c8079b7c0954e3cb64ceb7834e64f2a4568996935e1f3d58c6b",
+      "files": [
+        {
+          "path": "licenses/is-alphanumerical%402.0.1/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "is-decimal",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "aa18d6561f45c1aa9fa982727a9b315719296572287268314e866a2bbb50e684",
+      "files": [
+        {
+          "path": "licenses/is-decimal%402.0.1/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "is-hexadecimal",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "cf249c4bb356b19911930acfaf501dbf59df1f4ecb39f007afe7fb32b5555350",
+      "files": [
+        {
+          "path": "licenses/is-hexadecimal%402.0.1/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "is-plain-obj",
+      "version": "4.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ac84142050cd4d1854c489a3d61e0c991550195ae5ae37d9347b736424b09c59",
+      "files": [
+        {
+          "path": "licenses/is-plain-obj%404.1.0/license",
+          "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "isomorphic.js",
+      "version": "0.2.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3cb960fcbe36e6f5f60402d437272c44de2fdd6334ef239f448c589158d9a698",
+      "files": [
+        {
+          "path": "licenses/isomorphic.js%400.2.5/LICENSE",
+          "sha256": "dd6488c9c1a4ce2dc978ecee067e5b6a725b52e6057a450b24f1a23bc373b057",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "lexical",
+      "version": "0.49.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e8f3553206726b043821886d32ae92238264bbc00219d5aecd4333364a824bc0",
+      "files": [
+        {
+          "path": "licenses/lexical%400.49.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "lib0",
+      "version": "0.2.120",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5bad4c91e44fedb3836b37e2620ee5f04ed4a5b5beb3f67f89f7373eab89c329",
+      "files": [
+        {
+          "path": "licenses/lib0%400.2.120/LICENSE",
+          "sha256": "5446db1e43fe52faf3faab7e9959fe3762ac11bdc61c0945934c498affd52d73",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "longest-streak",
+      "version": "3.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "fe48cd537de554b59fcb057d28c4b10cfef569817040ae61beb8a9b323bf82df",
+      "files": [
+        {
+          "path": "licenses/longest-streak%403.1.0/license",
+          "sha256": "9f084fac69d8cf1e6ce983ba5a3499c7695ed74a26ec625c38f0fd19fddd5e10",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "lru_map",
+      "version": "0.4.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "4de9809234c0ef8378d55736cf5ce55677934b5d4e6a150532640afbfc08bdad",
+      "files": [
+        {
+          "path": "licenses/lru_map%400.4.1/LICENSE",
+          "sha256": "6d1ba2d02cd55eebb60dc5991c64617fd3a5c87ac863606ff89dddec03e1cfa7",
+          "source": "https://raw.githubusercontent.com/rsms/js-lru/77c51e90dbcf4ffc0d27e6bc04a012a6b54a05e1/README.md",
+          "origin": "upstream-license-section",
+          "sourceCommit": "77c51e90dbcf4ffc0d27e6bc04a012a6b54a05e1",
+          "sourceSha256": "d444ac3606db5ac9790b4aa809172b9f7d88fe7a0093a1b01fd0abefb277dc05",
+          "extraction": "Exact bytes from the # MIT license heading through end of the upstream README.",
+          "notice": "The published package omits a separate license file. Its exact npm gitHead README contains the full MIT license section."
+        }
+      ]
+    },
+    {
+      "name": "lucide-react",
+      "version": "1.31.0",
+      "declaredLicense": "ISC",
+      "packageJsonSha256": "b356bf035eaa75c7b710c82bec2a34546a73e86bb1678467d4ca29946590df77",
+      "files": [
+        {
+          "path": "licenses/lucide-react%401.31.0/LICENSE",
+          "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "markdown-table",
+      "version": "3.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "9189d5db078ff825e222997b61725ece89f64b91a892a17eb0ae931e3aab0134",
+      "files": [
+        {
+          "path": "licenses/markdown-table%403.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "marked",
+      "version": "17.0.6",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "bbba02618ed635ecfc09085eb13c24dc41017df5526ef305bc39c48d563bbd8d",
+      "files": [
+        {
+          "path": "licenses/marked%4017.0.6/LICENSE.md",
+          "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-find-and-replace",
+      "version": "3.0.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "0b64bd646a488124ac19627c878f46a36132c6a29dcaa8f5fb9a9590325d499d",
+      "files": [
+        {
+          "path": "licenses/mdast-util-find-and-replace%403.0.5/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-from-markdown",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ae4b7f17ad9c5a0749b005994e8c501b954977a8b40286ee0253eb099697e785",
+      "files": [
+        {
+          "path": "licenses/mdast-util-from-markdown%402.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-gfm-autolink-literal",
+      "version": "2.1.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a14010d5c7da960a0951322dcd47bb5cebebe6ee364fe6949d90589704a4a3fe",
+      "files": [
+        {
+          "path": "licenses/mdast-util-gfm-autolink-literal%402.1.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-gfm-footnote",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b91f4521e33413134bda4b3a481b165c764efd453cb7fb379f5b71b09309e11a",
+      "files": [
+        {
+          "path": "licenses/mdast-util-gfm-footnote%402.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-gfm-strikethrough",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "78d21e77dfc0ae9b54c765ba111f4dfa246e3515a67c8081b2990ef77b9e6e60",
+      "files": [
+        {
+          "path": "licenses/mdast-util-gfm-strikethrough%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-gfm-table",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "22e0ae8016c649403f0f9ff3dce7b6bbee02099e55eaa283c2754020943e87c2",
+      "files": [
+        {
+          "path": "licenses/mdast-util-gfm-table%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-gfm-task-list-item",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "9327b2496938f69daa3009c57343dd161b425853e64437c055066c3659e41ed4",
+      "files": [
+        {
+          "path": "licenses/mdast-util-gfm-task-list-item%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-gfm",
+      "version": "3.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5d3d27f68e6aac77039850c2587d49b2d8047f1fb46914d1f67eaec0a52c8fe1",
+      "files": [
+        {
+          "path": "licenses/mdast-util-gfm%403.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-mdx-expression",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "bdc0c68b4eca52b0ffc6e50ce48fb8366d994d2065d99200a081191d05294985",
+      "files": [
+        {
+          "path": "licenses/mdast-util-mdx-expression%402.0.1/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-mdx-jsx",
+      "version": "3.2.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e401fc69ac0435b30f620b3605615b4c02c5c5043914a7066226a691eb0721a7",
+      "files": [
+        {
+          "path": "licenses/mdast-util-mdx-jsx%403.2.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-mdxjs-esm",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e1b80111851201ba096f838cae4f534a22791bc8f3ab46c10596b31c34f1c52e",
+      "files": [
+        {
+          "path": "licenses/mdast-util-mdxjs-esm%402.0.1/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-phrasing",
+      "version": "4.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c020a54303d9d422c9def6ba5416db74c0f30b2783f2a84b7248b0d61c2ac113",
+      "files": [
+        {
+          "path": "licenses/mdast-util-phrasing%404.1.0/license",
+          "sha256": "b6d1a4e1831b177acc96f22a817d4f0f4c18419355badc3125754445fc69e3a7",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-to-hast",
+      "version": "13.2.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "86b29cc061015cbe70dd3c998e31af6c0ebf2d44577bdc63a91407fe84602a78",
+      "files": [
+        {
+          "path": "licenses/mdast-util-to-hast%4013.2.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-to-markdown-cjk-friendly-gfm-strikethrough",
+      "version": "1.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "cb71864863d95e34e7dfaf0144f1f9e5189964629789e2592bda1b34fbba18bc",
+      "files": [
+        {
+          "path": "licenses/mdast-util-to-markdown-cjk-friendly-gfm-strikethrough%401.0.2/LICENSE",
+          "sha256": "f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-to-markdown-cjk-friendly",
+      "version": "1.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "46a490ff4ac7baabafff0b9a7206a3500235bf274681078e1819074667f9628e",
+      "files": [
+        {
+          "path": "licenses/mdast-util-to-markdown-cjk-friendly%401.0.2/LICENSE",
+          "sha256": "f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-to-markdown",
+      "version": "2.2.6",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3f433ba28b0f129acbfa9918cfc0fe6dbf52f64c1dbbdf796822e3951eabec50",
+      "files": [
+        {
+          "path": "licenses/mdast-util-to-markdown%402.2.6/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "mdast-util-to-string",
+      "version": "4.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "0acb725dee2ee1c9d374b240c7a972da04cc94d13663b58fa52be009c3271a13",
+      "files": [
+        {
+          "path": "licenses/mdast-util-to-string%404.0.0/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-core-commonmark",
+      "version": "2.0.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "deb12063e794567270a59ac3746c3a17968ab45e3e45d556dc658161f117aadb",
+      "files": [
+        {
+          "path": "licenses/micromark-core-commonmark%402.0.4/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-cjk-friendly-gfm-strikethrough",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "839c4065e28f360ada5b4116834226dfda1ab1df1d9583629a32c7b26c97c3b0",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-cjk-friendly-gfm-strikethrough%402.0.1/LICENSE",
+          "sha256": "a7b294523dccbe77fb59b2b941de6ec179c72b21602621e4aca4a24f4a24eca5",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-cjk-friendly-util",
+      "version": "3.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a010235f221cadd2b0a5e0ab8363af441f0b430f2cc7aba7e74a686bd782d30b",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-cjk-friendly-util%403.0.1/LICENSE",
+          "sha256": "e4078c730a92cb9c2803a46b6f288a26bf196433e2b009e90ef4789217b49907",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-cjk-friendly",
+      "version": "2.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e2a48b3b09a93fe86cf4ef1afab0334f7e4460f7b730c1efba4157fb98faa2db",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-cjk-friendly%402.0.2/LICENSE",
+          "sha256": "ba752b39ec76e0887ed1b66d3eb4507d41dd3cff41be66d475d556e15d6a9520",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm-autolink-literal",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "778b72859fb329cbca8ea93653b8b11da652f93147e2752773eef42b9091eaca",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm-autolink-literal%402.1.0/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm-footnote",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6d01f1d739fa38fbe2784fcb9143554b2f19e4c1193f7d62efae46fb7d3b36d6",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm-footnote%402.1.0/license",
+          "sha256": "807a88522a850092aece49486207c17c313c4d5708ac276524840fe1caa0b0fa",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm-strikethrough",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5a115643dd899a6c828ab236bbeab6aaf2108276f5cbc989662d6204f5ab677a",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm-strikethrough%402.1.0/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm-table",
+      "version": "2.1.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "02cb174d3d305526d0594c5bb9488f37afdd5cae00c286b2f7e8607c165b386a",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm-table%402.1.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm-tagfilter",
+      "version": "2.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6ae932bac51e13e4b1fe4071c2a60f567b68e7a26ef60649d6401bab94bdf0b4",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm-tagfilter%402.0.0/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm-task-list-item",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "2497c18c449db1459392e6e70bca781256cab6a69b3a35fc55acbd0360ceb85c",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm-task-list-item%402.1.0/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-extension-gfm",
+      "version": "3.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f0c6ffb3bbbf52b1e5d939566b8d68097cbdd061598f09fde72af8a38c948bee",
+      "files": [
+        {
+          "path": "licenses/micromark-extension-gfm%403.0.0/license",
+          "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-factory-destination",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "71e61f23d5e171525c8934e9a8ac51e649107e4658082938d19dab172533b483",
+      "files": [
+        {
+          "path": "licenses/micromark-factory-destination%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-factory-label",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "2c1c73d0087a1195a34bff62b47d5119a49f210636b3759c6d459886b559ee5e",
+      "files": [
+        {
+          "path": "licenses/micromark-factory-label%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-factory-space",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "69fbe941b8151b55316408f23e21864377ac337b3f597ca369a3059fda02575d",
+      "files": [
+        {
+          "path": "licenses/micromark-factory-space%402.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-factory-title",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5b7d184aeb5ff4fa8b63a338800e80400a631ee594ff0d698a5a4668eddc9a16",
+      "files": [
+        {
+          "path": "licenses/micromark-factory-title%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-factory-whitespace",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ea0cbec4d722111585387048046a248ce272e3c587e228cc3cf98fe4919e48c6",
+      "files": [
+        {
+          "path": "licenses/micromark-factory-whitespace%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-character",
+      "version": "2.1.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "bf43c5df782cf1cf985d89a8f01fd1a7b7b4bae9bf2b9c07e633c2379b1dbd7f",
+      "files": [
+        {
+          "path": "licenses/micromark-util-character%402.1.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-chunked",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "20e4e68a94fb62188c9139721be97740ec32f77464b23c40677a89aee72584f6",
+      "files": [
+        {
+          "path": "licenses/micromark-util-chunked%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-classify-character",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f84c7e2b5f54a05fa725645d31810ad8531c278901d661c714d114ad978e634d",
+      "files": [
+        {
+          "path": "licenses/micromark-util-classify-character%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-combine-extensions",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "43686ee41cc83e2460aaa49821d7f36b0b7fd525e88b253e10b1556520196554",
+      "files": [
+        {
+          "path": "licenses/micromark-util-combine-extensions%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-decode-numeric-character-reference",
+      "version": "2.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b4eda7dc69734392cf0c79313423b21dacfe03ae43002e5fc18151613f37f532",
+      "files": [
+        {
+          "path": "licenses/micromark-util-decode-numeric-character-reference%402.0.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-decode-string",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3fde5acb664658ceef73bd64e17041e9762819a06ccee998d058d04e8ec34a2e",
+      "files": [
+        {
+          "path": "licenses/micromark-util-decode-string%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-edit-map",
+      "version": "1.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "cb3c2769b1f0184de725e04b83b000bc111601b1572bcf25fe2558ac6ff4199d",
+      "files": [
+        {
+          "path": "licenses/micromark-util-edit-map%401.0.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-encode",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "1758618d3101cb94280c1ddb827bb329790f7d95058cdc616d50352811c7d5ba",
+      "files": [
+        {
+          "path": "licenses/micromark-util-encode%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-html-tag-name",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d541066042522d8c5247964225d3a9f08f7b902b75682ab57ceecfeee45ed90c",
+      "files": [
+        {
+          "path": "licenses/micromark-util-html-tag-name%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-normalize-identifier",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b22a2066064ff412b8f9ded011a14d3fac87c37c696da2d8e8a57a0c9c88dea0",
+      "files": [
+        {
+          "path": "licenses/micromark-util-normalize-identifier%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-resolve-all",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f786149ff20e6ab653b42ddf8109d4f14e839b80800513698f7de790b3819628",
+      "files": [
+        {
+          "path": "licenses/micromark-util-resolve-all%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-sanitize-uri",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a694d9800a68d5d52916675f9231c16bf7e764658a9045d86b74c29736b59dd6",
+      "files": [
+        {
+          "path": "licenses/micromark-util-sanitize-uri%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-subtokenize",
+      "version": "2.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "8dd7a96c44ac602941d16b0078cef059821871b047a6f6309ffd61bb470cd420",
+      "files": [
+        {
+          "path": "licenses/micromark-util-subtokenize%402.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-symbol",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "713151401c413cbfd443283e5e721f914b06b8f3a372e9821139bde73e3c909d",
+      "files": [
+        {
+          "path": "licenses/micromark-util-symbol%402.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark-util-types",
+      "version": "2.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "17a96d60509da79300de050b8a29826101de1e5a9d8d01239e48d0377cf2a43d",
+      "files": [
+        {
+          "path": "licenses/micromark-util-types%402.0.3/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "micromark",
+      "version": "4.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "3a03c47fcb20ceb65d5a938816b1e3ef047fc2e43e9991dbc9638e44d010811d",
+      "files": [
+        {
+          "path": "licenses/micromark%404.0.3/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "ms",
+      "version": "2.1.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "1a6b4d9739790c0b94ab96c8cc0507e281c164c311ff4fbf5e57fb8d26290b40",
+      "files": [
+        {
+          "path": "licenses/ms%402.1.3/license.md",
+          "sha256": "1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "oniguruma-parser",
+      "version": "0.12.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "a75775cd614ede7295da1e604e957de52c0e3b504d947d5429a7b42328a03c4a",
+      "files": [
+        {
+          "path": "licenses/oniguruma-parser%400.12.2/LICENSE",
+          "sha256": "5fe78c91b36c6147ed0b6ab1631ce731165b7dd5e00482be1f027d46d12a8082",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "oniguruma-to-es",
+      "version": "4.3.6",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "eeae5d6810e67ab54855e297969912a157570a16af8a1d5d734313fb8653a05b",
+      "files": [
+        {
+          "path": "licenses/oniguruma-to-es%404.3.6/LICENSE",
+          "sha256": "c1a5a1ebc88f3e0f3caa04c0af52bf8f3a5405a467337a09594ae1ad149cec83",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "parse-entities",
+      "version": "4.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "7af95256ec23ae6e1095852c4e8a85f836ed4ea1cbaffe5a34ab2cef817ebabb",
+      "files": [
+        {
+          "path": "licenses/parse-entities%404.0.2/license",
+          "sha256": "5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "parse5",
+      "version": "8.1.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "5e2bd278cac688c2a192434c3ff7a56c4b239224e89b6d865c937b1f9052b931",
+      "files": [
+        {
+          "path": "licenses/parse5%408.1.1/LICENSE",
+          "sha256": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "property-information",
+      "version": "7.2.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6cacc66c65e31d11d9d4e5677c1375667faf334e585b69a9d319a0ca25676530",
+      "files": [
+        {
+          "path": "licenses/property-information%407.2.0/license",
+          "sha256": "5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "react-dom",
+      "version": "19.2.8",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "7c82f0967114d4b5d38b1f07e543af87c9919e8d3243f9604004819319cb2200",
+      "files": [
+        {
+          "path": "licenses/react-dom%4019.2.8/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "react",
+      "version": "19.2.8",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "e40c3ed9b633c9ecf188e09a4be309780a1ea0a9c068278a30ff6a27e7b2dbb6",
+      "files": [
+        {
+          "path": "licenses/react%4019.2.8/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "regex-recursion",
+      "version": "6.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "fb7a673e9f4fe10615fe0c73df0f334fbfcab22c7c746e58aa935f5f3bec6d48",
+      "files": [
+        {
+          "path": "licenses/regex-recursion%406.0.2/LICENSE",
+          "sha256": "3d19c2b6246b3072547af2bd05e6b4c09bd3d15955590f1f1e1d20382c919a49",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "regex-utilities",
+      "version": "2.3.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "1bc06b0bd5e8335ccba85b924093267325e6a73cad3ad0ea389468b03303e11e",
+      "files": [
+        {
+          "path": "licenses/regex-utilities%402.3.0/LICENSE",
+          "sha256": "8ca7af4f6c753e5ab8388e1078d94ce4650723bba4b0d4dfe562fbd45fb4a4e6",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "regex",
+      "version": "6.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "91d3d42167c1cf9916ad1ea679b180aff8eae1de790f37a0eace9344800f798e",
+      "files": [
+        {
+          "path": "licenses/regex%406.1.0/LICENSE",
+          "sha256": "3d19c2b6246b3072547af2bd05e6b4c09bd3d15955590f1f1e1d20382c919a49",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "rehype-harden",
+      "version": "1.1.9",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "43c3d9531c5d29713eb81365aa764924a50f12700bb30889aedfebc65a49ab38",
+      "files": [
+        {
+          "path": "licenses/rehype-harden%401.1.9/LICENSE.md",
+          "sha256": "19a348dadee07bc9a8b0c0b5dfba98458329d86b983715a4ddf6d1a0b196c144",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "rehype-raw",
+      "version": "7.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b3313f6329e5b99fd26107f15d4a06bbd2644d1ee93f10fea5ee898be3248c05",
+      "files": [
+        {
+          "path": "licenses/rehype-raw%407.0.0/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "rehype-sanitize",
+      "version": "6.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b8c794050d76ff903a42c31e8f7a18e85e966cf231b67d9363a81c0dd5157465",
+      "files": [
+        {
+          "path": "licenses/rehype-sanitize%406.0.0/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remark-cjk-friendly-gfm-strikethrough",
+      "version": "2.3.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "b3a69a8795c4f3264a5cf7b648bfe81e2bac4a138892184a16b2a1364fd59ce1",
+      "files": [
+        {
+          "path": "licenses/remark-cjk-friendly-gfm-strikethrough%402.3.3/LICENSE",
+          "sha256": "f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remark-cjk-friendly",
+      "version": "2.3.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "bb2036cc1a37228a221141ab4333acd604477264faf816238b4266338fe69a64",
+      "files": [
+        {
+          "path": "licenses/remark-cjk-friendly%402.3.4/LICENSE",
+          "sha256": "f202c602f804953b80ed3f924096375aa79aac536090b7ca319027faf79ae24f",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remark-gfm",
+      "version": "4.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c199482a69355b610bd1ff225b097776d4a990445b11e5f4c618930dacc8c79d",
+      "files": [
+        {
+          "path": "licenses/remark-gfm%404.0.1/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remark-parse",
+      "version": "11.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "47be70916ff853a6c35d8d858844c7b104d100f70999d579884859cf8d88a50c",
+      "files": [
+        {
+          "path": "licenses/remark-parse%4011.0.0/license",
+          "sha256": "413654b0a78b98661dce96d2aff2e4d075603d220b8483e28b1aa010ccc138b4",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remark-rehype",
+      "version": "11.1.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f9886f99f9f38652d56ca256aa713e359e085ed42f7d89fd66671b49f4b83b64",
+      "files": [
+        {
+          "path": "licenses/remark-rehype%4011.1.2/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remark-stringify",
+      "version": "11.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "19ab4ef62890334f44384811ca42b366a6f58d0d14f80a6546f418e4bceea196",
+      "files": [
+        {
+          "path": "licenses/remark-stringify%4011.0.0/license",
+          "sha256": "413654b0a78b98661dce96d2aff2e4d075603d220b8483e28b1aa010ccc138b4",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "remend",
+      "version": "1.3.1",
+      "declaredLicense": "Apache-2.0",
+      "packageJsonSha256": "c9e19f4b0f4904a7d96d9dffcc3441f439fc6880193fdbd5de9d12d47562c869",
+      "files": [
+        {
+          "path": "licenses/remend%401.3.1/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "reselect",
+      "version": "5.3.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "4acd31021184fa22a08d705568fb7d6e83dec694eba09026cf4fd3fb33d6cde2",
+      "files": [
+        {
+          "path": "licenses/reselect%405.3.0/LICENSE",
+          "sha256": "e98047a5dee068b33f82e8c4b7a63037b5108c93393198efd4097753004af5dd",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "scheduler",
+      "version": "0.27.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "393bb96b7e481bf50189a1a02c7e0e7f4d01acba5abc6fbe7d214638624462fc",
+      "files": [
+        {
+          "path": "licenses/scheduler%400.27.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "shiki",
+      "version": "3.23.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "98f83230b552098459da970e992a37a99bdd89b8b576a22d715e005acf76f3ec",
+      "files": [
+        {
+          "path": "licenses/shiki%403.23.0/LICENSE",
+          "sha256": "7a9d8d01038aeacf9e5bcdabbddf2a7815200dce9fc1118468cc553e00ae3eee",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "space-separated-tokens",
+      "version": "2.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ca188b0d34a0cfcfa025597058c3302401155788219f78682243a34f8e5092f1",
+      "files": [
+        {
+          "path": "licenses/space-separated-tokens%402.0.2/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "streamdown",
+      "version": "2.6.0",
+      "declaredLicense": "Apache-2.0",
+      "packageJsonSha256": "ab6f1cdbd1205ade0bc37753f5fa2d10e0c4d0b3a76b5a243fd3e79934b586f3",
+      "files": [
+        {
+          "path": "licenses/streamdown%402.6.0/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "stringify-entities",
+      "version": "4.0.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "81988fa87758a275a56d41fd8bf51513c2c58904bc20ae3be74262f838c3a86e",
+      "files": [
+        {
+          "path": "licenses/stringify-entities%404.0.5/license",
+          "sha256": "5d0698266086f217bb11ea0499d33453e401fe479fb9126ad04e625e63d3557b",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "style-to-object",
+      "version": "2.0.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "d083cadbecda5b5125796f8b1ad5d5e05c2a18bded35eee3bf50ec86bc96a73e",
+      "files": [
+        {
+          "path": "licenses/style-to-object%402.0.2/LICENSE",
+          "sha256": "896c9fd6b5fc48ac31800b9d29a6e3ffcb0c2d534ed077ebfa5c2fa388cc38b7",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "tabbable",
+      "version": "6.5.2",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "828c1e0e0433d44f85a96fa318f1959408fb250206afcbec2c3fb54db53716d6",
+      "files": [
+        {
+          "path": "licenses/tabbable%406.5.2/LICENSE",
+          "sha256": "8e714750725e75c8b31172ef84c0805f94873f86e3b5cfca8a948553f0778fa1",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "tailwind-merge",
+      "version": "3.7.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6c1dabf0054cd70799c65cf8e670cb45af10f646f244d024756e7664bfb50e0e",
+      "files": [
+        {
+          "path": "licenses/tailwind-merge%403.7.3/LICENSE.md",
+          "sha256": "d4c70c7ce38cea8778f0aed3fc0bef0a9dbd27f13bd8b6773cbd6d37941971e5",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "trim-lines",
+      "version": "3.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "c279da1994b06098ed6f7fde2755c78c017e91e245c35bb4770232f116597c21",
+      "files": [
+        {
+          "path": "licenses/trim-lines%403.0.1/license",
+          "sha256": "9f084fac69d8cf1e6ce983ba5a3499c7695ed74a26ec625c38f0fd19fddd5e10",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "trough",
+      "version": "2.2.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ced4e1e0914cb51aac812dee30936fa47b15286927180dd97c0e257f05f07e1e",
+      "files": [
+        {
+          "path": "licenses/trough%402.2.0/license",
+          "sha256": "6c03fd41cfd7c92d8aa8a2fa521b94b2683f059123281dcf921ddea9216b6254",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "typescript",
+      "version": "6.0.3",
+      "declaredLicense": "Apache-2.0",
+      "packageJsonSha256": "9332e97c30d3e53ed54910b89207ed657fb444066484df6e5b6965bf130865e9",
+      "files": [
+        {
+          "path": "licenses/typescript%406.0.3/LICENSE.txt",
+          "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        },
+        {
+          "path": "licenses/typescript%406.0.3/ThirdPartyNoticeText.txt",
+          "sha256": "1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "undici-types",
+      "version": "8.3.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "fe5de6d50b3e426af5bbe08b9d83b6b3c5106d639ec28e5b90c79bfb1d7cddab",
+      "files": [
+        {
+          "path": "licenses/undici-types%408.3.0/LICENSE",
+          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "unified",
+      "version": "11.0.5",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "f91a44220f8b7c4a4de6ebaab6fc23b92d29a95cb7e5e6a7f0f24d199779fbad",
+      "files": [
+        {
+          "path": "licenses/unified%4011.0.5/license",
+          "sha256": "05811400116ed61f1a7693b78fe8ca6598c155a12f3978e609db4df648a4cb3d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "unist-util-is",
+      "version": "6.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "0838fa706c4cbda37f47ac4c915fab0b6be3c99aeeb81060d22ec6532fae6272",
+      "files": [
+        {
+          "path": "licenses/unist-util-is%406.0.1/license",
+          "sha256": "82974dbf2639d13edab95c32ed9cb6c0867ede272cd2e07ce47ce8548fe55c05",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "unist-util-position",
+      "version": "5.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "dc3ad29ef3bd19907cbeeda81cf6ea872f15cfff319b4663c7206d16a2a1cf40",
+      "files": [
+        {
+          "path": "licenses/unist-util-position%405.0.0/license",
+          "sha256": "63cb98b3f6abfb3c3592c16f88253c1bdc834087bf52671e8ce5609e4eb693cf",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "unist-util-stringify-position",
+      "version": "4.0.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "2fb7e8fcbf4e701e62f07887bd9f16e699e29c87a19acd128c11788fb9e27c0e",
+      "files": [
+        {
+          "path": "licenses/unist-util-stringify-position%404.0.0/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "unist-util-visit-parents",
+      "version": "6.1.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "7e6b2793031d34ef7c34777604555178374e2447505757e147ea900f6714eb8f",
+      "files": [
+        {
+          "path": "licenses/unist-util-visit-parents%406.1.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "unist-util-visit",
+      "version": "5.2.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "6f544a847f95a9fcb7d8c1475e97998153fb933b72ee7a9dd60cb5f2abc845dd",
+      "files": [
+        {
+          "path": "licenses/unist-util-visit%405.2.0/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "use-sync-external-store",
+      "version": "1.7.0",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "ba3694aec166f2f53612c4978bc85fb31dd4eee75a2eccc1ad1a1cc49c9428d2",
+      "files": [
+        {
+          "path": "licenses/use-sync-external-store%401.7.0/LICENSE",
+          "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "vfile-location",
+      "version": "5.0.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "8ac3092d1fc0134a078956944d725b7dc02afe126c510439b866e3522cd22614",
+      "files": [
+        {
+          "path": "licenses/vfile-location%405.0.4/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "vfile-message",
+      "version": "4.0.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "08af35237dfdb95e3e3ecca9f5133faba31e85747728eaaaf7a85e1cc9500967",
+      "files": [
+        {
+          "path": "licenses/vfile-message%404.0.4/license",
+          "sha256": "dd1081884a92952802f4803110a6bb543acea9a814c786d58605b4c1219b5ebb",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "vfile",
+      "version": "6.0.3",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "359ca117da48c3c42c73b9032369a412c5ad3462549d85aba090461e35227745",
+      "files": [
+        {
+          "path": "licenses/vfile%406.0.3/license",
+          "sha256": "05811400116ed61f1a7693b78fe8ca6598c155a12f3978e609db4df648a4cb3d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "web-namespaces",
+      "version": "2.0.1",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "01486c106b32b1780308c8a0410bffac280760e9377b54f9fee82c19f3c16d1d",
+      "files": [
+        {
+          "path": "licenses/web-namespaces%402.0.1/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "yjs",
+      "version": "13.6.33",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "98fdd1ee9edadf72f4608f5bfd8aa4a9f23fca05d2c56b11f5d0520cf267f85d",
+      "files": [
+        {
+          "path": "licenses/yjs%4013.6.33/LICENSE",
+          "sha256": "341baa53605ed85d6f95782322854cca56c655ebc7fd4712649b8e7afc6020ff",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    },
+    {
+      "name": "zwitch",
+      "version": "2.0.4",
+      "declaredLicense": "MIT",
+      "packageJsonSha256": "01d215553746b3bd19ae5b31cab656830d38e40b6edea656b9b18256916cda0a",
+      "files": [
+        {
+          "path": "licenses/zwitch%402.0.4/license",
+          "sha256": "ca4662cb5d1b738fbe5350c0d5485ba11773b4b7208974082ae6e129a52d631d",
+          "source": "installed-package",
+          "origin": "installed-package-file"
+        }
+      ]
+    }
+  ],
+  "optionalNotInstalled": [
+    {
+      "package": "@date-fns/tz",
+      "parent": "@base-ui/react@1.7.0"
+    },
+    {
+      "package": "date-fns",
+      "parent": "@base-ui/react@1.7.0"
+    }
+  ]
+}

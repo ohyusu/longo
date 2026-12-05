@@ -1,0 +1,19 @@
+{
+  "schema": "cfa.release-artifact-variants/1",
+  "groupId": "io.github.ohyusu.longo",
+  "javaModuleCount": 19,
+  "javaVariants": [
+    {"extension":"pom","classifier":"","role":"MAIN_POM"},
+    {"extension":"jar","classifier":"","role":"MAIN_BINARY"},
+    {"extension":"jar","classifier":"sources","role":"MAIN_SOURCES"},
+    {"extension":"jar","classifier":"javadoc","role":"MAIN_JAVADOC"}
+  ],
+  "pomOnly": [
+    {"artifactId":"longo-parent","modulePath":"."},
+    {"artifactId":"longo-bom","modulePath":"longo-bom"}
+  ],
+  "additional": [
+    {"artifactId":"longo-harness","extension":"jar","classifier":"tests","role":"INTERNAL_TESTS","modulePath":"longo-harness","producerPath":"longo-harness/target/longo-harness-{version}-tests.jar","stagedName":"longo-harness-{version}-tests.jar"},
+    {"artifactId":"longo-parent","extension":"json","classifier":"cyclonedx","role":"RELEASE_METADATA","modulePath":".","producerPath":"target/longo-{version}-bom.json","stagedName":"longo-{version}-bom.json"}
+  ]
+}

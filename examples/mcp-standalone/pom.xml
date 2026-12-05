@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.ohyusu.longo.examples</groupId><artifactId>mcp-application</artifactId><version>1.0.0</version>
+  <properties><maven.deploy.skip>true</maven.deploy.skip><maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><longo.version>0.1.0-alpha.1</longo.version></properties>
+  <dependencyManagement><dependencies><dependency>
+    <groupId>io.github.ohyusu.longo</groupId><artifactId>longo-bom</artifactId><version>${longo.version}</version>
+    <type>pom</type><scope>import</scope>
+  </dependency></dependencies></dependencyManagement>
+  <dependencies>
+    <dependency><groupId>io.github.ohyusu.longo</groupId><artifactId>longo-harness</artifactId></dependency>
+    <dependency><groupId>io.github.ohyusu.longo</groupId><artifactId>longo-mcp</artifactId><version>${longo.version}</version></dependency>
+    <dependency><groupId>io.github.ohyusu.longo</groupId><artifactId>longo-deepseek</artifactId></dependency>
+    <dependency><groupId>tools.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>3.2.4</version></dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.0</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version></plugin>
+  </plugins></build>
+</project>

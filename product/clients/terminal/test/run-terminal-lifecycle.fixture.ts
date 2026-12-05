@@ -1,0 +1,55 @@
+import { mock } from "bun:test";
+import { DEFAULT_CLIENT_CAPABILITIES } from "@ohyusu/longo-app-client";
+import { TerminalDiagnostics } from "../src/diagnostics.js";
+
+const phase = process.argv[2];
+const closed = { transport: 0, client: 0, controller: 0, root: 0, renderer: 0, style: 0 };
+function fail(at: string): void { if (phase === at) throw new Error(at); }
+const transport = { async close() { closed.transport++; } };
+class Client {
+  constructor() { fail("client"); }
+  async close() { closed.client++; await transport.close(); }
+}
+class Controller {
+  constructor(private readonly client: Client) { fail("controller"); }
+  async initialize() { fail("initialize"); }
+  async close() { closed.controller++; await this.client.close(); fail("close"); }
+}
+mock.module("@ohyusu/longo-app-client", () => ({
+  spawnAppServer: () => transport, LongoAppClient: Client, DEFAULT_CLIENT_CAPABILITIES,
+}));
+mock.module("../src/controller.js", () => ({ TerminalController: Controller }));
+mock.module("../src/app.js", () => ({ TerminalApp: () => null }));
+mock.module("@opentui/core", () => ({
+  createCliRenderer: async () => {
+    fail("renderer");
+    return { destroy() { closed.renderer++; fail("destroy"); } };
+  },
+  SyntaxStyle: { fromStyles() {
+    fail("style");
+    return { destroy() { closed.style++; } };
+  } },
+}));
+mock.module("@opentui/react", () => ({
+  createRoot() {
+    fail("root");
+    return {
+      render(element: { props: { onExit(): void } }) {
+        fail("render");
+        queueMicrotask(() => element.props.onExit());
+      },
+      unmount() { closed.root++; fail("unmount"); },
+    };
+  },
+}));
+
+const { runTerminal } = await import("../src/run-terminal.js");
+let failure = "";
+try {
+  await runTerminal({
+    runtimeCommand: "fixture", runtimeArgs: [], runtimeCwd: process.cwd(),
+    prompt: "", actor: "test", sessionId: "session-fixture",
+    bundledRuntime: false, continueSession: false, resumeSession: false, web: false, noOpen: false,
+  }, new TerminalDiagnostics(), undefined);
+} catch (error) { failure = error instanceof Error ? error.message : String(error); }
+process.stdout.write(JSON.stringify({ closed, failure }));

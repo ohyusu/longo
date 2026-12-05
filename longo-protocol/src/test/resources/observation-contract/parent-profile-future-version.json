@@ -1,0 +1,1 @@
+{"apiVersion":"1","coverage":{"kind":"COMPLETE_FOR_SCOPE","throughRevision":"7"},"readCut":{"observedAt":"2026-10-23T10:00:00.000001Z","revision":"7","scope":"parent-scope","viewRef":"view-1"},"scope":"parent-scope","supportedProfiles":[{"capabilities":["UNRECOGNIZED_CAPABILITY"],"guarantees":[{"id":"cfa.command.original-receipt","version":"1"}],"id":"local-owner-session"}]}
