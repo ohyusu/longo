@@ -18,6 +18,8 @@ record WorkspaceResourcePlan(UUID storeId, int layoutVersion, SessionId ownerSes
         Path targetRepositoryRoot, Path targetGitDirectory, Path executionWorkspace, String taskRef,
         MaterializationBudget materializationBudget, Instant createdAt) {
     static final int MAX_DOCUMENT_BYTES = 32 * 1024;
+    static final String TASK_REF_DIRECTORY = "refs/heads/longo";
+    static final String TASK_REF = TASK_REF_DIRECTORY + "/task";
     static final String LAYOUT = "ISOLATED_REPOSITORY";
     static final String SNAPSHOT_SCOPE = "BASE_REACHABLE_HISTORY";
 
@@ -45,7 +47,7 @@ record WorkspaceResourcePlan(UUID storeId, int layoutVersion, SessionId ownerSes
                 || overlaps(sourceGitCommonDirectory, targetRepositoryRoot))
             throw invalid("Resource target overlaps source authority");
         plain(taskRef, 1024);
-        if (!taskRef.equals("refs/heads/compileflow/task")) throw invalid("Unsupported resource task ref");
+        if (!taskRef.equals(TASK_REF)) throw invalid("Unsupported resource task ref");
         Objects.requireNonNull(materializationBudget, "materializationBudget");
         Objects.requireNonNull(createdAt, "createdAt");
         // These bounds precede any UTF-8 serialization or malformed-text expansion.

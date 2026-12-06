@@ -53,13 +53,13 @@ jobs:
           sh scripts/verify-sbom-policy.sh target/longo-*-bom.json
 
   paired-product:
+    if: github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-'))
     uses: ./.github/workflows/compileflow-upstream.yml
     with:
       compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
 
   codeql:
     name: CodeQL Java security analysis
-    if: github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: paired-product

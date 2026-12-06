@@ -84,13 +84,15 @@ const providerCompletionDurations: number[] = [];
 let ociShell: MinimalOciShell | undefined;
 
 function record(type: string, values: Readonly<JsonRecord> = {}): void {
+  const elapsedMs = elapsedMilliseconds();
   const line = JSON.stringify({
     schemaVersion: 1,
     sequence: ++sequence,
     runId,
     type,
     timestamp: new Date().toISOString(),
-    elapsedMs: elapsedMilliseconds(),
+    elapsedMs,
+    ...(type === "run.completed" || type === "run.failed" ? { runtimeTerminalElapsedMs: elapsedMs } : {}),
     ...values,
   });
   writeTail = writeTail.then(async () => trajectory.write(`${line}\n`).then(() => undefined));
@@ -187,7 +189,6 @@ try {
   recordUsage();
   terminalRecorded = true;
   record("run.completed", {
-    runtimeTerminalElapsedMs: elapsedMilliseconds(),
     providerPerformance: providerPerformance(),
     finalTextSha256: createHash("sha256").update(finalText, "utf8").digest("hex"),
     usageComplete: false,
@@ -198,7 +199,6 @@ try {
     recordUsage();
     terminalRecorded = true;
     record("run.failed", {
-      runtimeTerminalElapsedMs: elapsedMilliseconds(),
       providerPerformance: providerPerformance(),
       reasonCode: "minimal-baseline.failed",
       explanation: boundedMessage(cause),

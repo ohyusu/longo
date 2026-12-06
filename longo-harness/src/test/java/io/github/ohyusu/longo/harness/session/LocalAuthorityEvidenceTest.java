@@ -172,6 +172,7 @@ class LocalAuthorityEvidenceTest {
     @Test
     void neverClaimedClosureReferencesActualLocalTerminalFactWithoutPretendingRunStopped() throws Exception {
         CountDownLatch binding = new CountDownLatch(1), fail = new CountDownLatch(1);
+        CountDownLatch modelStarted = new CountDownLatch(1);
         AtomicInteger deliveries = new AtomicInteger();
         AtomicReference<String> execution = new AtomicReference<>();
         AgentSession.ControlHooks hooks = new AgentSession.ControlHooks() {
@@ -183,9 +184,14 @@ class LocalAuthorityEvidenceTest {
                 deliveries.incrementAndGet(); return handle.cancel(reason);
             }
         };
-        try (AgentSession session = new AgentSession(definition((request, context) -> new CompletableFuture<>()),
-                AgentHarness.builder().build(), AgentRunnerOptions.defaults(), 2, hooks)) {
-            var submit = session.submit("running", "work"); latch(binding);
+        Agent agent = definition((request, context) -> {
+            modelStarted.countDown();
+            return new CompletableFuture<>();
+        });
+        try (AgentSession session = new AgentSession(agent, AgentHarness.builder().build(), AgentRunnerOptions.defaults(), 2, hooks)) {
+            var submit = session.submit("running", "work");
+            latch(binding);
+            latch(modelStarted);
             session.cancel(submit.targetTurn().orElseThrow().turnId(), "cancel"); fail.countDown();
             assertThat(await(session.completion(submit.targetTurn().orElseThrow().turnId())).status()).isEqualTo(TurnStatus.UNKNOWN);
             var application = application(session, "cancel");
@@ -206,6 +212,46 @@ class LocalAuthorityEvidenceTest {
                 assertThat(session.commands.get("cancel").deliveryNo).isZero();
             }
             assertThat(deliveries).hasValue(0);
+        } finally { fail.countDown(); }
+    }
+
+    @Test
+    void closingBeforeExecutionBindsLeavesTheTerminalTurnUnbound() throws Exception {
+        BlockingQueue<Runnable> runs = new LinkedBlockingQueue<>();
+        AgentRunnerOptions options = AgentRunnerOptions.builder().executor(runs::add).build();
+        CompletableFuture<AgentRunHandle> started = new CompletableFuture<>();
+        CountDownLatch fail = new CountDownLatch(1);
+        AtomicInteger modelCalls = new AtomicInteger();
+        AgentSession.ControlHooks hooks = new AgentSession.ControlHooks() {
+            @Override public void beforeHandleBinding(AgentRunHandle handle) {
+                started.complete(handle);
+                latch(fail);
+                throw new IllegalStateException("controlled handle binding failure");
+            }
+        };
+        Agent agent = definition((request, context) -> {
+            modelCalls.incrementAndGet();
+            return CompletableFuture.completedFuture(answer("completed"));
+        });
+        try (AgentSession session = new AgentSession(agent, AgentHarness.builder().build(), options, 2, hooks)) {
+            var submit = session.submit("running", "work");
+            String turnId = submit.targetTurn().orElseThrow().turnId();
+            AgentRunHandle handle = await(started);
+            session.cancel(turnId, "cancel");
+            fail.countDown();
+            assertThat(await(session.completion(turnId)).status()).isEqualTo(TurnStatus.UNKNOWN);
+
+            var terminal = turn(session, submit).turn();
+            assertThat(terminal.binding().executionRef()).isEmpty();
+            assertThat(application(session, "cancel").state()).isEqualTo(ControlObservation.Application.State.NOT_APPLIED);
+            runs.remove().run();
+            await(handle.result());
+
+            var afterRun = turn(session, submit).turn();
+            assertThat(afterRun.binding()).isEqualTo(terminal.binding());
+            assertThat(afterRun.revision()).isEqualTo(terminal.revision());
+            assertThat(afterRun.progress()).isEqualTo(terminal.progress());
+            assertThat(modelCalls).hasValue(0);
         } finally { fail.countDown(); }
     }
 

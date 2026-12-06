@@ -2362,7 +2362,8 @@ class AgentLoopRunnerConformanceTest {
             assertThat(result.termination()).isEqualTo(RunTermination.MODEL_OUTCOME_UNKNOWN);
             assertThat(result.terminalFailure().orElseThrow().reasonCode()).isEqualTo("model.cancelled-outcome-unknown");
             assertThat(model.requests).hasSize(1);
-            assertThat(model.firstResponse.isCancelled()).isTrue();
+            assertThatThrownBy(() -> model.firstResponse.get(1, TimeUnit.SECONDS))
+                .isInstanceOf(CancellationException.class);
         }
     }
 
@@ -3161,7 +3162,8 @@ class AgentLoopRunnerConformanceTest {
 
             assertThat(result.termination()).isEqualTo(RunTermination.MODEL_OUTCOME_UNKNOWN);
             assertThat(result.terminalFailure().orElseThrow().reasonCode()).isEqualTo("model.timeout-outcome-unknown");
-            assertThat(model.firstResponse.isCancelled()).isTrue();
+            assertThatThrownBy(() -> model.firstResponse.get(1, TimeUnit.SECONDS))
+                .isInstanceOf(CancellationException.class);
         }
     }
 

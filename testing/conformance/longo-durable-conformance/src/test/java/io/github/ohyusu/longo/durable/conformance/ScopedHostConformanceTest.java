@@ -52,7 +52,19 @@ class ScopedHostConformanceTest {
               <var name="toolApprovalReason" dataType="java.lang.String" inOutType="inner"/>
               <var name="questionAnswer" dataType="java.lang.String" inOutType="inner"/>
               <var name="questionActor" dataType="java.lang.String" inOutType="inner"/>
-              <start id="start"><transition to="end"/></start><end id="end"/>
+              <start id="start"><transition to="approval"/></start>
+              <waitTask id="approval" event="approved">
+                <output source="toolApprovalOutcome" target="toolApprovalOutcome"/>
+                <output source="toolApprovalActor" target="toolApprovalActor"/>
+                <output source="toolApprovalReason" target="toolApprovalReason"/>
+                <transition to="question"/>
+              </waitTask>
+              <waitTask id="question" event="answered">
+                <output source="questionAnswer" target="questionAnswer"/>
+                <output source="questionActor" target="questionActor"/>
+                <transition to="end"/>
+              </waitTask>
+              <end id="end"/>
             </bpm>
             """);
 
@@ -84,7 +96,7 @@ class ScopedHostConformanceTest {
                     binding -> Optional.empty(), "e".repeat(64)))
                 .isInstanceOf(IllegalArgumentException.class);
             RunId run = owner.nativeOnlyRun();
-            WaitToken token = owner.waitFor(run);
+            WaitToken token = owner.waitFor(run, "approval", "approved");
             var original = owner.store.findRun(process(run)).orElseThrow();
             List<Runnable> operations = List.of(() -> owner.facade.getRun(run), () -> owner.facade.result(run), () -> owner.facade.cancel(
                     run), () -> owner.facade.project(run, 10), () -> owner.facade.questionRequest(run, "unread-evidence",
@@ -105,9 +117,9 @@ class ScopedHostConformanceTest {
     void sameScopeDifferentRunCannotUseWaitTokenAndOfflineDecisionsAreDurable() throws Exception {
         try (Fixture fixture = new Fixture()) {
             RunId approvalRun = fixture.admit("approval", false);
-            WaitToken approvalToken = fixture.waitFor(approvalRun);
+            WaitToken approvalToken = fixture.waitFor(approvalRun, "approval", "approved");
             RunId questionRun = fixture.admit("question", false);
-            WaitToken questionToken = fixture.waitFor(questionRun);
+            WaitToken questionToken = fixture.waitFor(questionRun, "question", "answered");
             notFound(() -> fixture.facade.completeApproval(questionRun, approvalToken, approval()));
             notFound(() -> fixture.facade.completeQuestion(approvalRun, questionToken, answer()));
             notFound(() -> fixture.facade.completeApproval(approvalRun, new WaitToken("missing-token"), approval()));
@@ -133,7 +145,7 @@ class ScopedHostConformanceTest {
     void currentPermissionRevocationFencesEveryEntryWithoutClosingBorrowedServices() throws Exception {
         try (Fixture fixture = new Fixture()) {
             RunId run = fixture.admit("revocation", true);
-            WaitToken token = fixture.waitFor(run);
+            WaitToken token = fixture.waitFor(run, "approval", "approved");
             var original = fixture.store.findRun(process(run)).orElseThrow();
             fixture.authorized.set(false);
             List<Runnable> operations = List.of(() -> fixture.facade.submit("blocked", bytes("intent"), Optional.empty(), () -> {
@@ -209,7 +221,7 @@ class ScopedHostConformanceTest {
             return run;
         }
 
-        WaitToken waitFor(RunId run) {
+        WaitToken waitFor(RunId run, String nodeId, String event) {
             var turn =
                     store
                 .claimRun(new DurableStore.RunClaimRequest("offline-fixture", Duration.ofMinutes(1)))
@@ -217,7 +229,7 @@ class ScopedHostConformanceTest {
             assertThat(turn.lease().runId()).isEqualTo(process(run));
             WaitToken token = new WaitToken(UUID.randomUUID().toString());
             var wait = new DurableStore.WaitCommit(new DurableStore.OccurrenceKey(DurableStore.OccurrenceKind.WAIT,
-                            UUID.randomUUID()), 1, turn.rootProcess().processId(), 0, "root", "approval", "approved",
+                            UUID.randomUUID()), 1, turn.rootProcess().processId(), 0, "root", nodeId, event,
                     DurableDigests.sha256(token.value()), Duration.ofMinutes(5),
                     new DurableStore.Envelope(bytes("token")));
             assertThat(store.commitTurn(turn.lease(),

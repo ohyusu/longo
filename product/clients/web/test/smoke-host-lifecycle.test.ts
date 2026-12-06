@@ -49,7 +49,7 @@ afterEach(async () => {
 });
 
 async function newRoot(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "compileflow-smoke-lifecycle-test-"));
+  const root = await mkdtemp(join(tmpdir(), "longo-smoke-lifecycle-test-"));
   roots.push(root);
   return root;
 }

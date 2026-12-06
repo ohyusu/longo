@@ -2052,7 +2052,7 @@ export function Workbench({
       size="icon"
       aria-label={i18n.t(terminalOpen ? "terminal.hide" : "terminal.open")}
       aria-expanded={terminalOpen}
-      aria-controls="compileflow-terminal-panel"
+      aria-controls="longo-terminal-panel"
       data-terminal-open={terminalOpen}
       onClick={() => setTerminalOpen((open) => !open)}
     >
@@ -2828,7 +2828,7 @@ function WorkbenchHeader({
             size="icon"
             aria-label={i18n.t(terminalOpen ? "terminal.hide" : "terminal.open")}
             aria-expanded={terminalOpen}
-            aria-controls="compileflow-terminal-panel"
+            aria-controls="longo-terminal-panel"
             data-terminal-open={terminalOpen}
             onClick={onToggleTerminal}
           >

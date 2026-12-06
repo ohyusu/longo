@@ -41,6 +41,7 @@ class WorkspaceResourceWorkerIntegrationTest {
             assertNotEquals(firstAttempt,materialized.binding().attemptId());assertEquals(imported.binding().gateId(),materialized.binding().gateId());
             assertNotEquals(imported.enteredDomainIdentity(),materialized.enteredDomainIdentity());
             assertEquals(2,observer.executes);assertEquals(2,observer.settles);assertEquals(1,observer.verifies);
+            assertEquals("refs/heads/longo/task",git(plan.targetRepositoryRoot(),"symbolic-ref","HEAD").trim());
             assertEquals(plan.sourceBaseCommit(),git(plan.targetRepositoryRoot(),"rev-parse","HEAD").trim());
             assertEquals("clean\n",Files.readString(plan.executionWorkspace().resolve("tracked.txt")));
             assertFalse(Files.exists(plan.executionWorkspace().resolve("untracked.txt")));

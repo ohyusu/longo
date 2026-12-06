@@ -11,6 +11,7 @@ import io.github.ohyusu.longo.durable.material.*;
 import io.github.ohyusu.longo.durable.postgres.ManagedWorkspaceHost;
 import io.github.ohyusu.longo.durable.postgres.PostgresManagedWorkspaceRuntime;
 import java.time.*;
+import java.time.temporal.ChronoUnit;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.code.evidence.CodeDigests;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
@@ -316,7 +317,7 @@ class ManagedSessionWorkspaceServiceTest {
         for (int i = 0; i < count; i++) {
             String input = "{\"argv\":[\"/bin/sh\",\"-c\",\"true\"],\"timeoutSeconds\":5}";
             byte[] inputBytes = input.getBytes(StandardCharsets.UTF_8);
-            Instant now = Instant.now();
+            Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
             String run = UUID.nameUUIDFromBytes(("review-run-" + i).getBytes(StandardCharsets.UTF_8)).toString();
             var source = new PreparedOperationSource(TurnRef.of(f.session(), "verified-turn-" + i),
                     CommandRef.of(f.session().scope(), "verified-submit-" + i),

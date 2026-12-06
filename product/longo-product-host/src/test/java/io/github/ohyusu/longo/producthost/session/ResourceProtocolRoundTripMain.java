@@ -18,7 +18,7 @@ public final class ResourceProtocolRoundTripMain {
             UUID store=UUID.fromString("11111111-1111-4111-8111-111111111111"),operation=UUID.fromString("22222222-2222-4222-8222-222222222222");
             Path target=root.resolve("managed-workspaces").resolve(store.toString()).resolve(WorkspaceResourceDocuments.digest(source.toString().getBytes(StandardCharsets.UTF_8))).resolve(key);
             var plan=new WorkspaceResourcePlan(store,1,owner,key,operation,source,source.resolve(".git"),".",Optional.of("main"),"a".repeat(40),true,"b".repeat(64),
-                    new WorkspaceResourcePlan.CheckoutPolicy(true,false,WorkspaceResourcePlan.AutoCrlf.INPUT,WorkspaceResourcePlan.Eol.CRLF),target,target.resolve(".git"),target,"refs/heads/compileflow/task",
+                    new WorkspaceResourcePlan.CheckoutPolicy(true,false,WorkspaceResourcePlan.AutoCrlf.INPUT,WorkspaceResourcePlan.Eol.CRLF),target,target.resolve(".git"),target,"refs/heads/longo/task",
                     new WorkspaceResourcePlan.MaterializationBudget(1000000,2000000,100,10000,1000000,20,1000,5000,1000,new BigDecimal("0.05"),1),Instant.parse("2026-10-29T00:00:00Z"));
             byte[] bytes=WorkspaceResourceDocuments.plan(plan);Path op=data.resolve("resources").resolve(key).resolve("operations").resolve(operation.toString());
             OwnerPrivateStateFiles.privateDirectory(op,"protocol fixture");write(root.resolve("plan.json"),bytes);

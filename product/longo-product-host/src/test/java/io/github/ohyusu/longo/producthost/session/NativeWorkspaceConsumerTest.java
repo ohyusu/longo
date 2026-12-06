@@ -476,7 +476,7 @@ class NativeWorkspaceConsumerTest {
                 System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")))
                 .split(File.pathSeparator)).map(Path::of).toList();
         var snapshot = GitResourceWorkerLauncher.inspectSource(jdk, classpath, workerHome, source, source.resolve("workspace"), budget);
-        var plan = new WorkspaceResourcePlan(store.storeId(), 1, ProductSessionIdentity.alias(session), ownerKey, UUID.randomUUID(), snapshot.repositoryRoot(), snapshot.gitCommonDirectory(), snapshot.workspaceRelative(), snapshot.baseBranch(), snapshot.baseCommit(), snapshot.dirty(), snapshot.capabilityDigest(), snapshot.checkoutPolicy(), target, target.resolve(".git"), target.resolve("workspace"), "refs/heads/compileflow/task", budget, Instant.now().truncatedTo(ChronoUnit.MICROS));
+        var plan = new WorkspaceResourcePlan(store.storeId(), 1, ProductSessionIdentity.alias(session), ownerKey, UUID.randomUUID(), snapshot.repositoryRoot(), snapshot.gitCommonDirectory(), snapshot.workspaceRelative(), snapshot.baseBranch(), snapshot.baseCommit(), snapshot.dirty(), snapshot.capabilityDigest(), snapshot.checkoutPolicy(), target, target.resolve(".git"), target.resolve("workspace"), "refs/heads/longo/task", budget, Instant.now().truncatedTo(ChronoUnit.MICROS));
         var worker = new GitResourceWorkerLauncher(jdk, classpath, workerHome, data, plan);
         WorkspaceResourceAdmission.CurrentResourceAccess permission = (s,p) -> { if (!host.allowed.get() || !s.equals(session)) throw new IllegalStateException("current workspace permission denied"); };
         var committed = new WorkspaceResourceAdmission(store, client, permission, worker).prepare(created.lookupRef(), session, plan, "");

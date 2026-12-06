@@ -220,7 +220,7 @@ export function CommandCenter({
             role="combobox"
             aria-label={t("commandCenter.search")}
             aria-expanded="true"
-            aria-controls="compileflow-command-center-results"
+            aria-controls="longo-command-center-results"
             aria-activedescendant={active === undefined ? undefined : commandCenterOptionId(active.key)}
             aria-autocomplete="list"
             placeholder={t("commandCenter.search")}
@@ -242,7 +242,7 @@ export function CommandCenter({
         </div>
       </div>
       <div
-        id="compileflow-command-center-results"
+        id="longo-command-center-results"
         role="listbox"
         aria-label={t("commandCenter.results")}
         aria-busy={search.status === "loading"}
@@ -382,5 +382,5 @@ function referenceDescription(reference: PromptReference): string | undefined {
 }
 
 function commandCenterOptionId(key: string): string {
-  return `compileflow-command-center-${key.replaceAll(/[^a-zA-Z0-9_-]/gu, "-")}`;
+  return `longo-command-center-${key.replaceAll(/[^a-zA-Z0-9_-]/gu, "-")}`;
 }

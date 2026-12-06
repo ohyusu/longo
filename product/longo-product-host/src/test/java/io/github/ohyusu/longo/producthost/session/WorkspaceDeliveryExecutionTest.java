@@ -102,7 +102,7 @@ class WorkspaceDeliveryExecutionTest {
         Files.writeString(plan.executionWorkspace().resolve("tracked.txt"), "reviewed\n"); git(plan.targetRepositoryRoot(), "add", "--all"); commit(plan.targetRepositoryRoot(), "reviewed");
         String oid = git(plan.targetRepositoryRoot(), "rev-parse", "HEAD").strip();
         var closure = real.inspectClosure(plan.targetRepositoryRoot(),plan.executionWorkspace(),oid);
-        var receipt = new AppProtocol.GitCommitReceipt(UUID.randomUUID().toString(),plan.ownerSessionId().value(),"run-delivery",oid,plan.sourceBaseCommit(),closure.baseTree(),"compileflow/task","reviewed",Instant.now().toString());
+        var receipt = new AppProtocol.GitCommitReceipt(UUID.randomUUID().toString(),plan.ownerSessionId().value(),"run-delivery",oid,plan.sourceBaseCommit(),closure.baseTree(),"longo/task","reviewed",Instant.now().toString());
         var authority = new WorkspaceResourceDeliveryAuthority(receipt.operationId(),"1".repeat(64),WorkspaceResourceDeliveryAuthority.commitReceiptDigest(receipt),plan.ownerSessionId(),receipt.runId(),committed.digest(),
                 plan.targetRepositoryRoot(),plan.targetGitDirectory(),plan.executionWorkspace(),oid,closure.baseTree(),closure.closureDigest(),source,plan.sourceGitCommonDirectory(),source.resolve("workspace"),plan.sourceBaseBranch().orElseThrow(),plan.sourceBaseCommit());
         return new Fixture(owner,plan,committed,authority,receipt,new Worker(real));

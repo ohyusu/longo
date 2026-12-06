@@ -17,8 +17,10 @@ class ProductManagedReviewEvidenceTest {
     @TempDir Path temporary;
     @Test void originalBaseReviewFeedsExistingGitDeliveryWithoutALocalTerminalRecord()throws Exception{
         Path repo=Files.createDirectory(temporary.resolve("repo"));git(repo,"init","-b","main");
-        Files.writeString(repo.resolve("hello.txt"),"base\n");git(repo,"add",".");commit(repo,"base");String base=git(repo,"rev-parse","HEAD");
-        Files.writeString(repo.resolve("hello.txt"),"first turn\n");git(repo,"add",".");commit(repo,"first turn");
+        git(repo, "config", "user.name", "Longo Test");
+        git(repo, "config", "user.email", "test@example.invalid");
+        Files.writeString(repo.resolve("hello.txt"),"base\n");git(repo,"add",".");git(repo,"commit","-m","base");String base=git(repo,"rev-parse","HEAD");
+        Files.writeString(repo.resolve("hello.txt"),"first turn\n");git(repo,"add",".");git(repo,"commit","-m","first turn");
         Files.writeString(repo.resolve("hello.txt"),"current session\n");Files.writeString(repo.resolve("added.txt"),"new\n");
         var service=new ProductGitDeliveryService(repo,(s,r)->Optional.empty(),Optional.empty(),AppProtocol.GitDeliveryTargetKind.MANAGED);
         var files=service.reviewFiles(base);assertEquals(List.of("added.txt","hello.txt"),files.stream().map(f->f.evidence().path()).toList());
@@ -37,7 +39,7 @@ class ProductManagedReviewEvidenceTest {
         var original=new ProductGitDeliveryService(repo,(s,r)->Optional.of(readyEvidence),Optional.empty(),AppProtocol.GitDeliveryTargetKind.MANAGED);
         var preview=original.preview(new AppProtocol.GitDeliveryPreviewParams("owner","review"));assertEquals(AppProtocol.GitDeliveryPreviewOutcome.READY,preview.outcome());
         var request=new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(),"owner","review",preview.headOid(),preview.treeOid(),preview.previewDigest(),"Reviewed session");
-        var result=original.commit(request);assertEquals(AppProtocol.GitDeliveryCommitOutcome.COMMITTED,result.outcome());
+        var result=original.commit(request);assertEquals(AppProtocol.GitDeliveryCommitOutcome.COMMITTED,result.outcome(),result.toString());
         assertEquals(result.receipt(),original.reconcile(request).receipt());
         var store=new ProductRunEvidenceStore(temporary.resolve("state"),repo);assertTrue(store.exactRun(owner,key).isEmpty());
     }
@@ -51,7 +53,6 @@ class ProductManagedReviewEvidenceTest {
         assertThrows(IllegalArgumentException.class,()->store.retainManagedReview(owner,"sha256:"+"0".repeat(64),bytes));
         assertTrue(store.exactRun(owner,RunId.of(ref.substring(7))).isEmpty());
     }
-    private static void commit(Path repo,String message)throws Exception{git(repo,"-c","user.name=Review Test","-c","user.email=review@example.invalid","commit","-m",message);}
     private static String git(Path root,String...args)throws Exception{
         var command=new ArrayList<String>(List.of("git","-C",root.toString()));command.addAll(List.of(args));var builder=new ProcessBuilder(command).redirectErrorStream(true);GitProcessBoundary.isolate(builder);
         var process=builder.start();String out=new String(process.getInputStream().readAllBytes(),StandardCharsets.UTF_8);assertEquals(0,process.waitFor(),out);return out.strip();

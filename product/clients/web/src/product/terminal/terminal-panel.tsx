@@ -217,7 +217,7 @@ export function TerminalPanel({
   const selected = items.find((item) => item.terminalId === selectedId);
   return (
     <section
-      id="compileflow-terminal-panel"
+      id="longo-terminal-panel"
       data-terminal-panel
       aria-label={i18n.t("terminal.label")}
       className="terminal-panel"

@@ -112,6 +112,13 @@ describe("minimal shell HarnessBench adapter", () => {
         throw new Error(`Provider performance timings are missing: ${JSON.stringify(providerPerformance)}`);
       }
       expect(completionP95Ms).toBeGreaterThanOrEqual(firstEventP95Ms);
+      const runtimeTerminalElapsedMs = events.at(-1)!.runtimeTerminalElapsedMs;
+      if (typeof runtimeTerminalElapsedMs !== "number") {
+        throw new Error("Missing runtime terminal time");
+      }
+      expect(Number.isInteger(runtimeTerminalElapsedMs)).toBe(true);
+      expect(runtimeTerminalElapsedMs).toBeGreaterThanOrEqual(elapsed.at(-2)!);
+      expect(runtimeTerminalElapsedMs).toBeLessThanOrEqual(elapsed.at(-1)!);
       expect(events.at(-1)).toMatchObject({
         runtimeTerminalElapsedMs: events.at(-1)!.elapsedMs,
         providerPerformance: {

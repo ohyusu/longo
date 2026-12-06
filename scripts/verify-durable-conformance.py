@@ -50,7 +50,8 @@ REQUIRED = {
     },
     "ApprovalDeadlineConformanceTest": {
         "acceptedApprovalRemainsHistoricalWhileCurrentToolPermissionExpires": 2,
-        "lateCompletionExpiresWithoutInboxAndCallerCannotForgeAcceptance": 2,
+        "lateCompletionExpiresWithoutInbox": 2,
+        "undeclaredAndMissingApprovalPayloadFieldsAreRejectedBeforeNativeCommit": 2,
         "rawAndResultReceiptCommitAcknowledgementLossRecoverWithFreshObjects": 4,
     },
     "DurableAgentEvidenceFaultConformanceTest": {
@@ -424,7 +425,7 @@ SESSION_REPORTS = Path("sessions/longo-session-postgres/target/failsafe-reports"
 SESSION_REQUIRED = {
     "roundTripsEveryMessageFieldAndIsolatesNamespaces": 1,
     "cursorKeepsOneSnapshotWhileConcurrentAppendsContinue": 1,
-    "appendHotPathQueriesIdentityWithoutReadingPriorHistory": 1,
+    "appendHotPathDoesNotQueryMessageIdentitiesOrReadPriorHistory": 1,
     "allowsExactlyOneConcurrentWriterAcrossStoreInstances": 1,
     "rejectsCapacityAndSequenceViolationsWithoutPartialMutation": 1,
     "rejectsDuplicateMessageIdentityWithoutPartialMutation": 1,

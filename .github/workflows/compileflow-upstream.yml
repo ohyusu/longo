@@ -151,6 +151,12 @@ jobs:
           -DskipTests clean install
       - name: Bind freshly built upstream artifacts
         run: python3 scripts/verify-paired-sources.py bind --manifest "$PAIRED_MANIFEST"
+      - name: Build a self-contained JDK for managed runtime measurement
+        run: |
+          runtime="$RUNNER_TEMP/paired-java"
+          "$JAVA_HOME/bin/jlink" --add-modules ALL-MODULE-PATH --no-man-pages --no-header-files --output "$runtime"
+          printf 'JAVA_HOME=%s\n' "$runtime" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$runtime" >> "$GITHUB_PATH"
       - name: Verify Process composition, Agent continuation and Managed assembly
         run: |
           ./mvnw -B -ntp -Dmaven.repo.local="$PAIRED_M2" \

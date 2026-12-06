@@ -332,7 +332,7 @@ class ProductStoreLifecycleTest {
         var budget=new WorkspaceResourcePlan.MaterializationBudget(1_000_000,2_000_000,100,10_000,1_000_000,20,1000,60_000,1000,new BigDecimal("0.05"),1);
         var plan=new WorkspaceResourcePlan(id,1,owner,key,UUID.randomUUID(),source,source.resolve(".git"),".",Optional.of("main"),"a".repeat(40),true,"b".repeat(64),
                 new WorkspaceResourcePlan.CheckoutPolicy(true,true,WorkspaceResourcePlan.AutoCrlf.FALSE,WorkspaceResourcePlan.Eol.LF),target,target.resolve(".git"),target,
-                "refs/heads/compileflow/task",budget,NOW);
+                "refs/heads/longo/task",budget,NOW);
         return new Fixture(data,source,store,plan);
     }
     private record Fixture(Path data,Path source,ProductResourceStore store,WorkspaceResourcePlan plan){}

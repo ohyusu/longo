@@ -10,6 +10,7 @@ import io.github.ohyusu.longo.durable.postgres.PostgresManagedWorkspaceRuntime;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -146,7 +147,8 @@ class ManagedWorkspaceCommandAdapterTest {
                 true, "none", Duration.ofSeconds(10), env);
     }
     private static ManagedWorkspaceHost.Preparation preparation(WorkspaceExecutionResourcesTest.Fixture f, String input) {
-        byte[] bytes = input.getBytes(StandardCharsets.UTF_8); Instant now = Instant.now();
+        byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         var source = new PreparedOperationSource(TurnRef.of(f.session(), "turn"), CommandRef.of(f.session().scope(), "submit"),
                 new OccurrenceRef(new RunRef("native-domain", "run"), "preparation-effect"), digest('1'), digest('2'), digest('3'), digest('4'),
                 "call", "run_command", new SchemaContent(PostgresManagedWorkspaceRuntime.TOOL_INPUT_SCHEMA, 1, "tool-input",

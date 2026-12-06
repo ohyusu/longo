@@ -16,7 +16,7 @@ test.describe("real Chromium product performance gates", () => {
   test("makes the shared Browser/Desktop renderer interactive without an unbounded startup surface", async ({ page }) => {
     await page.addInitScript(() => {
       const probe = { longTasks: [] as number[] };
-      Object.defineProperty(window, "__compileflowStartupProbe", { value: probe });
+      Object.defineProperty(window, "__longoStartupProbe", { value: probe });
       if (PerformanceObserver.supportedEntryTypes.includes("longtask")) {
         const observer = new PerformanceObserver((entries) => {
           for (const entry of entries.getEntries()) probe.longTasks.push(entry.duration);
@@ -32,8 +32,8 @@ test.describe("real Chromium product performance gates", () => {
 
     const metrics = await page.evaluate(() => {
       const probe = (window as typeof window & {
-        __compileflowStartupProbe?: { readonly longTasks: readonly number[] };
-      }).__compileflowStartupProbe;
+        __longoStartupProbe?: { readonly longTasks: readonly number[] };
+      }).__longoStartupProbe;
       return {
         readyMs: performance.now(),
         domElements: document.querySelectorAll("*").length,
@@ -232,7 +232,7 @@ async function installInputLatencyProbe(page: Page, name: string): Promise<void>
     };
     composer.addEventListener("input", onInput);
     Object.assign(window, {
-      [`__compileflowInputProbe_${probeName}`]: {
+      [`__longoInputProbe_${probeName}`]: {
         composer,
         onInput,
         pendingFrames,
@@ -252,7 +252,7 @@ async function finishInputLatencyProbe(page: Page, name: string): Promise<InputL
       onInput: EventListener;
       pendingFrames: Set<number>;
       samples: number[];
-    }>)[`__compileflowInputProbe_${probeName}`];
+    }>)[`__longoInputProbe_${probeName}`];
     if (state === undefined) throw new Error(`Missing input latency probe ${probeName}`);
     state.composer.removeEventListener("input", state.onInput);
     for (const handle of state.pendingFrames) cancelAnimationFrame(handle);
@@ -291,7 +291,7 @@ async function installInteractionProbe(page: Page, name: string): Promise<void> 
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
-    Object.assign(window, { [`__compileflowProbe_${probeName}`]: state });
+    Object.assign(window, { [`__longoProbe_${probeName}`]: state });
   }, name);
 }
 
@@ -300,7 +300,7 @@ async function markInteraction(page: Page, name: string): Promise<void> {
     const state = (window as unknown as Record<string, {
       startedAt: number;
       previousFrame: number;
-    }>)[`__compileflowProbe_${probeName}`];
+    }>)[`__longoProbe_${probeName}`];
     if (state === undefined) throw new Error(`Missing performance probe ${probeName}`);
     state.startedAt = performance.now();
     state.previousFrame = state.startedAt;
@@ -318,7 +318,7 @@ async function finishInteractionProbe(page: Page, name: string): Promise<Interac
       longTasks: number[];
       running: boolean;
       observer?: PerformanceObserver;
-    }>)[`__compileflowProbe_${probeName}`];
+    }>)[`__longoProbe_${probeName}`];
     if (state === undefined || state.startedAt === 0) throw new Error(`Unstarted performance probe ${probeName}`);
     state.running = false;
     state.observer?.takeRecords().forEach((entry) => {

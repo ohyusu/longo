@@ -112,7 +112,7 @@ final class OciExecutionDomain {
     }
 
     static Path prepareProbe(Path directory, String occurrence, String binding) throws IOException {
-        Path marker = directory.resolve("binding-" + occurrence + ".probe");
+        Path marker = directory.resolve("longo-binding-" + occurrence + ".probe");
         try (FileChannel channel = FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             Files.setPosixFilePermissions(marker,
                     Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
@@ -136,15 +136,10 @@ final class OciExecutionDomain {
                 }
                 List<String> values = Files.readAllLines(marker);
                 if (values.size() != 2 || !binding.equals(values.get(0)) || !values.get(1).matches("[a-f0-9]{32}")
-                        || !marker.getFileName().toString().equals("binding-" + values.get(1) + ".probe")) {
+                        || !marker.getFileName().toString().equals("longo-binding-" + values.get(1) + ".probe")) {
                     throw new IOException("OCI workspace probe ownership binding does not match");
                 }
                 String occurrence = values.get(1);
-                String earlierPrefix = ".compileflow-agent-bind-proof-" + occurrence;
-                if (!Files.notExists(workspace.resolve(earlierPrefix + ".in"), LinkOption.NOFOLLOW_LINKS)
-                        || !Files.notExists(workspace.resolve(earlierPrefix + ".out"), LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IOException("OCI workspace probe requires recovery with its original version");
-                }
                 removeProbe(marker, workspace, occurrence);
             }
         }

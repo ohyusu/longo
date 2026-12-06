@@ -17,7 +17,7 @@ export class ReferenceNode extends DecoratorNode<JSX.Element> {
   __reference: PromptReference;
 
   static override getType(): string {
-    return "compileflow-reference";
+    return "longo-reference";
   }
 
   static override clone(node: ReferenceNode): ReferenceNode {
@@ -36,7 +36,7 @@ export class ReferenceNode extends DecoratorNode<JSX.Element> {
   override exportJSON(): SerializedReferenceNode {
     return {
       ...super.exportJSON(),
-      type: "compileflow-reference",
+      type: ReferenceNode.getType(),
       version: 1,
       reference: this.__reference,
     };

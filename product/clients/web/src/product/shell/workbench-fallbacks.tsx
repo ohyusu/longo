@@ -183,7 +183,7 @@ export function TerminalPanelFallback({
 }) {
   const i18n = useProductI18n();
   return <section
-    id="compileflow-terminal-panel"
+    id="longo-terminal-panel"
     data-terminal-panel-fallback
     aria-label={i18n.t("terminal.label")}
     aria-busy={onRetry === undefined}

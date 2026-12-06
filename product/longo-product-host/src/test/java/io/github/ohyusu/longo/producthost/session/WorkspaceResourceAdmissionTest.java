@@ -136,7 +136,7 @@ class WorkspaceResourceAdmissionTest {
         var budget = new WorkspaceResourcePlan.MaterializationBudget(1000000,2000000,100,10000,1000000,20,1000,5000,1000,new BigDecimal("0.05"),1);
         var plan = new WorkspaceResourcePlan(storeId,1,id,key,UUID.randomUUID(),source,common,"workspace",Optional.of("main"),"a".repeat(40),true,"b".repeat(64),
                 new WorkspaceResourcePlan.CheckoutPolicy(true,true,WorkspaceResourcePlan.AutoCrlf.FALSE,WorkspaceResourcePlan.Eol.LF),target,target.resolve(".git"),target.resolve("workspace"),
-                "refs/heads/compileflow/task",budget,Instant.parse("2026-10-29T00:00:00Z"));
+                "refs/heads/longo/task",budget,Instant.parse("2026-10-29T00:00:00Z"));
         return new Fixture(data,store,ordinary,owner,access,receipt,plan,sessions,models,readAllowed);
     }
     record Fixture(Path data,ProductResourceStore store,ProductSessionStore ordinary,LocalSessionAccess.Owner owner,

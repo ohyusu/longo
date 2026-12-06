@@ -142,7 +142,7 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
                 UUID.randomUUID(), snapshot.repositoryRoot(), snapshot.gitCommonDirectory(), snapshot.workspaceRelative(),
                 snapshot.baseBranch(), snapshot.baseCommit(), snapshot.dirty(), snapshot.capabilityDigest(), snapshot.checkoutPolicy(),
                 target, target.resolve(".git"), target.resolve(snapshot.workspaceRelative()).normalize(),
-                "refs/heads/compileflow/task", BUDGET, Instant.now().truncatedTo(ChronoUnit.MICROS));
+                WorkspaceResourcePlan.TASK_REF, BUDGET, Instant.now().truncatedTo(ChronoUnit.MICROS));
         return store.withProductControl(() -> {
             configuration.requireCurrentRegistration();
             if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return checkedPlan(session, path);

@@ -1,5 +1,5 @@
 import { PatchDiff, WorkerPoolContextProvider } from "@pierre/diffs/react";
-import type { SelectedLineRange } from "@pierre/diffs";
+import { getFiletypeFromFileName, preloadHighlighter, type FileDiffMetadata, type SelectedLineRange } from "@pierre/diffs";
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
@@ -37,6 +37,7 @@ export default function PierreDiffRenderer({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(false);
+  const [highlightError, setHighlightError] = useState<Error>();
   const theme = useResolvedDiffTheme();
   const poolOptions = useMemo(() => ({
     workerFactory: () => new DiffWorker(),
@@ -57,19 +58,29 @@ export default function PierreDiffRenderer({
       : toPierreSelection(selectedLines);
   const interactive = onSelectedLinesChange !== undefined && selectedLines == null;
   const useWorker = shouldUsePierreWorker(patch);
-  const markRendered = useCallback((node: HTMLElement, _instance: unknown, phase: string) => {
-    if (phase !== "unmount" && node.querySelector("[data-line]") !== null) setRendered(true);
-  }, []);
-  useEffect(() => {
-    if (rendered) return;
-    const settle = () => {
-      const root = pierreShadowRoot(container.current);
-      if (root !== undefined && root.querySelector("[data-line]") !== null) setRendered(true);
-    };
-    settle();
-    const timer = window.setInterval(settle, 50);
-    return () => window.clearInterval(timer);
-  }, [rendered]);
+  const markRendered = useCallback((
+    node: HTMLElement,
+    instance: { fileDiff: FileDiffMetadata | undefined; rerender(): void },
+    phase: string,
+  ) => {
+    if (phase === "unmount") return;
+    const hasLines = () => node.shadowRoot?.querySelector("[data-line]") != null;
+    if (hasLines()) {
+      setRendered(true);
+      return;
+    }
+    if (phase !== "mount" || useWorker || instance.fileDiff === undefined) return;
+    // A cold local highlighter can hydrate an empty <pre> before its grammar is ready.
+    const language = instance.fileDiff.lang ?? getFiletypeFromFileName(instance.fileDiff.name);
+    void preloadHighlighter({ themes: Object.values(ACCESSIBLE_DIFF_THEMES), langs: [language] })
+      .then(() => {
+        if (node.isConnected && !hasLines()) instance.rerender();
+      })
+      .catch((cause: unknown) => {
+        if (node.isConnected) setHighlightError(cause instanceof Error ? cause : new Error(String(cause)));
+      });
+  }, [useWorker]);
+  if (highlightError !== undefined) throw highlightError;
 
   const diff = (
     <PatchDiff
@@ -141,7 +152,7 @@ export default function PierreDiffRenderer({
   return (
     <div
       ref={container}
-      data-compileflow-diff-theme={theme}
+      data-longo-diff-theme={theme}
       data-longo-diff-settled={rendered ? "enhanced" : "authoritative-fallback"}
       className="min-w-0"
     >

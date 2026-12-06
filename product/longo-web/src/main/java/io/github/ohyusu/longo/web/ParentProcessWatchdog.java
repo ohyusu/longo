@@ -18,7 +18,7 @@ final class ParentProcessWatchdog implements AutoCloseable {
     private final Thread watcher;
 
     private ParentProcessWatchdog(OwnerProcess owner, Runnable ownerExited) {
-        watcher = new Thread(() -> awaitExit(owner, ownerExited), "compileflow-desktop-owner-watchdog");
+        watcher = new Thread(() -> awaitExit(owner, ownerExited), "longo-desktop-owner-watchdog");
         watcher.setDaemon(true);
         watcher.start();
     }

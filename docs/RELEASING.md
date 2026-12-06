@@ -204,9 +204,11 @@ with `--update`, and review the inventory diff.
 ## Tag and provenance
 
 The tag must be `v${project.version}`. The `Release evidence` workflow rebuilds
-the candidate on JDK 17, verifies reproducibility, uploads the evidence and uses
-GitHub OIDC/Sigstore attestation for tag artifacts. Tags are never moved or
-reused.
+the candidate on JDK 17, verifies reproducibility and uploads the evidence.
+It attests artifacts with GitHub OIDC/Sigstore for public repositories and stable
+tags. For prereleases in private repositories, enable attestation with
+`PRIVATE_ARTIFACT_ATTESTATIONS=true` when the repository supports it. Tags are
+never moved or reused.
 
 ## Longo Code Terminal
 

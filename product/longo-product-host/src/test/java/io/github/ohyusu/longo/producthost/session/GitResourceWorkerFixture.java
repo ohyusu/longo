@@ -46,6 +46,6 @@ public final class GitResourceWorkerFixture {
         SessionId owner = SessionId.of("fixture-" + target.getFileName());
         return new WorkspaceResourcePlan(UUID.randomUUID(), 1, owner, SessionStorageKey.of(owner), UUID.randomUUID(),
                 source.repositoryRoot(), source.gitCommonDirectory(), source.workspaceRelative(), source.baseBranch(), source.baseCommit(), source.dirty(),
-                source.capabilityDigest(), source.checkoutPolicy(), target, target.resolve(".git"), target, "refs/heads/compileflow/task", budget, Instant.now());
+                source.capabilityDigest(), source.checkoutPolicy(), target, target.resolve(".git"), target, "refs/heads/longo/task", budget, Instant.now());
     }
 }

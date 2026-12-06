@@ -30,7 +30,7 @@ public final class GitResourceDeliveryFixture {
         } else if (scenario.equals("index-lock")) Files.writeString(destination.resolve(".git/index.lock"), "foreign index lock\n");
         else if (scenario.equals("ref-lock")) Files.writeString(destination.resolve(".git").resolve(snapshot.baseBranch().orElseThrow() + ".lock"), "foreign ref lock\n");
         else if (scenario.equals("reviewed-moved")) {
-            Files.writeString(reviewed.resolve(".git/refs/heads/compileflow/task"), snapshot.baseCommit() + "\n");
+            Files.writeString(reviewed.resolve(".git/refs/heads/longo/task"), snapshot.baseCommit() + "\n");
             Files.writeString(reviewed.resolve("untracked-after-review.txt"), "not in original delivery\n");
         }
         var before = fingerprint(destination);

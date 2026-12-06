@@ -89,8 +89,8 @@ test("includes the blocking interaction in the first ready product frame", async
   await page.addInitScript(() => {
     const recordFirstReadyFrame = () => {
       const main = document.querySelector('main[data-product-state-ready="true"]');
-      if (main === null || Reflect.has(globalThis, "__compileFlowFirstReadyFrame")) return;
-      Reflect.set(globalThis, "__compileFlowFirstReadyFrame", {
+      if (main === null || Reflect.has(globalThis, "__longoFirstReadyFrame")) return;
+      Reflect.set(globalThis, "__longoFirstReadyFrame", {
         approval: main.querySelector("[data-approval-dock]") !== null,
         composer: main.querySelector('[aria-label="任务输入"]') !== null,
       });
@@ -104,7 +104,7 @@ test("includes the blocking interaction in the first ready product frame", async
   });
 
   await page.goto("/?fixture=approval");
-  await expect.poll(() => page.evaluate(() => Reflect.get(globalThis, "__compileFlowFirstReadyFrame")))
+  await expect.poll(() => page.evaluate(() => Reflect.get(globalThis, "__longoFirstReadyFrame")))
     .toEqual({ approval: true, composer: true });
 });
 
@@ -167,6 +167,13 @@ test("undoes only the reviewed task changes through an explicit safety boundary"
 });
 
 test("moves deep change review into a dedicated full-width workspace", async ({ page }) => {
+  let releaseDiff!: () => void;
+  const allowDiff = new Promise<void>((resolve) => { releaseDiff = resolve; });
+  await page.route("**/src/foundation/diff/pierre-diff-renderer.tsx*", async (route) => {
+    await allowDiff;
+    await route.continue();
+  });
+
   await page.goto("/?fixture=changes-ready");
 
   const panel = await openReviewPanel(page);
@@ -186,6 +193,11 @@ test("moves deep change review into a dedicated full-width workspace", async ({ 
   const bounds = await review.boundingBox();
   expect(bounds?.width).toBeGreaterThan(900);
 
+  try {
+    await expect(review.getByText("正在载入差异视图…", { exact: true })).toBeVisible();
+  } finally {
+    releaseDiff();
+  }
   await review.locator("[data-column-number='129']").click();
   const comment = review.getByRole("textbox", {
     name: "对新文件第 129 行的审查意见",
@@ -1317,8 +1329,8 @@ test("coalesces continuous streaming while following the live row at the end", a
     const observer = new MutationObserver(() => mutationCallbacks++);
     observer.observe(scroll, { childList: true, characterData: true, subtree: true });
     Object.assign(window, {
-      __compileflowStreamingMutations: () => mutationCallbacks,
-      __compileflowStreamingObserver: observer,
+      __longoStreamingMutations: () => mutationCallbacks,
+      __longoStreamingObserver: observer,
     });
   });
 
@@ -1330,8 +1342,8 @@ test("coalesces continuous streaming while following the live row at the end", a
   await expect(liveRow).toContainText("流式片段 240。", { timeout: 10_000 });
   const metrics = await page.evaluate(() => ({
     mutationCallbacks: (window as unknown as {
-      __compileflowStreamingMutations: () => number;
-    }).__compileflowStreamingMutations(),
+      __longoStreamingMutations: () => number;
+    }).__longoStreamingMutations(),
     renderedRows: document.querySelectorAll("[data-timeline-key]").length,
     atEnd: (() => {
       const element = document.querySelector<HTMLElement>("[data-timeline-scroll]");
@@ -2035,18 +2047,18 @@ test("switches the whole product shell between Chinese and English without repla
   await expect.poll(() => englishCatalogRequests.length).toBe(1);
   await page.evaluate(() => {
     const observed = window as typeof window & {
-      __compileflowMixedLocale?: boolean;
-      __compileflowLocaleObserver?: MutationObserver;
+      __longoMixedLocale?: boolean;
+      __longoLocaleObserver?: MutationObserver;
     };
     const inspect = () => {
       const text = document.body.textContent ?? "";
-      observed.__compileflowMixedLocale ||= document.documentElement.lang === "zh-CN"
+      observed.__longoMixedLocale ||= document.documentElement.lang === "zh-CN"
         ? text.includes("Appearance") || text.includes("Send")
         : text.includes("外观") || text.includes("发送");
     };
-    observed.__compileflowMixedLocale = false;
-    observed.__compileflowLocaleObserver = new MutationObserver(inspect);
-    observed.__compileflowLocaleObserver.observe(document.documentElement, {
+    observed.__longoMixedLocale = false;
+    observed.__longoLocaleObserver = new MutationObserver(inspect);
+    observed.__longoLocaleObserver.observe(document.documentElement, {
       attributes: true,
       childList: true,
       subtree: true,
@@ -2068,11 +2080,11 @@ test("switches the whole product shell between Chinese and English without repla
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   expect(await page.evaluate(() => {
     const observed = window as typeof window & {
-      __compileflowMixedLocale?: boolean;
-      __compileflowLocaleObserver?: MutationObserver;
+      __longoMixedLocale?: boolean;
+      __longoLocaleObserver?: MutationObserver;
     };
-    observed.__compileflowLocaleObserver?.disconnect();
-    return observed.__compileflowMixedLocale;
+    observed.__longoLocaleObserver?.disconnect();
+    return observed.__longoMixedLocale;
   })).toBe(false);
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -2862,7 +2874,7 @@ test("navigates Review files through arrows and the Files list", async ({ page }
 test("keeps the rich Diff synchronized with the explicit product theme", async ({ page }) => {
   await page.goto("/");
   const review = await openFocusedReview(page);
-  const diff = review.locator("[data-compileflow-diff-theme]");
+  const diff = review.locator("[data-longo-diff-theme]");
   await expect(diff).toBeVisible();
   await expect(diff).toHaveAttribute("data-longo-diff-settled", "enhanced");
   await expect(review.getByText("正在载入差异视图…", { exact: true })).toHaveCount(0);
@@ -2872,14 +2884,14 @@ test("keeps the rich Diff synchronized with the explicit product theme", async (
   await dialog.getByRole("button", { name: "外观" }).click();
   await dialog.getByRole("group", { name: "主题" }).getByRole("radio", { name: "浅色" }).click();
   await dialog.getByRole("button", { name: "关闭对话框" }).click();
-  await expect(diff).toHaveAttribute("data-compileflow-diff-theme", "light");
+  await expect(diff).toHaveAttribute("data-longo-diff-theme", "light");
 
   await page.getByRole("button", { name: "设置", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Longo Code 设置" });
   await dialog.getByRole("button", { name: "外观" }).click();
   await dialog.getByRole("group", { name: "主题" }).getByRole("radio", { name: "深色" }).click();
   await dialog.getByRole("button", { name: "关闭对话框" }).click();
-  await expect(diff).toHaveAttribute("data-compileflow-diff-theme", "dark");
+  await expect(diff).toHaveAttribute("data-longo-diff-theme", "dark");
 });
 
 test("turns an exact selected Diff line into written Composer review context", async ({ page }) => {
@@ -2954,7 +2966,7 @@ test("offers cursor-anchored Java-issued references for @ paths and $ skills", a
 
   await editor.fill("@Ord");
   const workspaceMenu = page.getByRole("listbox", { name: "引用文件或目录" });
-  await expect(page.locator(".compileflow-reference-typeahead-workspace"))
+  await expect(page.locator(".longo-reference-typeahead-workspace"))
     .toHaveAttribute("aria-hidden", "false");
   await expect(workspaceMenu.getByRole("option", { name: /OrderService\.java/u })).toBeVisible();
   const [menuBox, editorBox] = await Promise.all([
@@ -2971,7 +2983,7 @@ test("offers cursor-anchored Java-issued references for @ paths and $ skills", a
 
   await editor.fill("$java");
   const skillMenu = page.getByRole("listbox", { name: "使用技能" });
-  await expect(page.locator(".compileflow-reference-typeahead-skill"))
+  await expect(page.locator(".longo-reference-typeahead-skill"))
     .toHaveAttribute("aria-hidden", "false");
   await expect(skillMenu.getByRole("option", { name: /java-review/u })).toBeVisible();
   await editor.press("Enter");

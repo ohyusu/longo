@@ -48,6 +48,7 @@ class WorkspaceResourcePreparationTest {
                 original.replace("\"sourceDirty\":true", "\"sourceDirty\":\"true\""),
                 original.substring(0, original.length()-1) + ",\"foreign\":true}",
                 original.replace("ISOLATED_REPOSITORY", "WORKTREE"),
+                original.replace("refs/heads/longo/task", "refs/heads/longo/unrelated"),
                 original.replace("\"component\":\"catalog\"", "\"component\":\"resources\""))) {
             assertThrows(RuntimeException.class, () -> WorkspaceResourceDocuments.readPlan(invalid.getBytes(StandardCharsets.UTF_8)));
         }
@@ -164,7 +165,7 @@ class WorkspaceResourcePreparationTest {
                 ".", Optional.of("main"), "a".repeat(40), true, "b".repeat(64),
                 new WorkspaceResourcePlan.CheckoutPolicy(true, true, WorkspaceResourcePlan.AutoCrlf.FALSE,
                         WorkspaceResourcePlan.Eol.LF), target, target.resolve(".git"), target,
-                "refs/heads/compileflow/task", budget, NOW);
+                "refs/heads/longo/task", budget, NOW);
         return new Fixture(data, staging, packages, stage, plan, new WorkspaceResourcePreparation(data, staging, packages));
     }
     private static Path privateDir(Path path) throws Exception { return OwnerPrivateStateFiles.privateDirectory(path, "Test original store"); }

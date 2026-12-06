@@ -410,7 +410,7 @@ final class GitResourceObjects {
     }
     private static void initialize(WorkspaceResourcePlan plan) throws IOException {
         Path root = plan.targetRepositoryRoot(), git = plan.targetGitDirectory(); GitResourceFiles.mkdir(root); GitResourceFiles.mkdir(git);
-        for (String directory : List.of("objects", "objects/info", "objects/pack", "refs", "refs/heads", "refs/heads/compileflow")) GitResourceFiles.mkdir(git.resolve(directory));
+        for (String directory : List.of("objects", "objects/info", "objects/pack", "refs", "refs/heads", WorkspaceResourcePlan.TASK_REF_DIRECTORY)) GitResourceFiles.mkdir(git.resolve(directory));
         GitResourceFiles.writeNew(git.resolve("config"), config(plan).getBytes(StandardCharsets.UTF_8));
         GitResourceFiles.writeNew(git.resolve("HEAD"), ("ref: " + plan.taskRef() + "\n").getBytes(StandardCharsets.US_ASCII));
     }
@@ -451,7 +451,7 @@ final class GitResourceObjects {
         Files.walkFileTree(git, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path directory, java.nio.file.attribute.BasicFileAttributes attrs) throws IOException {
                 String relative = git.relativize(directory).toString();
-                if (!relative.isEmpty() && !Set.of("objects", "objects/info", "objects/pack", "refs", "refs/heads", "refs/heads/compileflow").contains(relative)
+                if (!relative.isEmpty() && !Set.of("objects", "objects/info", "objects/pack", "refs", "refs/heads", WorkspaceResourcePlan.TASK_REF_DIRECTORY).contains(relative)
                         && !relative.matches("objects/[0-9a-f]{2}")) throw GitResourceFiles.failure("target-unknown-prefix");
                 return FileVisitResult.CONTINUE;
             }

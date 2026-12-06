@@ -129,7 +129,7 @@ export const PromptEditor = forwardRef<PromptEditorHandle, {
   );
 });
 
-const HISTORY_NAVIGATION_TAG = "compileflow-prompt-history";
+const HISTORY_NAVIGATION_TAG = "longo-prompt-history";
 
 function PromptHistoryPlugin({ entries }: { readonly entries: readonly string[] }) {
   const [editor] = useLexicalComposerContext();

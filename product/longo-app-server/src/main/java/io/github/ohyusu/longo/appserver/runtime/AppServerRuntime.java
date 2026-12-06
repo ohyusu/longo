@@ -361,8 +361,15 @@ public final class AppServerRuntime {
             return;
         }
         try {
+            boolean initializing = lifecycle == Lifecycle.NEW;
             Dispatch reply = dispatchProductRequest(request);
-            output.send(reply.response(), reply.afterWrite());
+            if (initializing && lifecycle == Lifecycle.INITIALIZED) {
+                // Admit both frames before the reader can start shutdown. The sole Writer flushes them in order.
+                output.send(reply.response());
+                output.send(initializedFrame(), reply.afterWrite());
+            } else {
+                output.send(reply.response(), reply.afterWrite());
+            }
         } catch (RuntimeException failure) {
             output.send(requestError(request, failure));
         }
@@ -539,16 +546,10 @@ public final class AppServerRuntime {
                 retained.stream().map(RunId::value).toList());
         lifecycle = Lifecycle.INITIALIZED;
         return new Dispatch(ProtocolJson.result(request.id(), result), () -> {
-            // The initialized notification is physically written before any restored
-            // observer can emit. Membership was frozen in the preceding response.
-            Objects
-                .requireNonNull(writer)
-                .send(initializedFrame(), () -> {
-                    for (RunId runId : retained) {
-                        restoreRetainedRun(runId);
-                    }
-                    initializationReady.complete(result);
-                });
+            for (RunId runId : retained) {
+                restoreRetainedRun(runId);
+            }
+            initializationReady.complete(result);
         });
     }
 

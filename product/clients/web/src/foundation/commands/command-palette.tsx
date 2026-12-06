@@ -97,7 +97,7 @@ export function CommandPalette({
             role="combobox"
             aria-label={copy.search}
             aria-expanded="true"
-            aria-controls="compileflow-command-results"
+            aria-controls="longo-command-results"
             aria-activedescendant={active === undefined ? undefined : commandOptionId(active.id)}
             aria-autocomplete="list"
             placeholder={copy.search}
@@ -109,7 +109,7 @@ export function CommandPalette({
         </label>
       </div>
       <div
-        id="compileflow-command-results"
+        id="longo-command-results"
         role="listbox"
         aria-label={copy.title}
         className="max-h-[min(24rem,55dvh)] overflow-y-auto p-2"
@@ -164,7 +164,7 @@ function normalizeQuery(value: string): string {
 }
 
 function commandOptionId(id: CommandId | undefined): string {
-  return `compileflow-command-${id?.replaceAll(".", "-") ?? "none"}`;
+  return `longo-command-${id?.replaceAll(".", "-") ?? "none"}`;
 }
 
 export function displayShortcut(shortcut: string): string {

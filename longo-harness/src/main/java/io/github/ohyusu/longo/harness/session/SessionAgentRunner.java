@@ -120,10 +120,9 @@ public final class SessionAgentRunner implements AgentRunner {
     }
 
     interface LocalObserver {
-        default void bound(RunId runId) {}
+        default void bound(RunId runId, Instant deadline) {}
         default void modelCalls(RunModelCallScope scope) {}
         default Agent stepAgent(Agent base){return base;}
-        default void executionDeadline(Instant deadline){}
         default void step(RunStepBinding binding) {}
         default RunControlInbox.OrdinaryPermit acquireOrdinary(
                 Instant deadline, BooleanSupplier cancelled) throws InterruptedException {
@@ -159,8 +158,7 @@ public final class SessionAgentRunner implements AgentRunner {
                 materializer.materialize(observer.stepAgent(base), input, run, turn, number, conversation, usage, deadline, cancellation)
                     .thenApply(binding -> { observer.step(binding); return binding; });
             AgentRunHandle started = loopRunner.start(agent, request, (runId, deadline, cancellation) -> {
-                observer.executionDeadline(deadline);
-                observer.bound(runId);
+                observer.bound(runId, deadline);
                 return new SessionCausalCommitter(sessionId, store, runId, deadline, cancellation, clock, boundaries,
                         observer.summarySourcePrefix());
             }, observed, runId -> new SessionRunControlInbox(sessionId, runId, inputInbox, observer), observer::modelCalls);

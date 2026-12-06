@@ -46,7 +46,7 @@ class OciExecutionDomainTest {
         Path workspace = Files.createDirectory(temporary.resolve("workspace"));
         String occurrence = "a".repeat(32);
         String binding = "b".repeat(64);
-        Path marker = Files.writeString(control.resolve("binding-" + occurrence + ".probe"),
+        Path marker = Files.writeString(control.resolve("longo-binding-" + occurrence + ".probe"),
                 binding + "\n" + occurrence + "\n", StandardCharsets.UTF_8);
         Path inbound = Files.writeString(workspace.resolve(prefix + occurrence + ".in"), "in");
         Path outbound = Files.writeString(workspace.resolve(prefix + occurrence + ".out"), "out");
@@ -61,21 +61,19 @@ class OciExecutionDomainTest {
     }
 
     @Test
-    void retainsTheOwnershipRecordAndBothPathsWhenAnEarlierProbeIsPresent() throws Exception {
+    void rejectsAnUnrecognizedOwnershipRecordBeforeTouchingWorkspaceFiles() throws Exception {
         Path control = Files.createDirectory(temporary.resolve("control"));
         Path workspace = Files.createDirectory(temporary.resolve("workspace"));
         String occurrence = "a".repeat(32);
         String binding = "b".repeat(64);
-        Path marker = OciExecutionDomain.prepareProbe(control, occurrence, binding);
-        Path earlier = Files.writeString(workspace.resolve(".compileflow-agent-bind-proof-" + occurrence + ".in"), "earlier");
-        Path current = Files.writeString(workspace.resolve(".longo-bind-proof-" + occurrence + ".out"), "current");
+        Path marker = Files.move(OciExecutionDomain.prepareProbe(control, occurrence, binding),
+                control.resolve("unrecognized.probe"));
+        Path file = Files.writeString(workspace.resolve(".longo-bind-proof-" + occurrence + ".out"), "keep");
 
         assertThatThrownBy(() -> OciExecutionDomain.recoverProbes(control, workspace, binding))
-                .isInstanceOf(java.io.IOException.class).hasMessageContaining("original version");
-
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("ownership binding");
         assertThat(marker).hasContent(binding + "\n" + occurrence + "\n");
-        assertThat(earlier).hasContent("earlier");
-        assertThat(current).hasContent("current");
+        assertThat(file).hasContent("keep");
     }
 
     @Test
@@ -84,7 +82,7 @@ class OciExecutionDomainTest {
         Path workspace = Files.createDirectory(temporary.resolve("workspace"));
         String occurrence = "a".repeat(32);
         String binding = "b".repeat(64);
-        Path marker = Files.writeString(control.resolve("binding-" + occurrence + ".probe"),
+        Path marker = Files.writeString(control.resolve("longo-binding-" + occurrence + ".probe"),
                 binding + "\n" + occurrence + "\n", StandardCharsets.UTF_8);
         Path unrelated = Files.writeString(workspace.resolve(".other-product-bind-proof-" + occurrence + ".in"), "keep");
         Path current = Files.writeString(workspace.resolve(".longo-bind-proof-" + occurrence + ".out"), "current");

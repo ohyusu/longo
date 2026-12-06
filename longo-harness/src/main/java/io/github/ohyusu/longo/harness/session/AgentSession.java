@@ -836,11 +836,15 @@ public final class AgentSession implements AutoCloseable {
                     return AgentSession.this.acquireOrdinary(entry, deadline, cancelled);
                 }
                 @Override public void wakeOrdinary() { synchronized (lock) { lock.notifyAll(); } }
-                @Override public void bound(RunId runId) {
+                @Override public void bound(RunId runId, Instant deadline) {
                     synchronized (lock) {
+                        if (entry.outcome != null) {
+                            throw new IllegalStateException("Turn closed before execution binding");
+                        }
                         if (input.history().isPresent() && input.history().get().kind() == SubmitRequest.History.Kind.EXACT_COMMITTED_HEAD
                                 && input.history().get().head().getAsLong() != historyHead) throw new BeforeStartPrecondition();
                         entry.executionId = runId.value();
+                        entry.executionDeadline = deadline;
                         entry.boundAt = now();
                         entry.historyHead = historyHead;
                         releaseStartup(entry);
@@ -859,7 +863,6 @@ public final class AgentSession implements AutoCloseable {
                     return forkOrigin==null?Optional.ofNullable(base):Optional.of(new LocalForkSources(AgentSession.this,entry,base));
                 }
                 @Override public Agent stepAgent(Agent base){return childWork==null?base:childWork.tools(base,entry);}
-                @Override public void executionDeadline(Instant deadline){synchronized(lock){entry.executionDeadline=deadline;}}
                 @Override public void modelCalls(RunModelCallScope scope) {
                     synchronized (lock) {
                         if (!scope.runId().value().equals(entry.executionId))

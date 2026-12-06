@@ -56,7 +56,7 @@ describe("PromptEditor", () => {
 
     await waitFor(() => {
       expect(document.querySelectorAll('[role="listbox"][aria-label="Typeahead menu"]')).toHaveLength(0);
-      expect(document.querySelectorAll('[class^="compileflow-reference-typeahead-"]')).toHaveLength(0);
+      expect(document.querySelectorAll('[class^="longo-reference-typeahead-"]')).toHaveLength(0);
     });
   });
 

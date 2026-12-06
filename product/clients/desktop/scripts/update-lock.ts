@@ -14,7 +14,7 @@ try {
   await copyFile(manifest, join(temporary, "package.json"));
   await cp(join(root, ".app-client"), join(temporary, ".app-client"), { recursive: true });
   await run(["npm", "install", "--package-lock-only", "--ignore-scripts", "--include=dev",
-    "--include=optional", "--no-audit", "--no-fund", "--registry", registry]);
+    "--include=optional", "--legacy-peer-deps", "--no-audit", "--no-fund", "--registry", registry]);
   await run([process.execPath, "install", "--lockfile-only", "--registry", registry]);
   await rm(join(temporary, "package-lock.json"));
   await run([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--registry", registry]);

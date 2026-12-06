@@ -12,9 +12,12 @@ import io.github.ohyusu.longo.producthost.session.WorkspaceRunLeases;
 import io.github.ohyusu.longo.producthost.workspace.ProductExecutionEnvironment;
 import com.pty4j.PtyProcess;
 import com.pty4j.PtyProcessBuilder;
+import com.pty4j.unix.UnixPtyProcess;
+import com.sun.jna.Platform;
 import com.pty4j.WinSize;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
@@ -310,13 +313,14 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
         private final String title;
         private final PtyProcess process;
         private final Reader reader;
+        private final OutputStream physicalInput;
         private final Writer writer;
         private final Runnable releaseWorkspace;
         private final CompletableFuture<Void> exitSettlement = new CompletableFuture<>();
         private final StringBuilder output = new StringBuilder();
         private final StringBuilder pendingInput = new StringBuilder();
         private int inFlightInputCharacters;
-        private boolean inputClosed;
+        private volatile boolean inputClosed;
         private long baseCursor;
         private long outputCursor;
         private int exitCode = -1;
@@ -330,20 +334,23 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
             this.title = title;
             this.process = process;
             this.reader = new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8);
-            this.writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8);
+            this.physicalInput = Platform.isLinux() && process instanceof UnixPtyProcess unix
+                    ? new LinuxTerminalInput(unix.getPty().getMasterFD(), () -> inputClosed) : process.getOutputStream();
+            this.writer = new OutputStreamWriter(physicalInput, StandardCharsets.UTF_8);
             this.releaseWorkspace = releaseWorkspace;
         }
 
         private void startIo() {
             Thread readerThread = new Thread(this::readLoop, "longo-terminal-" + terminalId);
             readerThread.setDaemon(true);
-            readerThread.start();
             try {
+                readerThread.start();
                 Thread writerThread = new Thread(this::writeLoop, "longo-terminal-input-" + terminalId);
                 writerThread.setDaemon(true);
                 writerThread.start();
             } catch (RuntimeException | Error failure) {
                 stopInput();
+                closeInputWriter();
                 throw failure;
             }
         }
@@ -401,11 +408,15 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
                 // Admission is permanently closed below if physical input delivery fails.
             } finally {
                 stopInput();
-                try {
-                    writer.close();
-                } catch (IOException ignored) {
-                    // Only this worker owns the writer and its possibly blocked flush.
-                }
+                closeInputWriter();
+            }
+        }
+
+        private void closeInputWriter() {
+            try (physicalInput) {
+                writer.close();
+            } catch (IOException ignored) {
+                // Closing a terminal can discard undelivered input.
             }
         }
 

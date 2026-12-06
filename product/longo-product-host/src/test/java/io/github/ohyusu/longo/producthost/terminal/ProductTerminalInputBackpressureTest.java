@@ -94,6 +94,40 @@ class ProductTerminalInputBackpressureTest {
     }
 
     @Test
+    void drainingBackpressureDeliversEveryAcceptedCharacterInOrder() throws Exception {
+        try (Fixture fixture = fixture("draining", "while [ ! -f .read-input ]; do sleep 0.02; done; exec /bin/cat")) {
+            int capacity = AppProtocolLimits.MAX_TERMINAL_WRITE_CHARACTERS;
+            String marker = "__DRAIN_\ud83d\ude42é尾__\n";
+            String pattern = "0123456789abcdef";
+            String input = pattern.repeat((capacity + pattern.length() - 1) / pattern.length())
+                    .substring(0, capacity - marker.length()) + marker;
+            String terminal = fixture.terminalId;
+            assertThat(fixture.request(() -> fixture.service.write(
+                    new AppProtocol.TerminalWriteParams(terminal, input))).accepted()).isTrue();
+            awaitNativeWrite(terminal);
+            assertThat(fixture.request(() -> fixture.service.write(
+                    new AppProtocol.TerminalWriteParams(terminal, "rejected"))).accepted()).isFalse();
+
+            Files.createFile(fixture.workspace.resolve(".read-input"));
+            fixture.awaitOutput(marker);
+            assertThat(fixture.output.toString()).isEqualTo("__READY__\n" + input);
+
+            // The final echo can reach the reader before the writer releases its budget.
+            String next = "__NEXT__\n";
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            boolean admitted;
+            do {
+                admitted = fixture.request(() -> fixture.service.write(
+                        new AppProtocol.TerminalWriteParams(terminal, next))).accepted();
+                if (!admitted) Thread.sleep(10);
+            } while (!admitted && System.nanoTime() < deadline);
+            assertThat(admitted).isTrue();
+            fixture.awaitOutput(next);
+            assertThat(fixture.output.toString()).isEqualTo("__READY__\n" + input + next);
+        }
+    }
+
+    @Test
     void naturalExitSettlesIdleInputAndOutputWorkers() throws Exception {
         try (Fixture fixture = fixture("natural", "sleep 0.2; printf '__TAIL__\\n'; exit 7")) {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -155,7 +189,9 @@ class ProductTerminalInputBackpressureTest {
             boolean writing = Thread.getAllStackTraces().entrySet().stream()
                     .filter(entry -> entry.getKey().getName().contains(terminalId))
                     .anyMatch(entry -> Arrays.stream(entry.getValue()).anyMatch(frame ->
-                            frame.getClassName().equals("com.pty4j.unix.Pty") && frame.getMethodName().equals("write")));
+                            (frame.getClassName().equals("com.pty4j.unix.Pty") && frame.getMethodName().equals("write"))
+                                    || (frame.getClassName().equals(LinuxTerminalInput.class.getName())
+                                            && frame.getMethodName().equals("awaitWritable"))));
             if (writing) {
                 return;
             }

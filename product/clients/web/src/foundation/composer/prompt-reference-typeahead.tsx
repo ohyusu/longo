@@ -66,7 +66,7 @@ function ReferenceTypeahead({
   readonly config: PromptReferenceTypeaheadConfig;
 }) {
   const [editor] = useLexicalComposerContext();
-  const anchorBaseClassName = `compileflow-reference-typeahead-${kind}`;
+  const anchorBaseClassName = `longo-reference-typeahead-${kind}`;
   const anchorInstanceClassName = `${anchorBaseClassName}-${useId().replace(/[^a-zA-Z0-9_-]/gu, "")}`;
   const anchorClassName = `${anchorBaseClassName} ${anchorInstanceClassName}`;
   const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
