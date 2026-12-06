@@ -145,17 +145,14 @@ It is not a capability, a service superclass, or a runtime context. Its 0.1
 surface MUST NOT expose install/activation callbacks, dependency lookup,
 registries, event buses, reload, unload, or sandbox claims.
 
-Objects explicitly supplied to a Harness builder or `HarnessExtension.Builder`
-are borrowed. Harness close MUST NOT silently close Host-shared model, MCP,
-sandbox, browser, or remote Agent clients. A future composition-created
-activation MAY own private resources only through an explicit ownership
-transfer with independently verified lifecycle behavior; it must not expose a generic Plugin context,
-service locator, or arbitrary lifecycle authority.
+The Host retains ownership of objects it supplies to a Harness builder or
+`HarnessExtension.Builder`. Closing the Harness MUST leave Host-shared model,
+MCP, sandbox, browser, and remote Agent clients open. Extensions receive only
+the lifecycle authority their typed contracts grant.
 
-The Harness MUST NOT expose `ContributionType<T>` or any plugin-defined
-authority registry. Package/Product code MAY eventually expose its own typed
-extension API after concrete ecosystem evidence, but it cannot use that API to
-inject a new Harness or Kernel authority point.
+The Harness MUST NOT expose `ContributionType<T>`, a generic plugin context,
+a service locator, or a plugin-defined authority registry. Package and Product
+code cannot add Harness or Kernel authority points.
 
 Host-resolved artifact evidence overrides provider self-assertion. Extension
 metadata cannot assign its own trust; Governance and Product policy own trust.
@@ -189,10 +186,7 @@ global mutable Extension singleton or locator is forbidden.
 The Product Host owns native application lifecycle and Runtime Generation.
 Dynamic protocol capabilities may refresh at a Step boundary through their
 typed providers. The 0.1 Harness owns no generic activation graph,
-registration scope, graph lease, or unload lifecycle. This implementation
-boundary does not make Host ownership permanent: stateful, scoped, and
-generation-replacement fixtures must first prove one minimal owned-composition
-primitive.
+registration scope, graph lease, or unload lifecycle.
 
 Untrusted capabilities enter through a trusted adapter over MCP, A2A,
 process isolation, or another explicit protocol. ClassLoader, JPMS, or PF4J

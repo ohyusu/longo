@@ -309,7 +309,7 @@ public enum EffectKind {
 - `READ_ONLY`：声明不改变应用业务状态；它**不**声明纯函数、确定性、幂等、无计费、线程安全或可自动重放；
 - effect 描述的是最终 composed handler 的业务语义；Governance decorator 自己的审批/audit 失败必须显式分类，不能把未知写成已知拒绝；
 - Kernel 不基于 `READ_ONLY` 自动 retry，也不据此推断并行安全；
-- 并行调度是后续 runtime policy，0.1 默认串行。
+- 0.1 的参考解释器默认按顺序执行同一批 Tool 调用。
 
 ### 5.4 Tool result
 
@@ -400,15 +400,12 @@ Observer 永远被动：失败被隔离，不能改变 reducer、dispatch 或 te
    `AgentLoopState.Phase`、sequential Tool batching、steer/follow-up queue policy、
    boundary waiting、semaphore/executor 与 event delivery。
 
-它们分别位于 `core.causal` 与 `core.interpreter`，并通过显式台账排除在支持的 public API baseline 之外。某个 helper
-支撑因果契约 不意味着它本身是不可替换 API；未来 certified interpreter
-必须服从同一不变量，但不必复用当前 reducer、phase graph 或 executor。
+`core.causal` 和 `core.interpreter` 均为内部包。因果契约规定所有解释器必须遵守的不变量。
+参考解释器的 reducer、phase graph 和 executor 由实现选择。
 
 不引入完整 Command/Effect algebra。Java 调试、堆栈和调用路径保持直接。
 
-不引入 `AgentLoopPlugin`、`CausalInterpreterSPI` 或第二 Maven module。候选
-parallel/async/speculative interpreter 只有在独立 property/differential、
-fault/race/crash 与 held-out Product evidence 通过后才可能产品化；当前不实现。
+0.1 在 `longo-core` 中提供一个参考解释器，未提供解释器插件 SPI。
 
 ### 7.2 单一 causal committer
 
@@ -603,14 +600,14 @@ resolve Product/Profile plan
 
 0.1 `HarnessExtension` 只是 Extension Package 的 immutable Harness face：descriptor 与一组 explicit typed objects；没有 `ContributionType<T>`、`install(context)`、activation callback、dependency lookup、registry、event bus、reload、unload 或 sandbox。Product Host 构造并拥有 client/resource。`ExtensionPackageManifest` 只表达 package identity、API compatibility 与 named entrypoints；entrypoint declaration 不等于 discovery、activation、permission 或 authority。`ResolvedExtensionArtifact` 的 digest 与 source 由 Host 计算，Extension 不能自证 provenance/trust。完整输入必须在修改 Harness builder 前验证，避免 partial composition。
 
-Package/Product 层未来可以在真实多插件协作证据出现后增加 declared dependency + exported typed API，必要时增加 Product-owned typed extension point；这类 point 永远不能成为新的 Harness authority registry。原则是：**Generic composition belongs where packages meet; explicit typing belongs where authority begins.**
+Product Host 通过 Harness 的类型化接口装配扩展。扩展包不能注册新的 Harness 权限入口。
 
 身份严格分两级：
 
 - **Runtime Generation**：Host 创建的一次 JVM/deployment 与按领域 canonical ordering 冻结的 native provider/policy/artifact identity；Java bytecode 或 dependency 变化必须创建新 generation/process；
 - **Step Composition Snapshot**：Context、Skill/MCP/A2A discovery、exact Tool schema/handler、policy 与可见问题；动态变化只进入下一 Step。ACP 协议 Session/控制状态不属于 Step composition。
 
-原则是：**Hot composition, not hot bytecode.** Standalone 产品未来可 launch/admit/route/drain/terminate 新旧 generation；Embedded Spring 使用正常 redeploy。ClassLoader、JPMS、PF4J 不进入 public semantic API，也不被描述为 security boundary。
+嵌入 Spring 应用时，更新原生 Java 实现需要重新部署应用。ClassLoader、JPMS 和 PF4J 均不提供 Longo 的权限隔离，也不属于它的公共 API。
 
 ### 8.6 能力接口与 Step 快照
 

@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Longo 是独立维护的开源 Java Agent 框架。你可以把模型调用、工具和会话直接嵌入现有 JVM 应用。需要跨进程恢复、外部审批或托管服务时，可引入持久运行与服务模块。
+Longo 是独立维护的开源 Java 框架，用于在 JVM 上构建和运行 AI Agent。你可以把模型调用、工具和会话直接嵌入现有 JVM 应用。需要跨进程恢复、外部审批或托管服务时，可引入持久运行与服务模块。
 
 第一方产品 **Longo Code** 将这些能力用于软件开发任务，提供终端、Web 和桌面入口。它把代码变更、检查结果和交付状态与实际执行记录关联起来。
 

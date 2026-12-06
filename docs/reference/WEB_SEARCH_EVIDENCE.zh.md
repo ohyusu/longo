@@ -2,7 +2,7 @@
 
 ## 1. 当前交付
 
-当前交付包含两个默认 Reactor 中持续验证、但不发布的 artifact：
+以下两个实验性模块随源码交付，均纳入默认 Maven 构建与测试。当前版本未发布它们的 Maven 制品。
 
 - `longo-web-search`：provider-neutral capability 与 evidence owner；
 - `integrations/web-search/longo-web-search-deepseek`：首个 first-party DeepSeek 协议 adapter。
