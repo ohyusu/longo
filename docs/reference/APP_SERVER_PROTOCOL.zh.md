@@ -215,6 +215,9 @@ receipt 为依据；请求中的 HEAD、tree 和 message 不构成再次提交�
 若 Host 在两步之间退出，只读核对可返回原收据，暂存区仍可能保存提交前的版本。
 Original Session 在继续目标交付前，会核对收据的操作号、父提交、树和提交消息。
 若同一 Run 的已有收据与原请求冲突，返回 `STALE` 和 `git.original-delivery-conflict`，目标验证保持原状。
+目标验证还会对照受评审工作区的实际内容和文件权限。在 POSIX 文件系统上，即使普通文件的字节、
+路径和可执行位都相同，受管副本为 `0600`、目标为 `0644` 也会返回 `git.target-workspace-drift`，
+并在启动目标验证命令前停止。源 Git 提交收据仍可单独核对。
 
 `delivery/git/reconcile` 只核对原操作，不发起提交或 Worktree fast-forward。“应用到本地”是用户
 显式调用 `delivery/git/commit` 的交付动作，不能接到只读核对入口。响应丢失不能证明 Git 未发生变化。
