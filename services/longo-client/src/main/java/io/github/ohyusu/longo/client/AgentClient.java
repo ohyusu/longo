@@ -440,6 +440,11 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
                         if (!updated.sessionRef().equals(ref) || updated.revision() - 1 != request.expectedRevision()) {
                             return false;
                         }
+                        if (request.expectedRevision() == 0) {
+                            // The creation ceiling determines the entire initial configuration and its digest.
+                            var initial = SessionConfiguration.initial(ref, updated.ceiling());
+                            return initial.updated(request, receipt.commandRef(), receipt.admittedRevision()).equals(updated);
+                        }
                         // Applying the same explicit sets and resets must leave their reported values unchanged.
                         var limits = updated.runLimits();
                         var expected = request.apply(limits, updated.ceiling());

@@ -94,6 +94,48 @@ class AgentClientContractTest {
     private record UpdateResult(long revision, RunLimits limits, boolean matches) {}
 
     @ParameterizedTest
+    @CsvSource({
+            "12, true, true",
+            "12, false, false",
+            "4, true, false"
+    })
+    void firstUpdateReceiptMustDeriveFromTheInitialConfiguration(
+            int returnedInputMessages, boolean initialPredecessor, boolean matches) throws Exception {
+        var key = CommandKey.of("first-update");
+        var request = new UpdateSessionRequest(0, OptionalLong.of(2), OptionalLong.empty(),
+                OptionalLong.empty(), OptionalLong.empty(), Set.of());
+        var intent = new CommandIntentInput.UpdateSession(SESSION, ACTOR, request, Optional.empty());
+        var fingerprint = IntentFingerprint.of(CommandIntentCodec.INTENT_VERSION, CommandIntentCodec.encode(intent).digest());
+        var template = CommandReceiptReader.readAccepted(accepted());
+        var ceiling = RunLimits.builder().maxProviderTurns(8).maxInputMessages(12).build();
+        var initial = SessionConfiguration.initial(SESSION, ceiling);
+        var limits = ceiling.toBuilder().maxProviderTurns(2).maxInputMessages(returnedInputMessages).build();
+        var configuration = SessionConfiguration.of(SESSION, 1, Optional.of(template.commandRef()),
+                Optional.of(initialPredecessor ? initial.digest() : "sha256:" + "b".repeat(64)), 9, limits, ceiling);
+        var receipt = CommandReceipt.of(template.commandRef(), CommandReceipt.Kind.UPDATE_SESSION, fingerprint, 9,
+                template.acceptedAt(), EffectiveProfile.withSessionUpdates(template.effectiveProfile(), 4),
+                CommandReceipt.SessionUpdated.of(configuration));
+        var attempts = new AtomicInteger();
+        HttpServer server = server(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 202, CommandReceiptCodec.encodeAccepted(receipt).bytes());
+        });
+        try (AgentClient client = client(server, () -> "credential"); SessionHandle handle = client.session(SESSION)) {
+            var reply = await(handle.updateSession(request, key));
+            if (matches) {
+                assertThat(reply).isInstanceOf(CommandReply.Accepted.class);
+            } else {
+                assertThat(reply).isInstanceOfSatisfying(CommandReply.AcceptanceUnconfirmed.class,
+                        unknown -> assertThat(unknown.reason()).isEqualTo(CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY));
+            }
+            assertThat(reply.lookupRef()).isEqualTo(CommandLookupRef.of(SESSION.scope(), key));
+            assertThat(attempts).hasValue(1);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"410, CURSOR_EXPIRED", "409, CURSOR_GAP", "409, VIEW_CHANGED"})
     void restoringAnUnavailableCursorReportsTheOriginalErrorWithoutSkippingEvents(int status, String code)
             throws Exception {
