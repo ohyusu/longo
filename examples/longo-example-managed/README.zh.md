@@ -10,7 +10,7 @@
 
 ## 1. 生成独立运行包
 
-已有交付包可直接从第2节开始，运行无需Maven或仓库源码。以下为从源码重新构建：先按[Durable构建前置条件](../../integrations/compileflow/longo-durable/README.md)安装同版本自研CF制品（TBBPM、Durable runtime/PostgreSQL及reactor依赖）。尚未取得正式发行资格，不能假设这些snapshot制品已在公共仓库发布。
+已有交付包可直接从第2节开始，运行无需Maven或仓库源码。以下为从源码重新构建：先按[Durable构建前置条件](../../integrations/compileflow/longo-durable/README.zh.md)安装同版本自研CF制品（TBBPM、Durable runtime/PostgreSQL及reactor依赖）。尚未取得正式发行资格，不能假设这些snapshot制品已在公共仓库发布。
 
 需要 JDK 21+、Maven 3.9+、Python 3、POSIX shell 和 `unzip`。下面命令在仓库根目录运行；输出目录必须尚不存在。源码可按 Java 17 编译，但发布和运行检查要求实际 JDK 至少 21。
 

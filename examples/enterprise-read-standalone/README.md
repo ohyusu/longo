@@ -1,5 +1,7 @@
 # Enterprise identity and bounded online READ
 
+English | [简体中文](README.zh.md)
+
 This independent Maven consumer uses the public Managed application factory, the existing Session authority, the original CF execution, and a real loopback business HTTP API. It does not require this repository as its Maven parent. The deterministic model and mutable identity authority are controlled verification fixtures; they do not qualify a deployment for production.
 
 The application entry points below are distinct from the same-version verification code that builds qualification materials and writes evidence through internal codecs. Those internal types are not supported application APIs.

@@ -1,5 +1,7 @@
 # Longo first-party terminal
 
+English | [简体中文](README.zh.md)
+
 This is the Developer Preview terminal client for Longo Code. It uses OpenTUI React only as a renderer and consumes the versioned App Protocol through `@ohyusu/longo-app-client`; Java alone owns Agent/runtime validation and writes.
 
 The interactive terminal currently supports the local Run entry. For a Managed or ephemeral original Session authority, use `longo --web` with the same deployment configuration. The terminal checks the runtime authority before entering READY and rejects an unsupported combination without submitting a Run or changing execution mode.

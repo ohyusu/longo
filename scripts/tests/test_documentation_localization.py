@@ -63,13 +63,41 @@ class LocalizationTest(unittest.TestCase):
         self.register()
         self.write("docs/old.md", "# Older English page\n")
         self.data["legacy"]["docs/old.md"] = "en"
-        self.assertEqual([], DOC.verify(self.root, self.data))
+        self.assertEqual([], DOC.verify(self.root, self.data, False))
+        self.assertTrue(DOC.verify(self.root, self.data))
         self.assertTrue(DOC.verify(self.root, self.data, True))
 
     def test_record_promotes_existing_legacy_page(self):
         self.data["legacy"]["docs/README.zh.md"] = "zh"
         self.register()
         self.assertEqual({}, self.data["legacy"])
+        self.assertEqual([], DOC.verify(self.root, self.data))
+
+    def test_section_structure_must_match(self):
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n## 额外章节\n")
+        with self.assertRaisesRegex(ValueError, "section structure"):
+            self.register()
+
+    def test_same_language_links_and_translated_anchors(self):
+        self.write("docs/README.md", "# English\n\nEnglish | [简体中文](README.zh.md)\n\n[Guide](guide/README.md#details)\n")
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n[指南](guide/README.zh.md#细节)\n")
+        self.write("docs/guide/README.md", "# Guide\n\nEnglish | [简体中文](README.zh.md)\n\n## Details\n")
+        self.write("docs/guide/README.zh.md", "# 指南\n\n[English](README.md) | 简体中文\n\n## 细节\n")
+        self.register()
+        DOC.record(self.root, self.data, "docs/guide/README.md")
+        self.assertEqual([], DOC.verify(self.root, self.data))
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n[指南](guide/#details)\n")
+        self.register()
+        self.assertTrue(any("cross-language document link" in e for e in DOC.verify(self.root, self.data)))
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n[指南](guide/README.zh.md#details)\n")
+        self.register()
+        self.assertTrue(any("missing document heading" in e for e in DOC.verify(self.root, self.data)))
+
+    def test_literal_links_are_not_navigation(self):
+        example = "\n\n" + "`[English](README.md)`" + "\n\n" + "```md\n[English](README.md)\n```\n"
+        self.write("docs/README.md", "# English\n\nEnglish | [简体中文](README.zh.md)\n" + example)
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n示例。" + example)
+        self.register()
         self.assertEqual([], DOC.verify(self.root, self.data))
 
     def test_shared_non_documentation_inputs_are_not_translated(self):

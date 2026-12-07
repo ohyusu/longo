@@ -1,5 +1,7 @@
 # Independent campaign publication consumer
 
+English | [简体中文](README.zh.md)
+
 For the current public `ManagedApplicationFactory` READ + WRITE entry point, original Managed approval, typed permanent receipt, and installed-package verification driver, see [Managed business WRITE consumer](MANAGED.md). The sections below document the separate embedded `CampaignConsumer` entry point and its bounded evidence.
 
 This standalone application consumes the documented low-level Durable APIs. It publishes one exact campaign draft using a conditional version and a permanent business receipt. Its package is `example.campaign`; its Maven POM has no repository parent and is not a reactor module.
@@ -158,7 +160,7 @@ init → prepare → approve-loss → inspect-unknown → recover
 
 Every arrow is a completed process boundary. `approve-loss` performs the actual target commit and then injects JDBC SQLState `08006`. It is an acknowledgement-loss fixture, not a SIGKILL experiment. The first process must exit with the original Effect still requiring review. The new process checks that condition before reading the original invocation and original business proof and confirming the original Effect revision.
 
-Recovery has no new target WRITE permission and no model permission. `CampaignOperations` mounts the public `DurableOperationsHttpHandler` over the original Host and business receipt query; the gate uses `host.recovery()` and the original CF operator protocol, with no second scheduler or receipt authority. Its loopback tokens, mutable proof modes and owned response-loss controls are explicit verification fixtures, not enterprise SSO. See the [operations integration guide](../../docs/reference/DURABLE_OPERATIONS.zh.md) for the formal mounting and authorization contract.
+Recovery has no new target WRITE permission and no model permission. `CampaignOperations` mounts the public `DurableOperationsHttpHandler` over the original Host and business receipt query; the gate uses `host.recovery()` and the original CF operator protocol, with no second scheduler or receipt authority. Its loopback tokens, mutable proof modes and owned response-loss controls are explicit verification fixtures, not enterprise SSO. See the [operations integration guide](../../docs/reference/DURABLE_OPERATIONS.md) for the formal mounting and authorization contract.
 
 The recovery phase verifies independent inspection/result permissions, current identity rotation and revocation, exact original binding, unknown/conflicting proof, strict closed request bodies and same-origin enforcement. It drops the actual HTTP response after original result submission, then retries the exact original command after the Effect has disappeared from ActiveWork. The retry must not enter the target executor. For a known business rejection, Tool success must retain the rejected business receipt and create no publication.
 

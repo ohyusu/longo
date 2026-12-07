@@ -1,5 +1,7 @@
 # User-owned Research application: Local and Managed
 
+English | [简体中文](README.zh.md)
+
 This independent Maven project defines its own Agent, two READ tools and a DeepSeek model. It consumes public Longo artifacts and has no repository parent POM. `ResearchAgent` contains all business behavior. `ResearchManagedFactory` is a thin adapter to the public `ManagedApplicationFactory` contract; no Service source change or read/orders switch is needed.
 
 The example searches a bounded immutable source catalog and reads its original contents and citation URI. Source URLs are never fetched. `search_sources` returns at most five matches; `read_source` returns one original source. It is intentionally a second ordinary application and provider, distinct from the packaged document lookup/OpenAI example.

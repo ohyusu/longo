@@ -1,5 +1,7 @@
 # Longo Code Desktop
 
+English | [简体中文](README.zh.md)
+
 Desktop-first Electron host for the shared `product/clients/web` renderer. It starts the
 Java local host and consumes exactly one bounded startup frame; it does not poll
 health and does not proxy Agent state through Electron main.

@@ -162,7 +162,7 @@ longo --web
 
 Web and Desktop provide the product session interface. The Terminal package provides launch, configuration and diagnostic commands; the interactive TUI uses the App protocol. Run `longo --web` to open a session when Session authority is enabled.
 
-Available providers depend on the current product package. See [Product Host (Chinese)](docs/reference/PRODUCT_HOST.zh.md) for model catalogs, configuration and credential rules. Credentials are supplied through the system credential store or provider environment variables. The current client packages are private; the source repository does not provide an npm installation entry point.
+Available providers depend on the current product package. See [Product Host](docs/reference/PRODUCT_HOST.md) for model catalogs, configuration and credential rules. Credentials are supplied through the system credential store or provider environment variables. The current client packages are private; the source repository does not provide an npm installation entry point.
 
 ## Build and verify
 

@@ -102,7 +102,7 @@ Terminal 归档必须包含经验证的 `node-licenses/` notices、inventory 和
 
 ## Longo Code Desktop
 
-push main 与 pull request 在三个原生 runner 上构建未打包应用。将安装包附加到 GitHub Release 时，先创建带 tag 的 release，再 dispatch [Desktop workflow](../.github/workflows/desktop-platform.yml)，指定其 tag 和 `publish_installers=true`。[Desktop 发布指南](../product/clients/desktop/README.md#release-boundary)给出命令及签名要求。
+push main 与 pull request 在三个原生 runner 上构建未打包应用。将安装包附加到 GitHub Release 时，先创建带 tag 的 release，再 dispatch [Desktop workflow](../.github/workflows/desktop-platform.yml)，指定其 tag 和 `publish_installers=true`。[Desktop 发布指南](../product/clients/desktop/README.zh.md#发布边界)给出命令及签名要求。
 
 | 平台 | 公开制品 | 受保护发布输入 |
 |---|---|---|

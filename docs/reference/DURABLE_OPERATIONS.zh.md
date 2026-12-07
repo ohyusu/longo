@@ -18,11 +18,11 @@
 
 业务 key 由应用可信入口保留，独立于 Run、Turn、Effect 和 attempt。相同业务操作可能跨 Run 继续核验；不要把执行 ID 自动改造成永久业务幂等键。最终参数以原派发前保留的 `ToolInvocation` 为准，不能使用当前表单或新模型生成的参数。
 
-对同库 SQL WRITE，`PostgresBusinessReceipts` 可以在同一连接、同一事务中提交目标变更和原回执。对远端 HTTP 或跨库操作，必须使用目标实际提供的原操作查询/凭证合同；本入口不会把它们升级成同库事务保证。Campaign 的[业务实现](../../examples/campaign-publish-consumer/src/main/java/example/campaign/CampaignTarget.java)与[独立运行说明](../../examples/campaign-publish-consumer/README.md)提供一个有限、可运行的条件发布例子。
+对同库 SQL WRITE，`PostgresBusinessReceipts` 可以在同一连接、同一事务中提交目标变更和原回执。对远端 HTTP 或跨库操作，必须使用目标实际提供的原操作查询/凭证合同；本入口不会把它们升级成同库事务保证。Campaign 的[业务实现](../../examples/campaign-publish-consumer/src/main/java/example/campaign/CampaignTarget.java)与[独立运行说明](../../examples/campaign-publish-consumer/README.zh.md)提供一个有限、可运行的条件发布例子。
 
 ## 2. 挂载到已有服务
 
-依赖公开 `longo-service` 及其配对依赖。当前快照按 [Service README](../../services/longo-service/README.md) 的源码装配要求准备，不假设 Maven Central 已发布。SDK 和本适配器的编译目标可以为 Java 17；Managed 发布与具体产品的实际 JVM 门禁仍按[运行条件](CAPABILITY_COMPOSITION.zh.md#5-host-配置)执行，不能由编译成功推导资格。
+依赖公开 `longo-service` 及其配对依赖。当前快照按 [Service README](../../services/longo-service/README.zh.md) 的源码装配要求准备，不假设 Maven Central 已发布。SDK 和本适配器的编译目标可以为 Java 17；Managed 发布与具体产品的实际 JVM 门禁仍按[运行条件](CAPABILITY_COMPOSITION.zh.md#5-host-配置)执行，不能由编译成功推导资格。
 
 已经使用 `ManagedAgentService` 注册应用时，在可信启动装配中调用 `service.operations(originalDomain, currentAccess, originalProofs, existingAudit)`，再把返回值交给 `DurableOperationsHttpHandler`。`originalDomain` 必须来自服务的原注册表，不能由 HTTP 请求任意选择。这个入口借用该应用原有的 operator/recovery，每次 Run 或资源授权前后同时复查服务状态；已有事实的核验在 drain 期间仍可用，关闭或失败后拒绝访问。它不接管应用、数据库或 HTTP Server 的生命周期。
 
@@ -206,7 +206,7 @@ reason 为必填有界文本，不包含控制字符；auditContextId 为可选�
 - [DurableAgentOperationsTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableAgentOperationsTest.java)：原身份、授权、原版本、结果分类和提交边界。
 - [DurableOperationsHttpHandlerTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableOperationsHttpHandlerTest.java)：真实 loopback HTTP 的认证/权限、原命令重试、丢响应与迟到撤权；native/proof 是受控记录协作者，不冒充真实数据库。
 - [Operations 页面响应回归](../../scripts/operations-response.test.mjs)：Node 内置测试直接加载正式页面脚本和 HTML，以最小 DOM 与 fetch 替身驱动事件，覆盖异常正文、原请求保留及合法响应；它验证页面知识状态，不代替真实浏览器、网关或数据库验收。现有 CI 的 Node 任务包含该门禁，也可在仓库根执行 `node --test scripts/operations-response.test.mjs`。
-- [Campaign 独立消费者](../../examples/campaign-publish-consumer/README.md)：真实 PostgreSQL 目标与原 receipt；具体成功分母、模式、制品与限制以对应原始执行记录为准。
+- [Campaign 独立消费者](../../examples/campaign-publish-consumer/README.zh.md)：真实 PostgreSQL 目标与原 receipt；具体成功分母、模式、制品与限制以对应原始执行记录为准。
 
 在已准备配对 CF 制品的显式 Maven repository 上，可运行既有 Service 测试模块：
 

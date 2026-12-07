@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh.md)
 
-Choose documentation for your task. Pages not yet available in both languages are labeled with the available language; contracts and examples are bounded by the current source and verification evidence.
+Choose documentation for your task. All maintained pages are available in English and Simplified Chinese; contracts and examples are bounded by the current source and verification evidence.
 
 ## Getting started
 
@@ -25,9 +25,9 @@ Choose documentation for your task. Pages not yet available in both languages ar
 
 ## Products and integrations
 
-- [Code Agent (Chinese)](reference/CODE_AGENT.zh.md)
-- [Product Host (Chinese)](reference/PRODUCT_HOST.zh.md)
-- [App Server protocol (Chinese)](reference/APP_SERVER_PROTOCOL.zh.md)
+- [Code Agent](reference/CODE_AGENT.md)
+- [Product Host](reference/PRODUCT_HOST.md)
+- [App Server protocol](reference/APP_SERVER_PROTOCOL.md)
 - [Provider conformance](reference/PROVIDER_CONFORMANCE.md)
 - [Web Search and Evidence](reference/WEB_SEARCH_EVIDENCE.md)
 - [MCP integration](../integrations/longo-mcp/README.md)
@@ -39,7 +39,7 @@ Choose documentation for your task. Pages not yet available in both languages ar
 
 ## Durable execution and operations
 
-- [CompileFlow Durable integration (Chinese)](../integrations/compileflow/longo-durable/README.md)
+- [CompileFlow Durable integration](../integrations/compileflow/longo-durable/README.md)
 - [Durable operations](reference/DURABLE_OPERATIONS.md)
 - [Durable conformance](reference/DURABLE_CONFORMANCE.md)
 - [Execution reliability](reference/EXECUTION_RELIABILITY.md)
@@ -48,7 +48,7 @@ Choose documentation for your task. Pages not yet available in both languages ar
 - [OpenTelemetry](reference/OPENTELEMETRY.md)
 - [Operations runbook](reference/OPERATIONS_RUNBOOK.md)
 - [Threat model](reference/THREAT_MODEL.md)
-- [HTTP session server (Chinese)](../services/longo-http/README.md)
+- [HTTP session server](../services/longo-http/README.md)
 - [Java session client](../services/longo-client/README.md)
 - [Managed service](../services/longo-service/README.md)
 - [File session store](../sessions/longo-session-file/README.md)
@@ -56,7 +56,7 @@ Choose documentation for your task. Pages not yet available in both languages ar
 ## Evaluation and releases
 
 - [Evaluation baseline](reference/EVALUATION_BASELINE.md)
-- [HarnessBench (Chinese)](reference/HARNESSBENCH.zh.md)
+- [HarnessBench](reference/HARNESSBENCH.md)
 - [Adversarial reliability benchmark](reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md)
 - [Performance baseline](reference/PERFORMANCE_BASELINE.md)
 - [Release criteria](reference/RELEASE_CRITERIA.md)

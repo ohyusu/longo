@@ -22,7 +22,7 @@ CF 保留通用执行、租约、Effect resolution 和终止事实。Longo 保�
 
 ## 2. 从一个实际 Java READ 业务开始
 
-完整独立消费者位于 [Enterprise READ](../../examples/enterprise-read-standalone/README.md)，无仓库父 POM。源码中的工厂、HTTP 业务接口、验证入口和 Reviewed 装配类共同给出可编译路径。
+完整独立消费者位于 [Enterprise READ](../../examples/enterprise-read-standalone/README.zh.md)，无仓库父 POM。源码中的工厂、HTTP 业务接口、验证入口和 Reviewed 装配类共同给出可编译路径。
 
 运行时要求按具体入口核对：平台 JAR 的 Java 17 编译目标不代表所有应用发布入口可在 Java 17 执行。当前 `ApplicationPublication` 的平台合同要求 Java feature 至少 21。准备并记录实际 measured runtime，保留原资格检查；其他独立入口仍遵循各自最低版本与配对要求。
 
@@ -112,7 +112,7 @@ Timeline 和 ActiveWork 的 opaque cursor 绑定产生它的原 Run。将一个 
 
 ## 6.1 通过统一工厂接入有回执的业务写
 
-`ManagedApplicationFactory` / `ManagedApplications` 统一承接 `ReadTool` 与 `BusinessWrite` 描述。业务作者提供固定资源、精确业务操作及 `ManagedBusinessAdapter`；当前 `execute` 返回 `BusinessProof`。查询和执行沿同一原操作身份，但查询没有重新执行写入的权力。[Managed Campaign 示例](../../examples/campaign-publish-consumer/README.md)展示现有 Java 业务、正式 Session HTTP、审批和原回执核验的连接方式。
+`ManagedApplicationFactory` / `ManagedApplications` 统一承接 `ReadTool` 与 `BusinessWrite` 描述。业务作者提供固定资源、精确业务操作及 `ManagedBusinessAdapter`；当前 `execute` 返回 `BusinessProof`。查询和执行沿同一原操作身份，但查询没有重新执行写入的权力。[Managed Campaign 示例](../../examples/campaign-publish-consumer/README.zh.md)展示现有 Java 业务、正式 Session HTTP、审批和原回执核验的连接方式。
 
 可信的已知结果使用 `BusinessReceipt`（`cfa.business-receipt/1`）绑定目标资源、精确业务操作、业务知识与完整 ToolResult。`APPLIED`、`NOT_APPLIED`、`UNKNOWN` 与 handler 是否成功分别表达；不能从 ToolResult 的成功状态推导业务已经生效。业务回执身份不包含 Run、attempt、当前 actor 或观察时间，原 Run / Effect 的接纳与终止仍由 CF 保留。
 
@@ -124,7 +124,7 @@ Timeline 和 ActiveWork 的 opaque cursor 绑定产生它的原 Run。将一个 
 
 受控验证可先用 PREVIEW 装配，明确输出资格未评估。正式 Reviewed 路径使用示例 `ReviewedEnterpriseReadHost` 和 `RegisteredManagedExecutionHost.createReviewedWithOnlineReads`：原运行域、当前 ACTIVE 资格、实际 measured runtime、有序制品、原 Skill/发布与兼容/部署证据仍由既有门检查，业务资源 authority 可以按原在线合同独立绑定。
 
-统一工厂和业务写适配合同不自动授予第三方 WRITE 的 Managed 发布资格。WRITE 仍须通过其实际目标的批准、原业务键、幂等/查询及恢复合同接入；[Campaign 独立消费者](../../examples/campaign-publish-consumer/README.md)提供真实 PostgreSQL 条件发布和原回执恢复的有限例子。第一方 Refund / Workspace 保持各自材料合同。
+统一工厂和业务写适配合同不自动授予第三方 WRITE 的 Managed 发布资格。WRITE 仍须通过其实际目标的批准、原业务键、幂等/查询及恢复合同接入；[Campaign 独立消费者](../../examples/campaign-publish-consumer/README.zh.md)提供真实 PostgreSQL 条件发布和原回执恢复的有限例子。第一方 Refund / Workspace 保持各自材料合同。
 
 生产评审应引用同一份制品、配置、源记录和场景结果。已有发布审批、监控与工单系统继续拥有其职责，不另建一个能自授资格的 Agent 管理台。发布资格按[发布门禁](RELEASE_CRITERIA.zh.md)及实际候选制品的验证证据认定，不另建评分或资格账本。
 

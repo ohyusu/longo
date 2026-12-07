@@ -18,7 +18,7 @@ Select a project, create a task, configure a model, observe execution and approv
 | Web / Desktop | Shared interface; Desktop owns local processes and platform integration |
 | Terminal | Command-line interaction through the same protocol |
 
-Clients must not invent execution results, approval eligibility or Git delivery facts. See the [App Server protocol (Chinese)](../reference/APP_SERVER_PROTOCOL.zh.md), the [Product Host (Chinese)](../reference/PRODUCT_HOST.zh.md) and the [architecture contracts](../architecture/README.md).
+Clients must not invent execution results, approval eligibility or Git delivery facts. See the [App Server protocol](../reference/APP_SERVER_PROTOCOL.md), the [Product Host](../reference/PRODUCT_HOST.md) and the [architecture contracts](../architecture/README.md).
 
 ## Workspaces and delivery
 
@@ -32,7 +32,7 @@ Clients must not invent execution results, approval eligibility or Git delivery 
 
 Before switching between Desktop or Product Host instances that use the same workspace, recover unfinished tasks, back up the workspace and exit the original instance. Processes using different lock directories may independently acquire write access to the same workspace.
 
-Desktop uses the Longo user data directory by default; an absolute path can be supplied with `--user-data-dir`. When running Product Host separately, set `LONGO_CONFIG_DIRECTORY`, `LONGO_SESSION_DIRECTORY` and `LONGO_PRODUCT_STATE_FILE` as needed. Back up private configuration and sessions before moving data, and verify projects, sessions, model configuration and workspace ownership against the copy. See the [Product Host documentation (Chinese)](../reference/PRODUCT_HOST.zh.md) for directory locations and permissions.
+Desktop uses the Longo user data directory by default; an absolute path can be supplied with `--user-data-dir`. When running Product Host separately, set `LONGO_CONFIG_DIRECTORY`, `LONGO_SESSION_DIRECTORY` and `LONGO_PRODUCT_STATE_FILE` as needed. Back up private configuration and sessions before moving data, and verify projects, sessions, model configuration and workspace ownership against the copy. See the [Product Host documentation](../reference/PRODUCT_HOST.md) for directory locations and permissions.
 
 ## Installation and security
 

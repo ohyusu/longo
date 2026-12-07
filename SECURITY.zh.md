@@ -29,7 +29,7 @@ Longo 处于 Developer Preview 阶段。使用敏感数据或执行外部可见�
 
 外部评测材料不属于 Longo 的许可证授权范围。使用前应审查适用的声明与限制。
 
-评测方法及限制见 [HarnessBench](docs/reference/HARNESSBENCH.zh.md) 和 [评测工具（英文）](evals/code/README.md)。
+评测方法及限制见 [HarnessBench](docs/reference/HARNESSBENCH.zh.md) 和 [评测工具](evals/code/README.zh.md)。
 
 ## 开发和发布检查
 

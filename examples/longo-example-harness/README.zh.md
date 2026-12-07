@@ -73,9 +73,9 @@ CREATE 可请求更低额度。完成或取消 Turn、关闭 Session 以及解�
 [Local 生命周期与预算](../local-session-standalone/README.zh.md#local-生命周期预算与所有权)。
 
 Local 保存的是当前进程 incarnation 的事实，不支持跨进程恢复、审批 Interaction 或动态 Release。
-完成此例后，可用 [独立 Research 应用](../managed-application-standalone/README.md) 编写自己的固定资料 READ 工具；
+完成此例后，可用 [独立 Research 应用](../managed-application-standalone/README.zh.md) 编写自己的固定资料 READ 工具；
 其默认 Local POM 不引入 CF、Service 或数据库。需要 HTTP 时使用
-[Local v1 入口](../../services/longo-http/README.md)；需要持久执行时按 Research 的显式 Managed 路径准备服务。
+[Local v1 入口](../../services/longo-http/README.zh.md)；需要持久执行时按 Research 的显式 Managed 路径准备服务。
 通用 Managed READ 作者不提供强审批 WRITE；当前强审批由 Refund / Workspace 专门运行时承接。
 共同接口不代表相同持久保证，受控示例也不测量真实任务质量或首次集成成本。
 
@@ -96,7 +96,7 @@ The owner admits at most 64 Sessions over its lifetime; this shared Session entr
 Turns per Session and permits lower CREATE limits. Completion, cancellation and closure do not replenish
 those totals. Per-Turn execution limits are frozen separately.
 
-Continue with the [independent Research application](../managed-application-standalone/README.md) for your own
+Continue with the [independent Research application](../managed-application-standalone/README.zh.md) for your own
 READ business code and optional Managed recovery. Its default Local build has no CF or database dependency.
 The Managed READ factory publishes static tools over original definition resources; strong approval WRITE
 currently requires the dedicated Refund or Workspace runtime and its actual Host/target qualification.

@@ -1,5 +1,7 @@
 # Longo App Server Alpha 协议契约
 
+[English](APP_SERVER_PROTOCOL.md) | 简体中文
+
 > 状态：**Incubating / 不发布**\
 > 版本：wire protocol `2`\
 > 适用范围：第一方 Coding Agent 客户端与宿主之间的 App Protocol 边界，由 stdio 或 WebSocket transport 承载。\

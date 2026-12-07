@@ -51,4 +51,4 @@ Passing the offline baseline only demonstrates that the current deterministic me
 5. Both development and private held-out sets meet the defined sample thresholds.
 6. Failures, missing data or unbalanced results are retained as rejection evidence, not presented as benefits.
 
-The default request configuration is `canonical-v1` and the context configuration is `capacity-v1`. See [Product Host (Chinese)](PRODUCT_HOST.zh.md) for alternatives.
+The default request configuration is `canonical-v1` and the context configuration is `capacity-v1`. See [Product Host](PRODUCT_HOST.md) for alternatives.

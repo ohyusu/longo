@@ -1,5 +1,7 @@
 # Managed business WRITE consumer
 
+English | [简体中文](MANAGED.zh.md)
+
 This entry point uses the same public application author, original Release, Managed Session HTTP API, approval adoption, and Operations proof resolver as the installed product. The independent business target is a conditional campaign publication in PostgreSQL.
 
 This same-version verification consumer uses internal material codecs for qualification and evidence checks. They are not part of the supported application author contract.

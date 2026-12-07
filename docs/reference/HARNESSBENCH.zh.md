@@ -1,5 +1,7 @@
 # Longo Code HarnessBench v1 契约
 
+[English](HARNESSBENCH.md) | 简体中文
+
 > 状态：Developer Preview 评测契约。真实模型表现由候选版本、完整任务集和可复核的原始结果证明。
 >
 > 范围：`evals/code` 下的离线、模型中立、严格配对 Coding Harness 评测。

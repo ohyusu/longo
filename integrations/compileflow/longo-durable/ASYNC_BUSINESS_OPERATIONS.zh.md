@@ -22,7 +22,7 @@ Managed Child collect 已能在同一前台 Tool occurrence 上组合 prepare / 
 
 ## 独立业务 Run 示例
 
-独立 consumer 位于 [durable-async-operation-standalone](../../../examples/durable-async-operation-standalone/README.md)。
+独立 consumer 位于 [durable-async-operation-standalone](../../../examples/durable-async-operation-standalone/README.zh.md)。
 
 它直接消费公开 CF artifacts，用一张应用业务图组合：
 

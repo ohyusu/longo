@@ -2,7 +2,7 @@
 
 English | [简体中文](EXECUTION_RELIABILITY.zh.md)
 
-`longo-code` manages command execution, workspace snapshots, patch recovery and artifact evidence. See [Code contract (Chinese)](CODE_AGENT.zh.md) for public tools and write prerequisites.
+`longo-code` manages command execution, workspace snapshots, patch recovery and artifact evidence. See [Code contract](CODE_AGENT.md) for public tools and write prerequisites.
 
 ## 1. Goals and factual chain
 
@@ -111,4 +111,4 @@ Workspace evidence consists of Git facts, observed/changed hashes, bounded sourc
 - Artifact retention defaults to seven days and 16 MiB per stream; expiry/limit is an explicit fact, not pretended completeness.
 - OCI flag and cleanup control-plane fixtures do not replace actual platform conformance. Docker, native Linux rootless/rootful, cgroup/SELinux, remote context, broad image provenance and residual container cleanup after Host crash must be verified separately for actual supported scope.
 
-Recovery must verify original occurrence, outcome, permission and actual resource boundary. See [HarnessBench (Chinese)](HARNESSBENCH.zh.md) for real-task evaluation.
+Recovery must verify original occurrence, outcome, permission and actual resource boundary. See [HarnessBench](HARNESSBENCH.md) for real-task evaluation.

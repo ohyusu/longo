@@ -1,5 +1,7 @@
 # Longo Code：Local Coding MVP 契约与边界
 
+[English](CODE_AGENT.md) | 简体中文
+
 > 状态：Headless product boundary implemented / local evidence proven
 > 模块：`longo-code`
 > 原则：默认 JSON 模式八个模型工具，LARK patch 模式六个；共用一条 Runtime 主路径，命令隔离由宿主显式选择并验证。
@@ -421,4 +423,4 @@ result 才能返回 Runtime 并触发下一次 Provider 请求；非零命令同
 
 通用 workspace SPI、Artifact Platform、第二套 Code Provider 层、任意 shell durable replay，
 或统一全部进程/Provider/Durable Effect 的管理器，都不能仅为补齐功能表进入实现。
-评测方法与许可证边界见 [HarnessBench](HARNESSBENCH.zh.md) 和[安全政策](../../SECURITY.md)。
+评测方法与许可证边界见 [HarnessBench](HARNESSBENCH.zh.md) 和[安全政策](../../SECURITY.zh.md)。

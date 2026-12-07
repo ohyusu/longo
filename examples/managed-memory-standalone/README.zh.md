@@ -39,7 +39,7 @@ java -cp "$LONGO_MEMORY_HOST_CP" example.managedmemory.ManagedMemoryHost /absolu
 java -cp "$LONGO_MEMORY_HOST_CP" example.managedmemory.ManagedMemoryHost /absolute/control serve-memory /absolute/host.json
 ```
 
-Host 使用当前 `cfa.managed-read-host/v1` 严格配置，完整字段参见 [通用作者文档](../managed-application-standalone/README.md)。复用原 source、inbox/material keys、Release bundle 和 owner。该应用唯一模型凭据的逻辑身份为 `{"authorityId":"memory-peer","logicalId":"model"}`；其 `secret` 用既有 file/env secret 表达。业务 actor 至少授予独立的 `CREATE_SESSION`、`SUBMIT`、`READ`、`CONTRIBUTE_MEMORY`、`REVOKE_MEMORY_SOURCE`、`USE_MEMORY`，贡献和撤销不从 READ/USE 推导。权限配置按原方式在新 Host 进程生效。
+Host 使用当前 `cfa.managed-read-host/v1` 严格配置，完整字段参见 [通用作者文档](../managed-application-standalone/README.zh.md)。复用原 source、inbox/material keys、Release bundle 和 owner。该应用唯一模型凭据的逻辑身份为 `{"authorityId":"memory-peer","logicalId":"model"}`；其 `secret` 用既有 file/env secret 表达。业务 actor 至少授予独立的 `CREATE_SESSION`、`SUBMIT`、`READ`、`CONTRIBUTE_MEMORY`、`REVOKE_MEMORY_SOURCE`、`USE_MEMORY`，贡献和撤销不从 READ/USE 推导。权限配置按原方式在新 Host 进程生效。
 
 Client 配置：
 

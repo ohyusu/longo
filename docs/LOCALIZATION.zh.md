@@ -13,7 +13,7 @@ Longo 在源码仓库内维护英文和简体中文版本。新文档默认使�
 - 英文：`English | [简体中文](LOCALIZATION.zh.md)`
 - 中文：`[English](LOCALIZATION.md) | 简体中文`
 
-文档索引优先链接对应语言。尚为单语的页面标明可用语言，不将占位页或未翻译页面冒充译文。
+文档索引及双语页面之间的相对链接应指向对应语言。链接目标语言的标题锚点，或链接到文档本身。不得使用未翻译的占位页。
 
 ## 编写与审查
 
@@ -55,7 +55,7 @@ python3 scripts/verify-documentation.py
 python3 scripts/verify-documentation-localization.py --report
 ```
 
-双语清单记录每对文档经审查的精确内容，并列出历史遗留单语页面。验证器拒绝缺失或未登记的文档、缺少语言链接、代码块发生不一致，以及已登记文档对未经确认的修改。共同审查两种语言后，仅登记本次审查的文档对：
+双语清单记录每对文档经审查的精确内容。验证器要求完整双语覆盖、双向语言链接、一致的章节结构与代码块、有效标题锚点的同语言页面链接，并拒绝已登记文档对未经确认的修改。共同审查两种语言后，仅登记本次审查的文档对：
 
 ```bash
 python3 scripts/verify-documentation-localization.py --record docs/architecture/README.md
@@ -70,6 +70,6 @@ python3 scripts/verify-documentation-localization.py
 python3 scripts/verify-documentation-localization.py --require-complete
 ```
 
-存在任何历史遗留单语页面时该命令失败。新维护文档必须包含两个语言版本；历史清单不是新增内容的豁免项。CI 在每次变更中验证已登记文档对和既有清单。不要扩大历史清单来逃避翻译。
+默认检查与 CI 均强制完整覆盖。历史遗留清单必须保持为空；新增维护文档必须包含两个语言版本。在同一次变更中更新两页并登记摘要。
 
 第三方声明、机器可读 schema、生成的 API 清单、测试 fixture、可执行技能指令和仓库模板不作为独立公共文档翻译。应翻译围绕这些输入的说明，而不是底层输入本身。

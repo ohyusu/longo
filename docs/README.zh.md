@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-选择与你的任务对应的文档。尚未翻译的页面标明其可用语言；技术契约和示例以当前源码与验证范围为准。
+选择与你的任务对应的文档。所有维护中的文档均提供英文和简体中文版本；技术契约和示例以当前源码与验证范围为准。
 
 ## 快速开始
 
@@ -33,13 +33,13 @@
 - [MCP 集成](../integrations/longo-mcp/README.zh.md)
 - [ACP 产品协议边缘](../product/protocols/longo-acp/README.zh.md)
 - [TypeScript 客户端](../product/clients/typescript/README.zh.md)
-- [Terminal 客户端（英文）](../product/clients/terminal/README.md)
+- [Terminal 客户端](../product/clients/terminal/README.zh.md)
 - [Web 客户端](../product/clients/web/README.zh.md)
-- [Desktop 客户端（英文）](../product/clients/desktop/README.md)
+- [Desktop 客户端](../product/clients/desktop/README.zh.md)
 
 ## 持久执行与运维
 
-- [CompileFlow Durable 集成](../integrations/compileflow/longo-durable/README.md)
+- [CompileFlow Durable 集成](../integrations/compileflow/longo-durable/README.zh.md)
 - [Durable 运维](reference/DURABLE_OPERATIONS.zh.md)
 - [Durable 一致性验证](reference/DURABLE_CONFORMANCE.zh.md)
 - [执行可靠性](reference/EXECUTION_RELIABILITY.zh.md)
@@ -48,9 +48,9 @@
 - [OpenTelemetry](reference/OPENTELEMETRY.zh.md)
 - [运维手册](reference/OPERATIONS_RUNBOOK.zh.md)
 - [威胁模型](reference/THREAT_MODEL.zh.md)
-- [HTTP Session 服务](../services/longo-http/README.md)
-- [Java Session 客户端（英文）](../services/longo-client/README.md)
-- [Managed Service（英文）](../services/longo-service/README.md)
+- [HTTP Session 服务](../services/longo-http/README.zh.md)
+- [Java Session 客户端](../services/longo-client/README.zh.md)
+- [Managed Service](../services/longo-service/README.zh.md)
 - [File Session 存储](../sessions/longo-session-file/README.zh.md)
 
 ## 评测与发布

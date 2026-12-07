@@ -13,7 +13,7 @@ Each pair has reciprocal language links immediately after its title:
 - English: `English | [简体中文](LOCALIZATION.zh.md)`
 - Chinese: `[English](LOCALIZATION.md) | 简体中文`
 
-The documentation indexes link to the matching language when available. If a page is still single-language, label its available language instead of presenting a placeholder or an untranslated page as a translation.
+The documentation indexes and relative links between paired pages use the matching language. Link to the translated heading anchor, or to the page itself. Do not use untranslated placeholders.
 
 ## Writing and reviewing
 
@@ -55,7 +55,7 @@ python3 scripts/verify-documentation.py
 python3 scripts/verify-documentation-localization.py --report
 ```
 
-The localization manifest records the exact reviewed content of each pair and lists legacy single-language pages. The verifier rejects missing/unregistered documents, absent language links, changed fenced examples and edits to a recorded pair that have not been acknowledged. After reviewing both versions together, record only the pair you reviewed:
+The localization manifest records the exact reviewed content of each pair. The verifier requires full bilingual coverage, reciprocal language links, matching section structure and fenced examples, same-language page links with valid heading anchors, and acknowledged edits to recorded pairs. After reviewing both versions together, record only the pair you reviewed:
 
 ```bash
 python3 scripts/verify-documentation-localization.py --record docs/architecture/README.md
@@ -70,6 +70,6 @@ For a complete bilingual release check:
 python3 scripts/verify-documentation-localization.py --require-complete
 ```
 
-The command fails while any legacy single-language page remains. New maintained documentation must have both editions; the legacy inventory is not an exemption for new content. CI validates recorded pairs and the existing inventory on each change. Do not expand the legacy inventory to avoid translation.
+Full coverage is required by default and in CI. The legacy inventory must remain empty; new maintained documentation must have both editions. Update both pages and record their digests in the same change.
 
 Third-party notices, machine-readable schemas, generated API inventories, test fixtures, executable skill instructions and repository templates are not translated as independent public documentation. Translate explanations surrounding them, not the underlying inputs.

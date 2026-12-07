@@ -1,5 +1,7 @@
 # Longo Code HarnessBench
 
+English | [简体中文](README.zh.md)
+
 HarnessBench runs coding tasks against a frozen workspace, captures the adapter's trajectory and changes, and executes an independent verifier. The checked-in `smoke-v1` uses a deterministic adapter to test this workflow. Run it from the repository root with Python 3.10+ and a JDK.
 
 ```bash

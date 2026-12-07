@@ -59,7 +59,7 @@ External evaluation materials are not part of the Longo license grant.
 Review applicable notices and restrictions before using them.
 
 Evaluation methodology and its limits are documented in
-[HarnessBench](docs/reference/HARNESSBENCH.zh.md) and the [evaluation tools](evals/code/README.md).
+[HarnessBench](docs/reference/HARNESSBENCH.md) and the [evaluation tools](evals/code/README.md).
 
 ## Development and release checks
 

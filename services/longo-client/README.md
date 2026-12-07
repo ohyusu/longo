@@ -1,5 +1,7 @@
 # Longo Client
 
+English | [简体中文](README.zh.md)
+
 `AgentClient` provides asynchronous typed access to a configured, trusted HTTP Session authority. Its runtime dependencies are the API, Protocol and Protocol's declared `jackson-core` library. It does not load Core, Harness, CF, JDBC or the service implementation.
 
 ```java

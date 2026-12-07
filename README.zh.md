@@ -53,8 +53,8 @@ Order A-1 is paid.
 | 在 Java 应用内运行工具循环 | `Agent`、`AgentRunner` | JDK 17+；进程内执行，不依赖数据库或 CompileFlow |
 | 管理多轮会话和扩展能力 | `HarnessAgent` | 显式管理 Session、Turn、工具选择、上下文和预算 |
 | 从其他进程访问 Local Session | [HTTP / Client 示例](examples/local-session-standalone/README.zh.md) | 通过共同 Session API 访问原 owner；HTTP 本身不提供重启恢复 |
-| 发布可恢复的业务 Agent | [Managed 应用](examples/managed-application-standalone/README.md) | JDK 21+、配对 CompileFlow 制品、PostgreSQL 与发布配置 |
-| 接入审批和业务写入 | [Managed READ / WRITE 示例](examples/campaign-publish-consumer/MANAGED.md) | 宿主提供当前身份和资源权限；业务适配器提供写入与原业务凭证查询 |
+| 发布可恢复的业务 Agent | [Managed 应用](examples/managed-application-standalone/README.zh.md) | JDK 21+、配对 CompileFlow 制品、PostgreSQL 与发布配置 |
+| 接入审批和业务写入 | [Managed READ / WRITE 示例](examples/campaign-publish-consumer/MANAGED.zh.md) | 宿主提供当前身份和资源权限；业务适配器提供写入与原业务凭证查询 |
 | 使用软件开发工作台 | [Longo Code](docs/product/LONGO_CODE.zh.md) | 由 Java Product Host 管理执行、工作区和交付，客户端展示和提交用户操作 |
 
 默认 Maven 构建包含 SDK、Local Harness 及其适配器。Managed 和产品 Host 使用显式 Maven profile；仓库中的全部模块不等于嵌入式应用的运行依赖。完整接入说明见[企业接入指南](docs/reference/ENTERPRISE_ADOPTION.zh.md)和[能力与运行条件](docs/reference/CAPABILITY_COMPOSITION.zh.md)。
@@ -112,9 +112,9 @@ try (AgentRunner runner = AgentRunners.create()) {
 
 | 任务 | 示例与说明 |
 |---|---|
-| 发布独立 Local / Managed 应用 | [Research 应用](examples/managed-application-standalone/README.md) |
-| 调用现有 Java 只读业务 | [Enterprise READ](examples/enterprise-read-standalone/README.md) |
-| 组合业务读取、审批和写入 | [营销发布](examples/campaign-publish-consumer/MANAGED.md) |
+| 发布独立 Local / Managed 应用 | [Research 应用](examples/managed-application-standalone/README.zh.md) |
+| 调用现有 Java 只读业务 | [Enterprise READ](examples/enterprise-read-standalone/README.zh.md) |
+| 组合业务读取、审批和写入 | [营销发布](examples/campaign-publish-consumer/MANAGED.zh.md) |
 | 为不同会话选择技能 | [Local Skills](examples/skills-standalone/README.zh.md) |
 | 接入 ACP 客户端 | [ACP stdio](examples/acp-standalone/README.zh.md) |
 | 接入宿主允许的 MCP 工具 | [MCP stdio](examples/mcp-standalone/README.zh.md) |
@@ -147,7 +147,7 @@ LONGO_HOST_LAUNCHER="$PWD/../../../scripts/run-source-web-host.sh" bun start
 
 `prepare:client` 使用固定锁文件并保持依赖安装脚本关闭；随后仅运行锁定 Electron 包自带的安装器，下载并校验当前平台的 Electron runtime。首次准备需要访问其下载服务。
 
-源码启动器会构建 Java 产品装配和 Renderer。桌面外壳与浏览器端共用 Renderer；会话、审批、变更和验证状态由 Java Host 提供。首次构建可能需要数分钟，详细开发与 smoke 命令见 [Desktop README](product/clients/desktop/README.md)。
+源码启动器会构建 Java 产品装配和 Renderer。桌面外壳与浏览器端共用 Renderer；会话、审批、变更和验证状态由 Java Host 提供。首次构建可能需要数分钟，详细开发与 smoke 命令见 [Desktop README](product/clients/desktop/README.zh.md)。
 
 ### 配置模型
 
