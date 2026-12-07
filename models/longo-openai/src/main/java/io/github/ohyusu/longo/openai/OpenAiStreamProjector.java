@@ -1,6 +1,7 @@
 package io.github.ohyusu.longo.openai;
 
 import io.github.ohyusu.longo.api.model.ModelStreamEvent;
+import com.openai.core.JsonString;
 import com.openai.models.responses.ResponseCustomToolCall;
 import com.openai.models.responses.ResponseFunctionToolCall;
 import com.openai.models.responses.ResponseStreamEvent;
@@ -89,11 +90,11 @@ final class OpenAiStreamProjector {
             if (identity == null || identity.freeForm()) {
                 throw new IllegalArgumentException("OpenAI completed Tool arguments before stable identity");
             }
-            String name = done
-                ._name()
-                .asKnown()
-                .filter(value -> !value.isBlank())
-                .orElse(identity.name());
+            // Compatible gateways may still supply the name as an extension
+            // even though the current SDK no longer models it as a field.
+            var nameValue = done._allProperties().get("name");
+            String name = nameValue instanceof JsonString text && !text.value().isBlank()
+                    ? text.value() : identity.name();
             name = requireText(name, "Tool name");
             if (!identity.name().isEmpty() && !identity.name().equals(name)) {
                 throw new IllegalArgumentException("OpenAI changed streamed Tool name at completion");

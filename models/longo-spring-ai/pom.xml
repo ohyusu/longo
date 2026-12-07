@@ -12,7 +12,7 @@
 
     <artifactId>longo-spring-ai</artifactId>
     <name>Longo Spring AI Adapter</name>
-    <description>Spring AI 2.0 model adapter with a Longo-owned tool loop.</description>
+    <description>Spring AI model adapter with a Longo-owned tool loop.</description>
 
     <properties>
         <longo.module.name>io.github.ohyusu.longo.springai</longo.module.name>

@@ -77,12 +77,12 @@ public final class AnthropicProductProviderFactory implements ProductProviderFac
     private static ProductProviderUsage usage(ModelResponse response) {
         Long cacheRead = optionalLong(response, "spring-ai.cache_read_input_tokens");
         Long cacheWrite = optionalLong(response, "spring-ai.cache_write_input_tokens");
-        // This pack currently sends no Anthropic cache_control markers. When
-        // cache options are introduced, the same normalizer already accounts
-        // for Spring AI's disjoint read/write buckets.
+        // Spring AI 2.1 normalizes Anthropic's uncached, cache-read and
+        // cache-write input counts into one total. The cache counts are subsets,
+        // not additional usage to add at the Product boundary.
         long read = cacheRead == null ? 0 : cacheRead;
         long write = cacheWrite == null ? 0 : cacheWrite;
-        long totalInput = Math.addExact(response.usage().inputTokens(), Math.addExact(read, write));
+        long totalInput = response.usage().inputTokens();
         // A missing bucket is unknown, not an observed zero.  Treating absent
         // cache fields as reported zeros makes cost estimates look exact and
         // can falsely advertise a cache miss/hit rate to the product UI.

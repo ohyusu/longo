@@ -61,17 +61,17 @@
         <snakeyaml-engine.version>3.1.1</snakeyaml-engine.version>
         <json-schema-validator.version>3.0.6</json-schema-validator.version>
         <jackson.version>3.2.4</jackson.version>
-        <jackson2.version>2.18.12</jackson2.version>
+        <jackson2.version>2.19.4</jackson2.version>
         <error-prone-annotations.version>2.47.0</error-prone-annotations.version>
         <re2j.version>1.8</re2j.version>
         <java-diff-utils.version>4.18</java-diff-utils.version>
-        <micrometer.version>1.17.1</micrometer.version>
-        <reactor.version>3.8.7</reactor.version>
+        <micrometer.version>1.18.0</micrometer.version>
+        <reactor.version>3.9.0</reactor.version>
         <jspecify.version>1.0.1</jspecify.version>
         <slf4j.version>2.0.18</slf4j.version>
-        <spring-ai.version>2.0.1</spring-ai.version>
-        <spring-framework.version>7.0.9</spring-framework.version>
-        <openai-java.version>4.51.0</openai-java.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
+        <spring-framework.version>7.1.0</spring-framework.version>
+        <openai-java.version>4.101.0</openai-java.version>
         <okhttp.version>4.12.0</okhttp.version>
         <postgresql.version>42.7.14</postgresql.version>
         <flyway.version>13.2.0</flyway.version>

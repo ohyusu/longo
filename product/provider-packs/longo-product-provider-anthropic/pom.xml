@@ -22,7 +22,7 @@
         <provider.pack.kotlin.version>1.9.10</provider.pack.kotlin.version>
         <provider.pack.victools.version>5.0.0</provider.pack.victools.version>
         <provider.pack.jackson-annotations.version>2.22</provider.pack.jackson-annotations.version>
-        <provider.pack.anthropic.version>2.52.0</provider.pack.anthropic.version>
+        <provider.pack.anthropic.version>3.8.0</provider.pack.anthropic.version>
     </properties>
 
     <!-- Keep optional-pack-only dependency convergence isolated from Framework modules. -->

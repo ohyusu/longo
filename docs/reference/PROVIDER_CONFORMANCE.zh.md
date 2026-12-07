@@ -52,7 +52,7 @@ options 准备也可能消耗时间或观察到取消。因此适配器在映射
 
 ### Recorded protocol gate
 
-默认 `mvn verify` 同时覆盖原生 OpenAI Responses adapter，以及 Spring AI 2.0 的真实
+默认 `mvn verify` 同时覆盖原生 OpenAI Responses adapter，以及 Spring AI 2.1 的真实
 OpenAI/Anthropic `ChatModel` 生态桥接边界。它们连接本地 `MockWebServer` 回放原始 HTTP
 JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳定复现 SDK 解析与 adapter 映射行为。
 
@@ -76,10 +76,11 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
 - OpenAI streaming text：有序 delta、终态 usage、response ID 和 `include_usage`；
 - OpenAI streaming 多 ToolCall：真实 SDK 解析 `tool_calls[].index/id/function`，Spring
   逐调用聚合分段 arguments，adapter 保持两个调用的 ID、参数与首次出现顺序；
-- OpenAI 单 chunk 同时携带多个并行 delta 的 Spring 2.0 已知限制：真实协议回放稳定得到
-  `UNKNOWN` 且只有一次请求，不把上游 assertion 误报成完整 ToolCall；
+- OpenAI 单 chunk 多个并行 delta 及跨调用交错分片：Spring AI 2.1 按工具 index 聚合，
+  固定协议回放验证原始 ID、参数、顺序与单次 HTTP 请求；
 - Anthropic streaming thinking + text：`thinking`/`signature` 隔离、可见 text delta、
-  message start/delta 合并 usage；
+  message start/delta 合并 usage；Spring AI 2.1 已将 Anthropic 未缓存、缓存读取和缓存写入
+  Token 计入总输入量，Product 不再重复累加，缺失的缓存明细仍不视为已报告的零；
 - Anthropic streaming 多 `tool_use` block：两个 content block 的 ID、参数和顺序均保留；
 - OpenAI 超过 1 MiB 的 streaming Tool arguments：真实经过 SDK 与 Spring buffer 后仍被
   adapter 拒绝，不生成可提交响应；adapter unit 另证明重复 argument fragment 不被启发式
@@ -103,12 +104,11 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   Terminal/Host 双重拒绝选择未安装的 pack；
 - 打包测试通过本地 SSE 端点执行 `read_file`、提交工具结果、分叉并恢复会话。检查工具轮的私有续接在重启后可用，凭据和最终轮的推理内容不会写入会话。
 
-Spring AI 2.0 portable `AssistantMessage.ToolCall` 只有 ID/name/arguments，不保留 OpenAI
-raw delta 的 index/sequence，也不声明 arguments 是 additive fragment 还是 cumulative
-snapshot。源码中的 OpenAI `ChunkMerger` 能处理本 corpus 的按调用顺序分段，但对单 chunk
-多 delta 或跨调用交错没有完整协议路由证据。因此需要绝对保证的 OpenAI streaming 配置应
-显式设置 `parallelToolCalls(false)`；需要并行提议时，当前使用已有正向 corpus 的
-BLOCKING 模式。更新 Spring AI 时，应重新运行录制语料和在线测试，核对多调用分片的路由。
+Spring AI 2.1 提供有序 MessagePart 与流式分片元数据。OpenAI 路径的 `ChunkMerger`
+已通过同 chunk 并行调用和跨调用交错的固定协议回放。Longo 通用 bridge 当前仍使用
+`AssistantMessage.ToolCall` 的可移植投影，不宣称保留全部原始 Provider 事件、专有续接数据或
+任意分片形态。是否启用并行提议仍取决于具体模型和已验证的请求形态；
+升级时重跑协议语料，并通过独立在线门禁验证真实服务。
 OpenAI Responses adapter 由独立模块提供；
 Spring OpenAI corpus 继续作为差分兼容证据，而不是产品必选路径。Runtime 的本地 Tool 执行并发仍由
 Effect policy 独立决定。

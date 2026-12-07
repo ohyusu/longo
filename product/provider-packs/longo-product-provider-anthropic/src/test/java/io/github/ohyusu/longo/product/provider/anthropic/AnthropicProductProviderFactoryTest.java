@@ -39,7 +39,7 @@ class AnthropicProductProviderFactoryTest {
                 .isEqualTo(ProductModelCapabilityProfile.PromptCacheMode.NONE);
             ModelResponse response = new ModelResponse(AgentMessage.assistant(MessageId.of("assistant"), "done",
                             List.of()), Optional.of("message"), ModelResponseStatus.COMPLETE, "end_turn",
-                    ModelUsage.tokens(30, 10),
+                    ModelUsage.tokens(100, 10),
                     Map.of("spring-ai.cache_read_input_tokens", "50", "spring-ai.cache_write_input_tokens", "20"));
             assertThat(anthropicModel.usageNormalizer().normalize(response)).satisfies(usage -> {
                 assertThat(usage.inputTokens()).isEqualTo(100);

@@ -254,7 +254,7 @@ class RecordedProviderConformanceTest {
                       ],
                       "stop_reason": "tool_use",
                       "stop_sequence": null,
-                      "usage": {"input_tokens": 23, "output_tokens": 9}
+                      "usage": {"input_tokens": 23, "output_tokens": 9, "cache_read_input_tokens": 50, "cache_creation_input_tokens": 20}
                     }
                     """));
             AnthropicChatOptions options = AnthropicChatOptions
@@ -273,7 +273,9 @@ class RecordedProviderConformanceTest {
                 .toCompletableFuture()
                 .join();
 
-            assertToolResponse(response, "msg_recorded_anthropic", "toolu_anthropic_1", "tool_use", 23, 9);
+            assertToolResponse(response, "msg_recorded_anthropic", "toolu_anthropic_1", "tool_use", 93, 9);
+            assertThat(response.metadata()).containsEntry("spring-ai.cache_read_input_tokens", "50")
+                .containsEntry("spring-ai.cache_write_input_tokens", "20");
             assertThat(response.message().requireTextOnly()).isEqualTo("I will check.").doesNotContain(
                     "private reasoning");
             RecordedRequest recorded = server.takeRequest();
@@ -509,7 +511,7 @@ class RecordedProviderConformanceTest {
                     eventStreamResponse(
                             """
                     event: message_start
-                    data: {"type":"message_start","message":{"id":"msg_stream_anthropic","type":"message","role":"assistant","model":"claude-haiku-4-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":13,"output_tokens":0}}}
+                    data: {"type":"message_start","message":{"id":"msg_stream_anthropic","type":"message","role":"assistant","model":"claude-haiku-4-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":13,"output_tokens":0,"cache_read_input_tokens":50,"cache_creation_input_tokens":20}}}
 
                     event: content_block_start
                     data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
@@ -559,7 +561,10 @@ class RecordedProviderConformanceTest {
             assertThat(response.message().requireTextOnly()).isEqualTo("sunny");
             assertThat(response.providerResponseId()).contains("msg_stream_anthropic");
             assertThat(response.finishReason()).isEqualTo("end_turn");
-            assertThat(response.usage().inputTokens()).isEqualTo(13);
+            assertThat(response.usage().inputTokens()).isEqualTo(83);
+            assertThat(response.usage().outputTokens()).isEqualTo(4);
+            assertThat(response.metadata()).containsEntry("spring-ai.cache_read_input_tokens", "50")
+                .containsEntry("spring-ai.cache_write_input_tokens", "20");
             assertThat(events)
                 .filteredOn(ModelStreamEvent.OutputTextDelta.class::isInstance)
                 .extracting(event -> ((ModelStreamEvent.OutputTextDelta) event).text())

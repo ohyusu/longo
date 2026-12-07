@@ -69,7 +69,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
- * Spring AI 2.0 adapter that calls ChatModel directly. Tool callbacks expose
+ * Spring AI adapter that calls ChatModel directly. Tool callbacks expose
  * definitions only; Longo remains the sole owner of execution.
  * This adapter performs no retry of its own. Exact single-dispatch causality
  * additionally requires the injected {@link ChatModel} and its provider client
