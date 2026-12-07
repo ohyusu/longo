@@ -482,6 +482,7 @@ def export_upstream(manifest, output, compileflow_ref):
 
 
 def verify_upstream_transfer(directory, compileflow_ref):
+    directory = directory.resolve()
     transfer = load(directory / "transfer.json")
     manifest = directory / "paired-sources.json"
     value = load(manifest)
