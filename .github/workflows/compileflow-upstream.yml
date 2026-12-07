@@ -42,7 +42,8 @@ jobs:
     if: github.event.repository.visibility == 'public'
     name: Paired Process, Agent and Product Durable conformance
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The serial reactor includes interpreted and compiled recovery probes in fresh JVMs.
+    timeout-minutes: 120
     outputs:
       upstream_artifact: compileflow-upstream-inputs-${{ github.run_id }}-${{ github.run_attempt }}
     services:
