@@ -2,8 +2,6 @@ name: PostgreSQL physical recovery
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '15 4 * * 1'
 
 permissions:
   contents: read
@@ -14,11 +12,14 @@ concurrency:
 
 jobs:
   recovery:
+    if: github.event.repository.visibility == 'public'
     name: Streaming failover and PITR (PostgreSQL 17.11)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify physical recovery
         env:
           POSTGRES_IMAGE: postgres:17.11-alpine3.23@sha256:9ae4e8f8d0284836a505f0b2e825144e32e20499856e7dc5f7b99e19d10eedd6
@@ -46,4 +47,4 @@ jobs:
           name: postgres-physical-recovery-${{ github.run_id }}
           path: sessions/longo-session-postgres/target/failsafe-reports/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

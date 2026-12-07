@@ -12,7 +12,7 @@
 - **text**：一次立即完成的 Provider turn；
 - **tool**：Provider 提议一个 PURE Tool、Runtime 完成 schema/policy/tool/transcript 边界、第二次
   Provider turn 完成；
-- 默认并发 32；周门禁并发 64；
+- 默认并发 32；扩展验证并发 64；
 - 每种 workload 先 warm up，再分批运行；每个 Run 都验证 termination 与最终文本；
 - 每 1,000 个 Run 对完整 replay stream 做 identity/schema/sequence/terminal 验证；
 - latency 从 `runner.start` 前计到 result future 完成，包含 admission、loop、事件生成和结果装配；
@@ -29,7 +29,7 @@
 
 共同资源门禁：
 
-- 默认 120 秒 wall-clock ceiling；周门禁为 600 秒；
+- 默认 120 秒 wall-clock ceiling；扩展验证为 600 秒；
 - GC 后 retained heap delta 不超过 256 MiB；
 - `AgentRunner.close()` 后 owned `longo-*` worker 为 0；
 - 所有采样 event stream 完整且连续。
@@ -63,7 +63,7 @@
 | `longo.soak.maxTextP99Millis` | 100 | text P99 上限 |
 | `longo.soak.maxToolP99Millis` | 250 | tool P99 上限 |
 
-`.github/workflows/soak.yml` 每周和手工运行 100,000/20,000 workload，并保存 30 天原始
+`.github/workflows/soak.yml` 按需手工运行 100,000/20,000 workload，并保存 7 天原始
 JSON 报告。
 
 ## 稳定版的性能验收

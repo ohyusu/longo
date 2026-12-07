@@ -1,0 +1,92 @@
+"""Guard the free hosted verification boundary and explicit external usage."""
+
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+PUBLIC = "github.event.repository.visibility == 'public'"
+STANDARD_RUNNERS = {"ubuntu-latest", "macos-latest", "windows-latest"}
+
+
+def job_blocks(text):
+    jobs = text.partition("\njobs:\n")[2]
+    return dict(re.findall(r"(?ms)^  ([a-zA-Z][\w-]*):\n(.*?)(?=^  [^ \n#]|^\S|\Z)", jobs))
+
+
+def trigger_names(text):
+    trigger = text.partition("\non:\n")[2].split("\n\n", 1)[0]
+    return set(re.findall(r"(?m)^  ([a-z_]+):", trigger))
+
+
+def violations(text):
+    result = []
+    if "pull_request_target" in trigger_names(text):
+        result.append("privileged pull request trigger")
+    for name, body in job_blocks(text).items():
+        condition = re.search(r"(?m)^    if: (.+)$", body)
+        # All jobs, including reusable calls, start with the public boundary.
+        if not condition or not (condition[1] == PUBLIC or condition[1].startswith(PUBLIC + " && ")):
+            result.append(name + ": missing public boundary")
+        elif "||" in condition[1] and not (
+            condition[1].startswith(PUBLIC + " && (") and condition[1].endswith(")")
+            and condition[1].count("(") == 1 and condition[1].count(")") == 1
+        ):
+            result.append(name + ": public boundary can be bypassed")
+        for step in re.split(r"(?m)^      - ", body)[1:]:
+            if re.search(r"(?m)^(?:        )?uses: actions/checkout@", step) and not re.search(
+                r"(?m)^          persist-credentials: false$", step
+            ):
+                result.append(name + ": checkout persists credentials")
+        runner = re.search(r"(?m)^    runs-on: (.+)$", body)
+        if runner and runner[1] not in STANDARD_RUNNERS:
+            if runner[1] != "${{ matrix.os }}" or not re.search(
+                r"(?m)^        os: \[macos-latest, ubuntu-latest, windows-latest\]$", body
+            ):
+                result.append(name + ": unapproved hosted runner")
+    return result
+
+
+class WorkflowPolicyTest(unittest.TestCase):
+    def test_all_jobs_use_free_public_runner_boundary(self):
+        for path in sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]):
+            with self.subTest(workflow=path.name):
+                text = path.read_text()
+                self.assertTrue(job_blocks(text))
+                self.assertEqual([], violations(text))
+
+    def test_expensive_workflows_are_not_automatic(self):
+        for name in ("desktop-platform", "provider-conformance", "soak",
+                     "otel-collector", "persistent-audit", "postgres-physical-recovery",
+                     "central-validation"):
+            text = (WORKFLOWS / (name + ".yml")).read_text()
+            self.assertEqual({"workflow_dispatch"}, trigger_names(text), name)
+        for name in ("ci", "security"):
+            self.assertNotIn("pull_request_target", trigger_names((WORKFLOWS / (name + ".yml")).read_text()))
+
+    def test_release_runs_full_verification_and_provider_calls_require_opt_in(self):
+        release = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())
+        self.assertIn("uses: ./.github/workflows/ci.yml", release["verification"])
+        self.assertIn("full_validation: true", release["verification"])
+        self.assertIn("needs: verification", release["candidate"])
+        ci = job_blocks((WORKFLOWS / "ci.yml").read_text())
+        for name in ("evaluation", "session-postgres"):
+            self.assertIn("inputs.full_validation == true", ci[name])
+        provider = (WORKFLOWS / "provider-conformance.yml").read_text()
+        self.assertIn("inputs.use_free_provider_quota == true", provider)
+        self.assertIn("default: false", provider)
+        self.assertNotIn("secrets: inherit", provider)
+
+    def test_rejects_private_override_and_nonstandard_runner(self):
+        text = (WORKFLOWS / "ci.yml").read_text()
+        self.assertTrue(violations(text.replace(PUBLIC, "true", 1)))
+        self.assertTrue(violations(text.replace(PUBLIC, PUBLIC + " && false || true", 1)))
+        self.assertTrue(violations(text.replace("runs-on: ubuntu-latest", "runs-on: self-hosted", 1)))
+        self.assertTrue(violations(text.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-32-core", 1)))
+        self.assertTrue(violations(text.replace("  pull_request:", "  pull_request_target:", 1)))
+
+
+if __name__ == "__main__":
+    unittest.main()

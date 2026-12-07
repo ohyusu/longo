@@ -8,12 +8,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-evidence-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  evaluation:
-    uses: ./.github/workflows/evaluation-baseline.yml
+  verification:
+    if: github.event.repository.visibility == 'public'
+    uses: ./.github/workflows/ci.yml
+    with:
+      full_validation: true
 
   candidate:
-    needs: evaluation
+    if: github.event.repository.visibility == 'public'
+    needs: verification
     name: Build and attest release candidate
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -24,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -75,12 +84,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Attest release artifacts
-        if: github.ref_type == 'tag' && (github.event.repository.private != true || vars.PRIVATE_ARTIFACT_ATTESTATIONS == 'true' || !contains(github.ref_name, '-'))
+        if: github.ref_type == 'tag'
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
         with:
           subject-path: target/release-staging/*
 
   runtime-vulnerabilities:
+    if: github.event.repository.visibility == 'public'
     name: Scan resolved release dependencies
     needs: candidate
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@9a498708959aeaef5ef730655706c5a1df1edbc2 # v2.3.8
@@ -95,4 +105,4 @@ jobs:
         --download-offline-databases
         --sbom=release-scan/bom.json
       fail-on-vuln: true
-      upload-sarif: ${{ github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-')) }}
+      upload-sarif: true

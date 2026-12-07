@@ -2,16 +2,23 @@ name: Live Provider conformance
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 3 * * 1'
+    inputs:
+      use_free_provider_quota:
+        description: Explicitly confirm existing no-cost Provider quota for live requests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   live-providers:
+    if: github.event.repository.visibility == 'public' && github.event_name == 'workflow_dispatch' && inputs.use_free_provider_quota == true
     uses: ./.github/workflows/compileflow-upstream.yml
     with:
       compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
       live_providers: true
-    secrets: inherit
+    secrets:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}

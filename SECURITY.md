@@ -67,12 +67,16 @@ Release evidence must include current dependency and license inventories,
 checksums, provenance and the applicable Java, Node/Electron and Chromium
 third-party notices. Historical passing logs are not a current security review.
 
-Public repositories run GitHub Code Security checks and tag attestations. Private
-repositories can enable these integrations with the repository variables
-`PRIVATE_CODE_SECURITY=true` and `PRIVATE_ARTIFACT_ATTESTATIONS=true` when their
-GitHub plan provides them. Private previews without these services run OSV and
-verify the release dependency license inventory. Stable release tags require
-the hosted security analysis and artifact attestation in either visibility mode.
+Hosted workflows use only standard GitHub-hosted runners in public repositories.
+Dependency review checks pull requests. OSV scans the main branch and release
+tags; full Java CodeQL analysis runs on release tags, the weekly security
+schedule or explicit dispatch. JavaScript and TypeScript analysis also checks
+ordinary changes. Tag attestation uses GitHub's public-repository service.
+
+Private checkouts use the same local tests, dependency inventory and license
+verification without hosted paid features. A skipped workflow is not passing
+security evidence. Release qualification requires the actual applicable scan
+and attestation results; do not substitute historical results or lower a gate.
 
 These checks supplement review; they do not prove that a deployment is isolated
 or that every dependency is safe. Security fixes target the current development

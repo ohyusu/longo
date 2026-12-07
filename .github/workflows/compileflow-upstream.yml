@@ -39,6 +39,7 @@ concurrency:
 
 jobs:
   process-and-durable:
+    if: github.event.repository.visibility == 'public'
     name: Paired Process, Agent and Product Durable conformance
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -84,6 +85,8 @@ jobs:
       LONGO_POSTGRES_BIN: /usr/lib/postgresql/17/bin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Select a new isolated paired repository
         run: |
           printf 'PAIRED_M2=%s/paired-m2\nPAIRED_MANIFEST=%s/paired-sources.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -97,6 +100,7 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: alibaba/compileflow
           ref: ${{ inputs.compileflow_ref }}
           path: .compileflow-upstream
@@ -221,4 +225,4 @@ jobs:
             models/longo-spring-ai/target/failsafe-reports/
             product/longo-product-host/target/failsafe-reports/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

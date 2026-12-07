@@ -1,9 +1,6 @@
 name: Desktop platform evidence
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       publish_installers:
@@ -19,21 +16,25 @@ permissions:
 
 concurrency:
   group: desktop-platform-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   paired-product:
+    if: github.event.repository.visibility == 'public'
     uses: ./.github/workflows/compileflow-upstream.yml
     with:
       compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
 
   terminal-distribution:
+    if: github.event.repository.visibility == 'public'
     name: Packaged Local Terminal
     needs: paired-product
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -59,6 +60,7 @@ jobs:
         run: sh scripts/verify-terminal-product-distribution.sh
 
   packaged-clean-room:
+    if: github.event.repository.visibility == 'public'
     name: ${{ matrix.os }} packaged clean room
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
@@ -69,6 +71,8 @@ jobs:
         os: [macos-latest, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify selected release tag
         if: env.PUBLISH_INSTALLERS == 'true'
         shell: bash
@@ -218,7 +222,7 @@ jobs:
   publish-release:
     name: Publish immutable Desktop release
     needs: packaged-clean-room
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_installers && github.ref_type == 'tag'
+    if: github.event.repository.visibility == 'public' && github.event_name == 'workflow_dispatch' && inputs.publish_installers && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -227,6 +231,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: longo-code-release-*

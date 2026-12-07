@@ -2,8 +2,6 @@ name: OpenTelemetry Collector conformance
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '29 3 * * 3'
 
 permissions:
   contents: read
@@ -14,6 +12,7 @@ concurrency:
 
 jobs:
   collector:
+    if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -21,6 +20,8 @@ jobs:
       OTELCOL_LINUX_AMD64_SHA256: d33177515a244a2393f03ffd66ab3e68a8fc11a56bc145ec4d0ca2644ee95504
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -48,4 +49,4 @@ jobs:
           name: otel-collector-conformance-${{ github.run_id }}
           path: integrations/longo-opentelemetry/target/otel-collector-conformance.log
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

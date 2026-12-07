@@ -42,6 +42,27 @@ push or push all refs from a working repository: local tool snapshots, backup re
 and private review history are not part of the public project. The source archive
 and release evidence must identify the final reviewed public commit and tree.
 
+## Continuous verification
+
+All hosted jobs are restricted to public repositories and standard GitHub-hosted
+runners. In a private repository, use the local commands and do not count a
+skipped job as evidence. Do not enable paid runners, private security add-ons
+or automatic live Provider requests. Keep diagnostic artifacts short-lived;
+retain release evidence separately from disposable CI reports.
+
+Ordinary pushes and pull requests run the JDK 17 SDK, client and source-contract
+checks. Dispatch the [CI workflow](../.github/workflows/ci.yml) with
+`full_validation=true` for the additional JDK 21/25, PostgreSQL, offline evaluation
+and browser end-to-end checks. Release evidence runs that full verification
+before building and verifying the release candidate. The optional native
+Desktop, physical database recovery, Collector, audit and soak checks are
+explicitly dispatched when qualifying those capabilities.
+
+Live Provider conformance is optional and must be explicitly requested using
+existing free Provider quota; it is not a prerequisite for the offline SDK
+build. The signed Desktop distribution remains separate from source and SDK
+releases and requires existing signing credentials.
+
 ## Build the candidate
 
 ```bash
@@ -203,12 +224,10 @@ with `--update`, and review the inventory diff.
 
 ## Tag and provenance
 
-The tag must be `v${project.version}`. The `Release evidence` workflow rebuilds
-the candidate on JDK 17, verifies reproducibility and uploads the evidence.
-It attests artifacts with GitHub OIDC/Sigstore for public repositories and stable
-tags. For prereleases in private repositories, enable attestation with
-`PRIVATE_ARTIFACT_ATTESTATIONS=true` when the repository supports it. Tags are
-never moved or reused.
+The tag must be `v${project.version}`. The `Release evidence` workflow runs full
+CI, rebuilds the candidate on JDK 17, verifies reproducibility, uploads evidence
+and scans the resolved dependency inventory. Public tag builds attest artifacts
+with GitHub OIDC/Sigstore. Tags are never moved or reused.
 
 ## Longo Code Terminal
 
@@ -222,8 +241,10 @@ not establish that all redistribution requirements are satisfied.
 
 ## Longo Code Desktop
 
-Pushes to main and pull requests build unpacked applications on the three
-native runners. To attach installers to a GitHub Release, create the tagged
+Dispatch Desktop platform evidence explicitly to build unpacked applications
+on the three native runners. Ordinary changes verify the shared Renderer and
+Desktop shell without packaging all platforms. To attach signed installers,
+create the tagged
 release first and dispatch the [Desktop workflow](../.github/workflows/desktop-platform.yml)
 with its tag and `publish_installers=true`. The
 [Desktop release guide](../product/clients/desktop/README.md#release-boundary)
@@ -234,6 +255,10 @@ gives the command and the signing requirements.
 | macOS | signed/notarized DMG, ZIP, `latest-mac.yml` | `MACOS_CSC_LINK`, `MACOS_CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
 | Windows | signed NSIS EXE, blockmap, `latest.yml` | `WINDOWS_CSC_LINK`, `WINDOWS_CSC_KEY_PASSWORD` |
 | Linux | AppImage, DEB, `latest-linux.yml` | none |
+
+Source releases and local unsigned packages do not require paid signing
+services. Do not request signed installers without already available credentials;
+an unsigned local package is not a signed/notarized public installer.
 
 macOS and Windows signing credentials stay in their native build jobs. Each
 platform verifies the packaged layout and runs its lifecycle smoke test.
