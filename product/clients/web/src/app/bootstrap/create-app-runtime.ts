@@ -1,4 +1,5 @@
 import type { SessionControlStore } from "@/product/session/session-control-store";
+import { browserSessionIntentStorage } from "@/product/session/session-journal-storage";
 import type { ArtifactDecodeState, ArtifactPageReadOptions } from "@ohyusu/longo-app-client/artifact-viewer";
 import {
   AppRequestNotSent,
@@ -241,7 +242,8 @@ async function initializeConnectedRuntime(
   if (authority.available) {
     const parent = requireSessionObservation(await originalSessions.creationScope());
     const { SessionControlStore } = await import("@/product/session/session-control-store");
-    const sessions = new SessionControlStore(originalSessions, authority, sessionText(parent.scope), window.localStorage, ref => {
+    const journals = browserSessionIntentStorage(window.localStorage, navigator.locks);
+    const sessions = new SessionControlStore(originalSessions, authority, sessionText(parent.scope), journals, ref => {
       const url = new URL(window.location.href);
       url.searchParams.set("sessionScope", ref.scope); url.searchParams.set("session", ref.sessionId);
       if ("turnId" in ref) url.searchParams.set("turn", ref.turnId); else url.searchParams.delete("turn");
