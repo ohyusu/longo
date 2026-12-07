@@ -2,7 +2,7 @@
 
 set -eu
 
-project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)
 cd "$project_root"
 
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then

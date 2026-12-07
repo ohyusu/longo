@@ -28,6 +28,7 @@ import io.github.ohyusu.longo.api.model.ModelResponse;
 import io.github.ohyusu.longo.api.model.ModelResponseStatus;
 import io.github.ohyusu.longo.api.model.ModelStreamEvent;
 import io.github.ohyusu.longo.api.model.ModelUsage;
+import io.github.ohyusu.longo.api.runtime.AgentCancellationException;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.runtime.AgentResult;
 import io.github.ohyusu.longo.api.runtime.RunTermination;
@@ -45,12 +46,43 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HarnessAgentRunnerTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void stepMaterializationPreservesRunCancellation(boolean cancelledBeforeStart) {
+        var cancelled = new AtomicBoolean(cancelledBeforeStart);
+        var contribution = new CompletableFuture<List<ContextItem>>();
+        var harness = AgentHarness.builder().contextContributor(new ContextContributor() {
+            @Override
+            public ContributionIdentity identity() { return ContributionIdentity.of("pending-context", "1"); }
+
+            @Override
+            public CompletionStage<List<ContextItem>> contribute(HarnessStepContext context) { return contribution; }
+        }).build();
+        var agent = Agent.builder().id("cancelled-step").instructions("Answer the request")
+                .model(textModel("unused-model", request -> { throw new AssertionError("Model was dispatched"); }))
+                .build();
+        var request = AgentRequest.text("question");
+        var step = new HarnessStepMaterializer(harness, Optional.empty()).materialize(agent, request, RunId.of("run"),
+                TurnId.of("step"), 1, request.messages(), ModelUsage.zero(), Instant.MAX, cancelled::get)
+                .toCompletableFuture();
+        if (!cancelledBeforeStart) {
+            assertThat(step).isNotDone();
+            cancelled.set(true);
+            contribution.complete(List.of());
+        }
+        assertThatThrownBy(step::join).hasCauseInstanceOf(AgentCancellationException.class);
+    }
+
     @Test
     void freezesFreshContextAndExactToolsForEveryCausalStep() {
         String instructions = " \tUse the dynamic tool\r\n";

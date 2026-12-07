@@ -347,6 +347,21 @@ class SourceArchiveTest(unittest.TestCase):
         accepted = case.run(command)
         self.assertEqual(0, accepted.returncode, accepted.stderr.decode())
 
+    def test_release_source_gate_accepts_physical_repository_through_directory_alias(self):
+        case = self.case('release-root-alias')
+        case.packaging_fixture()
+        alias = case.root / 'source-alias'
+        alias.symlink_to(case.repository, target_is_directory=True)
+        command = ['/bin/sh', str(alias / 'scripts/check-release-source.sh')]
+        env = {**case.env, 'ALLOW_SNAPSHOT_RELEASE': '1'}
+        accepted = case.run(command, env=env)
+        self.assertEqual(0, accepted.returncode, accepted.stderr.decode())
+        self.assertIn(b'Release source verified:', accepted.stdout)
+        case.write('data.txt', b'dirty source')
+        rejected = case.run(command, env=env)
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertIn(b'Release source worktree is not clean', rejected.stderr)
+
     def test_packager_preserves_gates_and_uses_actual_git_archive(self):
         case=self.case('packager-healthy');case.packaging_fixture();process,path=case.pack()
         self.assertEqual(0,process.returncode,process.stderr.decode());self.assertTrue(path.exists());self.assertTrue(Path(str(path)+'.sha256').exists())

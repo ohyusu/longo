@@ -39,6 +39,23 @@ class BuildContracts(unittest.TestCase):
         self.assertNotEqual(unrelated.returncode, 0)
         self.assertIn("POM has 0.1.0-alpha.1", unrelated.stderr)
 
+    def test_failed_maven_version_lookup_preserves_diagnostics_and_exit_status(self):
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        script = scripts / "check-release-version.sh"
+        script.write_bytes((ROOT / "scripts" / script.name).read_bytes())
+        wrapper = self.root / "mvnw"
+        wrapper.write_text("#!/bin/sh\nprintf '%s\\n' 'first diagnostic' 'second diagnostic'\n"
+                           "echo 'wrapper stderr' >&2\nexit 23\n")
+        wrapper.chmod(0o755)
+
+        result = self.run_command(["sh", str(script)])
+        self.assertEqual(result.returncode, 23)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("wrapper stderr", result.stderr)
+        self.assertIn("first diagnostic\nsecond diagnostic\n", result.stderr)
+        self.assertIn("Maven project version", result.stderr)
+
     def dependency_gate(self, added_owner=None, added_artifact=None):
         owner = "io.github.ohyusu.longo"
         dependencies = {

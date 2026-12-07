@@ -248,6 +248,7 @@ type ClientState =
   | "FAILED";
 
 interface PendingRequest {
+  writeStarted: boolean;
   readonly method: AppProtocolMethod;
   readonly params: unknown;
   readonly resolve: (value: unknown) => void;
@@ -264,7 +265,7 @@ export class LongoAppClient {
   private readonly transport: AppByteTransport;
   private readonly options: AppClientOptions;
   private readonly pending = new Map<string, PendingRequest>();
-  private readonly listeners = new Set<(event: AppEvent) => void>();
+  private listeners = new Map<(event: AppEvent) => void, () => void>();
   private readonly eventIds = new Set<string>();
   private readonly eventIdBySequence = new Map<string, string>();
   private readonly runIds = new Set<string>();
@@ -278,6 +279,7 @@ export class LongoAppClient {
   private readonly initialized = deferred<AppEvent>();
   private readonly completion = deferred<void>();
   private state: ClientState = "NEW";
+  private closePromise: Promise<TransportExit> | undefined;
   private writeTail: Promise<void> = Promise.resolve();
   private initializedEvent: AppEvent | undefined;
   private initializeResponseObserved = false;
@@ -313,7 +315,7 @@ export class LongoAppClient {
       });
       return await this.completeInitialization(result);
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -355,7 +357,7 @@ export class LongoAppClient {
       }
       return { result, snapshots: await this.reattachRuntime() };
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -428,7 +430,7 @@ export class LongoAppClient {
       const catalog = await this.request("runtime/list", {});
       return await this.attachRuntimeRuns(catalog.runs.map((run) => run.runId));
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -457,7 +459,7 @@ export class LongoAppClient {
       }
       return snapshots;
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -1266,15 +1268,24 @@ export class LongoAppClient {
     return this.ensureTerminalWaiter(runId).promise;
   }
 
+  /** Subscribe to future dispatches. The reader does not wait for asynchronous observers. */
   onEvent(listener: (event: AppEvent) => void): () => void {
+    const existing = this.listeners.get(listener);
+    if (existing !== undefined) return existing;
     if (this.listeners.size >= MAX_EVENT_LISTENERS) {
       throw violation(
         "client.listener-capacity",
         "App event listener capacity is exhausted",
       );
     }
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    const unsubscribe = () => {
+      if (this.listeners.get(listener) !== unsubscribe) return;
+      this.listeners = new Map(this.listeners);
+      this.listeners.delete(listener);
+    };
+    // Keep each in-flight dispatch's membership stable without copying on every event.
+    this.listeners = new Map(this.listeners).set(listener, unsubscribe);
+    return unsubscribe;
   }
 
   waitUntilClosed(): Promise<void> {
@@ -1304,21 +1315,35 @@ export class LongoAppClient {
       }
       throw cause;
     }
-    const exit = await this.transport.close();
-    this.finishClosed();
-    return { result, exit };
+    return { result, exit: await this.close() };
   }
 
-  async close(): Promise<TransportExit> {
-    if (this.state === "CLOSED") {
-      return this.transport.close();
+  close(): Promise<TransportExit> {
+    if (this.closePromise === undefined) {
+      if (this.state !== "FAILED") this.state = "CLOSING";
+      this.rejectQueuedWrites();
+      // Publish the ownership promise before entering arbitrary transport code.
+      this.closePromise = Promise.resolve().then(() => this.transport.close()).then(
+        exit => {
+          this.finishClosed();
+          return exit;
+        },
+        (cause: unknown) => {
+          this.fail(cause);
+          throw cause;
+        },
+      );
     }
-    if (this.state !== "FAILED") {
-      this.state = "CLOSING";
+    return this.closePromise;
+  }
+
+  private rejectQueuedWrites(): void {
+    for (const [id, request] of this.pending) {
+      if (!request.writeStarted) {
+        this.pending.delete(id);
+        request.reject(new AppRequestNotSent("App client closed before writing this request"));
+      }
     }
-    const exit = await this.transport.close();
-    this.finishClosed();
-    return exit;
   }
 
   request<M extends AppProtocolMethod>(
@@ -1359,13 +1384,19 @@ export class LongoAppClient {
       ));
     }
     const result = deferred<AppResult<M>>();
-    this.pending.set(id, {
+    const pending: PendingRequest = {
+      writeStarted: false,
       method,
       params: requestParams,
       resolve: (value) => result.resolve(value as AppResult<M>),
       reject: result.reject,
+    };
+    this.pending.set(id, pending);
+    const write = this.writeTail.then(() => {
+      if (!this.pending.has(id)) return;
+      pending.writeStarted = true;
+      return this.transport.write(bytes);
     });
-    const write = this.writeTail.then(() => this.transport.write(bytes));
     this.writeTail = write.catch(() => undefined);
     void write.catch((cause: unknown) => {
       const pending = this.pending.get(id);
@@ -1389,7 +1420,7 @@ export class LongoAppClient {
       this.handleFrame(parseJsonFrame(frame));
     }
     if (this.state === "CLOSING" || this.state === "CLOSED") {
-      this.finishClosed();
+      // Pipe EOF may precede the transport's exit result, including a close failure.
       return;
     }
     throw new AppTransportClosed("App-server output closed unexpectedly");
@@ -1983,13 +2014,7 @@ export class LongoAppClient {
         this.sequences.delete(event.runId);
       }
     }
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch (cause) {
-        this.notifyDiagnostic("App event listener failed", cause);
-      }
-    }
+    this.notifyEventListeners(event);
   }
 
   private rememberEventIdentity(event: AppEvent): void {
@@ -2097,13 +2122,7 @@ export class LongoAppClient {
       this.activeRunIds.delete(event.runId);
       this.sequences.delete(event.runId);
     }
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch (cause) {
-        this.notifyDiagnostic("App event listener failed", cause);
-      }
-    }
+    this.notifyEventListeners(event);
   }
 
   private ensureTerminalWaiter(
@@ -2121,12 +2140,33 @@ export class LongoAppClient {
     return waiter;
   }
 
+  private notifyEventListeners(event: AppEvent): void {
+    for (const [listener, subscription] of this.listeners) {
+      if (this.listeners.get(listener) !== subscription) continue;
+      try {
+        const result: unknown = listener(event);
+        if (result !== undefined) {
+          void Promise.resolve(result).catch(cause => this.notifyDiagnostic("App event listener failed", cause));
+        }
+      } catch (cause) {
+        this.notifyDiagnostic("App event listener failed", cause);
+      }
+    }
+  }
+
   private notifyDiagnostic(message: string, cause?: unknown): void {
     try {
-      this.options.onDiagnostic?.(message, cause);
+      const result: unknown = this.options.onDiagnostic?.(message, cause);
+      if (result !== undefined) void Promise.resolve(result).catch(() => undefined);
     } catch {
       // Diagnostic notifications cannot replace protocol results or prevent cleanup.
     }
+  }
+
+  private failStartup(cause: unknown): void {
+    // Closing can interrupt initialization or attachment. The transport still owns the exit.
+    if (this.state === "CLOSING" && (cause instanceof AppRequestNotSent || cause instanceof AppTransportClosed)) return;
+    this.fail(cause);
   }
 
   private fail(cause: unknown): void {
@@ -2140,6 +2180,7 @@ export class LongoAppClient {
         "client.failure",
         "App client failed with a non-Error cause",
       );
+    this.rejectQueuedWrites();
     for (const pending of this.pending.values()) {
       pending.reject(failure);
     }
@@ -2150,8 +2191,8 @@ export class LongoAppClient {
     }
     this.completion.reject(failure);
     this.notifyDiagnostic("App protocol client failed", failure);
-    void this.transport.close().catch((closeFailure: unknown) => {
-      this.notifyDiagnostic("App transport close failed", closeFailure);
+    void this.close().catch((closeFailure: unknown) => {
+      if (closeFailure !== cause) this.notifyDiagnostic("App transport close failed", closeFailure);
     });
   }
 
@@ -5134,14 +5175,18 @@ function assertTerminalListResult(
 function assertTerminalOutputResult(
   value: unknown,
   terminal: TerminalSnapshot,
+  requestedCursor: number,
   maxCharacters: number,
-): { readonly output: string; readonly nextCursor: number; readonly truncated: boolean } {
+): void {
   if (!isRecord(value) || typeof value.output !== "string" || value.output.length > maxCharacters
     || !isIntegerInRange(value.nextCursor, 0, terminal.outputCursor)
     || typeof value.truncated !== "boolean") {
     throw invalidTerminalResult();
   }
-  return value as unknown as { readonly output: string; readonly nextCursor: number; readonly truncated: boolean };
+  const start = value.nextCursor - value.output.length;
+  if (start < requestedCursor || value.truncated !== (start > requestedCursor)) {
+    throw invalidTerminalResult();
+  }
 }
 
 function assertTerminalOpenResult(
@@ -5154,7 +5199,7 @@ function assertTerminalOpenResult(
     throw invalidTerminalResult();
   }
   const terminal = assertTerminalSnapshot(value.terminal, params.sessionId);
-  assertTerminalOutputResult(value, terminal, capabilities.maxTerminalReadCharacters);
+  assertTerminalOutputResult(value, terminal, 0, capabilities.maxTerminalReadCharacters);
   return value as unknown as TerminalOpenResult;
 }
 
@@ -5171,7 +5216,7 @@ function assertTerminalReadResult(
   if (terminal.terminalId !== params.terminalId) {
     throw invalidTerminalResult();
   }
-  assertTerminalOutputResult(value, terminal, params.maxCharacters);
+  assertTerminalOutputResult(value, terminal, params.cursor, params.maxCharacters);
   return value as unknown as TerminalReadResult;
 }
 

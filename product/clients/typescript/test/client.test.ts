@@ -2373,6 +2373,33 @@ describe("Longo TypeScript app client", () => {
     await client.close();
   });
 
+  for (const method of ["open", "read"] as const) {
+    test(`terminal ${method} only advances over delivered text or explicit truncation`, async () => {
+      const cursor = method === "open" ? 0 : 3;
+      const terminal = { terminalId: "terminal-1", sessionId: "session-terminal", title: "sh",
+        status: "RUNNING", outputCursor: 12, exitCode: -1 } as const;
+      for (const [nextCursor, truncated, valid] of [
+        [cursor + 2, false, true], [cursor + 5, true, true], [cursor + 5, false, false],
+        [cursor + 2, true, false], [cursor + 1, false, false],
+      ] as const) {
+        const result = { terminal, output: "🟢", nextCursor, truncated };
+        const transport = new MemoryTransport(async request => {
+          if (request.method === "initialize") respondInitialize(transport, request);
+          else transport.send({ jsonrpc: "2.0", id: request.id, result });
+        });
+        const client = new LongoAppClient(transport, { clientVersion: "terminal-cursor-test" });
+        try {
+          await client.initialize();
+          const page = method === "open"
+            ? client.openTerminal({ sessionId: terminal.sessionId, columns: 80, rows: 24 })
+            : client.readTerminal({ terminalId: terminal.terminalId, cursor, maxCharacters: 10 });
+          if (valid) expect(await page).toEqual(result);
+          else await expect(page).rejects.toMatchObject({ reasonCode: "client.result-invalid" });
+        } finally { await client.close(); }
+      }
+    });
+  }
+
   test("creates one Host-owned managed worktree for an exact fresh task", async () => {
     const sessionId = "session-worktree";
     const transport = new MemoryTransport(async (request) => {

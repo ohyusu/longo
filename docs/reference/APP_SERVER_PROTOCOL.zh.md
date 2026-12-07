@@ -410,6 +410,10 @@ RUNNING 与 TERMINAL Run；终态按进程保留策略回收。
 版本或能力不兼容不会触发无限重试或重新协商。原 `initialize()` 和显式缓存恢复 API 仍保留，
 第一方 Web 启动以 Host 的只读接入结果为准。
 
+新终端从位置 0 开始消费输出。`terminal/open` 返回的 `nextCursor` 只覆盖本次交付的字符和显式
+标记为 `truncated` 的前缀。即使子进程已写出提示符，只要打开响应没有交付字符也没有截断，
+首次 `terminal/read` 仍从 0 读取。`terminal.outputCursor` 表示子进程输出的当前末尾。
+
 `read_` 前缀只能用于 `terminal/read`，表达可重复查询的有界输出游标，不表达变更受理。
 它不进入 Java 的产品请求身份账本；相同查询再次发送可以读取更新的输出。
 其他产品请求仍由同一 Java `RequestLedger` 保留身份，响应字节回收后也不得重新执行；

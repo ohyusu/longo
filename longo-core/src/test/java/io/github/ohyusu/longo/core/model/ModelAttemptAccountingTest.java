@@ -13,6 +13,8 @@ import io.github.ohyusu.longo.api.model.*;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.runtime.RunTermination;
 import io.github.ohyusu.longo.core.AgentRunners;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -247,6 +249,42 @@ class ModelAttemptAccountingTest {
     }
 
     @Test
+    void settledGenerationsReleaseTheirRequestBeforeTheOriginalResponseWindow() throws Exception {
+        for (boolean succeeds : List.of(true, false)) {
+            var collected = new ReferenceQueue<ModelRequest>();
+            var original = settledRequest(succeeds, collected);
+            for (int attempt = 0; attempt < 40 && !original.refersTo(null); attempt++) {
+                System.gc();
+                collected.remove(25);
+            }
+            assertThat(original.refersTo(null))
+                    .as("Settled generation should release its original request (success=%s)", succeeds).isTrue();
+        }
+    }
+
+    private static WeakReference<ModelRequest> settledRequest(boolean succeeds, ReferenceQueue<ModelRequest> collected) {
+        var clock = Clock.systemUTC();
+        var store = new InMemoryModelAttemptStore(clock);
+        var window = Duration.ofHours(1);
+        var provider = new CompletableFuture<ModelResponse>();
+        var accounted = accounted(model(context -> provider), store, true, "0.3", true, window.toMillis());
+        var context = new ModelCallContext(RunId.of("retention"), TurnId.of("generation"), clock.instant().plus(window),
+                () -> false, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var original = request("transient input");
+        var result = accounted.generate(original, context, ignored -> {}).toCompletableFuture();
+        assertThat(result).isNotDone();
+        if (succeeds) {
+            provider.complete(answer("accepted", "0.1"));
+            assertThat(result.join().message().requireTextOnly()).isEqualTo("accepted");
+        } else {
+            provider.completeExceptionally(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "provider-rejected", "Provider rejected the call"));
+            assertThatThrownBy(result::join).hasCauseInstanceOf(ModelExecutionException.class);
+        }
+        return new WeakReference<>(original, collected);
+    }
+
+    @Test
     void aWaitingGenerationObservesAnUnknownStoredDecision() {
         var store = new InMemoryModelAttemptStore(Clock.systemUTC());
         var provider = new CompletableFuture<ModelResponse>();
@@ -359,6 +397,46 @@ class ModelAttemptAccountingTest {
                 .join()).isEqualTo(response);
             assertThat(calls).hasValue(2);
         }
+    }
+
+    @Test
+    void aKnownProviderFailureAboveItsStrictBoundStopsRetryAndReplaysTheChargedFailure() {
+        var clock = Clock.systemUTC();
+        var store = new InMemoryModelAttemptStore(clock);
+        var calls = new AtomicInteger();
+        var ordinaryCharge = new ModelUsage(2, 1, new BigDecimal("0.10"));
+        var excessCharge = new ModelUsage(5, 3, new BigDecimal("0.45"));
+        var policy = new ModelAttemptPolicy("failed-charge", ModelAttemptPolicy.CostMode.STRICT, false,
+                Duration.ofSeconds(5), 3, Set.of("retry"));
+        var provider = model(context -> switch (calls.incrementAndGet()) {
+            case 1 -> CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "retry", "Temporary failure", null, Optional.of("first"), Optional.empty(), ordinaryCharge));
+            case 2 -> CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "retry", "Charged above the bound", null, Optional.of("second"), Optional.empty(), excessCharge));
+            default -> CompletableFuture.completedFuture(answer("third", "0.01"));
+        });
+        var model = new AccountedAgentModel(provider, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.30"), true), clock);
+        var context = context("run", "turn", "2");
+        var request = request("charge on failure");
+        for (int replay = 0; replay < 2; replay++) {
+            assertThatThrownBy(() -> model.generate(request, context, ignored -> {}).toCompletableFuture()
+                    .get(5, TimeUnit.SECONDS)).cause().isInstanceOfSatisfying(ModelExecutionException.class, failure -> {
+                        assertThat(failure.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+                        assertThat(failure.errorCode()).isEqualTo("MODEL_COST_BOUND_VIOLATED");
+                        assertThat(failure.providerResponseId()).contains("second");
+                        assertThat(failure.usage()).isEqualTo(ordinaryCharge.plus(excessCharge));
+                    });
+            assertThat(calls).hasValue(2);
+        }
+        var second = store.find(new ModelAttemptStore.Identity("run", "turn", 2)).orElseThrow();
+        var decision = second.failure().orElseThrow();
+        assertThat(decision.errorCode()).isEqualTo("retry");
+        assertThat(decision.retryNotBefore()).isEmpty();
+        assertThat(decision.usage()).isEqualTo(excessCharge);
+        assertThat(model.acceptedOutcome(request, context).orElseThrow().observedAt()).isEqualTo(decision.observedAt());
+        assertThat(store.usage("run").decisionCost()).isEqualByComparingTo("0.55");
+        assertThat(store.usage("run").observedCost()).isEqualByComparingTo("0.55");
     }
 
     @Test

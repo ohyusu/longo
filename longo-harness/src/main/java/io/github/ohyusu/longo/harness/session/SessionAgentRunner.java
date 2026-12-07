@@ -173,6 +173,7 @@ public final class SessionAgentRunner implements AgentRunner {
         } catch (RuntimeException | Error failure) {
             synchronized (activeRunLock) {
                 startingRun = false;
+                retireClosedBoundaries();
             }
             throw failure;
         }
@@ -183,6 +184,7 @@ public final class SessionAgentRunner implements AgentRunner {
                 synchronized (activeRunLock) {
                     if (activeRun == started) {
                         activeRun = null;
+                        retireClosedBoundaries();
                     }
                 }
             });
@@ -194,6 +196,7 @@ public final class SessionAgentRunner implements AgentRunner {
     public void close() {
         synchronized (activeRunLock) {
             if (closed) {
+                retireClosedBoundaries();
                 return;
             }
             closed = true;
@@ -201,6 +204,16 @@ public final class SessionAgentRunner implements AgentRunner {
         try {
             loopRunner.close();
         } finally {
+            synchronized (activeRunLock) {
+                retireClosedBoundaries();
+            }
+        }
+    }
+
+    // Called under activeRunLock. An admitted Run can still be submitting its
+    // original Store operation while it is observing the close cancellation.
+    private void retireClosedBoundaries() {
+        if (closed && !startingRun && (activeRun == null || activeRun.result().toCompletableFuture().isDone())) {
             boundaryExecutor.shutdownNow();
         }
     }
