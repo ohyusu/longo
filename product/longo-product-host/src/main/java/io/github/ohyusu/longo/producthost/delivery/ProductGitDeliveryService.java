@@ -241,7 +241,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     @Override
     public AppProtocol.GitPushPreviewResult previewPush(AppProtocol.GitPushPreviewParams params) {
         Objects.requireNonNull(params, "params");
-        return locked(() -> previewPushLocked(params));
+        return locked(() -> previewPushLocked(params, null));
     }
 
     @Override
@@ -439,7 +439,8 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                 "The exact commit operation is not reachable; the current branch head does not prove non-execution");
     }
 
-    private AppProtocol.GitPushPreviewResult previewPushLocked(AppProtocol.GitPushPreviewParams params) {
+    private AppProtocol.GitPushPreviewResult previewPushLocked(AppProtocol.GitPushPreviewParams params,
+            AppProtocol.GitPushParams original) {
         Optional<AppProtocol.GitCommitReceipt> committed = findRunReceipt(params.sessionId(), params.runId());
         if (committed.isEmpty()) {
             return pushUnavailable(params, "git.push-commit-missing",
@@ -453,14 +454,17 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         }
         try {
             PushTarget target = pushTarget(commit.branch());
+            if (original != null && (!head.equals(original.expectedLocalOid()) || !matchesPushTarget(target, original))) {
+                return pushUnavailable(params, "git.push-target-changed", "The original Push target or commit changed");
+            }
             RemoteObservation observation = observeRemote(target);
             if (!observation.available()) {
                 return pushUnavailable(params, observation.reasonCode(), observation.explanation());
             }
             String remoteOid = observation.oid();
             if (head.equals(remoteOid)) {
-                AppProtocol.GitPushReceipt receipt =
-                        pushReceipt(params.sessionId(), params.runId(), target, head, remoteOid);
+                String previous = original == null ? remoteOid : original.expectedRemoteOid();
+                var receipt = pushReceipt(params.sessionId(), params.runId(), target, head, previous);
                 return new AppProtocol.GitPushPreviewResult(AppProtocol.GitPushPreviewOutcome.ALREADY_PUSHED,
                         params.sessionId(), params.runId(), target.remote(), target.remoteLocation(), target.branch(),
                         target.remoteRef(), head, remoteOid, "", List.of(receipt), "", "");
@@ -476,17 +480,12 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
 
     private AppProtocol.GitPushResult pushLocked(AppProtocol.GitPushParams params) {
         AppProtocol.GitPushPreviewResult preview =
-                previewPushLocked(new AppProtocol.GitPushPreviewParams(params.sessionId(), params.runId()));
+                previewPushLocked(new AppProtocol.GitPushPreviewParams(params.sessionId(), params.runId()), params);
         if (preview.outcome() == AppProtocol.GitPushPreviewOutcome.ALREADY_PUSHED) {
             return pushed(AppProtocol.GitPushOutcome.ALREADY_PUSHED, params, preview.localOid(),
                     preview.receipt().get(0));
         }
-        if (preview.outcome() != AppProtocol.GitPushPreviewOutcome.READY || !preview.remote().equals(params.remote())
-                || !preview.remoteLocation().equals(params.remoteLocation())
-                || !preview.branch().equals(params.branch()) || !preview.remoteRef().equals(params.remoteRef())
-                || !preview.localOid().equals(params.expectedLocalOid())
-                || !preview.remoteOid().equals(params.expectedRemoteOid())
-                || !preview.previewDigest().equals(params.previewDigest())) {
+        if (preview.outcome() != AppProtocol.GitPushPreviewOutcome.READY || !preview.previewDigest().equals(params.previewDigest())) {
             String current = preview.outcome() == AppProtocol.GitPushPreviewOutcome.READY ? preview.remoteOid() : "";
             return pushFailure(AppProtocol.GitPushOutcome.STALE, params, current, "git.push-preview-stale",
                     preview.outcome() == AppProtocol.GitPushPreviewOutcome.UNAVAILABLE
@@ -495,11 +494,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         }
 
         PushTarget target = pushTarget(params.branch());
-        if (!target.remote().equals(params.remote()) || !target.remoteLocation().equals(params.remoteLocation())
-                || !target.remoteRef().equals(params.remoteRef())
-                || !pushPreviewDigest(params.sessionId(), params.runId(), target, params.expectedLocalOid(),
-                        params.expectedRemoteOid())
-            .equals(params.previewDigest())) {
+        if (!matchesPushTarget(target, params)) {
             return pushFailure(AppProtocol.GitPushOutcome.STALE, params, params.expectedRemoteOid(),
                     "git.push-target-changed", "The Push target changed after the preview was created");
         }
@@ -533,8 +528,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             return pushFailure(AppProtocol.GitPushOutcome.UNKNOWN, params, "", "git.push-outcome-unknown",
                     "The configured remote target can no longer be inspected safely");
         }
-        if (!target.remote().equals(params.remote()) || !target.remoteLocation().equals(params.remoteLocation())
-                || !target.remoteRef().equals(params.remoteRef())) {
+        if (!matchesPushTarget(target, params)) {
             return pushFailure(AppProtocol.GitPushOutcome.UNKNOWN, params, "", "git.push-target-changed",
                     "The remote target changed after dispatch; inspect the remote before taking another action");
         }
@@ -677,12 +671,18 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         }
     }
 
+    private boolean matchesPushTarget(PushTarget target, AppProtocol.GitPushParams params) {
+        return target.remote().equals(params.remote()) && target.remoteLocation().equals(params.remoteLocation())
+                && target.branch().equals(params.branch()) && target.remoteRef().equals(params.remoteRef())
+                && pushPreviewDigest(params.sessionId(), params.runId(), target, params.expectedLocalOid(),
+                        params.expectedRemoteOid()).equals(params.previewDigest());
+    }
+
     private String pushPreviewDigest(String sessionId, String runId, PushTarget target, String localOid,
             String remoteOid) {
         MessageDigest digest = sha256Digest();
-        for (String value :
-                List.of("compileflow-git-push-v1", sessionId, runId, target.remote(), target.endpointDigest(),
-                        target.branch(), target.remoteRef(), localOid, remoteOid)) {
+        for (String value : List.of("compileflow-git-push-v1", sessionId, runId, target.remote(),
+                target.endpointDigest(), target.branch(), target.remoteRef(), localOid, remoteOid)) {
             update(digest, value);
         }
         return HexFormat.of().formatHex(digest.digest());

@@ -25,6 +25,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ProductGitDeliveryServiceTest {
     @TempDir
@@ -281,14 +283,16 @@ class ProductGitDeliveryServiceTest {
             .hasMessageContaining("does not support repository-configured Git filters");
     }
 
-    @Test
-    void previewsPushesAndReconcilesOneExactCommitAgainstRemoteTruth() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void previewsPushesAndReconcilesOneExactCommitAgainstRemoteTruth(boolean branchExists) throws Exception {
         Fixture fixture = fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
         AppProtocol.GitCommitReceipt commit = commit(fixture, "Publish reviewed task");
         Path remote = Files.createTempDirectory(temporary, "remote-");
         git(remote, "init", "--bare");
         git(fixture.repository, "remote", "add", "origin", remote.toString());
 
+        if (branchExists) git(fixture.repository, "push", "origin", commit.parentOid() + ":refs/heads/main");
         AppProtocol.GitPushPreviewResult preview = fixture.service.previewPush(fixture.pushPreviewParams());
         assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPushPreviewOutcome.READY);
         assertThat(preview.remote()).isEqualTo("origin");
@@ -296,7 +300,7 @@ class ProductGitDeliveryServiceTest {
         assertThat(preview.branch()).isEqualTo("main");
         assertThat(preview.remoteRef()).isEqualTo("refs/heads/main");
         assertThat(preview.localOid()).isEqualTo(commit.commitOid());
-        assertThat(preview.remoteOid()).isEmpty();
+        assertThat(preview.remoteOid()).isEqualTo(branchExists ? commit.parentOid() : "");
 
         AppProtocol.GitPushParams params = pushParams(fixture, preview);
         AppProtocol.GitPushResult pushed = fixture.service.push(params);
@@ -307,7 +311,41 @@ class ProductGitDeliveryServiceTest {
         AppProtocol.GitPushPreviewResult already = fixture.service.previewPush(fixture.pushPreviewParams());
         assertThat(already.outcome()).isEqualTo(AppProtocol.GitPushPreviewOutcome.ALREADY_PUSHED);
         assertThat(already.receipt()).hasSize(1);
-        assertThat(fixture.service.reconcilePush(params).outcome()).isEqualTo(AppProtocol.GitPushOutcome.ALREADY_PUSHED);
+        var reopened = new ProductGitDeliveryService(fixture.repository, fixture.evidenceStore, Optional.empty(),
+                AppProtocol.GitDeliveryTargetKind.LOCAL);
+        for (var result : List.of(reopened.push(params), reopened.reconcilePush(params))) {
+            assertThat(result.outcome()).isEqualTo(AppProtocol.GitPushOutcome.ALREADY_PUSHED);
+            var receipt = result.receipt().get(0);
+            assertThat(receipt.commitOid()).isEqualTo(commit.commitOid());
+            assertThat(receipt.previousRemoteOid()).isEqualTo(params.expectedRemoteOid());
+            assertThat(receipt.remoteLocation()).isEqualTo(params.remoteLocation());
+        }
+        git(fixture.repository, "checkout", "-b", "later-local-work");
+        git(fixture.repository, "commit", "--allow-empty", "-m", "Continue local work");
+        assertThat(reopened.reconcilePush(params).outcome()).isEqualTo(AppProtocol.GitPushOutcome.ALREADY_PUSHED);
+    }
+
+    @Test
+    void aMatchingOidOnAnotherRemoteCannotSettleTheOriginalPush() throws Exception {
+        Fixture fixture = fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
+        AppProtocol.GitCommitReceipt commit = commit(fixture, "Publish reviewed task");
+        Path original = Files.createTempDirectory(temporary, "original-");
+        Path other = Files.createTempDirectory(temporary, "other-");
+        git(original, "init", "--bare");
+        git(other, "init", "--bare");
+        git(fixture.repository, "remote", "add", "origin", original.toString());
+        var params = pushParams(fixture, fixture.service.previewPush(fixture.pushPreviewParams()));
+
+        git(fixture.repository, "push", other.toString(), commit.commitOid() + ":refs/heads/main");
+        git(fixture.repository, "remote", "set-url", "origin", other.toString());
+        var repeat = fixture.service.push(params);
+        assertThat(repeat.outcome()).isEqualTo(AppProtocol.GitPushOutcome.STALE);
+        assertThat(repeat.receipt()).isEmpty();
+        var reconcile = fixture.service.reconcilePush(params);
+        assertThat(reconcile.outcome()).isEqualTo(AppProtocol.GitPushOutcome.UNKNOWN);
+        assertThat(reconcile.receipt()).isEmpty();
+        assertThat(git(original, "for-each-ref", "--format=%(objectname)", "refs/heads/main")).isEmpty();
+        assertThat(git(other, "rev-parse", "refs/heads/main").strip()).isEqualTo(commit.commitOid());
     }
 
     @Test

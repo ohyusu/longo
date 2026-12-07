@@ -14,7 +14,6 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
   const [copiedReference, setCopiedReference] = useState<string>();
   const [referenceInput, setReferenceInput] = useState("");
   const reference = store.exportReference();
-  const [input, setInput] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [scope, setScope] = useState(""); const [session, setSession] = useState(""); const [turn, setTurn] = useState("");
   const progress = state.turn === undefined ? undefined : sessionObject(sessionObject(state.turn.turn).progress);
@@ -51,10 +50,10 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
       </div>
       <p>{t("session.control.cancelDetail")}</p>
       <SessionPauseControls store={store} state={state} />
-      <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); void store.submit(input); }}>
+      <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); void store.submit(state.instructionDraft); }}>
         <label htmlFor="session-input">{t("session.control.instruction")}</label>
-        <textarea id="session-input" value={input} onChange={event => setInput(event.target.value)} rows={4} />
-        <button type="submit" disabled={state.busy || state.selection === undefined || input.length === 0 || state.submissionReadiness !== "READY"}>{t("session.control.submit")}</button>
+        <textarea id="session-input" value={state.instructionDraft} disabled={state.selection === undefined} onChange={event => store.editInstruction(event.target.value)} rows={4} />
+        <button type="submit" disabled={state.busy || state.selection === undefined || state.instructionDraft.length === 0 || state.submissionReadiness !== "READY"}>{t("session.control.submit")}</button>
       </form>
       {state.submissionReadiness !== "READY" && <p>{t("session.control.notReady")}</p>}
     </section>

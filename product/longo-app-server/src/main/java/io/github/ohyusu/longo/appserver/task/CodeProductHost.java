@@ -1,6 +1,5 @@
 package io.github.ohyusu.longo.appserver.task;
 
-import io.github.ohyusu.longo.harness.session.input.SessionInputStatus;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.appserver.runtime.CodeApprovalReceipt;
 import io.github.ohyusu.longo.appserver.store.ProjectApprovalGrantStore;
@@ -18,6 +17,7 @@ import io.github.ohyusu.longo.appserver.session.CodeSessionListPage;
 import io.github.ohyusu.longo.appserver.session.CodeSessionListQuery;
 import io.github.ohyusu.longo.appserver.session.CodeProjectTaskSearchQuery;
 import io.github.ohyusu.longo.appserver.session.CodeProjectTaskSearchResult;
+import io.github.ohyusu.longo.appserver.session.CodeSessionInputBinding;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputPrompt;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputOccurrence;
 import io.github.ohyusu.longo.appserver.session.CodeSessionForkModelProfile;
@@ -29,7 +29,6 @@ import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.harness.session.input.SessionInputInbox;
-import io.github.ohyusu.longo.harness.session.input.SessionInputItem;
 import io.github.ohyusu.longo.harness.session.input.SessionInputMutationResult;
 import io.github.ohyusu.longo.harness.session.input.SessionInputPlacement;
 import java.util.List;
@@ -349,6 +348,17 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     }
 
     /**
+     * Looks up an accepted control, including retained terminal audit items. Hosts
+     * that store the submitted prompt return it with the matching inbox revision.
+     */
+    default Optional<CodeSessionInputBinding> sessionInputBinding(SessionId sessionId, MessageId inputId) {
+        return sessionInputInbox().flatMap(inbox -> inbox.snapshot(sessionId).stream()
+            .filter(item -> item.message().id().equals(inputId))
+            .findFirst()
+            .map(item -> new CodeSessionInputBinding(item, Optional.empty())));
+    }
+
+    /**
      * Reads one exact editor-independent Product prompt. Generic hosts degrade
      * honestly to canonical text that fits the existing editable prompt contract.
      *
@@ -356,16 +366,7 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
      *     canonical text input cannot be represented by the single-text fallback
      */
     default Optional<CodeSessionInputPrompt> sessionInputPrompt(SessionId sessionId, MessageId inputId) {
-        return sessionInputInbox()
-            .flatMap(inbox -> inbox
-                .snapshot(sessionId)
-                .stream()
-                .filter(item -> item.message().id().equals(inputId))
-                .filter(item -> item.status().active()
-                        || item.status() == SessionInputStatus.NOT_APPLIED)
-                .findFirst()
-                .map(SessionInputItem::message)
-                .map(CodeSessionInputPrompt::canonicalText));
+        return sessionInputBinding(sessionId, inputId).flatMap(CodeSessionInputBinding::editablePrompt);
     }
 
     /**
