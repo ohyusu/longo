@@ -9,7 +9,7 @@ import {
   OPENAI_PRODUCT_MODELS,
   ZHIPU_PRODUCT_MODELS,
 } from "@ohyusu/longo-app-client/platform";
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { readBoundedStateFile } from "./bounded-state-file.js";
 import { dirname, join } from "node:path";
@@ -23,6 +23,7 @@ const MAX_VISIBLE_MODELS_PER_PROVIDER = 8;
 const cacheUpdates = new Map<string, Promise<void>>();
 const inFlightCredentials = new Map<string, Promise<string | undefined>>();
 const inFlightDirectories = new Map<string, Promise<readonly string[]>>();
+const directoryRequestKey = randomBytes(32);
 const fetchIdentities = new WeakMap<object, number>();
 let nextFetchIdentity = 1;
 
@@ -155,13 +156,13 @@ async function fetchProviderModelsCoalesced(
   fetchImplementation: typeof fetch,
 ): Promise<readonly string[]> {
   // Coalesce only byte-for-byte equivalent requests. The credential itself is
-  // represented by a one-way digest in the process-local key and never enters
+  // represented by a process-keyed tag and never enters
   // logs, cache files, or the Renderer boundary.
   const endpoint = providerEndpoint(provider, baseUrl);
   const key = [
     provider,
     endpoint,
-    credentialDigest(apiKey),
+    createHmac("sha256", directoryRequestKey).update(apiKey, "utf8").digest("hex"),
     fetchIdentity(fetchImplementation),
   ].join("\u0000");
   const existing = inFlightDirectories.get(key);
@@ -229,10 +230,6 @@ function providerEndpoint(
   return provider === "openai-compatible"
     ? normalizeCompatibleBaseUrl(baseUrl)
     : provider === "openai" ? "https://api.openai.com/v1" : "https://api.deepseek.com";
-}
-
-function credentialDigest(credential: string): string {
-  return createHash("sha256").update(credential, "utf8").digest("hex");
 }
 
 function fetchIdentity(fetchImplementation: typeof fetch): string {
