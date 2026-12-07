@@ -135,6 +135,7 @@ REQUIRED.update({
         "concurrentReservationsCannotOverspendAndScopeDoesNotLeak": 1,
         "responseWindowAndResultRaceHaveOnePersistentWinner": 1,
         "terminalModelEvidenceCommitsWhilePreviewDeliveryIsBlocked": 2,
+        "storeDeadlinePreventsStaleProviderDispatchDespiteWorkerClockSkew": 2,
         "lateUsageRefinesBillingWithoutReturningUnknownReservationOrReplacingConflictingCharge": 1,
         "rejectedUsageChargeDoesNotChangeThePersistentBillingView": 1,
         "committedModelResponseRecoversAcrossMissingCfaReceiptAfterRunDeadline": 1,

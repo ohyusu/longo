@@ -255,17 +255,26 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
                 /* Reservation is already authoritative. */
             }
             // Reservation and observation can both block. Recheck before entering the Provider.
-            Instant now = clock.instant();
-            if (context.cancellationToken().isCancellationRequested() || !now.isBefore(context.deadline())
-                    || !policy.generationOnly() && !now.isBefore(deadline)) {
-                adoptDecision(request, context, sink, binding, estimate, number, result, store.cancelBeforeDispatch(id));
-                return;
+            Optional<Attempt> stopped = stopBeforeDispatch(context, result, id, deadline);
+            if (stopped.isEmpty() && policy.generationOnly()) {
+                // Only the Store clock can retire this response window. A resumed
+                // worker's clock may lag the Store, or recovery may already have
+                // closed it. Do not knowingly dispatch a retired reservation.
+                Attempt original = store.closeWindow(id);
+                if (original.outcome() != Outcome.OPEN) {
+                    if (original.outcome() == Outcome.NO_USABLE_RESPONSE) {
+                        // The original reservation owner has not entered the Provider.
+                        store.recordUsage(id, "response", ModelUsage.zero());
+                    }
+                    stopped = Optional.of(original);
+                } else {
+                    // The Store transaction itself may consume the remaining time
+                    // or overlap cancellation. Its result is not a dispatch lease.
+                    stopped = stopBeforeDispatch(context, result, id, deadline);
+                }
             }
-            if (!now.isBefore(deadline)) {
-                // This generation window expired before dispatch. Recovery uses the same store-clock
-                // decision and reservation budget whether another observer already closed the window or not.
-                store.recordUsage(id, "response", ModelUsage.zero());
-                adoptDecision(request, context, sink, binding, estimate, number, result, store.closeWindow(id));
+            if (stopped.isPresent()) {
+                adoptDecision(request, context, sink, binding, estimate, number, result, stopped.orElseThrow());
                 return;
             }
             if (policy.generationOnly()) {
@@ -302,6 +311,22 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         } catch (RuntimeException rejected) {
             result.completeExceptionally(rejected);
         }
+    }
+
+    private Optional<Attempt> stopBeforeDispatch(ModelCallContext context, CompletableFuture<ModelResponse> result,
+            Identity id, Instant deadline) {
+        Instant now = clock.instant();
+        if (result.isDone() || context.cancellationToken().isCancellationRequested() || !now.isBefore(context.deadline())
+                || !policy.generationOnly() && !now.isBefore(deadline)) {
+            return Optional.of(store.cancelBeforeDispatch(id));
+        }
+        if (!now.isBefore(deadline)) {
+            // Only this reservation owner can prove zero usage before Provider entry.
+            // An already committed window decision still retains its original budget.
+            store.recordUsage(id, "response", ModelUsage.zero());
+            return Optional.of(store.closeWindow(id));
+        }
+        return Optional.empty();
     }
 
     /** The first preview is immediate; later fragments share one original-attempt check per bounded batch. */
