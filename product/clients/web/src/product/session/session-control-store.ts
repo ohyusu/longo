@@ -127,15 +127,25 @@ export class SessionControlStore {
       if (this.state.busy) throw new Error("Wait for the current Session operation");
       const { ref, deliveryIntents: incoming } = parseTaskReference(text);
       const selection = this.state.selection;
-      const deliveryIntents = await withSessionJournalLock(this.storage, this.deliveryStorageKey, () => {
-        if (this.state.busy || this.state.selection !== selection) return undefined;
-        const merged = mergeDeliveries(this.readOriginalDeliveries(), incoming);
-        // Save the original operation before navigation or any authority read. Import never offers it.
-        this.storage.setItem(this.deliveryStorageKey, JSON.stringify(merged));
-        return merged;
-      });
-      if (deliveryIntents === undefined) return;
-      this.publish({ deliveryIntents });
+      const inspect = () => {
+        const stored = this.readStoredDeliveries();
+        const merged = mergeDeliveries(stored, incoming);
+        return { needsWrite: merged.length !== stored.length,
+          deliveryIntents: mergeDeliveries(this.state.deliveryIntents, merged) };
+      };
+      let observed = inspect();
+      if (observed.needsWrite) {
+        const imported = await withSessionJournalLock(this.storage, this.deliveryStorageKey, () => {
+          if (this.state.busy || this.state.selection !== selection) return undefined;
+          const latest = inspect();
+          // A competing tab may have persisted the same originals while we waited.
+          if (latest.needsWrite) this.storage.setItem(this.deliveryStorageKey, JSON.stringify(latest.deliveryIntents));
+          return latest;
+        });
+        if (imported === undefined) return;
+        observed = imported;
+      }
+      this.publish({ deliveryIntents: observed.deliveryIntents });
       if (!this.state.busy && this.state.selection === selection) await this.select(ref);
     } catch (cause) { this.publish({ diagnostic: message(cause) }); }
   }
@@ -418,10 +428,13 @@ export class SessionControlStore {
       if (this.state.deliveryPreview === preview) this.publish({ deliveryResult: result });
     });
   }
-  private readOriginalDeliveries(): readonly SessionDeliveryCommitParams[] {
+  private readStoredDeliveries(): readonly SessionDeliveryCommitParams[] {
     const stored = this.storage.getItem(this.deliveryStorageKey);
+    return stored === null ? [] : parseDeliveries(stored);
+  }
+  private readOriginalDeliveries(): readonly SessionDeliveryCommitParams[] {
     // Existing controls keep their exact immutable object when another tab appends an original.
-    return stored === null ? this.state.deliveryIntents : mergeDeliveries(this.state.deliveryIntents, parseDeliveries(stored));
+    return mergeDeliveries(this.state.deliveryIntents, this.readStoredDeliveries());
   }
   async reconcileDelivery(original: SessionDeliveryCommitParams): Promise<void> {
     await this.action(async () => {
