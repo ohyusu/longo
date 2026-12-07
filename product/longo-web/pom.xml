@@ -19,7 +19,7 @@
         <longo.javadoc.doclint>all</longo.javadoc.doclint>
         <maven.javadoc.skip>true</maven.javadoc.skip>
         <maven.deploy.skip>true</maven.deploy.skip>
-        <jetty.websocket.version>12.1.8</jetty.websocket.version>
+        <jetty.websocket.version>12.1.15</jetty.websocket.version>
         <asm.version>9.11.1</asm.version>
     </properties>
 
@@ -137,7 +137,7 @@
                     <dependency>
                         <groupId>com.fasterxml.jackson.core</groupId>
                         <artifactId>jackson-annotations</artifactId>
-                        <version>2.22</version>
+                        <version>2.23.0</version>
                     </dependency>
                     <dependency>
                         <groupId>org.jetbrains.kotlin</groupId>
