@@ -97,6 +97,15 @@ class WorkflowPolicyTest(unittest.TestCase):
             self.assertIn(trigger, paired)
         self.assertNotIn("github.event_name == 'pull_request'", paired)
 
+    def test_paired_workflow_provisions_separate_close_drain_databases(self):
+        body = job_blocks((WORKFLOWS / "compileflow-upstream.yml").read_text())["process-and-durable"]
+        for variable, database in (("LONGO_CLOSE_DRAIN_JDBC_URL", "longo_ci_close_drain"),
+                                   ("LONGO_CLOSE_DRAIN_APPLICATION_JDBC_URL", "longo_ci_close_drain_application")):
+            self.assertIn(f"{variable}: jdbc:postgresql://127.0.0.1:5432/{database}\n", body)
+            self.assertIn(f'createdb" -h 127.0.0.1 -U postgres {database}\n', body)
+        self.assertIn("LONGO_CLOSE_DRAIN_USER: postgres", body)
+        self.assertIn("LONGO_CLOSE_DRAIN_PASSWORD: postgres", body)
+
     def test_rejects_private_override_and_nonstandard_runner(self):
         text = (WORKFLOWS / "ci.yml").read_text()
         self.assertTrue(violations(text.replace(PUBLIC, "true", 1)))

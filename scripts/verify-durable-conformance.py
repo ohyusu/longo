@@ -288,6 +288,19 @@ REQUIRED.update({
     },
 })
 
+# Service shutdown must retain the original resources until actual delivery drains.
+CLOSE_DRAIN_CLASS = "io.github.ohyusu.longo.service.ManagedCloseDrainPostgresTest"
+CLOSE_DRAIN_REPORTS = Path("services/longo-service/target/surefire-reports")
+CLOSE_DRAIN_DATABASES = ("LONGO_CLOSE_DRAIN_JDBC_URL", "LONGO_CLOSE_DRAIN_APPLICATION_JDBC_URL")
+CLOSE_DRAIN_REQUIRED = {
+    "closeDrainsActualMaterializationBeforeClosingItsAdmissionGate": 1,
+    "timedOutCloseRetainsTheSameGenerationUntilItActuallyExits": 1,
+    "interruptedCloseRetainsTheSameGenerationAndPreservesInterruption": 1,
+    "applicationRetriesDeliveryDrainBeforeClosingItsOriginalHost": 1,
+    "serviceRetriesTheSameApplicationAndRetainsProgressUntilConfirmed": 1,
+    "mainOwnerRetainsBorrowedResourcesForAnActuallyBlockedDelivery": 1,
+}
+
 # Shared request identity is a prerequisite for lawful durable accounting and evidence replay.
 SHARED_REQUEST_REQUIRED = {
     "io.github.ohyusu.longo.api.ExactTextDigestsTest": (Path("longo-api/target/surefire-reports"), {
@@ -483,7 +496,7 @@ def verify(root, not_before):
                 for name in ("LONGO_DURABLE_TEST_URL", "LONGO_PROTOCOL_TEST_URL",
                              "LONGO_DURABLE_APPLICATION_TEST_URL", "LONGO_SCOPED_TEST_URL",
                              "LONGO_ADMISSION_CRASH_TEST_URL", "LONGO_RECOVERY_ADMIN_URL")}
-    for variable in MANAGED_DATABASE_CONTRACTS.values():
+    for variable in (*MANAGED_DATABASE_CONTRACTS.values(), *CLOSE_DRAIN_DATABASES):
         url = os.environ.get(variable, "")
         if not url.startswith("jdbc:postgresql:"):
             raise ValueError(variable + " must identify its dedicated PostgreSQL conformance database")
@@ -492,9 +505,10 @@ def verify(root, not_before):
             raise ValueError(variable + " must be separate from all other conformance databases")
         occupied.add(target)
     reports, artifacts = [], {}
-    for simple_name, methods in REQUIRED.items():
-        class_name = PACKAGE + simple_name
-        path = root / REPORTS / ("TEST-" + class_name + ".xml")
+    database_suites = [(PACKAGE + name, REPORTS, methods) for name, methods in REQUIRED.items()]
+    database_suites.append((CLOSE_DRAIN_CLASS, CLOSE_DRAIN_REPORTS, CLOSE_DRAIN_REQUIRED))
+    for class_name, directory, methods in database_suites:
+        path = root / directory / ("TEST-" + class_name + ".xml")
         report, properties = verify_report(path, class_name, methods, not_before)
         reports.append(report)
         entries = properties.get("java.class.path", "").split(os.pathsep)
