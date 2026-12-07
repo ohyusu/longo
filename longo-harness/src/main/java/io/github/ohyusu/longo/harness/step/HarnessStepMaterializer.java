@@ -11,6 +11,7 @@ import io.github.ohyusu.longo.api.identity.TurnId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.api.model.ModelUsage;
+import io.github.ohyusu.longo.api.runtime.AgentCancellationException;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.runtime.CancellationToken;
 import io.github.ohyusu.longo.core.interpreter.RunStepBinding;
@@ -99,17 +100,18 @@ public final class HarnessStepMaterializer implements RunStepMaterializer {
             var groups=harness.usesToolTextPreviews()?List.copyOf(previewSources.apply(prepared.context())):List.<ToolTextPreviewGroup>of();
             materialized = harness.materializeStep(baseAgent, providerContext, prepared.contextItems(), prepared.evidence(),groups);
         } catch (RuntimeException failure) {
-            return CompletableFuture.failedFuture(classify(failure));
+            return CompletableFuture.failedFuture(classify(failure, cancellationToken));
         }
         return materialized.handle((lease, failure) -> {
             if (failure != null) {
-                throw new CompletionException(classify(unwrap(failure)));
+                throw new CompletionException(classify(unwrap(failure), cancellationToken));
             }
-            return bind(baseAgent, lease, prepared);
+            return bind(baseAgent, lease, prepared, cancellationToken);
         });
     }
 
-    private RunStepBinding bind(Agent baseAgent, HarnessStepSnapshot snapshot, PreparedSourceContext prepared) {
+    private RunStepBinding bind(Agent baseAgent, HarnessStepSnapshot snapshot, PreparedSourceContext prepared,
+            CancellationToken cancellationToken) {
         try {
             LocalSourcePermit permit = sources.map(value -> Objects.requireNonNull(value.bind(prepared, snapshot), "source permit")).orElse(null);
             if (permit != null && !permit.sourceEvidence().equals(snapshot.sourceEvidence()))
@@ -130,7 +132,7 @@ public final class HarnessStepMaterializer implements RunStepMaterializer {
                     snapshot.digest(), sessionId.map(SessionId::value), permit == null
                         ? RunStepAuthority.UNRESTRICTED : permit);
         } catch (RuntimeException failure) {
-            throw classify(failure);
+            throw classify(failure, cancellationToken);
         }
     }
 
@@ -149,7 +151,10 @@ public final class HarnessStepMaterializer implements RunStepMaterializer {
         return Set.of();
     }
 
-    private static RunStepMaterializationException classify(Throwable failure) {
+    private static RuntimeException classify(Throwable failure, CancellationToken cancellationToken) {
+        if (failure instanceof AgentCancellationException cancelled && cancellationToken.isCancellationRequested()) {
+            return cancelled;
+        }
         if (failure instanceof SessionAppendRejectedException rejected) {
             return new RunStepMaterializationException(rejected.reasonCode(), rejected.getMessage(), rejected);
         }

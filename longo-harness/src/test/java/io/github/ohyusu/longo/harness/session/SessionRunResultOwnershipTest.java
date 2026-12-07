@@ -12,6 +12,7 @@ import io.github.ohyusu.longo.api.model.ModelStreamEvent;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.runtime.AgentResult;
 import io.github.ohyusu.longo.api.runtime.AgentRunState;
+import io.github.ohyusu.longo.api.runtime.RunTermination;
 import io.github.ohyusu.longo.core.AgentRunnerOptions;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,7 @@ class SessionRunResultOwnershipTest {
         var callers = Executors.newFixedThreadPool(2);
         var entered = new CountDownLatch(1);
         var release = new CompletableFuture<Void>();
+        var releaseBoundary = new CountDownLatch(1);
         var options = AgentRunnerOptions.builder().executor(task -> {
             entered.countDown();
             release.join();
@@ -48,14 +50,65 @@ class SessionRunResultOwnershipTest {
             var second = callers.submit(() -> org.assertj.core.api.Assertions.catchThrowable(
                     () -> runner.start(agent, AgentRequest.text("second"))));
             assertThat(second.get(5, TimeUnit.SECONDS)).isInstanceOf(IllegalStateException.class);
+            var boundaryEntered = new CountDownLatch(1);
+            var admitted = runner.contextBoundary(() -> {
+                boundaryEntered.countDown();
+                try {
+                    if (!releaseBoundary.await(5, TimeUnit.SECONDS)) throw new AssertionError("Boundary timed out");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return CompletableFuture.failedFuture(interrupted);
+                }
+                return CompletableFuture.completedFuture(Thread.currentThread());
+            });
+            assertThat(boundaryEntered.await(5, TimeUnit.SECONDS)).isTrue();
             callers.submit(runner::close).get(5, TimeUnit.SECONDS);
+            runner.close();
+            assertThatThrownBy(() -> runner.contextBoundary(() -> CompletableFuture.completedFuture("new work")))
+                    .isInstanceOf(IllegalStateException.class);
+            releaseBoundary.countDown();
+            var boundaryThread = admitted.stage().toCompletableFuture().get(5, TimeUnit.SECONDS);
             release.complete(null);
-            start.get(5, TimeUnit.SECONDS).await();
+            assertThat(start.get(5, TimeUnit.SECONDS).await().termination()).isEqualTo(RunTermination.CANCELLED);
+            boundaryThread.join(TimeUnit.SECONDS.toMillis(5));
+            assertThat(boundaryThread.isAlive()).isFalse();
             assertThat(calls).hasValue(0);
         } finally {
+            releaseBoundary.countDown();
             release.complete(null);
             runner.close();
             callers.shutdownNow();
+        }
+    }
+
+    @Test
+    void repeatedCloseRetiresBoundariesWhileATerminalObserverIsBusy() throws Exception {
+        List<Runnable> queued = new ArrayList<>();
+        var options = AgentRunnerOptions.builder().executor(queued::add).build();
+        var worker = Executors.newSingleThreadExecutor();
+        var releaseObserver = new CompletableFuture<Void>();
+        var runner = new SessionAgentRunner(SessionId.of("terminal-observer"), new InMemorySessionStore(), options);
+        try {
+            Thread boundary = runner.contextBoundary(() -> CompletableFuture.completedFuture(Thread.currentThread()))
+                    .stage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            var handle = runner.start(definition(new AtomicInteger()), AgentRequest.text("first"));
+            runner.close();
+            var terminal = new CountDownLatch(1);
+            handle.result().thenRun(() -> {
+                terminal.countDown();
+                releaseObserver.join();
+            });
+            var dispatched = worker.submit(queued.remove(0));
+            assertThat(terminal.await(5, TimeUnit.SECONDS)).isTrue();
+            runner.close();
+            boundary.join(TimeUnit.SECONDS.toMillis(5));
+            assertThat(boundary.isAlive()).isFalse();
+            releaseObserver.complete(null);
+            dispatched.get(5, TimeUnit.SECONDS);
+        } finally {
+            releaseObserver.complete(null);
+            runner.close();
+            worker.shutdownNow();
         }
     }
 
