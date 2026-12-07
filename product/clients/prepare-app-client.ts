@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readBuildFile } from "../../scripts/read-build-file.js";
 import { verifyInstalledAppClient } from "./app-client-package.js";
 
 const clients = dirname(fileURLToPath(import.meta.url));
@@ -14,11 +15,7 @@ const output = join(consumer, ".app-client");
 if (dirname(consumer) !== clients || !["terminal", "web", "desktop"].includes(basename(consumer))) {
   throw new Error("Run prepare:client from a Longo product client");
 }
-const manifest = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
-if (manifest.name !== packageName || manifest.packageManager !== "bun@" + Bun.version) {
-  throw new Error("Use the pinned App Client package and Bun version: " + manifest.packageManager);
-}
-const consumerManifest = JSON.parse(await readFile(join(consumer, "package.json"), "utf8"));
+const consumerManifest = JSON.parse((await readBuildFile(join(consumer, "package.json"))).toString("utf8"));
 if (consumerManifest.dependencies?.[packageName] !== "file:./.app-client") {
   throw new Error("The product client must consume its own App Client package snapshot");
 }
@@ -44,23 +41,20 @@ async function inputs(): Promise<Input[]> {
     ...await regularFiles(join(sdk, "src")),
     ...await regularFiles(join(clients, "protocol/generated")),
   ].sort();
-  return Promise.all(files.map(async file => {
-    if (!(await lstat(file)).isFile()) throw new Error("App Client input must be a regular file: " + file);
-    return { path: relative(clients, file), bytes: await readFile(file) };
-  }));
+  return Promise.all(files.map(async file => ({ path: relative(clients, file), bytes: await readBuildFile(file) })));
 }
 const inputKey = (entries: readonly Input[]): string => hash(JSON.stringify(entries.map(entry =>
   [entry.path.replaceAll("\\", "/"), entry.bytes.length, hash(entry.bytes)])));
 async function artifactKey(directory: string): Promise<string> {
   const files = await regularFiles(directory);
   return inputKey(await Promise.all(files.filter(p => p !== join(directory, ".snapshot.json"))
-    .map(async file => ({ path: relative(directory, file), bytes: await readFile(file) }))));
+    .map(async file => ({ path: relative(directory, file), bytes: await readBuildFile(file) }))));
 }
 async function validSnapshot(directory: string, key: string): Promise<boolean> {
   try {
     const info = await lstat(directory);
     if (!info.isDirectory() || info.isSymbolicLink()) return false;
-    const stamp = JSON.parse(await readFile(join(directory, ".snapshot.json"), "utf8"));
+    const stamp = JSON.parse((await readBuildFile(join(directory, ".snapshot.json"))).toString("utf8"));
     return stamp.source === key && stamp.artifact === await artifactKey(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
@@ -74,9 +68,16 @@ async function run(args: string[], cwd: string): Promise<void> {
 }
 const install = ["install", "--frozen-lockfile", "--ignore-scripts", "--registry=https://registry.npmjs.org"];
 const captured = await inputs();
+const sdkManifest = captured.find(entry => entry.path === join("typescript", "package.json"))!;
+const manifest = JSON.parse(sdkManifest.bytes.toString("utf8"));
+if (manifest.name !== packageName || manifest.packageManager !== "bun@" + Bun.version) {
+  throw new Error("Use the pinned App Client package and Bun version: " + manifest.packageManager);
+}
 const capturedKey = inputKey(captured);
-const source = hash(JSON.stringify([capturedKey, hash(await readFile(fileURLToPath(import.meta.url))),
-  hash(await readFile(join(clients, "app-client-package.ts"))), Bun.version, process.platform, process.arch]));
+const preparationSources = [fileURLToPath(import.meta.url), join(clients, "app-client-package.ts"),
+  resolve(clients, "../../scripts/read-build-file.ts")];
+const preparationHashes = await Promise.all(preparationSources.map(async path => hash(await readBuildFile(path))));
+const source = hash(JSON.stringify([capturedKey, ...preparationHashes, Bun.version, process.platform, process.arch]));
 await mkdir(cacheRoot, { recursive: true });
 const snapshot = join(cacheRoot, source);
 if (!await validSnapshot(snapshot, source)) {
@@ -99,7 +100,7 @@ if (!await validSnapshot(snapshot, source)) {
     await mkdir(artifact);
     await cp(join(buildRoot, "dist"), join(artifact, "dist"), { recursive: true });
     for (const name of ["package.json", "README.md"]) await cp(join(buildRoot, name), join(artifact, name));
-    const builtManifest = JSON.parse(await readFile(join(artifact, "package.json"), "utf8"));
+    const builtManifest = JSON.parse((await readBuildFile(join(artifact, "package.json"))).toString("utf8"));
     for (const conditions of Object.values(builtManifest.exports) as Record<string, string>[]) {
       for (const entry of Object.values(conditions)) {
         if (!entry.startsWith("./dist/") || entry.split("/").includes("..")

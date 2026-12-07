@@ -2,7 +2,7 @@ import type { ProductTranscriptMode } from "@ohyusu/longo-app-client";
 import type { ProductProvider } from "@ohyusu/longo-app-client/platform";
 import type { ArtifactRef, ProjectionSnapshot, TimelineRow } from "@ohyusu/longo-app-client/projection";
 import { LoaderCircle, Sparkles } from "lucide-react";
-import { useMemo, useReducer, useRef } from "react";
+import { memo, useMemo, useReducer, useRef } from "react";
 import { AgentTimeline } from "@/foundation/timeline/agent-timeline";
 import { EmptyState } from "@/foundation/ui/empty-state";
 import { useProductI18n } from "@/product/i18n/product-i18n";
@@ -12,7 +12,11 @@ import { RunProgressGroup, type RunProgressItem } from "./run-progress-group";
 
 export type TimelineRenderItem = TimelineRow | RunProgressItem;
 
-export function TimelineView({
+function timelineKey(row: TimelineRenderItem): string {
+  return row.id;
+}
+
+export const TimelineView = memo(function TimelineView({
   projection,
   onLoadEarlier,
   onBranchFromVersion,
@@ -92,11 +96,12 @@ export function TimelineView({
   return (
     <AgentTimeline
       items={rows}
-      getKey={(row) => row.id}
+      getKey={timelineKey}
       renderRow={(row) => row.kind === "run-progress"
         ? (
           <RunProgressGroup
             item={row}
+            liveAssistant={projection.liveAssistant}
             diagnostics={mode === "DIAGNOSTICS"}
             expanded={progressExpansion.expanded(row)}
             failureNeedsAttention={row.status === "active" || row.id === latestFailedProgressId}
@@ -108,6 +113,7 @@ export function TimelineView({
         : (
           <TimelineRowView
             row={row}
+            live={row === projection.liveAssistant}
             {...(onOpenProviderSettings === undefined ? {} : { onOpenProviderSettings })}
             diagnostics={mode === "DIAGNOSTICS"}
             {...(onBranchFromVersion === undefined ? {} : { onBranchFromVersion })}
@@ -128,7 +134,7 @@ export function TimelineView({
       loadingEarlier={loadingEarlier}
     />
   );
-}
+});
 
 export function timelineItems(
   projection: ProjectionSnapshot,

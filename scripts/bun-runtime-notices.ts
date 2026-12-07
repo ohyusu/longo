@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readBuildFile } from "./read-build-file.js";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceManifest = join(projectRoot, "packaging/licenses/bun-1.3.14/sources.json");
@@ -23,7 +24,7 @@ function safeRelative(path: string): boolean {
 
 /** Retain the exact compiler runtime's upstream notices and source identity. */
 export async function retainBunRuntimeNotices(outputDirectory: string) {
-  const sourceBytes = await readFile(sourceManifest);
+  const sourceBytes = await readBuildFile(sourceManifest);
   const manifest = JSON.parse(sourceBytes.toString("utf8"));
   if (manifest.schema !== "longo.bun-runtime-notices/1"
       || manifest.runtime?.version !== Bun.version || manifest.runtime?.revision !== Bun.revision
@@ -40,11 +41,12 @@ export async function retainBunRuntimeNotices(outputDirectory: string) {
     }
     names.add(file.name);
     const path = join(projectRoot, file.path);
-    const contained = relative(projectRoot, await realpath(path));
+    const canonical = await realpath(path);
+    const contained = relative(projectRoot, canonical);
     if (!(await lstat(path)).isFile() || isAbsolute(contained) || contained === ".." || contained.startsWith(".." + sep)) {
       throw new Error("Bun runtime license must be a contained regular file");
     }
-    const bytes = await readFile(path);
+    const bytes = await readBuildFile(canonical);
     if (!bytes.length || createHash("sha256").update(bytes).digest("hex") !== file.sha256) {
       throw new Error("Pinned Bun runtime licensing bytes changed: " + file.name);
     }

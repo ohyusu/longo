@@ -1,19 +1,6 @@
-import { randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  realpathSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
-import { readBoundedStateFileSync } from "./bounded-state-file.js";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { readBoundedStateFileSync, writePrivateStateFileSync } from "./bounded-state-file.js";
 import { isSessionNavigationId } from "@ohyusu/longo-app-client/platform";
 
 const STATE_VERSION = 1;
@@ -179,26 +166,8 @@ export function writeRecentWorkspace(
     throw new Error("Workspace preference exceeds its byte budget");
   }
 
-  const stateDirectory = dirname(stateFile);
-  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-  const temporary = join(
-    stateDirectory,
-    `.${basename(stateFile)}.${String(process.pid)}.${randomUUID()}.tmp`,
-  );
-  let descriptor: number | undefined;
-  try {
-    descriptor = openSync(temporary, "wx", 0o600);
-    writeFileSync(descriptor, payload);
-    fsyncSync(descriptor);
-    closeSync(descriptor);
-    descriptor = undefined;
-    renameSync(temporary, stateFile);
-    if (process.platform !== "win32") chmodSync(stateFile, 0o600);
-    return canonical;
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-    if (existsSync(temporary)) unlinkSync(temporary);
-  }
+  writePrivateStateFileSync(stateFile, payload);
+  return canonical;
 }
 
 function isPersistedWorkspaceState(value: unknown): value is PersistedWorkspaceState {

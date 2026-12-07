@@ -122,7 +122,7 @@ class DistributionOutputOwnershipTest(unittest.TestCase):
             PRODUCT, SMOKE, "scripts/windows-batch-command.ts",
             "scripts/java-runtime-dependencies.ts", "scripts/product-execution-mode.ts",
             "scripts/sbom-license-policy.json", "scripts/node-license-notices.ts",
-            "scripts/bun-runtime-notices.ts", "scripts/publish-new-directory.py",
+            "scripts/bun-runtime-notices.ts", "scripts/read-build-file.ts", "scripts/publish-new-directory.py",
         ):
             target = self.project / relative
             target.parent.mkdir(parents=True, exist_ok=True)

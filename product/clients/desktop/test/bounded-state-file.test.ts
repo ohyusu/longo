@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { mock, test } from "bun:test";
 import * as filesystem from "node:fs";
 import * as promises from "node:fs/promises";
-import { readBoundedStateFile, readBoundedStateFileSync } from "../main/bounded-state-file.js";
+import { readBoundedStateFile, readBoundedStateFileSync, writePrivateStateFileSync } from "../main/bounded-state-file.js";
 
 test("bounded state readers accept exact byte limits and reject invalid files", async () => {
   const root = mkdtempSync(join(tmpdir(), "longo-state-read-"));
@@ -42,6 +42,77 @@ test("bounded state readers accept exact byte limits and reject invalid files", 
 const real = { ...filesystem };
 const realPromises = { ...promises };
 const limit = 16;
+
+test("publishes flushed private state and preserves the last value on a flush or close failure", () => {
+  const root = real.mkdtempSync(join(tmpdir(), "longo-state-write-"));
+  const file = join(root, "state.json");
+  let failure: "flush" | "close" | undefined;
+  let flushes = 0;
+  let closes = 0;
+  let published = 0;
+  const diagnostic = new Error("simulated I/O failure");
+  try {
+    mock.module("node:fs", () => ({
+      ...real,
+      fsyncSync: (fd: number) => {
+        if (process.platform !== "win32") assert.equal(real.fstatSync(fd).mode & 0o777, 0o600);
+        flushes++;
+        if (failure === "flush") throw diagnostic;
+        real.fsyncSync(fd);
+      },
+      closeSync: (fd: number) => {
+        real.closeSync(fd);
+        closes++;
+        if (failure === "close") throw diagnostic;
+      },
+      renameSync: (source: filesystem.PathLike, destination: filesystem.PathLike) => {
+        assert.equal(flushes, published + 1);
+        assert.equal(destination, file);
+        published++;
+        real.renameSync(source, destination);
+      },
+      chmodSync: () => { throw new Error("unexpected pathname permission change"); },
+    }));
+    writePrivateStateFileSync(file, "first");
+    for (const stage of ["flush", "close"] as const) {
+      failure = stage;
+      assert.throws(() => writePrivateStateFileSync(file, Buffer.from("second")), diagnostic);
+      assert.equal(real.readFileSync(file, "utf8"), "first");
+      assert.deepEqual(real.readdirSync(root), ["state.json"]);
+    }
+    assert.equal(flushes, 3);
+    assert.equal(closes, 3);
+    assert.equal(published, 1);
+  } finally {
+    mock.module("node:fs", () => real);
+    real.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("leaves another writer's temporary file intact when exclusive creation fails", () => {
+  const root = real.mkdtempSync(join(tmpdir(), "longo-state-collision-"));
+  const file = join(root, "state.json");
+  let existing: filesystem.PathLike | undefined;
+  try {
+    real.writeFileSync(file, "last committed");
+    mock.module("node:fs", () => ({
+      ...real,
+      openSync: (path: filesystem.PathLike, flags: string | number, mode?: filesystem.Mode) => {
+        assert.equal(flags, "wx");
+        existing = path;
+        real.writeFileSync(path, "other writer", { flag: "wx" });
+        return real.openSync(path, flags, mode);
+      },
+    }));
+    assert.throws(() => writePrivateStateFileSync(file, "new"), { code: "EEXIST" });
+    assert.ok(existing !== undefined);
+    assert.equal(real.readFileSync(existing, "utf8"), "other writer");
+    assert.equal(real.readFileSync(file, "utf8"), "last committed");
+  } finally {
+    mock.module("node:fs", () => real);
+    real.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 for (const asynchronous of [false, true]) {
   for (const scenario of ["replace", "grow"] as const) {

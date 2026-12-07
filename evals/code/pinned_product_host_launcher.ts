@@ -12,7 +12,7 @@ const argv = process.argv.slice(2);
 if (argv.length !== 2 || argv[0] !== "--manifest" || argv[1] === undefined) {
   throw new Error("Usage: pinned-product-host --manifest <absolute-manifest.json>");
 }
-const manifest = readPinnedProductHostManifest(argv[1]);
+const manifest = await readPinnedProductHostManifest(argv[1]);
 await verifyPinnedProductHostManifest(manifest);
 const [command, ...arguments_] = pinnedProductHostCommand(manifest);
 if (command === undefined) throw new Error("Pinned Product Host command is empty");

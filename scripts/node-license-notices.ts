@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readBuildFile } from "./read-build-file.js";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LICENSE_BYTES = 2 * 1024 * 1024;
@@ -82,24 +83,29 @@ function edges(value: Package): { name: string; optional: boolean }[] {
   return [...result].sort(([a], [b]) => a.localeCompare(b)).map(([name, optional]) => ({ name, optional }));
 }
 
-async function packageAt(start: string, boundary: string, name: string): Promise<string | undefined> {
+async function packageAt(start: string, boundary: string, name: string): Promise<{ path: string; bytes: Buffer } | undefined> {
   if (!/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/iu.test(name)) throw new Error("Invalid package name: " + name);
   for (let directory = start; within(boundary, directory); directory = dirname(directory)) {
     const candidate = join(directory, "node_modules", name, "package.json");
-    try {
-      const info = await lstat(candidate);
+    const info = await lstat(candidate).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (info !== undefined) {
       const canonical = await realpath(candidate);
-      const ownedWorkspaceMetadata = OWNED_PACKAGES.has(name)
+      const ownedWorkspaceLink = info.isSymbolicLink() && OWNED_PACKAGES.has(name)
         && ["terminal", "web", "desktop"].some(client => directory === join(projectRoot, "product/clients", client))
-        && canonical === join(directory, ".app-client", "package.json")
-        && (await readFile(canonical)).equals(await readFile(join(projectRoot, "product/clients/typescript/package.json")));
-      if (within(boundary, canonical) && (info.isFile()
-          || (info.isSymbolicLink() && (canonical.includes(sep + "node_modules" + sep) || ownedWorkspaceMetadata)))) {
-        return canonical;
+        && canonical === join(directory, ".app-client", "package.json");
+      const installedLink = info.isSymbolicLink() && canonical.includes(sep + "node_modules" + sep);
+      if (!within(boundary, canonical) || !(info.isFile() || installedLink || ownedWorkspaceLink)) {
+        throw new Error("Nonregular or uncontained dependency metadata: " + name);
       }
-      throw new Error("Nonregular or uncontained dependency metadata: " + name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const bytes = await readBuildFile(canonical);
+      if (ownedWorkspaceLink && !bytes.equals(await readBuildFile(join(projectRoot, "product/clients/typescript/package.json")))) {
+        throw new Error("App Client dependency metadata differs from its source");
+      }
+      if (await realpath(candidate) !== canonical) throw new Error("Dependency metadata changed: " + name);
+      return { path: canonical, bytes };
     }
     if (directory === boundary) break;
   }
@@ -107,7 +113,6 @@ async function packageAt(start: string, boundary: string, name: string): Promise
 }
 
 async function actualLicenseFiles(packageDirectory: string): Promise<LicenseInput[]> {
-  const canonicalRoot = await realpath(packageDirectory);
   const result: LicenseInput[] = [];
   async function collect(directory: string, prefix: string, legalDirectory = false): Promise<void> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -117,12 +122,11 @@ async function actualLicenseFiles(packageDirectory: string): Promise<LicenseInpu
       } else if (legalDirectory || LICENSE_NAME.test(entry.name)) {
         safeRelative(logical);
         const selected = join(directory, entry.name);
-        const info = await lstat(selected);
-        if (!info.isFile() || !within(canonicalRoot, await realpath(selected))) {
+        if (!entry.isFile()) {
           throw new Error("License input is not a contained regular file: " + logical);
         }
-        const bytes = await readFile(selected);
-        if (!bytes.length || bytes.length > MAX_LICENSE_BYTES) throw new Error("Invalid license size: " + logical);
+        const bytes = await readBuildFile(selected, MAX_LICENSE_BYTES);
+        if (!bytes.length) throw new Error("Invalid license size: " + logical);
         result.push({ name: logical, bytes, source: "installed-package", origin: "installed-package-file" });
       }
     }
@@ -134,7 +138,7 @@ async function actualLicenseFiles(packageDirectory: string): Promise<LicenseInpu
 async function supplementalLicenseFiles(value: Package, overrides: Override[]): Promise<LicenseInput[]> {
   if (OWNED_PACKAGES.has(value.name)) {
     return Promise.all(["LICENSE", "NOTICE"].map(async (name) => ({
-      name, bytes: await readFile(join(projectRoot, name)), source: "project-root/" + name, origin: "project-license-file",
+      name, bytes: await readBuildFile(join(projectRoot, name)), source: "project-root/" + name, origin: "project-license-file",
     })));
   }
   const selected = overrides.find((entry) => entry.package === value.name && entry.version === value.version);
@@ -143,11 +147,12 @@ async function supplementalLicenseFiles(value: Package, overrides: Override[]): 
   return Promise.all(selected.files.map(async (entry) => {
     safeRelative(entry.path); safeRelative(entry.name);
     const path = join(projectRoot, entry.path);
-    if (!(await lstat(path)).isFile() || !within(projectRoot, await realpath(path))) {
+    const canonical = await realpath(path);
+    if (!(await lstat(path)).isFile() || !within(projectRoot, canonical)) {
       throw new Error("Invalid pinned license input: " + entry.path);
     }
-    const bytes = await readFile(path);
-    if (!bytes.length || bytes.length > MAX_LICENSE_BYTES || digest(bytes) !== entry.sha256) {
+    const bytes = await readBuildFile(canonical, MAX_LICENSE_BYTES);
+    if (!bytes.length || digest(bytes) !== entry.sha256) {
       throw new Error("Pinned license bytes changed: " + entry.path);
     }
     if (!/^https:\/\//u.test(entry.source)) throw new Error("Pinned license source must be HTTPS");
@@ -172,9 +177,9 @@ export async function collectNodeLicenseNotices(options: NodeLicenseOptions) {
   const packageRoot = await realpath(resolve(options.packageRoot));
   const output = resolve(options.outputDirectory);
   const resolutionBoundary = within(projectRoot, packageRoot) ? projectRoot : packageRoot;
-  const rootBytes = await readFile(join(packageRoot, "package.json"));
+  const rootBytes = await readBuildFile(join(packageRoot, "package.json"));
   const rootPackage = JSON.parse(rootBytes.toString("utf8")) as Package;
-  const overrideDocument = JSON.parse(await readFile(join(projectRoot, "packaging/licenses/node-overrides.json"), "utf8"));
+  const overrideDocument = JSON.parse((await readBuildFile(join(projectRoot, "packaging/licenses/node-overrides.json"))).toString("utf8"));
   if (overrideDocument.schema !== "longo.node-license-overrides/1" || !Array.isArray(overrideDocument.overrides)) {
     throw new Error("Invalid pinned license override manifest");
   }
@@ -192,15 +197,14 @@ export async function collectNodeLicenseNotices(options: NodeLicenseOptions) {
       missingOptional.push({ package: edge.name, parent: edge.parent });
       continue;
     }
-    const canonical = await realpath(metadata);
-    if (visited.has(canonical)) continue;
-    visited.add(canonical);
-    const bytes = await readFile(metadata);
+    if (visited.has(metadata.path)) continue;
+    visited.add(metadata.path);
+    const bytes = metadata.bytes;
     const value = JSON.parse(bytes.toString("utf8")) as Package;
     if (value.name !== edge.name || !/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/u.test(value.version)) {
       throw new Error("Installed dependency identity differs: " + edge.name);
     }
-    const directory = dirname(metadata);
+    const directory = dirname(metadata.path);
     let files = await actualLicenseFiles(directory);
     if (files.length === 0) files = await supplementalLicenseFiles(value, overrides);
     if (files.length === 0) throw new Error("No actual license text for " + value.name + "@" + value.version);

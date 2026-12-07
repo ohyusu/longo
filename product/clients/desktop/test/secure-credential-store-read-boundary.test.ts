@@ -25,7 +25,8 @@ type OpenRecord = {
 };
 type Options = {
   shortReads?: boolean; grow?: boolean; publicAfterLstat?: boolean;
-  replaceBeforeOpen?: boolean; fifoAfterLstat?: boolean; guardBlockingOpen?: boolean;
+  replaceBeforeOpen?: boolean; replaceAfterOpen?: boolean; unrelatedDescriptor?: boolean;
+  fifoAfterLstat?: boolean; guardBlockingOpen?: boolean;
   failReads?: boolean;
 };
 
@@ -90,6 +91,16 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
   let readFailed = false;
   let value: boolean | string | undefined;
   let error: unknown;
+  const rotate = () => {
+    changed = true;
+    const old = real.lstatSync(fixture.file, { bigint: true });
+    const content = JSON.stringify(envelope(fixture.kind, "replacement-fixture-key")) + "\n";
+    const temporary = fixture.file + ".replacement";
+    real.writeFileSync(temporary, content, { flag: "wx", mode: 0o600 });
+    real.renameSync(temporary, fixture.file);
+    assert.notEqual(real.lstatSync(fixture.file, { bigint: true }).ino, old.ino);
+    mutations.push({ kind: "private-atomic-replacement", bytes: Buffer.byteLength(content), sha256: digest(content) });
+  };
   const grow = () => {
     if (!options.grow || grew) return;
     grew = true;
@@ -103,21 +114,14 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
     ...real,
     lstatSync: ((path: filesystem.PathLike, optionsArg?: unknown) => {
       const facts = Reflect.apply(real.lstatSync, real, [path, optionsArg]);
-      if (path === fixture.file) {
+      if (path === fixture.file && facts !== undefined) {
         checks.push({ kind: kindOf(facts), mode: Number(facts.mode) & 0o777, bytes: Number(facts.size) });
         if (!changed && options.publicAfterLstat) {
           changed = true;
           real.chmodSync(fixture.file, 0o644);
           mutations.push({ kind: "mode-after-lstat", mode: real.statSync(fixture.file).mode & 0o777 });
         } else if (!changed && options.replaceBeforeOpen) {
-          changed = true;
-          const old = real.lstatSync(fixture.file, { bigint: true });
-          const content = JSON.stringify(envelope(fixture.kind, "replacement-fixture-key")) + "\n";
-          const temporary = fixture.file + ".replacement";
-          real.writeFileSync(temporary, content, { flag: "wx", mode: 0o600 });
-          real.renameSync(temporary, fixture.file);
-          assert.notEqual(real.lstatSync(fixture.file, { bigint: true }).ino, old.ino);
-          mutations.push({ kind: "private-atomic-replacement", bytes: Buffer.byteLength(content), sha256: digest(content) });
+          rotate();
         } else if (!changed && options.fifoAfterLstat) {
           changed = true;
           real.renameSync(fixture.file, fixture.file + ".retained");
@@ -141,11 +145,15 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
       const record: OpenRecord = { fd, flags, closeCalls: 0, closed: false, checks: [], reads: [] };
       opened.push(record);
       active.set(fd, record);
+      if (options.replaceAfterOpen) rotate();
       return fd;
     }) as typeof real.openSync,
     fstatSync: ((fd: number, optionsArg?: unknown) => {
       const facts = Reflect.apply(real.fstatSync, real, [fd, optionsArg]);
       active.get(fd)?.checks.push({ kind: kindOf(facts), mode: Number(facts.mode) & 0o777, bytes: Number(facts.size) });
+      if (options.unrelatedDescriptor && active.has(fd)) {
+        return Object.assign(Object.create(facts), { ino: BigInt(facts.ino) + 1n });
+      }
       return facts;
     }) as typeof real.fstatSync,
     readSync: ((fd: number, buffer: Buffer, offset: number, length: number, position: number | null) => {
@@ -330,7 +338,30 @@ test("retains a valid private atomic replacement observed before open", async ()
     assert.equal(seen.changed, true);
     assert.equal(seen.value, "replacement-fixture-key");
     assert.equal(seen.opened.length, 1);
-    assert.equal(seen.opened[0]!.checks[0]!.mode & 0o077, 0);
+    if (process.platform !== "win32") assert.equal(seen.opened[0]!.checks[0]!.mode & 0o077, 0);
     assertClosed(seen.opened);
   });
+});
+
+test("reads the selected private envelope across an atomic replacement after open", async () => {
+  await withFixture("rotation-after-open", "encrypted", async (fixture) => {
+    const seen = await observe(fixture, { replaceAfterOpen: true }, "read");
+    assert.equal(seen.changed, true);
+    assert.equal(seen.value, "fixture-only-key");
+    assertClosed(seen.opened);
+    assert.equal(await fixture.store.read(provider), "replacement-fixture-key");
+  });
+});
+
+test("rejects an unbound envelope descriptor before reading or decrypting", async () => {
+  for (const kind of ["encrypted", "owner-private"] as const) {
+    await withFixture("unbound-descriptor-" + kind, kind, async (fixture) => {
+      const seen = await observe(fixture, { unrelatedDescriptor: true }, "read");
+      assert.equal(seen.rejected, true);
+      assert.equal(seen.opened.length, 1);
+      assert.equal(bytesRead(seen), 0);
+      assert.equal(seen.backendDecryptCalls, 0);
+      assertClosed(seen.opened);
+    });
+  }
 });
