@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.*;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +62,92 @@ class ModelAttemptObservationTest {
         assertThat(retained.outcome()).isEqualTo(ModelAttemptStore.Outcome.KNOWN_RESPONSE);
         assertThat(retained.response()).contains(answer);
         assertThat(store.usage("original-run").observedCost()).isEqualByComparingTo("0.2");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void observedTerminalFactWinsBeforeAnAlreadyAdmittedPreviewReturns(boolean fails) throws Exception {
+        var clock = new ModelAttemptAccountingTest.MutableClock();
+        var committed = new CountDownLatch(1);
+        var store = new DelegatingStore(clock) {
+            @Override public Attempt respond(Identity id, ModelResponse response) {
+                var settled = super.respond(id, response);
+                committed.countDown();
+                return settled;
+            }
+            @Override public Attempt fail(Identity id, Optional<String> code, Duration delay,
+                    Optional<String> response, ModelUsage usage) {
+                var settled = super.fail(id, code, delay, response, usage);
+                committed.countDown();
+                return settled;
+            }
+        };
+        var previewEntered = new CountDownLatch(1);
+        var releasePreview = new CountDownLatch(1);
+        var stream = new AtomicReference<Consumer<ModelStreamEvent>>();
+        var physical = new CompletableFuture<ModelResponse>();
+        var provider = new AgentModel() {
+            public String id() { return "blocked-preview"; }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                stream.set(sink);
+                return physical;
+            }
+        };
+        var policy = new ModelAttemptPolicy("preview-isolation", ModelAttemptPolicy.CostMode.STRICT,
+                true, Duration.ofSeconds(30), 1, Set.of());
+        var model = new AccountedAgentModel(provider, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), clock);
+        var context = new ModelCallContext(RunId.of("preview-run"), TurnId.of("turn"),
+                clock.instant().plusSeconds(60), () -> false, Optional.empty(),
+                RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var response = answer("terminal", "0.2");
+        var logical = model.generate(request("work"), context, event -> {
+            if (event instanceof ModelStreamEvent.OutputTextDelta) {
+                previewEntered.countDown();
+                try {
+                    assertThat(releasePreview.await(5, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            }
+        }).toCompletableFuture();
+        var id = new ModelAttemptStore.Identity("preview-run", "turn", 1);
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var preview = workers.submit(() -> stream.get().accept(new ModelStreamEvent.OutputTextDelta("preview")));
+            assertThat(previewEntered.await(3, TimeUnit.SECONDS)).isTrue();
+            var completion = workers.submit(() -> fails
+                    ? physical.completeExceptionally(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                            "provider-rejected", "original failure", null, response.providerResponseId(),
+                            Optional.empty(), response.usage()))
+                    : physical.complete(response));
+            boolean persisted = committed.await(1, TimeUnit.SECONDS);
+            clock.current.set(store.find(id).orElseThrow().reservation().responseDeadline());
+            var winner = store.closeWindow(id);
+            assertThat(winner.outcome()).as("a blocked preview cannot hand the response window to recovery")
+                    .isEqualTo(fails ? ModelAttemptStore.Outcome.KNOWN_FAILURE : ModelAttemptStore.Outcome.KNOWN_RESPONSE);
+            assertThat(persisted).isTrue();
+            assertThat(logical).as("public completion still follows the admitted preview").isNotDone();
+            releasePreview.countDown();
+            preview.get(3, TimeUnit.SECONDS);
+            assertThat(completion.get(3, TimeUnit.SECONDS)).isTrue();
+            if (fails) {
+                assertThatThrownBy(() -> logical.get(3, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(ModelExecutionException.class)
+                        .satisfies(problem -> assertThat(((ModelExecutionException) problem.getCause()).errorCode())
+                                .isEqualTo("provider-rejected"));
+            } else {
+                assertThat(logical.get(3, TimeUnit.SECONDS).message().requireTextOnly()).isEqualTo("terminal");
+            }
+            assertThat(store.usage("preview-run").observedCost()).isEqualByComparingTo("0.2");
+        } finally {
+            releasePreview.countDown();
+            workers.shutdownNow();
+            assertThat(workers.awaitTermination(3, TimeUnit.SECONDS)).isTrue();
+        }
     }
 
     @Test
@@ -295,7 +382,9 @@ class ModelAttemptObservationTest {
     }
 
     private static class DelegatingStore implements ModelAttemptStore {
-        private final InMemoryModelAttemptStore delegate = new InMemoryModelAttemptStore(Clock.systemUTC());
+        private final InMemoryModelAttemptStore delegate;
+        private DelegatingStore() { this(Clock.systemUTC()); }
+        private DelegatingStore(Clock clock) { delegate = new InMemoryModelAttemptStore(clock); }
         public boolean reserve(Reservation value) { return delegate.reserve(value); }
         public Optional<Attempt> find(Identity id) { return delegate.find(id); }
         public Attempt respond(Identity id, ModelResponse response) { return delegate.respond(id, response); }

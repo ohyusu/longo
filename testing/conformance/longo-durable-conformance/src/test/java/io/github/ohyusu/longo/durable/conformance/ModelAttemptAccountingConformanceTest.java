@@ -53,6 +53,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -63,6 +64,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Real PostgreSQL budget serialization, response races and native CF execution.
@@ -195,6 +197,86 @@ class ModelAttemptAccountingConformanceTest {
             update.setString(1, tenant);
             update.setString(2, run);
             assertThatThrownBy(update::executeUpdate).isInstanceOf(SQLException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void terminalModelEvidenceCommitsWhilePreviewDeliveryIsBlocked(boolean fails) throws Exception {
+        String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var ledger = new PostgresModelAttemptStore(database, tenant, 5);
+        var recovery = new PostgresModelAttemptStore(database, tenant, 5);
+        var id = new ModelAttemptStore.Identity(run, "call", 1);
+        var previewEntered = new CountDownLatch(1);
+        var releasePreview = new CountDownLatch(1);
+        var events = new AtomicReference<Consumer<ModelStreamEvent>>();
+        var physical = new CompletableFuture<ModelResponse>();
+        var answer = answer("accepted-original", "0.2");
+        var provider = new AgentModel() {
+            public String id() { return "preview-isolation"; }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                events.set(sink);
+                return physical;
+            }
+        };
+        var policy = new ModelAttemptPolicy("preview-isolation", ModelAttemptPolicy.CostMode.STRICT,
+                true, Duration.ofSeconds(30), 1, Set.of());
+        var accounted = new AccountedAgentModel(provider, ledger, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), Clock.systemUTC());
+        var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("input"), "go")), List.of(), Map.of());
+        var context = new ModelCallContext(RunId.of(run), TurnId.of("call"),
+                Instant.now().plusSeconds(60), () -> false, Optional.empty(),
+                RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var logical = accounted.generate(request, context, event -> {
+            if (event instanceof ModelStreamEvent.OutputTextDelta) {
+                previewEntered.countDown();
+                try {
+                    assertThat(releasePreview.await(12, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            }
+        }).toCompletableFuture();
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var preview = pool.submit(() -> events.get().accept(new ModelStreamEvent.OutputTextDelta("preview")));
+            assertThat(previewEntered.await(3, TimeUnit.SECONDS)).isTrue();
+            var completion = pool.submit(() -> fails
+                    ? physical.completeExceptionally(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                            "provider-rejected", "original failure", null, answer.providerResponseId(),
+                            Optional.empty(), answer.usage()))
+                    : physical.complete(answer));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            var winner = recovery.find(id).orElseThrow();
+            while (winner.outcome() == ModelAttemptStore.Outcome.OPEN && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+                winner = recovery.find(id).orElseThrow();
+            }
+            assertThat(winner.outcome()).as("independent database connection observes committed terminal evidence")
+                    .isEqualTo(fails ? ModelAttemptStore.Outcome.KNOWN_FAILURE : ModelAttemptStore.Outcome.KNOWN_RESPONSE);
+            assertThat(recovery.closeWindow(id)).isEqualTo(winner);
+            assertThat(recovery.usage(run).observedCost()).isEqualByComparingTo("0.2");
+            assertThat(recovery.usage(run).decisionCost()).isEqualByComparingTo("0.2");
+            assertThat(logical).isNotDone();
+            releasePreview.countDown();
+            preview.get(5, TimeUnit.SECONDS);
+            assertThat(completion.get(5, TimeUnit.SECONDS)).isTrue();
+            if (fails) {
+                assertThatThrownBy(() -> logical.get(5, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(ModelExecutionException.class)
+                        .satisfies(problem -> assertThat(((ModelExecutionException) problem.getCause()).errorCode())
+                                .isEqualTo("provider-rejected"));
+            } else {
+                assertThat(logical.get(5, TimeUnit.SECONDS).message().requireTextOnly()).isEqualTo("accepted-original");
+            }
+            assertThat(recovery.find(id)).contains(winner);
+        } finally {
+            releasePreview.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         }
     }
 
