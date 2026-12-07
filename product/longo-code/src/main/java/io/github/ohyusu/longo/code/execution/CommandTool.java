@@ -2,7 +2,6 @@ package io.github.ohyusu.longo.code.execution;
 
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import io.github.ohyusu.longo.code.evidence.CodeJson;
 import io.github.ohyusu.longo.code.evidence.CodeDigests;
@@ -51,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -81,6 +81,7 @@ public final class CommandTool {
      * The enclosing Run deadline remains authoritative and may still end this grace.
      */
     private static final Duration SETTLEMENT_GRACE = Duration.ofSeconds(10);
+    private static final long ARTIFACT_PUBLICATION_WAIT_SECONDS = 2L;
     private static final String ARGV_INPUT_SCHEMA =
             """
             {"type":"object","additionalProperties":false,
@@ -552,7 +553,7 @@ public final class CommandTool {
                     dispatchUnknown, settlement);
         }
 
-        try (SettlementInterruptions interruptions = new SettlementInterruptions()) {
+        try (CommandSettlementInterruptions interruptions = new CommandSettlementInterruptions()) {
             // All three pipe workers may still be blocked when a truncated artifact needs publication.
             ExecutorService readers = Executors.newFixedThreadPool(4, runnable -> {
                 Thread thread = new Thread(runnable, "longo-code-output");
@@ -622,7 +623,7 @@ public final class CommandTool {
                     }
                 }
             } catch (InterruptedException waitInterrupted) {
-                interruptions.interrupted = true;
+                interruptions.recordInterruption();
                 cancelled = context.cancellationToken().isCancellationRequested();
                 terminate(process, descendants, interruptions);
             }
@@ -635,7 +636,7 @@ public final class CommandTool {
             boolean treeSettled = rootExited && descendants.stream().noneMatch(ProcessHandle::isAlive);
             stdinDeliveryFailed = stdinDeliveryFailed
                     || !finishStdin(stdinFuture, process.getOutputStream(), interruptions);
-            if (!timedOut && !cancelled && !interruptions.interrupted && !stdinDeliveryFailed && !injectedAfterDispatch
+            if (!timedOut && !cancelled && !interruptions.wasInterrupted() && !stdinDeliveryFailed && !injectedAfterDispatch
                     && !readerFailed) {
                 settlement.processExited(liveDescendants, descendants.size());
             } else {
@@ -662,7 +663,7 @@ public final class CommandTool {
             Map<String, Object> result =
                     result(workspace, request, occurrence, exitCode, durationMillis, digest, out, err, settlement);
             String unknownReason = unknownReason(injectedAfterDispatch, readerFailed, stdinDeliveryFailed, timedOut,
-                    cancelled, interruptions.interrupted, liveDescendants, treeSettled, after.complete());
+                    cancelled, interruptions.wasInterrupted(), liveDescendants, treeSettled, after.complete());
             if (unknownReason.isEmpty() && !domainSettled) unknownReason = "EXECUTION_DOMAIN_UNSETTLED";
             if (unknownReason.isEmpty()) {
                 settlement.settled();
@@ -682,7 +683,7 @@ public final class CommandTool {
             }
             boolean verificationAccepted = succeeded && verification.qualified();
             result.put("verification", verification.toMap(verificationAccepted));
-            record(workspace, invocation, request, cwd, retainedSpec, result, timedOut, cancelled, interruptions.interrupted,
+            record(workspace, invocation, request, cwd, retainedSpec, result, timedOut, cancelled, interruptions.wasInterrupted(),
                     stdinDeliveryFailed, after, verification, verificationAccepted, testFailure);
 
             try {
@@ -699,7 +700,7 @@ public final class CommandTool {
             if (!unknownReason.isEmpty()) {
                 String code = timedOut
                         ? "code.command-timeout-outcome-unknown"
-                        : interruptions.interrupted
+                        : interruptions.wasInterrupted()
                         ? "code.command-interrupted-outcome-unknown"
                         : stdinDeliveryFailed
                         ? "code.command-stdin-delivery-outcome-unknown"
@@ -792,7 +793,7 @@ public final class CommandTool {
         return null;
     }
 
-    private static boolean finishStdin(Future<Void> future, OutputStream output, SettlementInterruptions interruptions) {
+    private static boolean finishStdin(Future<Void> future, OutputStream output, CommandSettlementInterruptions interruptions) {
         try {
             interruptions.get(future, 1, TimeUnit.SECONDS);
             return true;
@@ -871,7 +872,7 @@ public final class CommandTool {
     }
 
     private static CapturedOutput finishCapture(Future<Void> future, OutputCapture capture, InputStream input,
-            ExecutorService readers, SettlementInterruptions interruptions) {
+            ExecutorService readers, CommandSettlementInterruptions interruptions) {
         boolean complete = true;
         try {
             interruptions.get(future, 200, TimeUnit.MILLISECONDS);
@@ -903,9 +904,16 @@ public final class CommandTool {
             }
         }, readers);
         try {
-            return publication.join();
-        } finally {
-            interruptions.interrupted |= Thread.interrupted();
+            return interruptions.get(publication, ARTIFACT_PUBLICATION_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException unsettled) {
+            // The worker may still hold the writer lock or publish later. Never wait on
+            // that lock here, adopt a late reference, or claim the artifact is absent.
+            return capture.unconfirmedPublication();
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof Error fatal) {
+                throw fatal;
+            }
+            return capture.unconfirmedPublication();
         }
     }
 
@@ -1068,7 +1076,7 @@ public final class CommandTool {
     }
 
     private static void terminate(Process process, Set<ProcessHandle> knownDescendants,
-            SettlementInterruptions interruptions) {
+            CommandSettlementInterruptions interruptions) {
         process.descendants().forEach(knownDescendants::add);
         knownDescendants
             .stream()
@@ -1082,71 +1090,6 @@ public final class CommandTool {
             knownDescendants.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
             interruptions.waitForTree(process, knownDescendants, 300, TimeUnit.MILLISECONDS);
-        }
-    }
-
-    /**
-     * Cancellation starts termination immediately. Further interrupts must not abandon its bounded
-     * proof of completion or output capture. Each wait retains its original deadline; the caller's
-     * interrupt status is restored after all settlement exits, including failed checkpoints.
-     */
-    private static final class SettlementInterruptions implements AutoCloseable {
-        private boolean interrupted;
-
-        private boolean waitForTree(Process process, Set<ProcessHandle> descendants, long timeout, TimeUnit unit) {
-            long deadline = System.nanoTime() + unit.toNanos(timeout);
-            if (!waitFor(process, Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
-                return false;
-            }
-            for (ProcessHandle descendant : descendants) {
-                if (!descendant.isAlive()) {
-                    continue;
-                }
-                try {
-                    get(descendant.onExit(), Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-                } catch (ExecutionException | TimeoutException unsettled) {
-                    return false;
-                }
-            }
-            return !process.isAlive() && descendants.stream().noneMatch(ProcessHandle::isAlive);
-        }
-
-        private boolean waitFor(Process process, long timeout, TimeUnit unit) {
-            long deadline = System.nanoTime() + unit.toNanos(timeout);
-            while (true) {
-                long remaining = deadline - System.nanoTime();
-                if (remaining <= 0) {
-                    return !process.isAlive();
-                }
-                try {
-                    return process.waitFor(remaining, TimeUnit.NANOSECONDS);
-                } catch (InterruptedException interruption) {
-                    interrupted = true;
-                }
-            }
-        }
-
-        private <T> T get(Future<T> future, long timeout, TimeUnit unit)
-                throws ExecutionException, TimeoutException {
-            long deadline = System.nanoTime() + unit.toNanos(timeout);
-            while (true) {
-                long remaining = deadline - System.nanoTime();
-                if (remaining <= 0) {
-                    throw new TimeoutException("Command settlement wait expired");
-                }
-                try {
-                    return future.get(remaining, TimeUnit.NANOSECONDS);
-                } catch (InterruptedException interruption) {
-                    interrupted = true;
-                }
-            }
-        }
-
-        @Override
-        public void close() {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
         }
     }
 
@@ -1282,6 +1225,7 @@ public final class CommandTool {
         private final CommandOutputPreview visible = new CommandOutputPreview(PREVIEW_HEAD_BYTES, PREVIEW_TAIL_BYTES);
         private final MavenFailsafeEvidence.Output mavenOutput;
         private volatile boolean forcedTruncated;
+        private volatile long observedBytes;
         private int chunkIndex;
 
         private OutputCapture(RunWorkspace workspace, InputStream input, ArtifactWriter artifact, FaultPoint faultPoint,
@@ -1305,6 +1249,7 @@ public final class CommandTool {
                     if (mavenOutput != null) mavenOutput.finishLine();
                     break;
                 }
+                observedBytes += read;
                 if (mavenOutput != null) mavenOutput.append(buffer, read);
                 visible.append(buffer, 0, read);
                 artifact.write(buffer, 0, read);
@@ -1323,6 +1268,11 @@ public final class CommandTool {
                     visible.omittedCompilerDiagnostic(), artifact.totalBytes(),
                     visible.truncated() || forcedTruncated || !complete,
                     truncationReason(complete, artifact.truncated()), ref, artifact.truncated(), complete);
+        }
+
+        private CapturedOutput unconfirmedPublication() {
+            return new CapturedOutput("[command output publication is unconfirmed]", "", observedBytes,
+                    true, "ARTIFACT_PUBLICATION_UNCONFIRMED", null, true, false);
         }
 
         private CapturedOutput failedArtifact() {

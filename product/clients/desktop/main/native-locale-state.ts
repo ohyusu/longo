@@ -1,18 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  closeSync,
-  existsSync,
-  fsyncSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readBoundedStateFileSync, writePrivateStateFileSync } from "./bounded-state-file.js";
 import type {
   PlatformLocale,
   PlatformLocalePreference,
@@ -38,9 +24,7 @@ export function readNativeLocalePreference(
 ): PlatformLocale {
   const fallback = resolveNativeLocale(systemLocale);
   try {
-    const stat = lstatSync(stateFile);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_STATE_BYTES) return fallback;
-    const decoded: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+    const decoded: unknown = JSON.parse(readBoundedStateFileSync(stateFile, MAX_STATE_BYTES).toString("utf8"));
     if (!isPersistedNativeLocaleState(decoded)) return fallback;
     return decoded.localePreference === ""
       ? fallback
@@ -58,29 +42,8 @@ export function writeNativeLocalePreference(
   if (!isPlatformLocalePreference(localePreference)) {
     throw new Error("Desktop locale preference is invalid");
   }
-  const directory = dirname(stateFile);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const temporary = join(
-    directory,
-    `.${basename(stateFile)}.${String(process.pid)}.${randomUUID()}.tmp`,
-  );
-  let descriptor: number | undefined;
-  try {
-    descriptor = openSync(temporary, "wx", 0o600);
-    const state: PersistedNativeLocaleState = {
-      version: STATE_VERSION,
-      localePreference,
-    };
-    writeFileSync(descriptor, `${JSON.stringify(state)}\n`, "utf8");
-    fsyncSync(descriptor);
-    closeSync(descriptor);
-    descriptor = undefined;
-    renameSync(temporary, stateFile);
-    if (process.platform !== "win32") chmodSync(stateFile, 0o600);
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-    if (existsSync(temporary)) unlinkSync(temporary);
-  }
+  const state: PersistedNativeLocaleState = { version: STATE_VERSION, localePreference };
+  writePrivateStateFileSync(stateFile, `${JSON.stringify(state)}\n`);
 }
 
 export function isPlatformLocalePreference(value: unknown): value is PlatformLocalePreference {

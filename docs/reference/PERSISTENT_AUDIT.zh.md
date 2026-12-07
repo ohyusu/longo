@@ -105,7 +105,7 @@ LONGO_AUDIT_FILESYSTEM=1 \
 
 macOS 脚本只创建并挂载一个临时 16 MiB HFS+ image；Linux/CI 必须通过
 `LONGO_AUDIT_VOLUME` 提供独立且不超过 128 MiB 的受限 mount。探针拒绝在
-更大的 volume 上执行，结束时不会删除宿主目录。每周/手工 workflow 使用独立 16 MiB
+更大的 volume 上执行，结束时不会删除宿主目录。按需手工 workflow 使用独立 16 MiB
 tmpfs，并保存 JSON 与归档样本，不使用 `--privileged` container。
 
 ## 明确不提供

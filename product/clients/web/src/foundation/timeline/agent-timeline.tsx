@@ -105,10 +105,10 @@ export function AgentTimeline<T>({
   // A disclosure wholly above the reading line owns an equal scroll
   // correction on both growth and collapse. Use geometry rather than the
   // overscanned range boundary, which may itself start above the viewport.
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item) => {
-    const scroll = scrollRef.current;
-    return scroll !== null && item.end <= scroll.scrollTop + 0.5;
-  };
+  // The virtualizer updates scrollOffset as it corrects measured rows. Reading
+  // scrollTop between those writes would force layout once per correction.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
+    instance.scrollOffset !== null && item.end <= instance.scrollOffset + 0.5;
 
   const clearDisclosureAnchorAdjustment = useCallback(() => {
     const pending = disclosureAnchorAdjustmentRef.current;
@@ -399,7 +399,7 @@ export function AgentTimeline<T>({
         onWheel={releaseSettledHistoryPrepend}
         onScroll={updateScrollState}
         className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-8 pt-7 sm:px-8"
-        style={{ overflowAnchor: "none" }}
+        style={{ contain: "strict", overflowAnchor: "none" }}
       >
         <div
           ref={setContentElement}
@@ -412,6 +412,7 @@ export function AgentTimeline<T>({
               data-index={virtualItem.index}
               data-timeline-key={getKey(items[virtualItem.index]!)}
               className="absolute left-0 top-0 w-full"
+              style={{ contain: "layout style" }}
             >
               {renderRow(items[virtualItem.index]!)}
             </div>

@@ -68,7 +68,7 @@ LONGO_AUDIT_FILESYSTEM=1 \
   sh scripts/run-persistent-audit-conformance.sh
 ```
 
-The macOS script creates and mounts only a temporary 16 MiB HFS+ image. Linux/CI must provide an independent bounded mount of at most 128 MiB through `LONGO_AUDIT_VOLUME`. The probe refuses larger volumes and does not delete host directories at the end. Weekly/manual workflow uses an independent 16 MiB tmpfs and retains JSON and archive samples without a `--privileged` container.
+The macOS script creates and mounts only a temporary 16 MiB HFS+ image. Linux/CI must provide an independent bounded mount of at most 128 MiB through `LONGO_AUDIT_VOLUME`. The probe refuses larger volumes and does not delete host directories at the end. The manually dispatched workflow uses an independent 16 MiB tmpfs and retains JSON and archive samples without a `--privileged` container.
 
 ## Explicit non-goals
 

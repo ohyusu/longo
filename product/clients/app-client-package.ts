@@ -1,5 +1,6 @@
-import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { readBuildFile } from "../../scripts/read-build-file.js";
 
 /**
  * Verify the whole installed runtime and declaration graph, not merely its exports.
@@ -26,21 +27,22 @@ export async function verifyInstalledAppClient(consumer: string, packageName: st
       throw new Error("Installed App Client path escapes its snapshot: " + relative);
     }
     const expectedInfo = await lstat(source);
-    const actualInfo = await stat(target);
+    const actualInfo = await stat(canonical);
     if (expectedInfo.isDirectory() && actualInfo.isDirectory()) {
       const names = (await readdir(source)).sort();
-      const actual = (await readdir(target)).sort();
+      const actual = (await readdir(canonical)).sort();
       if (names.length !== actual.length || names.some((name, index) => name !== actual[index])) {
         throw new Error("Installed App Client directory differs from snapshot: " + relative);
       }
       for (const name of names) await verify(join(relative, name));
     } else if (expectedInfo.isFile() && actualInfo.isFile()) {
-      if (!(await readFile(source)).equals(await readFile(target))) {
+      if (!(await readBuildFile(source)).equals(await readBuildFile(canonical))) {
         throw new Error("Installed App Client file differs from snapshot: " + relative);
       }
     } else {
       throw new Error("Installed App Client file type differs from snapshot: " + relative);
     }
+    if (await realpath(target) !== canonical) throw new Error("Installed App Client path changed: " + relative);
   }
 
   await verify("package.json");

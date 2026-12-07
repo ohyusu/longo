@@ -41,6 +41,7 @@ REPORT_LOCATIONS = {
     "compileflow-agent-durable-conformance/v1": (
         DURABLE.REPORTS, {**{DURABLE.PACKAGE + name: methods for name, methods in DURABLE.REQUIRED.items()},
                           DURABLE.SESSION_CLASS: DURABLE.SESSION_REQUIRED,
+                          DURABLE.CLOSE_DRAIN_CLASS: DURABLE.CLOSE_DRAIN_REQUIRED,
                           **{name: methods for name, (_, methods) in DURABLE.SHARED_REQUEST_REQUIRED.items()}}),
 }
 
@@ -48,6 +49,8 @@ REPORT_LOCATIONS = {
 def report_directory(schema, class_name):
     if schema == "compileflow-agent-durable-conformance/v1" and class_name == DURABLE.SESSION_CLASS:
         return DURABLE.SESSION_REPORTS
+    if schema == "compileflow-agent-durable-conformance/v1" and class_name == DURABLE.CLOSE_DRAIN_CLASS:
+        return DURABLE.CLOSE_DRAIN_REPORTS
     if schema == "compileflow-agent-durable-conformance/v1" and class_name in DURABLE.SHARED_REQUEST_REQUIRED:
         return DURABLE.SHARED_REQUEST_REQUIRED[class_name][0]
     return REPORT_LOCATIONS[schema][0]

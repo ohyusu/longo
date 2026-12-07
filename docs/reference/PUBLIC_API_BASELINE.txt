@@ -492,6 +492,9 @@ public final class io.github.ohyusu.longo.api.content.ResourceDescriptor$Embedde
   public byte[] data();
     descriptor: ()[B
 
+  public int byteLength();
+    descriptor: ()I
+
   public java.util.Optional<java.lang.String> name();
     descriptor: ()Ljava/util/Optional;
 
@@ -2075,6 +2078,9 @@ public interface io.github.ohyusu.longo.api.model.ModelAttemptStore {
 
   public abstract io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt fail(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity, java.util.Optional<java.lang.String>, java.time.Duration, java.util.Optional<java.lang.String>, io.github.ohyusu.longo.api.model.ModelUsage);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;Ljava/util/Optional;Ljava/time/Duration;Ljava/util/Optional;Lio/github/ohyusu/longo/api/model/ModelUsage;)Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Attempt;
+
+  public default io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt cancelBeforeDispatch(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity);
+    descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;)Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Attempt;
 
   public static java.util.Optional<io.github.ohyusu.longo.api.model.ModelAttemptStore$FailureDecision> failureDecision(io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation, java.util.Optional<java.lang.String>, java.time.Duration, java.time.Instant);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Reservation;Ljava/util/Optional;Ljava/time/Duration;Ljava/time/Instant;)Ljava/util/Optional;
@@ -9949,6 +9955,9 @@ public final class io.github.ohyusu.longo.core.model.InMemoryModelAttemptStore i
 
   public synchronized io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt fail(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity, java.util.Optional<java.lang.String>, java.time.Duration, java.util.Optional<java.lang.String>, io.github.ohyusu.longo.api.model.ModelUsage);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;Ljava/util/Optional;Ljava/time/Duration;Ljava/util/Optional;Lio/github/ohyusu/longo/api/model/ModelUsage;)Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Attempt;
+
+  public synchronized io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt cancelBeforeDispatch(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity);
+    descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;)Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Attempt;
 
   public synchronized void recordUsage(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity, java.lang.String, io.github.ohyusu.longo.api.model.ModelUsage);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;Ljava/lang/String;Lio/github/ohyusu/longo/api/model/ModelUsage;)V

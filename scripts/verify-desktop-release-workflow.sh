@@ -61,7 +61,9 @@ def check(condition, name, contract):
         sys.exit(f"Desktop platform workflow job {name} must retain {contract}")
 
 selection = "github.event_name == 'workflow_dispatch' && inputs.publish_installers"
-check("  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n" in workflow
+trigger = workflow.partition("\non:\n")[2].split("\n\n", 1)[0]
+check(trigger.startswith("  workflow_dispatch:\n")
+       and not re.search(r"^  (?:push|pull_request|schedule):", trigger, re.MULTILINE)
       and "  PUBLISH_INSTALLERS: ${{ " + selection + " }}" in workflow
       and "        type: boolean\n        default: false" in workflow,
       "dispatch", "explicit opt-in for installer publishing")
@@ -83,7 +85,7 @@ for name in ("terminal-distribution", "packaged-clean-room", "publish-release"):
         check("    needs: packaged-clean-room" in configuration.splitlines()
               and "        with:\n          pattern: longo-code-release-*\n          merge-multiple: true\n          path: release-assets\n" in step,
               name, "the signed Desktop release artifacts")
-        check("    if: " + selection + " && github.ref_type == 'tag'" in configuration.splitlines()
+        check("    if: github.event.repository.visibility == 'public' && " + selection + " && github.ref_type == 'tag'" in configuration.splitlines()
               and any("run: sh scripts/check-desktop-release-target.sh" in value for value in steps[:-1])
               and 'run: gh release upload "$GITHUB_REF_NAME" release-assets/*' in steps[-1],
               name, "the selected tag and an existing release")

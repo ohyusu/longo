@@ -128,7 +128,7 @@ adapter `errorCode`。Harness 不得匹配异常 message 来触发 compaction、
 
 ### Live provider gate
 
-`live-providers` Maven profile 和每周/手工 GitHub workflow 运行 8 项 IT、发起 9 次 Provider 请求：
+`live-providers` Maven profile 和显式手工触发的 GitHub workflow 运行 8 项 IT、发起 9 次 Provider 请求。默认离线验证不触发真实模型请求；只在已确认免费调用额度时运行在线测试：
 原生 OpenAI Responses、Spring OpenAI bridge 和 Anthropic bridge 各一次文本、一次 forced ToolCall；
 DeepSeek 一次 thinking 文本，加一次由两请求组成的
 thinking ToolCall→私有续接回送→最终正文循环。OpenAI 与 DeepSeek 使用 Provider 原生

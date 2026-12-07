@@ -552,6 +552,17 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
     @Override
     public Attempt fail(Identity id, Optional<String> knownFailureCode, Duration retryAfter,
             Optional<String> providerResponseId, ModelUsage usage) {
+        return settleFailure(id, knownFailureCode, retryAfter, providerResponseId, usage, false);
+    }
+
+    @Override
+    public Attempt cancelBeforeDispatch(Identity id) {
+        return settleFailure(id, Optional.of("MODEL_ATTEMPT_CANCELLED"), Duration.ZERO, Optional.empty(),
+                ModelUsage.zero(), true);
+    }
+
+    private Attempt settleFailure(Identity id, Optional<String> knownFailureCode, Duration retryAfter,
+            Optional<String> providerResponseId, ModelUsage usage, boolean stoppedBeforeDispatch) {
         Objects.requireNonNull(providerResponseId, "providerResponseId");
         Objects.requireNonNull(usage, "usage");
         return transaction(id.runId(), connection -> {
@@ -562,8 +573,12 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
             if (current.outcome() != Outcome.OPEN) {
                 return current;
             }
-            var decision = ModelAttemptStore.failureDecision(current.reservation(), knownFailureCode, retryAfter,
-                    now(connection), providerResponseId, usage);
+            Instant observedAt = now(connection);
+            var decision = stoppedBeforeDispatch
+                    ? Optional.of(new FailureDecision(knownFailureCode.orElseThrow(), observedAt, Optional.empty(),
+                            providerResponseId, usage))
+                    : ModelAttemptStore.failureDecision(current.reservation(), knownFailureCode, retryAfter,
+                            observedAt, providerResponseId, usage);
             Outcome outcome = decision.isPresent() ? Outcome.KNOWN_FAILURE : Outcome.UNKNOWN;
             BigDecimal charged = decision.isPresent() && usage.costReported() ? usage.cost() : current.decisionCost();
             update(connection, id, outcome, null, charged, null, decision);

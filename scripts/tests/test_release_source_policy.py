@@ -26,6 +26,9 @@ class ReleaseSourcePolicyTest(unittest.TestCase):
             '.local-tool/run.json', 'nested/.tool-cache/state.json', 'x/test-results-2/results.json',
             'docs/research/review.md', 'docs/greenfield/evidence/raw.json',
             'docs/architecture/adr/0001-example.md',
+            'docs/ADR/0001-example.md', 'module/docs/adrs/0002-example.md',
+            'architecture-decision-records/0003.md', 'docs/architecture_decision_records/0004.md',
+            'docs/ADR.md', 'docs/ADR-0005.zh.md', 'docs/architecture-decision-records.rst',
             'testing/review-probes/local.py', 'testing/bakeoff/terminal/src/benchmark.ts',
             'evals/code/evidence/2026-08-26-run.json',
             'evals/code/adapters/order-session/pom.xml',
@@ -46,6 +49,7 @@ class ReleaseSourcePolicyTest(unittest.TestCase):
     def test_keeps_public_contracts_protocol_fixtures_and_examples(self):
         for name in [
             'LICENSE', 'NOTICE', 'pom.xml', '.github/workflows/ci.yml',
+            'docs/reference/ADRIFT.md', 'module/src/main/java/Address.java',
             'docs/reference/RELEASE_CRITERIA.zh.md', 'scripts/release_artifacts.py',
             'testing/fixtures/compileflow.agent-session-entry-v5.json',
             'evals/code/corpus/smoke-v1/manifest.json', 'module/src/test/resources/material-v2/release.json',

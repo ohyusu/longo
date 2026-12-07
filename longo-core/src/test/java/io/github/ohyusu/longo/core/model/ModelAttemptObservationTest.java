@@ -231,6 +231,20 @@ class ModelAttemptObservationTest {
             public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink) { return generate.apply(context); }
         };
     }
+    @Test
+    void anExistingStoreFreezesLocalCancellationEvenWhenTheSameProviderCodeCanRetry() {
+        var legacy = new DelegatingStore();
+        var id = new ModelAttemptStore.Identity("legacy", "call", 1);
+        var policy = new ModelAttemptPolicy("legacy", ModelAttemptPolicy.CostMode.STRICT, false,
+                Duration.ofSeconds(30), 2, Set.of("MODEL_ATTEMPT_CANCELLED"));
+        legacy.reserve(new ModelAttemptStore.Reservation(id, "a".repeat(64), policy,
+                new ModelAttemptCost(new BigDecimal("0.4"), true), BigDecimal.ONE, Instant.now().plusSeconds(10)));
+        var stopped = legacy.cancelBeforeDispatch(id);
+        assertThat(stopped.failure().orElseThrow().retryNotBefore()).isEmpty();
+        assertThat(stopped.failure().orElseThrow().usage()).isEqualTo(ModelUsage.zero());
+        assertThat(legacy.usage("legacy").decisionCost()).isEqualByComparingTo("0");
+    }
+
     private static class DelegatingStore implements ModelAttemptStore {
         private final InMemoryModelAttemptStore delegate = new InMemoryModelAttemptStore(Clock.systemUTC());
         public boolean reserve(Reservation value) { return delegate.reserve(value); }

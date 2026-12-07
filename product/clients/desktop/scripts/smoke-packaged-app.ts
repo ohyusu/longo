@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import {
   JavaHostDiagnostics,
   waitForStartupFrame,
 } from "../main/startup-frame.js";
+import { assertCredentialAbsent } from "./smoke-credential-scan.js";
 import { packagedLayout } from "./packaged-layout.js";
 import { isSessionTitleRequest, titleMetadataResponse } from "./smoke-title-provider.js";
 
@@ -619,16 +620,11 @@ try {
   if (projectSwitchTitleProviderRequests > 1) {
     throw new Error(`Project task switch smoke duplicated its cancellable title turn; received ${String(projectSwitchTitleProviderRequests)}`);
   }
-  await assertCredentialAbsent(smokeRoot, result.output);
-  await assertCredentialAbsent(smokeRoot, onboardingResult.output);
-  await assertCredentialAbsent(smokeRoot, restartResult.output);
-  await assertCredentialAbsent(smokeRoot, rendererCrashResult.output);
-  if (windowCloseResult !== undefined) await assertCredentialAbsent(smokeRoot, windowCloseResult.output);
-  await assertCredentialAbsent(smokeRoot, ownerExitResult.output);
-  await assertCredentialAbsent(smokeRoot, activeRunCrashResult.output);
-  await assertCredentialAbsent(smokeRoot, activeHostCrashResult.output);
-  await assertCredentialAbsent(smokeRoot, projectTaskSwitchResult.output);
-  await assertCredentialAbsent(smokeRoot, browserHostDiagnostic);
+  await assertCredentialAbsent(smokeRoot, PLACEHOLDER_CREDENTIAL, [
+    result.output, onboardingResult.output, restartResult.output, rendererCrashResult.output,
+    windowCloseResult?.output ?? "", ownerExitResult.output, activeRunCrashResult.output,
+    activeHostCrashResult.output, projectTaskSwitchResult.output, browserHostDiagnostic,
+  ]);
   const coldStartSamples = [
     result,
     restartResult,
@@ -994,37 +990,6 @@ function assertOrderedExactPhases(output: string, expected: readonly string[]): 
       `Packaged Desktop emitted invalid lifecycle phases: ${JSON.stringify(observed)}\n${output}`,
     );
   }
-}
-
-async function assertCredentialAbsent(root: string, processOutput: string): Promise<void> {
-  if (processOutput.includes(PLACEHOLDER_CREDENTIAL)) {
-    throw new Error("Provider credential leaked into Desktop process output");
-  }
-  for (const path of await regularFiles(root)) {
-    const metadata = await stat(path);
-    if (metadata.size > 1_048_576) continue;
-    const contents = await readFile(path);
-    if (contents.includes(Buffer.from(PLACEHOLDER_CREDENTIAL, "utf8"))) {
-      throw new Error(`Provider credential leaked into Desktop product state: ${path}`);
-    }
-  }
-}
-
-async function regularFiles(root: string): Promise<readonly string[]> {
-  const files: string[] = [];
-  const pending = [root];
-  while (pending.length > 0) {
-    const directory = pending.pop()!;
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isSymbolicLink()) {
-        throw new Error(`Desktop smoke state must not contain symbolic links: ${path}`);
-      }
-      if (entry.isDirectory()) pending.push(path);
-      else if (entry.isFile()) files.push(path);
-    }
-  }
-  return files;
 }
 
 function packagedElectronExecutable(): string {

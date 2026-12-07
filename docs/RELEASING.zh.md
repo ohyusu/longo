@@ -29,6 +29,14 @@ python3 scripts/release_source_policy.py --root . --history "$(git rev-parse HEA
 
 仅发布明确审查过的 branch 和 release tag。永不从工作仓库 mirror push 或 push all refs：本地工具 snapshot、backup ref 和私有审查历史不属于公开项目。源码归档与发布证据必须标识最终审查的公开 commit 和 tree。
 
+## 持续验证
+
+托管工作流仅在公开仓库使用标准 GitHub 托管运行器。私有仓库使用本地命令；被跳过的任务不能计为检查通过。不要启用付费运行器、私有仓库的付费安全功能或自动在线模型请求。普通诊断报告短期保留，发布证据单独保存。
+
+普通推送和拉取请求运行 JDK 17 SDK、客户端及源码契约检查。手动触发 [CI 工作流](../.github/workflows/ci.yml) 并设置 `full_validation=true`，可执行额外的 JDK 21/25、PostgreSQL、离线评测及浏览器端到端检查。发布证据流程在构建和验证候选版本前执行完整验证。原生 Desktop、物理数据库恢复、Collector、审计和长时间稳定性检查按实际能力验收需要手动触发。
+
+在线模型兼容性测试为可选项，须明确触发并确认使用已有免费调用额度，不是离线 SDK 构建的前置条件。签名桌面安装包独立于源码与 SDK 发布，并需要已有签名凭据。
+
 ## 构建候选版本
 
 ```bash
@@ -36,7 +44,7 @@ sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout help:evaluate \
   -Dexpression=project.version)"
 sh scripts/verify-workflow-action-pins.sh
 ./mvnw -B -ntp -Prelease-artifacts clean verify
-sh scripts/verify-release-reproducibility.sh
+sh scripts/verify-release-reproducibility.sh --compare-tested-candidate
 sh scripts/package-source-release.sh \
   "/absolute/new/longo-$(./mvnw -q -DforceStdout \
     help:evaluate -Dexpression=project.version)-source.tar.gz" \
@@ -49,13 +57,13 @@ sh scripts/package-source-release.sh \
 
 `scripts/release-modules.txt` 记录 Java module 身份；`scripts/release-artifact-variants.json` 还固定精确 variants、parent/BOM POM、唯一 Harness `tests` 测试 classpath attachment 与已有 parent `cyclonedx` JSON metadata attachment。发布范围门禁证明默认 reactor 恰好为这些选定 Java artifact、BOM 及显式非发布的 Product/example 和孵化制品；Central Profile 排除非发布制品，同时保留对 `VALIDATED` deployment 的人工审查。之后，下游 smoke consumer 从 staged Parent/JAR/POM 字节重建 Maven repository，将所有选定坐标解析到新的 local repository，比较解析字节，并在 Java 17 module path 编译有代表性的受支持公开入口。内部 Protocol/codec 发布不使其协作类型成为受支持公开 API。
 
-门禁再构建第二个具名消费者，其项目依赖图恰好只包含 API 与 Core。该最小消费者从解析出的制品实际运行 model → tool → model 自有循环。外部消费者使用私有 repository、显式最小 user/global settings 与受控 Maven/JVM 启动环境；这个消费者边界不认证 upstream build 环境。独立 File-only plain/BOM lane 保留固定业务 fixture 并比较实际解析图；仅 BOM 管理的 coordinates 不增加运行时依赖。Protocol 和 HTTP 各有独立 staged consumer：每个导入候选 BOM，仅声明自己的 artifact，不指定显式依赖版本。发布消费者门禁分别在新的私有 Maven repository 中解析，检查精确第一方依赖闭包及 staged JAR/POM 字节，并在 classpath 和 module path 上运行严格 reader 或经认证的 loopback HTTP fixture。它们是有界 smoke test，不是通用 Protocol API 稳定性或远端部署资格。File 或 all-modules fixture 都不替代这些 lane。
+随后构建第二个独立消费者，它只直接依赖 API 和 Core；Core 传递引入 Protocol。该消费者从实际解析出的制品运行模型 → 工具 → 模型循环。外部消费者使用私有 repository、显式最小 user/global settings 与受控 Maven/JVM 启动环境；这个消费者边界不认证 upstream build 环境。独立 File-only plain/BOM lane 保留固定业务 fixture 并比较实际解析图；仅 BOM 管理的 coordinates 不增加运行时依赖。Protocol 和 HTTP 各有独立 staged consumer：每个导入候选 BOM，仅声明自己的 artifact，不指定显式依赖版本。发布消费者门禁分别在新的私有 Maven repository 中解析，检查精确第一方依赖闭包及 staged JAR/POM 字节，并在 classpath 和 module path 上运行严格 reader 或经认证的 loopback HTTP fixture。它们是有界 smoke test，不是通用 Protocol API 稳定性或远端部署资格。File 或 all-modules fixture 都不替代这些 lane。
 
 已发布 JAR 当前暴露稳定 automatic module name，因此 runtime smoke 使用 `ALL-MODULE-PATH` 解析完整 Maven 派生路径，不假设部分显式 JPMS 图可以承载 automatic-module 传递依赖。
 
 根据这两个机器可读 manifest 派生预期 Maven 载荷与 staged 文件身份。Java variants、parent/BOM POM、Harness tests attachment、发布 metadata 和 distribution 法律文件各有不同角色。parent CycloneDX attachment 使用同一 staged 聚合 SBOM 字节，采用其 Maven 文件名；不要在 flat staging 重复。精确身份集合与哈希管控接纳。应从实际 plugin 输出记录签名后的 Central bundle inventory，不从历史 staging 计数推断。
 
-源码检查要求干净仓库并证明 release tag 解析到 `HEAD`。发布 workflow 固定 Temurin `17.0.20+8`。可重现门禁使用同一工具链，在隔离路径对同一 Git 可见源码 snapshot 进行两次干净构建，通过 `SHA256SUMS` 比较每个 staged 文件；`--release 17` 不会使不同 javac 或 Javadoc 版本生成的制品字节相同。全部外部 GitHub Actions 独立检查完整 40 字符 commit revision，涵盖 `.yml` 及 `.yaml` workflow；版本注释仅辅助审查，永不作为可执行信任锚。
+源码检查要求工作树干净且发布标签指向 `HEAD`。发布证据与 Central 验证工作流固定 Temurin `17.0.20+8`。两者先保存通过测试的构建产物清单，再在隔离目录中对同一 Git 可见源码执行两次干净构建。三个构建的 `SHA256SUMS` 必须完全一致。即使使用 `--release 17`，不同编译器或 Javadoc 版本仍可能生成不同字节。全部外部 GitHub Actions 独立检查完整 40 字符 commit revision，涵盖 `.yml` 及 `.yaml` workflow；版本注释仅辅助审查，永不作为可执行信任锚。
 
 源码打包器只接受干净 Git `HEAD`（真实 release 还要求 tag 指向该精确 commit），使用 `git archive` 加无时间戳 gzip，要求完整、checksum 固定的 Maven Wrapper，解包并重新验证单一归档根目录，拒绝 AppleDouble、`.DS_Store`、构建输出、`node_modules`、VCS 状态及常见本地凭据文件。其 checksum 日志还报告精确 commit 与 tree 身份，使 CI 证据能够绑定源码归档、测试、SBOM 及发布制品到同一 revision。
 
@@ -94,7 +102,7 @@ JAVA_HOME=/path/to/jdk17 sh scripts/verify-public-api.sh
 
 ## Tag 与来源证明
 
-tag 必须为 `v${project.version}`。`Release evidence` workflow 在 JDK 17 重建候选版本、验证可重现性并上传证据。对于公开仓库和稳定 tag，它通过 GitHub OIDC/Sigstore attestation 制品。私有仓库预发行在仓库支持时使用 `PRIVATE_ARTIFACT_ATTESTATIONS=true` 启用 attestation。tag 永不移动或复用。
+发布标签必须为 `v${project.version}`。`Release evidence` 工作流执行完整 CI，在 JDK 17 重建候选版本、验证可重现性、上传证据并扫描实际解析的依赖清单。标签运行还打包经过审查的 Git 源码，并使用 GitHub OIDC/Sigstore 为 Maven 暂存制品、源码归档和校验和生成来源证明。工作流通过后，下载其 `longo-source-<run-id>` 制品，将其中的 `longo-<version>-source.tar.gz` 及对应 `.sha256` 文件原样附加至 GitHub Release。不要重新生成这些文件，也不要移动或复用发布标签。
 
 ## Longo Code Terminal
 
@@ -102,7 +110,7 @@ Terminal 归档必须包含经验证的 `node-licenses/` notices、inventory 和
 
 ## Longo Code Desktop
 
-push main 与 pull request 在三个原生 runner 上构建未打包应用。将安装包附加到 GitHub Release 时，先创建带 tag 的 release，再 dispatch [Desktop workflow](../.github/workflows/desktop-platform.yml)，指定其 tag 和 `publish_installers=true`。[Desktop 发布指南](../product/clients/desktop/README.zh.md#发布边界)给出命令及签名要求。
+按需手动触发 Desktop 平台验证，在三个原生运行器上构建未打包应用。普通变更验证共享界面和 Desktop 外壳，无需为所有平台打包。将签名安装包附加到 GitHub Release 时，先创建带标签的 release，再触发 [Desktop workflow](../.github/workflows/desktop-platform.yml)，指定其 tag 和 `publish_installers=true`。[Desktop 发布指南](../product/clients/desktop/README.zh.md#发布边界)给出命令及签名要求。
 
 | 平台 | 公开制品 | 受保护发布输入 |
 |---|---|---|
@@ -110,7 +118,9 @@ push main 与 pull request 在三个原生 runner 上构建未打包应用。将
 | Windows | 已签名 NSIS EXE、blockmap、`latest.yml` | `WINDOWS_CSC_LINK`、`WINDOWS_CSC_KEY_PASSWORD` |
 | Linux | AppImage、DEB、`latest-linux.yml` | 无 |
 
-macOS 和 Windows 签名凭据留在各自原生构建 job。各平台验证打包布局并运行生命周期 smoke test。upload job 检查全部三个 updater manifest，写入 `SHA256SUMS`，通过 GitHub OIDC attestation assets 和 checksum 文件。在将 assets 附加至已有 release 前再次验证选定 tag。已有 assets 保留其原字节。
+源码发布和本地未签名安装包不需要付费签名服务。没有现成签名凭据时不要请求签名安装包；本地未签名包不是已签名或公证的正式安装包。
+
+macOS 和 Windows 签名凭据留在各自原生构建任务中。各平台验证打包布局并运行生命周期 smoke test。upload job 检查全部三个 updater manifest，写入 `SHA256SUMS`，通过 GitHub OIDC attestation assets 和 checksum 文件。在将 assets 附加至已有 release 前再次验证选定 tag。已有 assets 保留其原字节。
 
 预发行应用版本接纳预发行更新；稳定版本不接纳。降级、后台下载和退出时安装保持禁用。因此 GitHub Release 提供薄 Electron Host 已消费的 metadata，不在共享 Renderer 或 Java Agent Runtime 中创建更新状态。
 

@@ -35,6 +35,8 @@ Longo 处于 Developer Preview 阶段。使用敏感数据或执行外部可见�
 
 仓库定义了依赖、许可证、CodeQL、OSV 和发布制品检查。审查候选版本时应核对实际检查结果。发布证据必须包含当前依赖和许可证清单、校验和、来源证明，以及适用的 Java、Node/Electron 与 Chromium 第三方声明。历史通过日志不能替代当前安全审查。
 
-公开仓库运行 GitHub Code Security 检查和 tag attestation。若 GitHub 套餐支持，私有仓库可通过变量 `PRIVATE_CODE_SECURITY=true` 和 `PRIVATE_ARTIFACT_ATTESTATIONS=true` 启用这些集成。未启用这些服务的私有预览仓库运行 OSV 并验证发布依赖许可证清单。无论仓库可见性如何，稳定版发布 tag 都要求托管安全分析和制品 attestation。
+托管工作流仅在公开仓库使用标准 GitHub 托管运行器。依赖审查检查拉取请求，OSV 扫描主干和发布标签。Java CodeQL 在普通变更及安全工作流中检查独立 SDK 构建；完整 Java 分析还覆盖 CompileFlow 集成和 Managed 产品，在发布标签、每周安全检查或手动触发时执行。JavaScript 和 TypeScript 分析也覆盖普通变更。标签制品使用 GitHub 面向公开仓库提供的来源证明服务。
+
+私有仓库使用相同的本地测试、依赖清单及许可证验证，不依赖付费托管功能。工作流被跳过不能计为检查通过。发布资格要求实际适用的扫描与来源证明结果，不能用历史结果代替，也不能降低门槛。
 
 这些检查是审查的补充，不能证明部署已隔离或全部依赖均安全。在公开发布建立版本支持策略前，安全修复面向当前开发分支。

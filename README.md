@@ -14,10 +14,10 @@ The first-party product, **Longo Code**, applies these capabilities to software 
 
 ## Quickstart
 
-Use JDK 17+ and run the following from the repository root:
+Use JDK 17+. From the repository root, build the example and its dependencies, then run it:
 
 ```bash
-./mvnw -B -ntp install
+./mvnw -B -ntp -pl :longo-example-quickstart -am install
 ./mvnw -q -pl :longo-example-quickstart exec:java
 ```
 

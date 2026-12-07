@@ -49,6 +49,18 @@ class ContentAlgebraContractTest {
     }
 
     @Test
+    void embeddedByteLengthDoesNotWeakenResourceOwnership() {
+        byte[] original = new byte[] {1, 2, 3};
+        var resource = ResourceDescriptor.embedded("application/octet-stream", original);
+        original[0] = 9;
+        byte[] copy = resource.data();
+        copy[1] = 9;
+        assertThat(resource.byteLength()).isEqualTo(3);
+        assertThat(resource.data()).containsExactly(1, 2, 3);
+        assertThat(ResourceDescriptor.embedded("application/octet-stream", new byte[0]).byteLength()).isZero();
+    }
+
+    @Test
     void rejectsAbsentContentAndKeepsEmptyTextDistinctFromResourceContent() {
         AgentMessage empty = AgentMessage.user(MessageId.of("empty"), "");
         AgentMessage resource = AgentMessage.user(MessageId.of("resource"),

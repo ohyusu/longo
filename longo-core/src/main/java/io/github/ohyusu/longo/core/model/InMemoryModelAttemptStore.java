@@ -1,6 +1,7 @@
 package io.github.ohyusu.longo.core.model;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import io.github.ohyusu.longo.api.model.ModelAttemptStore;
@@ -140,6 +141,17 @@ public final class InMemoryModelAttemptStore implements ModelAttemptStore {
     @Override
     public synchronized Attempt fail(Identity identity, Optional<String> knownFailureCode, Duration retryAfter,
             Optional<String> providerResponseId, ModelUsage usage) {
+        return settleFailure(identity, knownFailureCode, retryAfter, providerResponseId, usage, false);
+    }
+
+    @Override
+    public synchronized Attempt cancelBeforeDispatch(Identity identity) {
+        return settleFailure(identity, Optional.of("MODEL_ATTEMPT_CANCELLED"), Duration.ZERO, Optional.empty(),
+                ModelUsage.zero(), true);
+    }
+
+    private Attempt settleFailure(Identity identity, Optional<String> knownFailureCode, Duration retryAfter,
+            Optional<String> providerResponseId, ModelUsage usage, boolean stoppedBeforeDispatch) {
         Attempt current = required(identity);
         if (providerResponseId.isPresent() || !usage.equals(ModelUsage.unreported())) {
             recordUsage(identity, providerResponseId.orElse("response"), usage);
@@ -147,8 +159,12 @@ public final class InMemoryModelAttemptStore implements ModelAttemptStore {
         if (current.outcome() != Outcome.OPEN) {
             return current;
         }
-        var decision = ModelAttemptStore.failureDecision(current.reservation(), knownFailureCode, retryAfter,
-                clock.instant(), providerResponseId, usage);
+        Instant observedAt = clock.instant();
+        var decision = stoppedBeforeDispatch
+                ? Optional.of(new FailureDecision(knownFailureCode.orElseThrow(), observedAt, Optional.empty(),
+                        providerResponseId, usage))
+                : ModelAttemptStore.failureDecision(current.reservation(), knownFailureCode, retryAfter,
+                        observedAt, providerResponseId, usage);
         BigDecimal charged = decision.isPresent() && usage.costReported() ? usage.cost() : current.decisionCost();
         Attempt next = new Attempt(current.reservation(), decision.isPresent() ? Outcome.KNOWN_FAILURE : Outcome.UNKNOWN,
                 Optional.empty(), charged, Optional.empty(), decision);

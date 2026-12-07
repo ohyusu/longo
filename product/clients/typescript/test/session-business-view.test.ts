@@ -54,3 +54,15 @@ test("even a matching view digest cannot excuse malformed business disclosure or
     { ...view, callExpiresAt: "2099-11-18T02:00:00.123456789Z" },
   ]) expect(() => validateSessionResult("interaction/preparedView", request(changed), { declaration: changed })).toThrow();
 });
+
+test("business view preserves microsecond precision including trailing zero fractional digits", () => {
+  for (const suffix of ["Z", ".1Z", ".123456Z", ".1234560Z", ".12345600Z", ".123456000Z"]) {
+    const changed = { ...view, callExpiresAt: "2099-11-18T02:00:00" + suffix };
+    const result = { declaration: changed };
+    expect(validateSessionResult("interaction/preparedView", request(changed), result)).toBe(result);
+  }
+  for (const suffix of [".1234561Z", ".12345601Z", ".123456001Z", "." + "0".repeat(100_000) + "1Z"]) {
+    const changed = { ...view, callExpiresAt: "2099-11-18T02:00:00" + suffix };
+    expect(() => validateSessionResult("interaction/preparedView", request(changed), { declaration: changed })).toThrow();
+  }
+});

@@ -80,6 +80,14 @@ public sealed interface ResourceDescriptor
             return data.clone();
         }
 
+        /**
+         * Returns the length of the owned resource without copying its contents.
+         * @return exact embedded byte length
+         */
+        public int byteLength() {
+            return data.length;
+        }
+
         @Override
         public Optional<String> name() {
             return name;

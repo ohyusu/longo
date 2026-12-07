@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 尚未发布
+
+- 启用模型调用记账时，预留一次调用额度后、实际请求模型前，再次检查取消和截止时间。如果运行时在请求发出前停止，`ModelAttemptStore.cancelBeforeDispatch` 记录零用量；并发调用方读取同一已保存结果。
+- 带版本标签的发布流程将源码归档及其校验和与 Maven 制品一起保留，并将两份源码文件纳入来源证明。
+
 ## 0.1.0-alpha.1
 
 Longo 的首个 Developer Preview。

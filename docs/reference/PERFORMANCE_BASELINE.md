@@ -13,7 +13,7 @@ The `soak` Maven profile runs in-process text and tool-call tests using the prod
 
 - **text**: one immediately completed Provider turn;
 - **tool**: a Provider proposes one PURE Tool, Runtime completes schema/policy/tool/transcript boundaries, and a second Provider turn completes;
-- default concurrency 32; weekly gate concurrency 64;
+- default concurrency 32; extended verification concurrency 64;
 - warm up each workload and run in batches; validate termination and final text for every Run;
 - every 1,000 Runs, validate identity, schema, sequence and terminal state of the complete replay stream;
 - latency is measured from before `runner.start` until the result future completes, including admission, loop, event generation and result assembly;
@@ -30,7 +30,7 @@ The `soak` Maven profile runs in-process text and tool-call tests using the prod
 
 Common resource gates:
 
-- default wall-clock ceiling: 120 seconds; weekly gate: 600 seconds;
+- default wall-clock ceiling: 120 seconds; extended verification: 600 seconds;
 - post-GC retained heap delta at most 256 MiB;
 - zero owned `longo-*` workers after `AgentRunner.close()`;
 - all sampled event streams are complete and contiguous.
@@ -64,7 +64,7 @@ When comparing runs, keep workload, sampling interval and toolchain constant; re
 | `longo.soak.maxTextP99Millis` | 100 | Maximum text P99 |
 | `longo.soak.maxToolP99Millis` | 250 | Maximum tool P99 |
 
-`.github/workflows/soak.yml` runs the 100,000/20,000 workload weekly and on demand and retains raw JSON reports for 30 days.
+`.github/workflows/soak.yml` runs the 100,000/20,000 workload on demand and retains raw JSON reports for 7 days.
 
 ## Stable release performance acceptance
 

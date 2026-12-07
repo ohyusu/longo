@@ -35,8 +35,32 @@ public final class ModelRequestProjection {
      * @param request immutable exact request
      */
     public static void update(MessageDigest digest, ModelRequest request) {
+        updateAndCount(digest, request);
+    }
+
+    /**
+     * Appends exactly the same projection as {@link #update} and counts the bytes appended.
+     *
+     * @param digest caller-owned digest, which remains open for further updates
+     * @param request exact model request
+     * @return number of bytes appended by this request
+     */
+    public static long updateAndCount(MessageDigest digest, ModelRequest request) {
+        return encode(new Encoder(Objects.requireNonNull(digest, "digest")), request);
+    }
+
+    /**
+     * Measures the exact framed projection without hashing or materializing its text.
+     *
+     * @param request exact model request
+     * @return number of bytes that {@link #update} would append
+     */
+    public static long encodedSize(ModelRequest request) {
+        return encode(new Encoder(null), request);
+    }
+
+    private static long encode(Encoder out, ModelRequest request) {
         Objects.requireNonNull(request, "request");
-        Encoder out = new Encoder(Objects.requireNonNull(digest, "digest"));
         out.text("compileflow-model-request/v1");
         out.number(request.messages().size());
         request.messages().forEach(out::message);
@@ -68,14 +92,17 @@ public final class ModelRequestProjection {
             out.text(schema.schema());
             out.text(schema.dialect().uri());
         });
+        return out.size;
     }
 
     private static final class Encoder {
         private final MessageDigest digest;
-        private final byte[] textBuffer = new byte[4096];
+        private final byte[] textBuffer;
+        private long size;
 
         private Encoder(MessageDigest digest) {
             this.digest = digest;
+            textBuffer = digest == null ? null : new byte[4096];
         }
 
         private void message(AgentMessage message) {
@@ -136,7 +163,7 @@ public final class ModelRequestProjection {
         private void resource(ResourceDescriptor descriptor) {
             if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
                 tag(0);
-                bytes(embedded.data());
+                bytes(embedded);
             } else if (descriptor instanceof ResourceDescriptor.Reference reference) {
                 tag(1);
                 text(reference.uri().toString());
@@ -210,7 +237,10 @@ public final class ModelRequestProjection {
         }
 
         private void tag(int value) {
-            digest.update((byte) value);
+            size++;
+            if (digest != null) {
+                digest.update((byte) value);
+            }
         }
 
         private void number(int value) {
@@ -220,15 +250,22 @@ public final class ModelRequestProjection {
             tag(value);
         }
 
-        private void bytes(byte[] value) {
-            number(value.length);
-            digest.update(value);
+        private void bytes(ResourceDescriptor.Embedded value) {
+            number(value.byteLength());
+            size += value.byteLength();
+            if (digest != null) {
+                digest.update(value.data());
+            }
         }
 
         private void text(String value) {
             // Frame exact UTF-16 code units, including unpaired surrogates accepted by the API.
             // Charset replacement must not merge two distinct raw inputs into one identity.
             number(value.length());
+            size += 2L * value.length();
+            if (digest == null) {
+                return;
+            }
             int used = 0;
             for (int index = 0; index < value.length(); index++) {
                 char unit = value.charAt(index);

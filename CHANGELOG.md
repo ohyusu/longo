@@ -2,6 +2,14 @@
 
 English | [简体中文](CHANGELOG.zh.md)
 
+## Unreleased
+
+- Accounted model calls recheck cancellation and deadlines after reserving an attempt.
+  If the runtime stops before entering the provider, `ModelAttemptStore.cancelBeforeDispatch`
+  records zero usage. Concurrent callers observe the stored outcome.
+- Tagged release workflows now retain the source archive and its checksum alongside
+  the Maven artifacts and include both source files in the provenance attestation.
+
 ## 0.1.0-alpha.1
 
 First Developer Preview of Longo.

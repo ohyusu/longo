@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { readBuildFile } from "../../../../scripts/read-build-file.js";
 
 const dist = new URL("../dist/", import.meta.url);
 const assets = new URL("./assets/", dist);
@@ -130,15 +131,10 @@ const budgets: readonly Budget[] = [
 
 const measured: string[] = [];
 for (const budget of budgets) {
-  const bytes = (await stat(budget.file)).size;
-  if (bytes > budget.maxBytes) {
-    throw new Error(
-      `${budget.label} is ${bytes} bytes; budget is ${budget.maxBytes}`,
-    );
-  }
-  let summary = `${budget.label} ${bytes} B`;
+  const bytes = await readBuildFile(fileURLToPath(budget.file), budget.maxBytes);
+  let summary = `${budget.label} ${bytes.byteLength} B`;
   if (budget.maxGzipBytes !== undefined) {
-    const gzipBytes = gzipSync(await readFile(budget.file)).byteLength;
+    const gzipBytes = gzipSync(bytes).byteLength;
     if (gzipBytes > budget.maxGzipBytes) {
       throw new Error(
         `${budget.label} gzip is ${gzipBytes} bytes; budget is ${budget.maxGzipBytes}`,

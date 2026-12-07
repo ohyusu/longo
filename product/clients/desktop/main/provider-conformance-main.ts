@@ -1,7 +1,8 @@
 import { app, safeStorage } from "electron";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readBoundedStateFileSync } from "./bounded-state-file.js";
+import { credentialFileName } from "./product-credential-scope.js";
 import {
   decodeCompatibleResponsesConfiguration,
   ProviderConformanceError,
@@ -44,16 +45,16 @@ async function main(): Promise<void> {
         "Electron did not reach the ready state within 10000ms",
       ),
     );
-    const configuration = decodeCompatibleResponsesConfiguration(readBoundedRegularFile(
-      join(homedir(), ".config", "longo", "config.json"),
-    ));
+    const bytes = readBoundedStateFileSync(join(homedir(), ".config", "longo", "config.json"), MAX_CONFIGURATION_BYTES);
+    if (bytes.length === 0) throw new Error("Product configuration is empty");
+    const configuration = decodeCompatibleResponsesConfiguration(bytes.toString("utf8"));
     phase = "credential";
     const credentials = new SecureDesktopCredentialStore(
-      join(app.getPath("userData"), "credentials-openai-compatible-v1.json"),
+      join(app.getPath("userData"), credentialFileName(configuration.provider, configuration.baseUrl, false)),
       safeStorage,
       process.platform,
     );
-    const apiKey = await credentials.read("openai-compatible");
+    const apiKey = await credentials.read(configuration.provider);
     if (apiKey === undefined) throw new Error("Configured OpenAI-compatible credential is missing");
     phase = "request";
     providerRequests = 1;
@@ -74,24 +75,6 @@ async function main(): Promise<void> {
       providerRequests,
     });
     writeResultAndExit(failure, 1);
-  }
-}
-
-function readBoundedRegularFile(file: string): string {
-  const link = lstatSync(file);
-  if (!link.isFile() || link.isSymbolicLink() || link.size <= 0 || link.size > MAX_CONFIGURATION_BYTES) {
-    throw new Error("Product configuration is not a bounded regular file");
-  }
-  const noFollow = "O_NOFOLLOW" in constants ? constants.O_NOFOLLOW : 0;
-  const descriptor = openSync(file, constants.O_RDONLY | noFollow);
-  try {
-    const opened = fstatSync(descriptor);
-    if (!opened.isFile() || opened.size <= 0 || opened.size > MAX_CONFIGURATION_BYTES) {
-      throw new Error("Product configuration changed while opening");
-    }
-    return readFileSync(descriptor, "utf8");
-  } finally {
-    closeSync(descriptor);
   }
 }
 

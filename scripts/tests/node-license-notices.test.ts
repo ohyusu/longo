@@ -59,6 +59,22 @@ describe("actual dependency license retention", () => {
     expect(paths).not.toContain("docNoticeRole.js");
   });
 
+  test("accepts a license at its byte limit and rejects an oversized input before publication", async () => {
+    const { app, output } = await fixture();
+    await metadata(app, { name: "fixture", version: "1", dependencies: { a: "1" } });
+    const dep = join(app, "node_modules/a");
+    await metadata(dep, { name: "a", version: "1.0.0", license: "MIT" });
+    const limit = 2 * 1024 * 1024;
+    await writeFile(join(dep, "LICENSE"), Buffer.alloc(limit + 1, 65));
+    await expect(collectNodeLicenseNotices({ packageRoot: app, outputDirectory: output, label: "Fixture" }))
+      .rejects.toThrow("byte limit");
+    expect(await Bun.file(join(output, "inventory.json")).exists()).toBe(false);
+    const admitted = Buffer.alloc(limit, 66);
+    await writeFile(join(dep, "LICENSE"), admitted);
+    const result = await collectNodeLicenseNotices({ packageRoot: app, outputDirectory: output, label: "Fixture" });
+    expect((await readFile(join(output, result.components[0]!.files[0]!.path))).equals(admitted)).toBe(true);
+  });
+
   test("SPDX metadata alone never passes missing actual license text", async () => {
     const { app, output } = await fixture();
     await metadata(app, { name: "fixture", version: "1", dependencies: { a: "1" } });

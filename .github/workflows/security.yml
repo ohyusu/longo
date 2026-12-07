@@ -5,6 +5,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    branches: [main]
   schedule:
     - cron: '17 3 * * 1'
   workflow_dispatch:
@@ -19,11 +20,13 @@ concurrency:
 jobs:
   dependency-review:
     name: Dependency and license review
-    if: github.event_name == 'pull_request' && (github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true')
+    if: github.event.repository.visibility == 'public' && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Reject vulnerable or unreviewed dependency changes
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
@@ -35,30 +38,43 @@ jobs:
             BlueOak-1.0.0, CC0-1.0, EPL-2.0,
             GPL-2.0-with-classpath-exception, ISC, MIT, MIT-0, Python-2.0
 
-  private-license-review:
-    name: Dependency license inventory
-    if: github.event_name == 'pull_request' && github.event.repository.private && vars.PRIVATE_CODE_SECURITY != 'true'
+  codeql-sdk:
+    if: github.event.repository.visibility == 'public'
+    name: CodeQL Java SDK security analysis
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: '17'
-          cache: maven
-      - name: Verify dependency licenses from the release reactor
-        run: |
-          ./mvnw -B -ntp -Prelease-artifacts clean verify
-          sh scripts/verify-sbom-policy.sh target/longo-*-bom.json
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+      - name: Compile the independent SDK reactor
+        run: ./mvnw -B -ntp -DskipTests clean compile
+      - name: Analyze
+        uses: github/codeql-action/analyze@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          category: /language:java-kotlin/sdk
 
   paired-product:
-    if: github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-'))
+    if: github.event.repository.visibility == 'public' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
     uses: ./.github/workflows/compileflow-upstream.yml
     with:
       compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
 
   codeql:
+    if: github.event.repository.visibility == 'public'
     name: CodeQL Java security analysis
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -69,6 +85,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -104,7 +122,7 @@ jobs:
 
   codeql-javascript:
     name: CodeQL JavaScript and TypeScript security analysis
-    if: github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-'))
+    if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -113,6 +131,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
         with:
@@ -126,7 +146,7 @@ jobs:
 
   osv-full-scan:
     name: Full Maven vulnerability scan
-    if: github.event_name != 'pull_request' || (github.event.repository.private && vars.PRIVATE_CODE_SECURITY != 'true')
+    if: github.event.repository.visibility == 'public' && github.event_name != 'pull_request'
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@9a498708959aeaef5ef730655706c5a1df1edbc2 # v2.3.8
     permissions:
       actions: read
@@ -137,4 +157,4 @@ jobs:
         --recursive
         ./
       fail-on-vuln: true
-      upload-sarif: ${{ github.event.repository.private != true || vars.PRIVATE_CODE_SECURITY == 'true' || (github.ref_type == 'tag' && !contains(github.ref_name, '-')) }}
+      upload-sarif: true

@@ -44,6 +44,27 @@ push or push all refs from a working repository: local tool snapshots, backup re
 and private review history are not part of the public project. The source archive
 and release evidence must identify the final reviewed public commit and tree.
 
+## Continuous verification
+
+All hosted jobs are restricted to public repositories and standard GitHub-hosted
+runners. In a private repository, use the local commands and do not count a
+skipped job as evidence. Do not enable paid runners, private security add-ons
+or automatic live Provider requests. Keep diagnostic artifacts short-lived;
+retain release evidence separately from disposable CI reports.
+
+Ordinary pushes and pull requests run the JDK 17 SDK, client and source-contract
+checks. Dispatch the [CI workflow](../.github/workflows/ci.yml) with
+`full_validation=true` for the additional JDK 21/25, PostgreSQL, offline evaluation
+and browser end-to-end checks. Release evidence runs that full verification
+before building and verifying the release candidate. The optional native
+Desktop, physical database recovery, Collector, audit and soak checks are
+explicitly dispatched when qualifying those capabilities.
+
+Live Provider conformance is optional and must be explicitly requested using
+existing free Provider quota; it is not a prerequisite for the offline SDK
+build. The signed Desktop distribution remains separate from source and SDK
+releases and requires existing signing credentials.
+
 ## Build the candidate
 
 ```bash
@@ -51,7 +72,7 @@ sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout help:evaluate \
   -Dexpression=project.version)"
 sh scripts/verify-workflow-action-pins.sh
 ./mvnw -B -ntp -Prelease-artifacts clean verify
-sh scripts/verify-release-reproducibility.sh
+sh scripts/verify-release-reproducibility.sh --compare-tested-candidate
 sh scripts/package-source-release.sh \
   "/absolute/new/longo-$(./mvnw -q -DforceStdout \
     help:evaluate -Dexpression=project.version)-source.tar.gz" \
@@ -85,10 +106,9 @@ repository from staged Parent/JAR/POM bytes, resolves all selected coordinates i
 a fresh local repository, compares the resolved bytes, and compiles representative
 supported public entry points on the Java 17 module path. Internal Protocol/codec
 publication does not turn their collaboration types into supported public API.
-The gate then builds a second named
-consumer whose project dependency graph contains exactly API and Core. That
-minimal consumer actually runs a model → tool → model owned loop from the
-resolved artifacts. The external consumer uses private repositories, explicit minimal
+The gate then builds a second named consumer that depends directly on API and
+Core. Core brings in Protocol as a transitive dependency. This consumer runs a
+model → tool → model owned loop from the resolved artifacts. The external consumer uses private repositories, explicit minimal
 user/global settings and a controlled Maven/JVM launch environment. This consumer
 boundary does not certify the environment of upstream builds. The separate File-only
 plain/BOM lanes retain their fixed business fixture and compare actual resolved graphs;
@@ -115,11 +135,11 @@ the plugin output rather than inferring it from historical staging counts.
 
 The source check requires a
 clean repository and proves that the release tag resolves to `HEAD`. The
-release workflow pins Temurin `17.0.20+8`. Its reproducibility gate performs
-two clean builds from the same Git-visible source snapshot in isolated paths
-with that same toolchain
-and compares every staged file through `SHA256SUMS`; `--release 17` does not
-make artifacts built by different javac or Javadoc versions byte-identical.
+release evidence and Central validation workflows pin Temurin `17.0.20+8`.
+Each saves the staged manifest from the tested build, then runs two clean
+rebuilds of the same Git-visible source in isolated directories. All three
+builds must have identical `SHA256SUMS` for the candidate to pass. Different
+compiler or Javadoc versions can produce different bytes even with `--release 17`.
 All external GitHub Actions are independently checked for full 40-character
 commit revisions across both `.yml` and `.yaml` workflows; version comments
 remain review aids, never executable trust anchors.
@@ -205,12 +225,14 @@ with `--update`, and review the inventory diff.
 
 ## Tag and provenance
 
-The tag must be `v${project.version}`. The `Release evidence` workflow rebuilds
-the candidate on JDK 17, verifies reproducibility and uploads the evidence.
-It attests artifacts with GitHub OIDC/Sigstore for public repositories and stable
-tags. For prereleases in private repositories, enable attestation with
-`PRIVATE_ARTIFACT_ATTESTATIONS=true` when the repository supports it. Tags are
-never moved or reused.
+The tag must be `v${project.version}`. The `Release evidence` workflow runs full
+CI, rebuilds the candidate on JDK 17, verifies reproducibility, uploads evidence
+and scans the resolved dependency inventory. A tag run also packages the reviewed
+Git tree and attests the Maven staging files, source archive and checksum with
+GitHub OIDC/Sigstore. After the workflow succeeds, download its
+`longo-source-<run-id>` artifact and attach the enclosed
+`longo-<version>-source.tar.gz` and its matching `.sha256` file to the GitHub
+Release. Use those exact bytes. Tags are never moved or reused.
 
 ## Longo Code Terminal
 
@@ -224,8 +246,10 @@ not establish that all redistribution requirements are satisfied.
 
 ## Longo Code Desktop
 
-Pushes to main and pull requests build unpacked applications on the three
-native runners. To attach installers to a GitHub Release, create the tagged
+Dispatch Desktop platform evidence explicitly to build unpacked applications
+on the three native runners. Ordinary changes verify the shared Renderer and
+Desktop shell without packaging all platforms. To attach signed installers,
+create the tagged
 release first and dispatch the [Desktop workflow](../.github/workflows/desktop-platform.yml)
 with its tag and `publish_installers=true`. The
 [Desktop release guide](../product/clients/desktop/README.md#release-boundary)
@@ -236,6 +260,10 @@ gives the command and the signing requirements.
 | macOS | signed/notarized DMG, ZIP, `latest-mac.yml` | `MACOS_CSC_LINK`, `MACOS_CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` |
 | Windows | signed NSIS EXE, blockmap, `latest.yml` | `WINDOWS_CSC_LINK`, `WINDOWS_CSC_KEY_PASSWORD` |
 | Linux | AppImage, DEB, `latest-linux.yml` | none |
+
+Source releases and local unsigned packages do not require paid signing
+services. Do not request signed installers without already available credentials;
+an unsigned local package is not a signed/notarized public installer.
 
 macOS and Windows signing credentials stay in their native build jobs. Each
 platform verifies the packaged layout and runs its lifecycle smoke test.

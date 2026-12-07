@@ -1,8 +1,6 @@
 name: Soak
 
 on:
-  schedule:
-    - cron: '43 4 * * 0'
   workflow_dispatch:
     inputs:
       text_runs:
@@ -31,11 +29,14 @@ concurrency:
 
 jobs:
   local-runtime:
+    if: github.event.repository.visibility == 'public'
     name: Local runtime load and resource gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -60,4 +61,4 @@ jobs:
           name: local-runtime-soak-${{ github.run_id }}
           path: testing/longo-soak-tests/target/longo-soak-report.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

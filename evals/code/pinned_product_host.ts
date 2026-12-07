@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { createReadStream, lstatSync, readFileSync } from "node:fs";
-import { basename, delimiter, isAbsolute } from "node:path";
+import { realpath } from "node:fs/promises";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+import { readBuildFile, withBuildFile } from "../../scripts/read-build-file.js";
 
 const MAX_MANIFEST_BYTES = 1_048_576;
 const SHA_256 = /^[a-f0-9]{64}$/u;
@@ -18,12 +19,13 @@ export interface PinnedProductHostManifest {
   readonly runtimeVersion: string;
 }
 
-export function readPinnedProductHostManifest(file: string): PinnedProductHostManifest {
-  const metadata = lstatSync(file);
-  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size <= 0 || metadata.size > MAX_MANIFEST_BYTES) {
-    throw new Error("Pinned Product Host manifest must be a bounded regular file");
-  }
-  return decodePinnedProductHostManifest(readFileSync(file, "utf8"));
+async function canonicalLeaf(path: string): Promise<string> {
+  return join(await realpath(dirname(path)), basename(path));
+}
+
+export async function readPinnedProductHostManifest(file: string): Promise<PinnedProductHostManifest> {
+  const bytes = await readBuildFile(await canonicalLeaf(file), MAX_MANIFEST_BYTES);
+  return decodePinnedProductHostManifest(bytes.toString("utf8"));
 }
 
 export function decodePinnedProductHostManifest(text: string): PinnedProductHostManifest {
@@ -86,18 +88,13 @@ function requireLiteralClasspathPath(path: string): void {
 }
 
 async function verifyPinnedFile(file: PinnedFile, executable: boolean): Promise<void> {
-  const metadata = lstatSync(file.path);
-  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size <= 0) {
-    throw new Error("Pinned Product Host input is not a non-empty regular file");
-  }
-  if (executable && (metadata.mode & 0o111) === 0) {
-    throw new Error("Pinned Java runtime is not executable");
-  }
-  const digest = createHash("sha256");
-  for await (const chunk of createReadStream(file.path)) digest.update(chunk);
-  if (digest.digest("hex") !== file.sha256) {
-    throw new Error("Pinned Product Host input digest changed");
-  }
+  await withBuildFile(await canonicalLeaf(file.path), async (handle, metadata) => {
+    if (metadata.size === 0n) throw new Error("Pinned Product Host input is empty");
+    if (executable && (metadata.mode & 0o111n) === 0n) throw new Error("Pinned Java runtime is not executable");
+    const digest = createHash("sha256");
+    for await (const chunk of handle.createReadStream({ autoClose: false })) digest.update(chunk);
+    if (digest.digest("hex") !== file.sha256) throw new Error("Pinned Product Host input digest changed");
+  });
 }
 
 function isPinnedFile(value: unknown): value is PinnedFile {

@@ -102,7 +102,7 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
 
     def test_tag_push_cannot_start_signing(self):
         value = self.workflow.read_text()
-        self.workflow.write_text(value.replace("    branches: [main]", "    branches: [main]\n    tags: ['v*']"))
+        self.workflow.write_text(value.replace("  workflow_dispatch:", "  push:\n    tags: ['v*']\n  workflow_dispatch:", 1))
         self.assertIn("dispatch", self.assert_rejected().stderr)
 
     def test_signing_requires_explicit_opt_in(self):

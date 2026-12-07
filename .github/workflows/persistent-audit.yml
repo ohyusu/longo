@@ -2,8 +2,6 @@ name: Persistent audit filesystem conformance
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '41 4 * * 2'
 
 permissions:
   contents: read
@@ -14,11 +12,14 @@ concurrency:
 
 jobs:
   filesystem:
+    if: github.event.repository.visibility == 'public'
     name: Crash, archive, ENOSPC and write soak
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -55,4 +56,4 @@ jobs:
             longo-governance/target/persistent-audit-conformance/disk-full.json
             longo-governance/target/persistent-audit-conformance/soak.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

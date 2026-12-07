@@ -1,18 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-  closeSync,
-  chmodSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  fsyncSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readBoundedStateFileSync, writePrivateStateFileSync } from "./bounded-state-file.js";
 
 const STATE_VERSION = 1;
 const MAX_STATE_BYTES = 4_096;
@@ -43,9 +29,7 @@ export function readDesktopWindowState(
   workAreas: readonly DesktopRectangle[],
 ): DesktopWindowState | undefined {
   try {
-    const stat = lstatSync(stateFile);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_STATE_BYTES) return undefined;
-    const decoded: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+    const decoded: unknown = JSON.parse(readBoundedStateFileSync(stateFile, MAX_STATE_BYTES).toString("utf8"));
     if (!isPersistedState(decoded)) return undefined;
     const state = Object.freeze({
       x: decoded.x,
@@ -88,22 +72,7 @@ export function writeDesktopWindowState(
   state: DesktopWindowState,
 ): void {
   if (!isWindowState(state)) throw new Error("Desktop window state is invalid");
-  const directory = dirname(stateFile);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const temporary = join(directory, `.${basename(stateFile)}.${String(process.pid)}.${randomUUID()}.tmp`);
-  let descriptor: number | undefined;
-  try {
-    descriptor = openSync(temporary, "wx", 0o600);
-    writeFileSync(descriptor, `${JSON.stringify({ version: STATE_VERSION, ...state })}\n`, "utf8");
-    fsyncSync(descriptor);
-    closeSync(descriptor);
-    descriptor = undefined;
-    renameSync(temporary, stateFile);
-    if (process.platform !== "win32") chmodSync(stateFile, 0o600);
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-    if (existsSync(temporary)) unlinkSync(temporary);
-  }
+  writePrivateStateFileSync(stateFile, `${JSON.stringify({ version: STATE_VERSION, ...state })}\n`);
 }
 
 function bestWorkArea(

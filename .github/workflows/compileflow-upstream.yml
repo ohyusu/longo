@@ -39,6 +39,7 @@ concurrency:
 
 jobs:
   process-and-durable:
+    if: github.event.repository.visibility == 'public'
     name: Paired Process, Agent and Product Durable conformance
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -78,12 +79,18 @@ jobs:
       LONGO_MANAGED_CONNECTION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_connection
       LONGO_DURABLE_HOST_ISOLATION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_host_isolation
       LONGO_MANAGED_MAIN_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_main
+      LONGO_CLOSE_DRAIN_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_close_drain
+      LONGO_CLOSE_DRAIN_APPLICATION_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_close_drain_application
+      LONGO_CLOSE_DRAIN_USER: postgres
+      LONGO_CLOSE_DRAIN_PASSWORD: postgres
       LONGO_RECOVERY_ADMIN_URL: jdbc:postgresql://127.0.0.1:5432/postgres
       LONGO_RECOVERY_ADMIN_USER: postgres
       LONGO_RECOVERY_ADMIN_PASSWORD: postgres
       LONGO_POSTGRES_BIN: /usr/lib/postgresql/17/bin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Select a new isolated paired repository
         run: |
           printf 'PAIRED_M2=%s/paired-m2\nPAIRED_MANIFEST=%s/paired-sources.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -97,6 +104,7 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: alibaba/compileflow
           ref: ${{ inputs.compileflow_ref }}
           path: .compileflow-upstream
@@ -136,6 +144,8 @@ jobs:
           "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_connection
           "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_host_isolation
           "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_main
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_close_drain
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_close_drain_application
       - name: Capture both working trees before building
         run: |
           python3 -B -m unittest discover -s scripts -p 'test_verify_*.py'
@@ -221,4 +231,4 @@ jobs:
             models/longo-spring-ai/target/failsafe-reports/
             product/longo-product-host/target/failsafe-reports/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

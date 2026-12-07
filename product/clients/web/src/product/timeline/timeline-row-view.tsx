@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useProjection } from "@/projection/react/projection-context";
 import { formatDurationMillis } from "@/product/task/running-activity-label";
 import { MarkdownView } from "@/foundation/markdown/markdown-view";
 import { cx } from "@/foundation/ui/cx";
@@ -42,15 +43,7 @@ import {
 } from "@/projection/verification-presentation";
 import type { ProductProvider } from "@ohyusu/longo-app-client/platform";
 
-export const TimelineRowView = memo(function TimelineRowView({
-  row,
-  diagnostics = false,
-  onBranchFromVersion,
-  onOpenReview,
-  onOpenOutput,
-  onOpenProviderSettings,
-  compactProgress = false,
-}: {
+interface TimelineRowProps {
   readonly row: TimelineRow;
   readonly diagnostics?: boolean;
   readonly onBranchFromVersion?: (sessionId: string, sourceVersion: number) => Promise<boolean>;
@@ -58,7 +51,32 @@ export const TimelineRowView = memo(function TimelineRowView({
   readonly onOpenOutput?: (artifacts: readonly ArtifactRef[]) => void;
   readonly onOpenProviderSettings?: (provider?: ProductProvider) => void;
   readonly compactProgress?: boolean;
-}) {
+}
+
+export const TimelineRowView = memo(function TimelineRowView({
+  live = false, ...props
+}: TimelineRowProps & { readonly live?: boolean }) {
+  return live ? <LiveAssistantRow {...props} /> : <TimelineRowContent {...props} />;
+});
+
+// Subscribe where the volatile text is painted. Committed history, progress
+// grouping and virtual measurements stay stable as more chunks arrive.
+function LiveAssistantRow(props: TimelineRowProps) {
+  const live = useProjection().liveAssistant;
+  const row = live !== undefined && live.id === props.row.id && live.runId === props.row.runId
+    && live.sessionId === props.row.sessionId ? live : props.row;
+  return <TimelineRowContent {...props} row={row} />;
+}
+
+function TimelineRowContent({
+  row,
+  diagnostics = false,
+  onBranchFromVersion,
+  onOpenReview,
+  onOpenOutput,
+  onOpenProviderSettings,
+  compactProgress = false,
+}: TimelineRowProps) {
   const i18n = useProductI18n();
   switch (row.kind) {
     case "user-prompt":
@@ -393,7 +411,7 @@ export const TimelineRowView = memo(function TimelineRowView({
         </EventCard>
       );
   }
-});
+}
 
 function TimelineBranchAction({
   sessionId,

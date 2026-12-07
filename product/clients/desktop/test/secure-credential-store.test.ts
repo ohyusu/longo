@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
-import {
+import fs, {
   chmodSync,
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
@@ -40,6 +44,58 @@ function fixture(backend: SafeStorageBackend = new FixtureBackend()) {
 }
 
 describe("Desktop encrypted credential store", () => {
+  test("keeps the held credential snapshot valid across a concurrent replacement", async () => {
+    const { file, store } = fixture();
+    await store.write("deepseek", "first-fixture");
+    const selected = readFileSync(file);
+    const held = openSync(file, "r");
+    let deferred = false;
+    try {
+      try {
+        await store.write("deepseek", "second-fixture");
+      } catch (cause) {
+        const failure = cause as NodeJS.ErrnoException;
+        if (process.platform !== "win32" || failure.syscall !== "rename"
+          || (failure.code !== "EBUSY" && failure.code !== "EPERM" && failure.code !== "EACCES")) throw cause;
+        deferred = true;
+      }
+      assert.deepEqual(readFileSync(held), selected);
+      assert.equal(await store.read("deepseek"), deferred ? "first-fixture" : "second-fixture");
+    } finally {
+      closeSync(held);
+    }
+    if (deferred) await store.write("deepseek", "second-fixture");
+    assert.equal(await store.read("deepseek"), "second-fixture");
+  });
+
+  // The Bun boundary suite instruments its module loader; Node exposes live fs
+  // bindings through syncBuiltinESMExports instead.
+  if (!process.versions.bun) test("closes the native credential descriptor on success and malformed JSON", async () => {
+    const { file, store } = fixture();
+    await store.write("deepseek", "fixture-value");
+    const realOpen = fs.openSync;
+    const opened: number[] = [];
+    try {
+      fs.openSync = (path, flags, mode) => {
+        const descriptor = realOpen(path, flags, mode);
+        if (path === file && typeof flags === "number"
+          && (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) === 0) opened.push(descriptor);
+        return descriptor;
+      };
+      syncBuiltinESMExports();
+      assert.equal(await store.read("deepseek"), "fixture-value");
+      assert.equal(opened.length, 1);
+      assert.throws(() => fstatSync(opened[0]!), { code: "EBADF" });
+      writeFileSync(file, "{");
+      await assert.rejects(store.read("deepseek"), /valid JSON/u);
+      assert.equal(opened.length, 2);
+      assert.throws(() => fstatSync(opened[1]!), { code: "EBADF" });
+    } finally {
+      fs.openSync = realOpen;
+      syncBuiltinESMExports();
+    }
+  });
+
   test("persists only OS-encrypted bytes and never reads a secret through the bridge shape", async () => {
     const { file, store } = fixture();
 

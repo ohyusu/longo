@@ -134,4 +134,4 @@ Integration cost savings mainly come from reusing existing identity, business AP
 
 Keep model and business callbacks replaceable, typed contracts reusable and original facts locatable across versions. Do not elevate a particular model, framework-internal event, enterprise account store or temporary web state into execution authority. Models, frontends and enterprise platforms can then evolve separately with clear boundaries for changes requiring a new Release and requalification.
 
-These are testable engineering tradeoffs, not a claim of universal superiority over alternatives. Initial integration effort, business task completion rate, mean time to handle faults, false rejection rate, total same-task model cost and tail latency need continued measurement by actual teams on real business workloads. Test count does not replace those metrics.
+Measure the initial integration effort, then track task completion rate, mean time to resolve incidents, false rejection rate, total model cost for the same task, and tail latency in real business workloads.

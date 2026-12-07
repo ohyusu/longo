@@ -170,9 +170,13 @@ public record ContextManifest(String stepDigest, ContributionIdentity model, Fin
     }
 
     private static Fingerprint fingerprint(ModelRequest request) {
-        CountingDigest digest = new CountingDigest();
-        ModelRequestProjection.update(digest, request);
-        return new Fingerprint(HexFormat.of().formatHex(digest.digest()), digest.bytes);
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long size = ModelRequestProjection.updateAndCount(digest, request);
+            return new Fingerprint(HexFormat.of().formatHex(digest.digest()), size);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
     /**
@@ -311,41 +315,4 @@ public record ContextManifest(String stepDigest, ContributionIdentity model, Fin
      * @param code stable diagnostic code; free-form failure text is excluded
      */
     public record ProblemEntry(ContributionIdentity provider, String code) {}
-
-    private static final class CountingDigest extends MessageDigest {
-        private final MessageDigest delegate;
-        private long bytes;
-
-        private CountingDigest() {
-            super("SHA-256");
-            try {
-                delegate = MessageDigest.getInstance("SHA-256");
-            } catch (NoSuchAlgorithmException impossible) {
-                throw new IllegalStateException("SHA-256 is unavailable", impossible);
-            }
-        }
-
-        @Override
-        protected void engineUpdate(byte input) {
-            bytes++;
-            delegate.update(input);
-        }
-
-        @Override
-        protected void engineUpdate(byte[] input, int offset, int length) {
-            bytes += length;
-            delegate.update(input, offset, length);
-        }
-
-        @Override
-        protected byte[] engineDigest() {
-            return delegate.digest();
-        }
-
-        @Override
-        protected void engineReset() {
-            bytes = 0;
-            delegate.reset();
-        }
-    }
 }

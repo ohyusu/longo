@@ -8,7 +8,7 @@ English | [简体中文](POSTGRES_SESSION.zh.md)
 
 `longo-session-postgres` is an independent optional adapter. API/Core do not depend on a JDBC driver, connection pool, Flyway or PostgreSQL. Production code accepts only the JDK `DataSource`; the host selects HikariCP, an application server data source or another implementation. The adapter creates no threads. JDBC executes synchronously on the calling thread; nonblocking applications must schedule it at their own blocking boundary.
 
-Each Store is permanently bound to a `namespace` at construction. The namespace must come from an authenticated tenant/application scope, not directly from request parameters. Primary key `(namespace_key, session_key)` isolates same-named Sessions by exact bytes. This is not the D2 `(scope, sessionId)` command authority; the host owns the binding of that complete identity to the journal namespace.
+Each Store is permanently bound to a `namespace` at construction. The namespace must come from an authenticated tenant/application scope, not directly from request parameters. Primary key `(namespace_key, session_key)` isolates same-named Sessions by exact bytes. The host maps the command identity `(scope, sessionId)` to the corresponding journal namespace and Session.
 
 By default, the adapter stores transcripts and private Provider continuation in plaintext. Production databases must restrict runtime/migration/backup/admin access and enable organizationally required transport, disk, backup and KMS protection. Ordinary transcript exports must not inadvertently expose private continuation. Strongly isolated multitenancy should use a separate database/schema or separately qualify PostgreSQL RLS.
 
@@ -28,11 +28,11 @@ V1 creates the current tables and generation marker inside a Flyway transaction.
 
 ## 3. Concurrency and resource model
 
-The host's `DataSource` must return idle connections with `autoCommit=true`. Each call owns only its acquired connection lease and its own new transaction. On `autoCommit=false` it returns `session.connection-state-invalid` before issuing SQL, changing connection state or actively committing/rolling back. It still closes the acquired lease; the host always manages the `DataSource` itself.
+The host supplies and manages the `DataSource`. The Store requires idle connections with `autoCommit=true` and uses its own transaction for each call. If a borrowed connection is already in manual-commit mode, the Store rejects the operation with `session.connection-state-invalid` before issuing SQL. To avoid implicitly committing an existing transaction when a handle returns to the pool, the Store calls `Connection.abort()` first. It calls `close()` only after a successful abort. If abort fails, the Store preserves the original error and does not call `close()`.
 
 - Append first uses `INSERT ... ON CONFLICT DO NOTHING` to establish the header, then a normal `FOR UPDATE` row lock to serialize writers for the same Session. Different Sessions do not serialize against one another.
 - A page selects or continues a fixed version in one `REPEATABLE READ` transaction and reads a bounded sequence interval only; concurrent appends are excluded from an old cursor.
-- Append locks only the header, queries message identities of the current batch and returns a fixed-size `SessionCommit`. It neither reads nor deserializes existing transcript.
+- Before opening the write transaction, append checks duplicate `MessageId` values within the batch. During insertion, the database unique constraint rejects an existing `MessageId` in the same Session. Successful append returns a fixed-size `SessionCommit` without loading historical messages.
 - Check entry-count limit before copying a batch. Before the write transaction, perform bounded encode/decode equivalence checks, duplicate MessageId and capacity checks for the batch. Combined quota for existing data plus the batch is checked in the same write transaction.
 - Explicitly reject gaps, out-of-bounds data, duplicate MessageId, damaged retained payload or query projection mismatch.
 - Defaults: 64 MiB, 100,000 entries, 30-second statement timeout and 5-second lock timeout. The connection pool owns connection acquisition timeout.

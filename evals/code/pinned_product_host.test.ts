@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { createHash } from "node:crypto";
 import {
   decodePinnedProductHostManifest,
+  readPinnedProductHostManifest,
   pinnedProductHostCommand,
   verifyPinnedProductHostManifest,
 } from "./pinned_product_host.js";
@@ -40,6 +41,11 @@ describe("pinned Product Host launcher", () => {
       runtimeVersion: "openai-compatible-keyed-prefix-v1",
     }));
 
+    const manifestPath = join(root, "manifest.json");
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    expect(await readPinnedProductHostManifest(manifestPath)).toEqual(manifest);
+    await writeFile(manifestPath, Buffer.alloc(1_048_577, 32));
+    await expect(readPinnedProductHostManifest(manifestPath)).rejects.toThrow("byte limit");
     await verifyPinnedProductHostManifest(manifest);
     expect(pinnedProductHostCommand(manifest)).toEqual([
       java,

@@ -16,6 +16,9 @@ class WorkspaceSettlementTest {
             synchronized (workspace.mutationLock()) {
                 workspace.commandDispatchStarted();
             }
+            assertThatThrownBy(workspace::requireMutationOpen)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("settlement is unconfirmed");
             workspace.stopMutationAdmission();
             assertThatThrownBy(workspace::awaitMutationSettlement)
                 .isInstanceOf(IllegalStateException.class)

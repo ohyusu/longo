@@ -86,6 +86,7 @@ scripts/package-source-release.sh
 scripts/release_source_policy.py
 scripts/node-license-notices.ts
 scripts/bun-runtime-notices.ts
+scripts/read-build-file.ts
 scripts/verify-client-license-materials.py
 packaging/licenses/node-overrides.json
 packaging/licenses/react-devtools-core-7.0.1/LICENSE

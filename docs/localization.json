@@ -2,20 +2,20 @@
   "legacy": {},
   "pairs": {
     "CHANGELOG.md": {
-      "en": "2df1b6b006e41f9b114afd142900c6dd51073b759fb226c0054328e4f7342baf",
-      "zh": "f529d54cceba6086598183d22540b05f70458cb01d2e6c96262a9cacc7f093ee"
+      "en": "8088bb88711c49819523bcbe9d0246c7d4ed1af8362df6c97956d8207ce0ff02",
+      "zh": "848f7f55533679771bcd8bdcfe7d3f76fe7cbbf3ed2a7ca395e48a5f76644e59"
     },
     "CONTRIBUTING.md": {
       "en": "ae0ed53484ea92470bb33623631d5787b328f7c70ba290d480921f9834618fb9",
       "zh": "605fb0e85f18da1bd5cf45c459f459f35e8242801ff36460c4ac853d2dbb7757"
     },
     "README.md": {
-      "en": "452e617408565df8fc969d0402aa8f123d143bfe3e6707372cf86d36d78c550a",
-      "zh": "0c39081d63560045b34a94b621dce63c4a7669d7286a96864fb03085ca4d0ac5"
+      "en": "b05a8e4b319f0a8b21d5c764b1fd17720a57a13bcfaded57288a536dcd42b705",
+      "zh": "5dec9af015d31e103e7a266c2699c5c88d15a766425f9a90197f883eb6df2ff5"
     },
     "SECURITY.md": {
-      "en": "7bd7d393038422b406a46b78abc26c47a8890e24da0ebe09604c5495f99f753e",
-      "zh": "efacb21867bcd638dbcc7cfe8b556ecd87580f93dfb48e53e902b690871857cc"
+      "en": "1b135436c83446ab85e554f442ae3dd26eb6a9b941eb7e5a62b6d179a543ad9c",
+      "zh": "800d965ed6312e108c6128e94bf800899d2cf3317cc2a63992e884ebd84d362f"
     },
     "SUPPORT.md": {
       "en": "1daf58c92a9c384403f7cf4cb33a17a728c1f80a28c0b9ea899ca57b13e2975f",
@@ -34,8 +34,8 @@
       "zh": "3ac87a97056445f5d5dabc5b7f60aaaef90037134e51bff6930d097b29cd32a8"
     },
     "docs/RELEASING.md": {
-      "en": "572ebad05ed21311896ebee704a0e2ce24fb7f77f650d2f77d20ef90a4f04006",
-      "zh": "0b46736d5c3bd69e88f0ed29fc14bb790dd5bea7187f2bfeeeb8f18e2c112d5a"
+      "en": "e0af1c919be7d94746079c7e988a8f3dbc1188fc90b509d64e406eaf6a80918a",
+      "zh": "a4b7f984ac00f05e29ea243d826f664a99fde71be6d3d8dc2eab47375c9d1499"
     },
     "docs/architecture/ARCHITECTURE_PRINCIPLES.md": {
       "en": "a049646ff0ee9922637bde06a85ccfced2e1c5fc566d1c45896e24c9e6c643b6",
@@ -66,8 +66,8 @@
       "zh": "b5259aafc3bb1b2f75efe549e85dff5275ce98e327b355bd12a99a62ac8c2d15"
     },
     "docs/guides/model-attempt-accounting.md": {
-      "en": "1ca49c7ed28e1915feda3808c4d87ac011fb12ba58cfeb024fcd54f317df730a",
-      "zh": "66eb607d0dd3e4babe48fe5cc80a972349c8c398524ac52c691b5a159827c831"
+      "en": "7f59541755419fd3baea3f1f2e8d6cbdc88c9d406261d46898fa43fa020c1d47",
+      "zh": "0fc3e7de1ab3d7b5318cc5c9507f534635bf5381e9bf92a9935ee462267c6b77"
     },
     "docs/product/LONGO_CODE.md": {
       "en": "2278c596903fd0250496478496a13c268cd07d4d4a5b290e73d912caa4be12c6",
@@ -98,8 +98,8 @@
       "zh": "772dbf5a9c25bf642df8a2a0d0a4d7557e1792e4fcf43679bc8f7ed53f1373d1"
     },
     "docs/reference/ENTERPRISE_ADOPTION.md": {
-      "en": "98188168a0c14c93d5b7b0b88a4e1a4f373725aeda0011e363ff092dd363b9b4",
-      "zh": "c2bdd45f6d65ebbb9c21105617fd600982d5366ada8cff4273694d27682c9764"
+      "en": "a5850e664cafe9338fefc7ad57214879745be4a9e7204538fbcb27aeb4e8d923",
+      "zh": "fb3048404ee8da6937b056b73fada3d92122ef5546f57da13d40d3afbbe4a180"
     },
     "docs/reference/EVALUATION_BASELINE.md": {
       "en": "fe79635e1c7fe324522ee50a744da40a8e0f4373981db69a1f50c307b5326d7d",
@@ -122,28 +122,28 @@
       "zh": "5d5c6bdb0700983529f8ef23ce5f91f9eef5a58ed1bcaa8ee4564d4cc9731d04"
     },
     "docs/reference/PERFORMANCE_BASELINE.md": {
-      "en": "5a4c8af979cd88ea482ce95b8dc21fec5f2a2f5dde6684ab210285811c80f530",
-      "zh": "e0621d4623222fe95e109270e05f1b9188155ff2b3c7fd3ba0b5e24dfe8decce"
+      "en": "cd033b22d9283df9313470202b1817b9eefbf0aa1a9afaf9f1ee8a01b362e6f0",
+      "zh": "d1845d0d27a6575869db24fc53b6e4e208827944d8c423da538ddf8d4dd752cf"
     },
     "docs/reference/PERSISTENT_AUDIT.md": {
-      "en": "73a8d68933995634a79d1381a75012ac792ba9736a9193afd76cecdd6e9bd621",
-      "zh": "f22f867be5e51e8d3bec67a09a2b7ac8e6dbc34f5f32c1c49725ea00b1cf6c2a"
+      "en": "41f55910227d3eef1367b8fa6008d3e3843be3ff4febf69e62b4972b0a08cd5c",
+      "zh": "b1bb9464a3db12b095b641f4f5ac5182c70837b1ebf1b7b66082b11f8bf4e120"
     },
     "docs/reference/POSTGRES_SESSION.md": {
-      "en": "2e90a7394e9fa59a89764bcb32c0cbcb8c9c7428f526e2f9b1074084090792d1",
-      "zh": "f398f0a5b34a67e2809f37ca35379ffc15b1c3b5354223b2be5d245df3b49db4"
+      "en": "bb100a3c4a0dac70ef1d40f20c2b0113168b28261ced9f504560287d18ff3f76",
+      "zh": "121ef428985720762bb7a25da87ad2ab3e63580004fb225b2aac103f9d86dbf5"
     },
     "docs/reference/PRODUCT_HOST.md": {
       "en": "99decd42bccba2820159225c576e9e0a4a0cd415d347a8f0df734a4ee8d089bc",
       "zh": "5296e398a6443769bb770e96ca258d9838f1c19663d802cf0b782f4a8d440712"
     },
     "docs/reference/PROVIDER_CONFORMANCE.md": {
-      "en": "6088847dd57a65e023cd676982bdb72f3a025696e2730486fdee02d255234744",
-      "zh": "baaf2810944e8fb1c9de2589017ccaacbf22c7552534804528e1dd68cca91cc4"
+      "en": "e28325e03243574bbb3026c412bca6c7c36c5118733b174339098f45c4ba251b",
+      "zh": "5d96759894d2c3a6787241df5352a86d20f8767e9bcc219c33efea9064307d2e"
     },
     "docs/reference/RELEASE_CRITERIA.md": {
-      "en": "8aff0fc6bea81ac71c6b7d814d5aed9dacb7e6895eb4d51900237ed0bae8a446",
-      "zh": "181befe40c5446246f377ca9a04af696e3e2626af38a3b733603406fff5dc9d5"
+      "en": "3c284d0ee7242b04ecfa3c6d169fb429cbe749b900c0d15ef56b7de7d1f5ce4e",
+      "zh": "b44fbad60bc6c20fbbb462a7c49b97a96fe90e5e953e7735129635df5a792da8"
     },
     "docs/reference/THREAT_MODEL.md": {
       "en": "760843dd47ffc685c34f163224cd8d26dac4120a1d63c82e4d4d03e908fc090d",

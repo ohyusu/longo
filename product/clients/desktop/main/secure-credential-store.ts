@@ -1,19 +1,14 @@
 import {
-  chmodSync,
   closeSync,
   constants,
-  existsSync,
   fstatSync,
   lstatSync,
-  mkdirSync,
   openSync,
   readSync,
-  renameSync,
   rmSync,
-  writeFileSync,
+  type BigIntStats,
 } from "node:fs";
-import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
+import { writePrivateStateFileSync } from "./bounded-state-file.js";
 
 const MAX_CREDENTIAL_CHARACTERS = 16_384;
 const MAX_ENVELOPE_BYTES = 65_536;
@@ -270,12 +265,12 @@ function readEnvelope(file: string): CredentialEnvelope | undefined {
 }
 
 function readStrictEnvelope(file: string): Record<string, unknown> | undefined {
-  if (!existsSync(file)) return undefined;
-  const link = lstatSync(file);
-  if (!link.isFile() || link.isSymbolicLink() || link.size <= 0 || link.size > MAX_ENVELOPE_BYTES) {
+  const link = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (link === undefined) return undefined;
+  if (!link.isFile() || link.size <= 0n || link.size > MAX_ENVELOPE_BYTES) {
     throw new Error("Encrypted credential envelope is not a bounded regular file");
   }
-  if (process.platform !== "win32" && (link.mode & 0o077) !== 0) {
+  if (process.platform !== "win32" && (link.mode & 0o077n) !== 0n) {
     throw new Error("Encrypted credential envelope permissions are not private");
   }
   const unixFlags = process.platform === "win32" ? 0
@@ -283,12 +278,18 @@ function readStrictEnvelope(file: string): Record<string, unknown> | undefined {
       | (typeof constants.O_NONBLOCK === "number" ? constants.O_NONBLOCK : 0);
   const descriptor = openSync(file, constants.O_RDONLY | unixFlags);
   try {
-    const opened = fstatSync(descriptor);
-    if (!opened.isFile() || opened.size <= 0 || opened.size > MAX_ENVELOPE_BYTES) {
+    const opened = fstatSync(descriptor, { bigint: true });
+    if (!opened.isFile() || opened.size <= 0n || opened.size > MAX_ENVELOPE_BYTES) {
       throw new Error("Encrypted credential envelope changed while opening");
     }
-    if (process.platform !== "win32" && (opened.mode & 0o077) !== 0) {
+    if (process.platform !== "win32" && (opened.mode & 0o077n) !== 0n) {
       throw new Error("Encrypted credential envelope permissions are not private");
+    }
+    // Atomic rotation can occur on either side of open. Bind the descriptor to
+    // a regular leaf observed at this slot before reading, including on Windows.
+    const named = lstatSync(file, { bigint: true });
+    if (!named.isFile() || !(sameFile(opened, link) || sameFile(opened, named))) {
+      throw new Error("Encrypted credential envelope changed while opening");
     }
     const buffer = Buffer.alloc(MAX_ENVELOPE_BYTES + 1);
     let size = 0;
@@ -311,21 +312,12 @@ function readStrictEnvelope(file: string): Record<string, unknown> | undefined {
   }
 }
 
+function sameFile(opened: BigIntStats, named: BigIntStats): boolean {
+  return opened.ino !== 0n && opened.dev === named.dev && opened.ino === named.ino;
+}
+
 function writeEnvelope(file: string, envelope: CredentialEnvelope | OwnerPrivateCredentialEnvelope): void {
-  const parent = dirname(file);
-  mkdirSync(parent, { recursive: true, mode: 0o700 });
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporary, `${JSON.stringify(envelope)}\n`, {
-      encoding: "utf8",
-      flag: "wx",
-      mode: 0o600,
-    });
-    renameSync(temporary, file);
-    if (process.platform !== "win32") chmodSync(file, 0o600);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+  writePrivateStateFileSync(file, `${JSON.stringify(envelope)}\n`);
 }
 
 function requireProvider(actual: DesktopCredentialProvider, expected: DesktopCredentialProvider): void {
