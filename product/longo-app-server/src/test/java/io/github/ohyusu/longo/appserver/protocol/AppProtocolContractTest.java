@@ -21,6 +21,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AppProtocolContractTest {
     @Test
+    void terminalOpenCursorCoversOnlyOutputDeliveredOrExplicitlyTruncated() {
+        var terminal = new AppProtocol.TerminalSnapshot("terminal", "session", "shell",
+                AppProtocol.TerminalStatus.RUNNING, 8, -1);
+        assertThat(new AppProtocol.TerminalOpenResult(terminal, "", 0, false).nextCursor()).isZero();
+        assertThat(new AppProtocol.TerminalOpenResult(terminal, "abc", 3, false).nextCursor()).isEqualTo(3);
+        assertThat(new AppProtocol.TerminalOpenResult(terminal, "abc", 8, true).truncated()).isTrue();
+        assertThatThrownBy(() -> new AppProtocol.TerminalOpenResult(terminal, "", 8, false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AppProtocol.TerminalOpenResult(terminal, "abc", 2, true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void preparationFailureRetainsTheExactSettledAttemptWithNoFourthReadinessState() throws Exception {
         var failure = new AppSessionProtocol.SessionWorkspacePreparationFailure(
                 "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222",

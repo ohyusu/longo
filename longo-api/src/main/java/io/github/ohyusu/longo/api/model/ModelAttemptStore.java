@@ -400,8 +400,10 @@ public interface ModelAttemptStore {
         if (retryAfter.isNegative()) {
             throw new IllegalArgumentException("Negative retry delay");
         }
+        boolean exceededBound = reservation.policy().costMode() == ModelAttemptPolicy.CostMode.STRICT
+                && usage.costReported() && usage.cost().compareTo(reservation.cost().amount()) > 0;
         return knownFailureCode.map(code -> new FailureDecision(code, now,
-                reservation.identity().number() < reservation.policy().maxAttempts()
+                !exceededBound && reservation.identity().number() < reservation.policy().maxAttempts()
                 && reservation.policy().retryableFailureCodes().contains(code)
                 && retryAfter.compareTo(maximumRetryDelay()) <= 0
                 ? Optional.of(now.plus(retryAfter))

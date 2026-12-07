@@ -140,7 +140,8 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
                     new Session(id, params.sessionId(), Path.of(command[0]).getFileName().toString(), process, release);
             session.startIo();
             terminals.put(id, session);
-            return new AppProtocol.TerminalOpenResult(session.snapshot(), "", session.outputCursor(), false);
+            // Opening delivers no output. The first read must still see startup text already buffered by the PTY.
+            return new AppProtocol.TerminalOpenResult(session.snapshot(), "", 0, false);
         } catch (IOException failure) {
             release.run();
             throw new IllegalStateException("Interactive terminal could not be opened", failure);
@@ -488,10 +489,6 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
             } catch (RuntimeException failure) {
                 return false;
             }
-        }
-
-        private synchronized long outputCursor() {
-            return outputCursor;
         }
 
         private synchronized AppProtocol.TerminalSnapshot snapshot() {

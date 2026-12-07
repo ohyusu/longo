@@ -250,25 +250,30 @@ class ModelAttemptAccountingConformanceTest {
     }
 
     private void committedModelResponseRecoversAcrossMissingCfaReceiptAfterRunDeadline(boolean decorated) {
-        for (String outcome : List.of("response", "bound-violation", "known-failure", "retry-after-deadline")) {
+        for (String outcome : List.of("response", "bound-violation", "known-failure", "retry-after-deadline",
+                "failed-bound-violation")) {
+            boolean failedBound = outcome.equals("failed-bound-violation");
+            boolean boundViolated = failedBound || outcome.equals("bound-violation");
+            boolean reportedFailure = failedBound || outcome.equals("known-failure") || outcome.equals("retry-after-deadline");
+            var failureUsage = new ModelUsage(7, 3, new BigDecimal(failedBound ? "0.3" : "0.05"));
             String tenant = UUID.randomUUID().toString();
             var calls = new AtomicInteger();
             var ledger = new PostgresModelAttemptStore(database, tenant, 5);
             var accounted = new AccountedAgentModel(model(context -> {
                         calls.incrementAndGet();
-                        if (outcome.equals("known-failure") || outcome.equals("retry-after-deadline")) {
+                        if (reportedFailure) {
                             return CompletableFuture.failedFuture(
                                     new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "BAD_REQUEST",
                                             "known rejection", null, Optional.of("failed-response"),
                                             outcome.equals("retry-after-deadline") ? Optional.of(Duration.ofMinutes(2)) : Optional.empty(),
-                                            new ModelUsage(7, 3, new BigDecimal("0.05"))));
+                                            failureUsage));
                         }
                         return CompletableFuture.completedFuture(
                                 answer("saved", outcome.equals("bound-violation") ? "0.3" : "0.1"));
                     }), ledger,
                     new ModelAttemptPolicy("receipt-cut", ModelAttemptPolicy.CostMode.STRICT, true,
                             Duration.ofSeconds(10), 2,
-                            outcome.equals("retry-after-deadline") ? Set.of("BAD_REQUEST") : Set.of()),
+                            failedBound || outcome.equals("retry-after-deadline") ? Set.of("BAD_REQUEST") : Set.of()),
                     ignored -> new ModelAttemptCost(new BigDecimal("0.2"), true), Clock.systemUTC());
             var generationCalls = new AtomicInteger();
             AgentModel entry = decorated ? new AgentModel() {
@@ -289,6 +294,7 @@ class ModelAttemptAccountingConformanceTest {
             var reads = new AtomicInteger();
             var denied = new AtomicBoolean();
             var acceptedTime = new AtomicReference<Instant>();
+            var logicalTurn = new AtomicReference<String>();
             ModelAttemptEvidence reader =
                     new ModelAttemptEvidence() {
                 public String modelId() {
@@ -301,6 +307,7 @@ class ModelAttemptAccountingConformanceTest {
 
                 public Optional<AcceptedOutcome> acceptedOutcome(ModelRequest request, ModelCallContext context) {
                     reads.incrementAndGet();
+                    logicalTurn.set(context.turnId().value());
                     if (denied.get()) {
                         throw new SecurityException("evidence permission revoked");
                     }
@@ -361,18 +368,28 @@ class ModelAttemptAccountingConformanceTest {
                 .isEqualTo(outcome.equals("response") ? RunTermination.COMPLETED : RunTermination.MODEL_FAILURE);
             if (!outcome.equals("response")) {
                 assertThat(recovery.frame(recovered).outcome().reasonCode())
-                    .isEqualTo(outcome.equals("bound-violation") ? "MODEL_COST_BOUND_VIOLATED" : "BAD_REQUEST");
+                    .isEqualTo(boundViolated ? "MODEL_COST_BOUND_VIOLATED" : "BAD_REQUEST");
             }
             assertThat(recovery.provider(provider, "provider")).isEqualTo(recovered);
             assertThat(calls).hasValue(1);
-            assertThat(new PostgresModelAttemptStore(database, tenant, 5).usage(provider.runId()).observedCost())
-                .isEqualByComparingTo(
-                        outcome.equals("response") ? "0.1" : outcome.equals("bound-violation") ? "0.3" : "0.05");
-            if (outcome.equals("known-failure") || outcome.equals("retry-after-deadline")) {
+            var reopened = new PostgresModelAttemptStore(database, tenant, 5);
+            assertThat(reopened.usage(provider.runId()).observedCost())
+                .isEqualByComparingTo(outcome.equals("response") ? "0.1" : boundViolated ? "0.3" : "0.05");
+            if (failedBound) {
+                var attempts = reopened.observeCall(provider.runId(), logicalTurn.get());
+                assertThat(attempts).hasSize(1);
+                var failure = attempts.get(0).attempt().failure().orElseThrow();
+                assertThat(failure.retryNotBefore()).isEmpty();
+                assertThat(failure.errorCode()).isEqualTo("BAD_REQUEST");
+                assertThat(failure.providerResponseId()).contains("failed-response");
+                assertThat(failure.usage()).isEqualTo(failureUsage);
+                assertThat(failure.observedAt()).isEqualTo(acceptedTime.get());
+            }
+            if (reportedFailure) {
                 var saved = DurableAgentStateCodec.decode(recovery
                             .frame(recovered)
                             .agentState(), RunLimits.builder().maxDuration(Duration.ofMinutes(1)).build());
-                assertThat(saved.usage()).isEqualTo(new ModelUsage(7, 3, new BigDecimal("0.05")));
+                assertThat(saved.usage()).isEqualTo(failureUsage);
             }
         }
     }

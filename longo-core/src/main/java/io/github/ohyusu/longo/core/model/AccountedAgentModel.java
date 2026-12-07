@@ -132,7 +132,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             if (attempt.outcome() == Outcome.KNOWN_FAILURE && !canRetryBefore(attempt, context.deadline())) {
                 var failure = attempt.failure().orElseThrow();
                 return Optional.of(
-                        new AcceptedOutcome(Optional.empty(), Optional.of(failure.errorCode()), failure.observedAt(),
+                        new AcceptedOutcome(Optional.empty(), Optional.of(terminalFailureCode(attempt)), failure.observedAt(),
                                 failure.providerResponseId(), failureUsage(attempt)));
             }
             if (attempt.outcome() != Outcome.NO_USABLE_RESPONSE && attempt.outcome() != Outcome.KNOWN_FAILURE) {
@@ -389,17 +389,28 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             String binding, ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result, Identity id,
             Instant deadline) {
         long delay = Math.max(10, Duration.between(clock.instant(), deadline).toMillis() + 1);
-        CompletableFuture
-            .delayedExecutor(delay, TimeUnit.MILLISECONDS)
-            .execute(() -> {
-                try {
-                    if (!result.isDone()) {
-                        adoptDecision(request, context, sink, binding, estimate, number, result, store.closeWindow(id));
+        scheduleWhilePending(result, delay, () ->
+                adoptDecision(request, context, sink, binding, estimate, number, result, store.closeWindow(id)));
+    }
+
+    private static void scheduleWhilePending(CompletableFuture<ModelResponse> result, long delay, Runnable action) {
+        // A settled call must release its original request and Run context even when the
+        // response window or a previously scheduled retry is still hours away.
+        var timer = new CompletableFuture<Void>();
+        CompletableFuture.anyOf(result, timer).whenComplete((value, failure) -> {
+            timer.complete(null);
+            if (!result.isDone()) {
+                // Store access and provider dispatch must stay off the shared JDK timer thread.
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        if (!result.isDone()) action.run();
+                    } catch (RuntimeException | Error unavailable) {
+                        result.completeExceptionally(unavailable);
                     }
-                } catch (RuntimeException | Error unavailable) {
-                    result.completeExceptionally(unavailable);
-                }
-            });
+                });
+            }
+        });
+        timer.completeOnTimeout(null, delay, TimeUnit.MILLISECONDS);
     }
 
     private void adoptDecision(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink,
@@ -462,9 +473,10 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             Attempt settled) {
         var decision = settled.failure().orElseThrow();
         if (!canRetryBefore(settled, context.deadline())) {
+            String code = terminalFailureCode(settled);
             result.completeExceptionally(
-                    new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, decision.errorCode(),
-                            decision.errorCode(), null, decision.providerResponseId(), Optional.empty(),
+                    new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, code,
+                            code, null, decision.providerResponseId(), Optional.empty(),
                             failureUsage(settled)));
             return;
         }
@@ -473,10 +485,18 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         if (wait == 0) {
             start(request, context, sink, binding, estimate, number + 1, result);
         } else {
-            CompletableFuture
-                .delayedExecutor(wait, TimeUnit.MILLISECONDS)
-                .execute(() -> start(request, context, sink, binding, estimate, number + 1, result));
+            scheduleWhilePending(result, wait, () -> start(request, context, sink, binding, estimate, number + 1, result));
         }
+    }
+
+    private String terminalFailureCode(Attempt attempt) {
+        var failure = attempt.failure().orElseThrow();
+        return exceedsStrictBound(attempt, failure.usage()) ? "MODEL_COST_BOUND_VIOLATED" : failure.errorCode();
+    }
+
+    private boolean exceedsStrictBound(Attempt attempt, ModelUsage usage) {
+        return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && usage.costReported()
+                && usage.cost().compareTo(attempt.reservation().cost().amount()) > 0;
     }
 
     private ModelUsage failureUsage(Attempt accepted) {
@@ -517,8 +537,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             unknown |= !observed.costReported();
         }
         ModelUsage usage = response.usage().plus(earlierUsage);
-        if (policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && response.usage().costReported()
-                && response.usage().cost().compareTo(accepted.reservation().cost().amount()) > 0) {
+        if (exceedsStrictBound(accepted, response.usage())) {
             throw new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "MODEL_COST_BOUND_VIOLATED",
                     "MODEL_COST_BOUND_VIOLATED", null, response.providerResponseId(), Optional.empty(), usage);
         }

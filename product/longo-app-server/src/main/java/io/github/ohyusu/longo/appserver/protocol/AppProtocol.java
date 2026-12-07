@@ -524,7 +524,8 @@ public final class AppProtocol {
         public TerminalOpenResult {
             terminal = Objects.requireNonNull(terminal, "terminal");
             output = terminalOutput(output, "output");
-            if (nextCursor < 0 || nextCursor > terminal.outputCursor()) {
+            if (nextCursor < output.length() || nextCursor > terminal.outputCursor()
+                    || truncated != (nextCursor > output.length())) {
                 throw new IllegalArgumentException("terminal open cursor is inconsistent");
             }
         }
