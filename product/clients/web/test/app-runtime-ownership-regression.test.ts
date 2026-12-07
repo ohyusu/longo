@@ -16,6 +16,8 @@ import {
   type TaskBriefReadResult,
   type TransportExit,
 } from "@ohyusu/longo-app-client/client";
+import { bindComposerAdmission } from "@/app/bootstrap/prepared-composer-admission";
+import { createDefaultProductState } from "@/product/state/product-state";
 import { createAppRuntime } from "./runtime-fixtures/create-legacy-runtime";
 import { AppWebSocketTransport } from "@/transport/app-websocket-transport";
 
@@ -101,6 +103,50 @@ for (const cursor of [2, 3] as const) {
     }
   });
 }
+
+test("retrying a committed start after attach keeps the live question answerable", async () => {
+  const sessionId = "session-fixture", runId = "run-original", inputId = "input-original";
+  const transport = installTransport(undefined, false, true, 3);
+  const ready = initializationResult(true);
+  transport.results.set("runtime/attach", { ...ready, capabilities: { ...ready.capabilities, productState: true } });
+  transport.results.set("runtime/list", { runs: [{ sessionId, runId, lifecycle: "RUNNING" }] });
+  const common = { schemaVersion: 1, sessionId, runId, turnId: "", toolCallId: "",
+    occurredAt: "2026-10-28T00:00:00Z", authoritative: true };
+  transport.results.set("runtime/snapshot", {
+    sessionId, runId, lifecycle: "RUNNING", snapshotSequence: 2, cursor: 0, nextCursor: -1, complete: true,
+    totalEvents: 2, events: [
+      { ...common, sequence: 1, eventId: "start", type: "run/started", data: { messageId: inputId } },
+      { ...common, sequence: 2, eventId: "question", type: "question/requested", data: {
+        interactionId: "choose", question: "Which option?", options: ["A", "B"], allowFreeText: false,
+        expiresAt: "2099-01-01T00:00:00Z" } },
+    ],
+  });
+  transport.results.set("run/start", { runId, inputId, outcome: "ALREADY_COMMITTED" });
+  transport.results.set("session/input/list", { sessionId, items: [] });
+  transport.results.set("question/answer", { accepted: true, reason: "Answer accepted" });
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser", initialSessionId: sessionId }));
+    expect(runtime.projection.getSnapshot().pendingQuestions).toHaveLength(1);
+    const initial = createDefaultProductState(sessionId);
+    const draft = bindComposerAdmission({ ...initial.draft, parts: [{ type: "text", text: "Ask me before deciding" }] },
+      inputId, sessionId, "", { method: "run/start", intent: "NORMAL", approvalPolicy: "REQUEST_APPROVAL",
+        collaborationMode: "DEFAULT", transition: "", recoverySourceSessionId: "" });
+    const opened = openedSession(sessionId);
+    transport.results.set("session/open", { ...opened, brief: { ...opened.brief, revision: 1,
+      objective: "Refreshed original task", updatedAt: common.occurredAt },
+      criterionEvidence: { ...opened.criterionEvidence, briefRevision: 1 } });
+    const receipt = await bounded(runtime.actions.submitComposerIntent({ type: "send", draft },
+      { sessionId, modelProfileId: "", sourceState: { ...initial, draft }, retain: async (state) => state }));
+    expect(receipt.outcome).toBe("accepted");
+    await vi.waitFor(() => expect(runtime.projection.getSnapshot().taskBrief.objective).toBe("Refreshed original task"));
+    expect(runtime.projection.getSnapshot().pendingQuestions).toHaveLength(1);
+    expect(await bounded(runtime.actions.answerQuestion("choose", "A"))).toBe(true);
+    expect(transport.requests.filter(method => method === "run/start")).toHaveLength(1);
+    expect(transport.requests.filter(method => method === "question/answer")).toHaveLength(1);
+  } finally {
+    await releaseFixture(transport);
+  }
+});
 
 for (const method of ["push", "reconcilePush", "createPullRequest", "reconcilePullRequest"] as const) {
   for (const settlement of ["success", "internal-error", "not-applied"] as const) {
@@ -249,6 +295,7 @@ class StartupTransport implements AppByteTransport {
   readonly readable = this.framesAsBytes();
   readonly readerExited = deferred<void>();
   readonly requests: string[] = [];
+  readonly results = new Map<string, unknown>();
   readonly heldRequest = deferred<WireRequest>();
   taskBriefOwnership = false;
   private readonly briefs = new Map<string, TaskBriefReadResult>();
@@ -279,6 +326,10 @@ class StartupTransport implements AppByteTransport {
     if (this.closed) throw new Error("Fixture transport is closed");
     const request = JSON.parse(new TextDecoder().decode(bytes)) as WireRequest;
     this.requests.push(request.method);
+    if (this.results.has(request.method)) {
+      this.send({ jsonrpc: "2.0", id: request.id, result: this.results.get(request.method) });
+      return;
+    }
     if (this.recoveryCursor !== undefined) {
       if (request.method === "runtime/attach") {
         this.send({ jsonrpc: "2.0", id: request.id, result: initializationResult(this.deliveryEnabled) });

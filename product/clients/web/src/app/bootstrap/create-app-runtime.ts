@@ -603,7 +603,9 @@ async function initializeConnectedRuntime(
       target.taskBrief(opened.brief);
       target.taskCriterionEvidence(opened.criterionEvidence);
     }
-    const preserveProjection = preserveCurrentState || opened === undefined;
+    // A committed start can be retried while its Run is still waiting for input.
+    // Check the target when applying history, including events received during session/open.
+    const preserveProjection = preserveCurrentState || opened === undefined || target.activeRunId().length > 0;
     if (!transcriptPage.found) {
       transcriptWindow = undefined;
       runEvidenceWindow = undefined;
@@ -631,7 +633,7 @@ async function initializeConnectedRuntime(
       sessionId,
       evidence,
       evidenceWindow?.hasMore ?? false,
-      preserveCurrentState,
+      preserveProjection,
     );
     const latestEvidence = evidence.at(-1);
     const latestDelivery = latestEvidence === undefined
