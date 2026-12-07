@@ -14,7 +14,9 @@ import java.util.Optional;
  * contract. Presence, JSON null and number spelling are distinct. These values
  * establish neither current request semantics nor authority.</p>
  */
-public sealed interface RawJsonValue {
+public sealed interface RawJsonValue
+        permits RawJsonValue.ObjectValue, RawJsonValue.ArrayValue, RawJsonValue.StringValue,
+        RawJsonValue.NumberValue, RawJsonValue.BooleanValue, RawJsonValue.NullValue {
     /**
      * An object with exact decoded names in encounter order.
      * This is an unstable first-party syntax value.

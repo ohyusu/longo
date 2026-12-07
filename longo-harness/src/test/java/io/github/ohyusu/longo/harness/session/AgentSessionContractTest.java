@@ -433,6 +433,13 @@ class AgentSessionContractTest {
                     release.get(5, TimeUnit.SECONDS);
                     assertThat(cancel.get(5, TimeUnit.SECONDS).kind()).isEqualTo(CommandReceipt.Kind.CANCEL_TURN);
                     TurnOutcome outcome = await(session, second);
+                    assertThat(await(session, first).status()).isEqualTo(TurnStatus.SUCCEEDED);
+                    var committedInputs = session.journal.page(SessionCursor.start(session.id()), SessionStore.MAX_PAGE_ENTRIES)
+                        .toCompletableFuture().get(5, TimeUnit.SECONDS).entries().stream()
+                        .map(SessionEntry::message)
+                        .filter(message -> message.role() == MessageRole.USER)
+                        .map(AgentMessage::requireTextOnly)
+                        .toList();
                     var events = session
                         .eventsAfter(0)
                         .events()
@@ -440,6 +447,7 @@ class AgentSessionContractTest {
                         .filter(event -> event.turnId().equals(second.targetTurn().orElseThrow().turnId()) && event.type().startsWith("turn."))
                         .toList();
                     if (outcome.failureCode().filter("session.cancelled-before-start"::equals).isPresent()) {
+                        assertThat(committedInputs).containsExactly("first");
                         assertThat(secondCalls).hasValue(0);
                         assertThat(outcome.status()).isEqualTo(TurnStatus.CANCELLED);
                         assertThat(events).extracting(SessionEvent::type).containsExactly("turn.accepted",
@@ -447,10 +455,17 @@ class AgentSessionContractTest {
                     } else {
                         assertThat(secondCalls.get()).isBetween(0, 1);
                         assertThat(outcome.status()).isIn(TurnStatus.CANCELLED, TurnStatus.UNKNOWN);
-                        assertThat(events).extracting(SessionEvent::type).containsExactly("turn.accepted",
-                                "turn.started", "turn.bound", "turn.completed");
+                        // Cancellation may arrive on either side of the input append, even before model dispatch.
+                        if (committedInputs.equals(List.of("first"))) {
+                            assertThat(secondCalls).hasValue(0);
+                            assertThat(events).extracting(SessionEvent::type).containsExactly("turn.accepted",
+                                    "turn.started", "turn.bound", "turn.completed");
+                        } else {
+                            assertThat(committedInputs).containsExactly("first", "second");
+                            assertThat(events).extracting(SessionEvent::type).containsExactly("turn.accepted",
+                                    "turn.started", "turn.bound", "turn.committed", "turn.completed");
+                        }
                     }
-                    assertThat(await(session, first).status()).isEqualTo(TurnStatus.SUCCEEDED);
                     assertThat(session.submit("second", "two")).isEqualTo(second);
                 }
             }

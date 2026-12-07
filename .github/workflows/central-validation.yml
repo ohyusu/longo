@@ -53,8 +53,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes ripgrep
       - name: Verify tests and candidate metadata
         run: ./mvnw -B -ntp -Prelease-artifacts clean verify
-      - name: Verify reproducible release artifacts
-        run: sh scripts/verify-release-reproducibility.sh
+      - name: Compare tested candidate with reproducible release artifacts
+        run: sh scripts/verify-release-reproducibility.sh --compare-tested-candidate
       - name: Verify Central publication scope
         run: sh scripts/verify-publication-scope.sh
       - name: Resolve candidate from a clean Maven consumer

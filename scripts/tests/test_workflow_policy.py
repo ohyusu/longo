@@ -123,6 +123,20 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertEqual(["target/release-staging/*", "${{ runner.temp }}/release-source/*"],
                          [line.strip() for line in subjects])
 
+    def test_release_and_central_compare_the_tested_candidate_before_consumption(self):
+        for workflow, job in (("release-evidence.yml", "candidate"), ("central-validation.yml", "verify")):
+            with self.subTest(workflow=workflow):
+                body = job_blocks((WORKFLOWS / workflow).read_text())[job]
+                steps = re.split(r"(?m)^      - ", body)
+                gate = next(i for i, step in enumerate(steps)
+                            if "run: sh scripts/verify-release-reproducibility.sh --compare-tested-candidate\n" in step)
+                self.assertIn("-Prelease-artifacts clean verify", steps[gate - 1])
+                for action in ("sh scripts/verify-release-consumer.sh", "uses: actions/upload-artifact@"):
+                    self.assertLess(gate, next(i for i, step in enumerate(steps) if action in step))
+                if workflow == "release-evidence.yml":
+                    self.assertIn("ALLOW_SNAPSHOT_RELEASE: ${{ github.ref_type == 'tag' && '0' || '1' }}", steps[gate])
+                    self.assertLess(gate, next(i for i, step in enumerate(steps) if "uses: actions/attest@" in step))
+
 
 if __name__ == "__main__":
     unittest.main()

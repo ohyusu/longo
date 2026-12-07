@@ -70,7 +70,7 @@ sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout help:evaluate \
   -Dexpression=project.version)"
 sh scripts/verify-workflow-action-pins.sh
 ./mvnw -B -ntp -Prelease-artifacts clean verify
-sh scripts/verify-release-reproducibility.sh
+sh scripts/verify-release-reproducibility.sh --compare-tested-candidate
 sh scripts/package-source-release.sh \
   "/absolute/new/longo-$(./mvnw -q -DforceStdout \
     help:evaluate -Dexpression=project.version)-source.tar.gz" \
@@ -133,11 +133,11 @@ the plugin output rather than inferring it from historical staging counts.
 
 The source check requires a
 clean repository and proves that the release tag resolves to `HEAD`. The
-release workflow pins Temurin `17.0.20+8`. Its reproducibility gate performs
-two clean builds from the same Git-visible source snapshot in isolated paths
-with that same toolchain
-and compares every staged file through `SHA256SUMS`; `--release 17` does not
-make artifacts built by different javac or Javadoc versions byte-identical.
+release evidence and Central validation workflows pin Temurin `17.0.20+8`.
+Each saves the staged manifest from the tested build, then runs two clean
+rebuilds of the same Git-visible source in isolated directories. All three
+builds must have identical `SHA256SUMS` for the candidate to pass. Different
+compiler or Javadoc versions can produce different bytes even with `--release 17`.
 All external GitHub Actions are independently checked for full 40-character
 commit revisions across both `.yml` and `.yaml` workflows; version comments
 remain review aids, never executable trust anchors.
