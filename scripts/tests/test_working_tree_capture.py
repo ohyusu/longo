@@ -139,21 +139,24 @@ echo "$checksum  protocol-javadoc.jar" > target/release-staging/SHA256SUMS
         self.write('scripts/release_artifacts.py', b"""from pathlib import Path
 Path('target/release-staging').mkdir(parents=True, exist_ok=True)
 """)
-        self.env.update(RUNNER_TEMP=str(self.root), TESTED_ROOT=str(self.repository), TESTED_SHA='a' * 64)
+        # The fixture compares against pwd -P; macOS temporary roots may have a
+        # /var -> /private/var alias. Compare physical identities on every host.
+        self.env.update(RUNNER_TEMP=str(self.root), TESTED_ROOT=str(self.repository.resolve()), TESTED_SHA='a' * 64)
         manifest = self.repository / 'target/release-staging/SHA256SUMS'
-        for allowed, rebuilt, status in [(None, 'a', 0), ('0', 'a', 0), ('1', 'a', 0), ('1', 'b', 1)]:
-            with self.subTest(allowed=allowed, rebuilt=rebuilt):
-                if allowed is None:
-                    self.env.pop('ALLOW_SNAPSHOT_RELEASE', None)
-                else:
-                    self.env['ALLOW_SNAPSHOT_RELEASE'] = allowed
-                self.env.update(EXPECTED_SNAPSHOT=allowed or '0', REBUILT_SHA=rebuilt * 64)
-                result = self.run_process(['/bin/sh', 'scripts/' + CALLERS[0], '--compare-tested-candidate'],
-                                          expected=status)
-                self.assertEqual(manifest.read_text(), 'a' * 64 + '  protocol-javadoc.jar\n')
-                if status:
-                    self.assertIn(b'protocol-javadoc.jar', result.stdout)
-                    self.assertNotIn(b'Release reproducibility verified:', result.stdout)
+        for allowed in (None, '0', '1'):
+            for rebuilt, status in (('a', 0), ('b', 1)):
+                with self.subTest(allowed=allowed, rebuilt=rebuilt):
+                    if allowed is None:
+                        self.env.pop('ALLOW_SNAPSHOT_RELEASE', None)
+                    else:
+                        self.env['ALLOW_SNAPSHOT_RELEASE'] = allowed
+                    self.env.update(EXPECTED_SNAPSHOT=allowed or '0', REBUILT_SHA=rebuilt * 64)
+                    result = self.run_process(['/bin/sh', 'scripts/' + CALLERS[0], '--compare-tested-candidate'],
+                                              expected=status)
+                    self.assertEqual(manifest.read_text(), 'a' * 64 + '  protocol-javadoc.jar\n')
+                    if status:
+                        self.assertIn(b'protocol-javadoc.jar', result.stdout)
+                        self.assertNotIn(b'Release reproducibility verified:', result.stdout)
 
     def test_public_release_callers_preserve_literal_working_tree_inputs(self):
         expected = {name: hashlib.sha256(data).hexdigest() for name, data in self.expected.items()}
