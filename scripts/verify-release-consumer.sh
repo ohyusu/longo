@@ -374,6 +374,15 @@ run_consumer_tool minimal-runtime java \
     --module-path "$evidence_dir/minimal-build/classes:$(cat "$minimal_runtime_classpath")" \
     --module longo.release.runtime.consumer/org.example.RuntimeConsumer
 
+# Exercise the SDK mapper with only the published adapter on an application's classpath.
+openai_fixture="$project_root/testing/fixtures/release-openai-consumer"
+openai_classpath="$evidence_dir/openai-runtime-classpath.txt"
+run_consumer_tool openai-resolve maven -f "$openai_fixture/pom.xml" \
+    -DcandidateVersion="$project_version" \
+    org.apache.maven.plugins:maven-dependency-plugin:3.9.0:build-classpath \
+    -DincludeScope=runtime -Dmdep.outputFile="$openai_classpath"
+run_consumer_tool openai-runtime java -cp "$(cat "$openai_classpath")" "$openai_fixture/OpenAiConsumer.java"
+
 # Resolve the unchanged File-only consumer and a BOM-managed variant separately.
 # Neither POM names codec/API/Harness directly or consults a shared local repository.
 file_fixture="$project_root/testing/fixtures/release-file-consumer"
@@ -662,5 +671,5 @@ run_consumer_tool harness-tests-load java -cp "$tests_project/target/test-classe
 local_repository=$main_local_repository
 
 published_count=$(wc -l < "$release_modules" | tr -d ' ')
-printf 'Release consumer verified: version=%s parent=1 libraries=%s isolated-local-repository=1 minimal-direct-libraries=2 minimal-first-party-closure=3 owned-tool-loop=1 external-extension-artifacts=2 file-only-direct-and-bom=1 file-classpath-and-jpms=1 protocol-bom=1 http-bom=1 independent-bom-classpath-and-jpms=1\n' \
+printf 'Release consumer verified: version=%s parent=1 libraries=%s isolated-local-repository=1 minimal-direct-libraries=2 minimal-first-party-closure=3 owned-tool-loop=1 external-extension-artifacts=2 openai-sdk-runtime=1 file-only-direct-and-bom=1 file-classpath-and-jpms=1 protocol-bom=1 http-bom=1 independent-bom-classpath-and-jpms=1\n' \
     "$project_version" "$published_count"
