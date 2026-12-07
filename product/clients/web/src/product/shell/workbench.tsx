@@ -2065,6 +2065,85 @@ export function Workbench({
     </Button>
   ) : null;
 
+  // Navigation must persist the latest committed draft. Keep its handlers current
+  // without rebuilding the entire task directory for each Composer keystroke.
+  const railNavigation = useRef({ selectSession, restoreAndSelectSession, openProject, createManagedWorktree });
+  useLayoutEffect(() => {
+    railNavigation.current = { selectSession, restoreAndSelectSession, openProject, createManagedWorktree };
+  }, [selectSession, restoreAndSelectSession, openProject, createManagedWorktree]);
+  const taskRail = useMemo(() => (
+    <Suspense fallback={(
+      <TaskRailFallback
+        label={i18n.t("work.navigation")}
+        monogram={i18n.t("product.monogram")}
+        productName={i18n.t("product.name")}
+        newTaskLabel={i18n.t("session.new")}
+        projectLabel={i18n.t("project.heading")}
+        taskLabel={i18n.t("session.heading")}
+        loadingLabel={i18n.t("session.list.loadingMore")}
+      />
+    )}><DeferredSessionRail
+      sessions={projection.sessions}
+      archivedSessions={projection.archivedSessions}
+      activeSessionTotal={projection.sessionDirectory.activeTotal}
+      archivedSessionTotal={projection.sessionDirectory.archivedTotal}
+      activeSessionsHaveMore={projection.sessionDirectory.activeNextCursor.length > 0
+        && projection.sessions.length < projection.sessionDirectory.activeTotal}
+      archivedSessionsHaveMore={projection.sessionDirectory.archivedNextCursor.length > 0
+        && projection.archivedSessions.length < projection.sessionDirectory.archivedTotal}
+      sessionDirectoryLoading={sessionDirectoryLoading.length > 0}
+      onLoadMoreSessions={loadMoreSessionDirectory}
+      onSearchProjectTasks={actions.searchProjectTasks}
+      selectedSessionId={projection.selectedSessionId}
+      {...(selectedSessionAttention === undefined ? {} : { selectedSessionAttention })}
+      onSelect={(sessionId) => void railNavigation.current.selectSession(sessionId)}
+      {...(actions.prefetchSession === undefined
+        ? {} : { onPrefetch: actions.prefetchSession })}
+      switchingSessionId={switchingSessionId}
+      onNew={() => void registry.execute("session.new")}
+      {...(actions.renameSession === undefined ? {} : { onRename: actions.renameSession })}
+      {...(actions.forkSession === undefined ? {} : { onFork: actions.forkSession })}
+      {...(actions.archiveSession === undefined ? {} : {
+        onArchive: actions.archiveSession,
+        onRestoreAndSelect: (sessionId: string) => railNavigation.current.restoreAndSelectSession(sessionId),
+      })}
+      {...(actions.deleteSession === undefined ? {} : { onDelete: actions.deleteSession })}
+      archiveDisabled={(session) => !canArchiveSession(session.phase)}
+      deleteDisabled={(session) => !canArchiveSession(session.phase)}
+      searchOpen={false}
+      searchLabel={i18n.t("commandCenter.title")}
+      onSearchOpenChange={(open) => {
+        if (open) setCommandPaletteOpen(true);
+      }}
+      project={{
+        name: projection.productHost.available
+          ? projection.productHost.workspaceName
+          : i18n.t("header.loadingWorkspace"),
+        repository: projection.productHost.workspacePath,
+        branch: projection.productHost.branch,
+        ...(projection.productHost.dirtyKnown
+          ? { dirty: projection.productHost.dirty }
+          : {}),
+      }}
+      projects={projection.projects}
+      {...(platform.host === "desktop" ? {
+        recentProjects,
+        onOpenRecentProject: (path: string, sessionId?: string) => railNavigation.current.openProject(path, sessionId),
+        onSwitchProject: () => setProjectPickerOpen(true),
+        ...(managedWorktreesSupported && actions.createManagedWorktree !== undefined ? {
+          onNewWorktree: () => void railNavigation.current.createManagedWorktree(),
+          worktreeCreating,
+        } : {}),
+        projectSwitchDisabled: !canSwitchWorkspace(projection.sessions),
+        projectTransitioning: workspaceTransitioning,
+      } : {})}
+      onOpenSettings={() => openSettings()}
+    /></Suspense>
+  ), [actions, i18n, loadMoreSessionDirectory, managedWorktreesSupported, openSettings, platform.host,
+    projection.sessions, projection.archivedSessions, projection.sessionDirectory, projection.selectedSessionId,
+    projection.productHost, projection.projects, recentProjects, registry, selectedSessionAttention,
+    sessionDirectoryLoading, switchingSessionId, workspaceTransitioning, worktreeCreating]);
+
   return (
     <ProductI18nProvider locale={i18n.locale}>
     <WorkspaceFileLinkContext.Provider value={actions.openWorkspaceFile === undefined ? undefined : openMarkdownFile}>
@@ -2080,73 +2159,7 @@ export function Workbench({
       } as CSSProperties}
     >
       <div className="flex min-h-0 flex-1">
-        {!compactLayout && !taskRailCollapsed && <Suspense fallback={(
-          <TaskRailFallback
-            label={i18n.t("work.navigation")}
-            monogram={i18n.t("product.monogram")}
-            productName={i18n.t("product.name")}
-            newTaskLabel={i18n.t("session.new")}
-            projectLabel={i18n.t("project.heading")}
-            taskLabel={i18n.t("session.heading")}
-            loadingLabel={i18n.t("session.list.loadingMore")}
-          />
-        )}><DeferredSessionRail
-          sessions={projection.sessions}
-          archivedSessions={projection.archivedSessions}
-          activeSessionTotal={projection.sessionDirectory.activeTotal}
-          archivedSessionTotal={projection.sessionDirectory.archivedTotal}
-          activeSessionsHaveMore={projection.sessionDirectory.activeNextCursor.length > 0
-            && projection.sessions.length < projection.sessionDirectory.activeTotal}
-          archivedSessionsHaveMore={projection.sessionDirectory.archivedNextCursor.length > 0
-            && projection.archivedSessions.length < projection.sessionDirectory.archivedTotal}
-          sessionDirectoryLoading={sessionDirectoryLoading.length > 0}
-          onLoadMoreSessions={loadMoreSessionDirectory}
-          onSearchProjectTasks={actions.searchProjectTasks}
-          selectedSessionId={projection.selectedSessionId}
-          {...(selectedSessionAttention === undefined ? {} : { selectedSessionAttention })}
-          onSelect={(sessionId) => void selectSession(sessionId)}
-          {...(actions.prefetchSession === undefined
-            ? {} : { onPrefetch: actions.prefetchSession })}
-          switchingSessionId={switchingSessionId}
-          onNew={() => void registry.execute("session.new")}
-          {...(actions.renameSession === undefined ? {} : { onRename: actions.renameSession })}
-          {...(actions.forkSession === undefined ? {} : { onFork: actions.forkSession })}
-          {...(actions.archiveSession === undefined ? {} : {
-            onArchive: actions.archiveSession,
-            onRestoreAndSelect: restoreAndSelectSession,
-          })}
-          {...(actions.deleteSession === undefined ? {} : { onDelete: actions.deleteSession })}
-          archiveDisabled={(session) => !canArchiveSession(session.phase)}
-          deleteDisabled={(session) => !canArchiveSession(session.phase)}
-          searchOpen={false}
-          searchLabel={i18n.t("commandCenter.title")}
-          onSearchOpenChange={(open) => {
-            if (open) setCommandPaletteOpen(true);
-          }}
-          project={{
-            name: projection.productHost.available
-              ? projection.productHost.workspaceName
-              : i18n.t("header.loadingWorkspace"),
-            repository: projection.productHost.workspacePath,
-            branch: projection.productHost.branch,
-            ...(projection.productHost.dirtyKnown
-              ? { dirty: projection.productHost.dirty }
-              : {}),
-          }}
-          projects={projection.projects}
-          {...(platform.host === "desktop" ? {
-            recentProjects,
-            onOpenRecentProject: openProject,
-            onSwitchProject: () => setProjectPickerOpen(true),
-            ...(managedWorktreesSupported && actions.createManagedWorktree !== undefined ? {
-              onNewWorktree: () => void createManagedWorktree(),
-              worktreeCreating,
-            } : {}),
-            projectSwitchDisabled: !canSwitchWorkspace(projection.sessions),
-            projectTransitioning: workspaceTransitioning,
-          } : {})}
-          onOpenSettings={() => openSettings()}
-        /></Suspense>}
+        {!compactLayout && !taskRailCollapsed && taskRail}
         {!compactLayout && !taskRailCollapsed && (
           <PanelResizeHandle
             label={i18n.t("resize.sessions")}
