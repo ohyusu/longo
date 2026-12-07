@@ -126,6 +126,23 @@ class SpringAiResponseIntegrityTest {
     }
 
     @Test
+    void invalidVisibleResponseCannotBorrowNonSuccessEvidenceFromThinkingBlock() {
+        var thinking = new Generation(AssistantMessage.builder().content("hidden")
+                .properties(Map.of("thinking", true)).build(), ChatGenerationMetadata.builder().finishReason("length").build());
+        var answer = new Generation(AssistantMessage.builder().content("")
+                .toolCalls(List.of(new AssistantMessage.ToolCall("call", "function", "", "{}"))).build(),
+                ChatGenerationMetadata.builder().finishReason("tool_calls").build());
+        var response = new ChatResponse(List.of(thinking, answer));
+        ChatModel stub = new ChatModel() {
+            @Override public ChatResponse call(Prompt prompt) { return response; }
+        };
+        assertThatThrownBy(() -> SpringAiModel.builder(stub).invocationMode(SpringAiInvocationMode.BLOCKING)
+                .executor(Runnable::run).build().generate(request(), context(), ignored -> {}).toCompletableFuture().join())
+                .satisfies(failure -> assertThat(((ModelExecutionException) failure.getCause()).kind())
+                        .isEqualTo(ModelFailureKind.UNKNOWN));
+    }
+
+    @Test
     void unusableBlockingResponsePreservesUsageWithoutInventingTerminalKnowledge() {
         for (Usage usage : List.of(new DefaultUsage(7, 3), malformedUsage())) {
             var metadata = ChatResponseMetadata.builder().id("A").usage(usage).build();

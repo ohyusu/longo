@@ -37,6 +37,49 @@ import org.junit.jupiter.api.Test;
 
 class ModelAttemptAccountingTest {
     @Test
+    void streamedEventsCheckOriginalAuthorityPerBoundedBatchAndFlushInOrderBeforeCompletion() {
+        var checks = new AtomicInteger();
+        var timers = new java.util.ArrayDeque<Runnable>();
+        var received = new java.util.ArrayList<ModelStreamEvent>();
+        var expected = new java.util.ArrayList<ModelStreamEvent>();
+        var events = new AccountedAgentModel.AttemptStreamEvents(() -> false,
+                () -> checks.incrementAndGet() > 0, received::add, timers::add);
+        for (int i = 0; i < 120; i++) {
+            var event = new ModelStreamEvent.OutputTextDelta(Integer.toString(i));
+            expected.add(event);
+            events.accept(event);
+            if (i == 0) assertThat(received).containsExactly(event);
+        }
+        events.finish();
+        assertThat(received).containsExactlyElementsOf(expected);
+        assertThat(checks).hasValue(5);
+        assertThat(timers).hasSize(1);
+        timers.remove().run();
+        assertThat(checks).hasValue(5);
+    }
+
+    @Test
+    void queuedPreviewRequiresFreshOpenAttemptAtTimedDeliveryAndAtFinalFlush() {
+        var open = new AtomicBoolean(true);
+        var timers = new java.util.ArrayDeque<Runnable>();
+        var received = new java.util.ArrayList<ModelStreamEvent>();
+        var events = new AccountedAgentModel.AttemptStreamEvents(() -> false, open::get,
+                received::add, timers::add);
+        var early = new ModelStreamEvent.OutputTextDelta("open");
+        var late = new ModelStreamEvent.OutputTextDelta("old attempt");
+        events.accept(early);
+        events.accept(early);
+        timers.remove().run();
+        events.accept(late);
+        open.set(false);
+        timers.remove().run();
+        events.accept(late);
+        events.finish();
+        events.accept(late);
+        assertThat(received).containsExactly(early, early);
+    }
+
+    @Test
     void cancellationDuringReservationObservationSettlesWithoutDispatchOrRetry() {
         assertStoppedBeforeDispatch(false);
     }

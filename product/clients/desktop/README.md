@@ -8,7 +8,7 @@ health and does not proxy Agent state through Electron main.
 
 ## Source quickstart
 
-Install JDK 21+, Bun 1.3.14 and Node.js 22.12.0+, and prepare the paired CompileFlow dependencies.
+Install JDK 21+, Bun 1.3.14 and Node.js 22.12.0+, and [build the paired CompileFlow dependencies](../../../integrations/compileflow/README.md).
 Node.js runs the pinned Electron package's installer and CLI.
 The current source launcher uses the full product Maven graph in both Local and
 Managed modes. Run from a fresh repository checkout on macOS or Linux:

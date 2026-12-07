@@ -12,7 +12,7 @@ const REVIEW_READY_BUDGET_MS = Number(process.env.LONGO_REVIEW_READY_BUDGET_MS ?
 const INTERACTION_READY_BUDGET_MS = Number(process.env.LONGO_INTERACTION_READY_BUDGET_MS ?? 750);
 const STARTUP_READY_BUDGET_MS = Number(process.env.LONGO_STARTUP_READY_BUDGET_MS ?? 5_000);
 
-test.describe("real Chromium product performance gates", () => {
+test.describe("real Chromium product performance gates", { tag: "@performance" }, () => {
   test("makes the shared Browser/Desktop renderer interactive without an unbounded startup surface", async ({ page }) => {
     await page.addInitScript(() => {
       const probe = { longTasks: [] as number[] };

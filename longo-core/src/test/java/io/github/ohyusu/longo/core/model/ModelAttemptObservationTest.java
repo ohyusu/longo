@@ -10,10 +10,59 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.*;
 import org.junit.jupiter.api.Test;
 
 class ModelAttemptObservationTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void asynchronousPreviewFailurePreservesOriginalResponseAndItsAcceptedCharge(boolean failLookup) throws Exception {
+        var armed = new AtomicBoolean();
+        var fault = new CountDownLatch(1);
+        var store = new DelegatingStore() {
+            @Override public Optional<Attempt> find(Identity id) {
+                if (failLookup && armed.compareAndSet(true, false)) {
+                    fault.countDown();
+                    throw new IllegalStateException("progress lookup unavailable");
+                }
+                return super.find(id);
+            }
+        };
+        var producer = new CompletableFuture<Consumer<ModelStreamEvent>>();
+        var physical = new CompletableFuture<ModelResponse>();
+        var provider = new AgentModel() {
+            public String id() { return "preview-fault"; }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                producer.complete(sink);
+                return physical;
+            }
+        };
+        var logical = accounted(provider, store, policy(true, 1)).generate(request("observe"), context("fault", "1"), event -> {
+            if (!failLookup && armed.compareAndSet(true, false)) {
+                fault.countDown();
+                throw new AssertionError("broken observer");
+            }
+        }).toCompletableFuture();
+        var stream = producer.get(5, TimeUnit.SECONDS);
+        stream.accept(new ModelStreamEvent.OutputTextDelta("first"));
+        armed.set(true);
+        stream.accept(new ModelStreamEvent.OutputTextDelta("buffered"));
+        assertThat(fault.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(logical).isNotDone();
+        ModelResponse answer = answer("accepted", "0.2");
+        physical.complete(answer);
+        ModelResponse returned = logical.get(5, TimeUnit.SECONDS);
+        assertThat(returned.message().requireTextOnly()).isEqualTo("accepted");
+        assertThat(returned.providerResponseId()).isEqualTo(answer.providerResponseId());
+        var retained = store.find(new ModelAttemptStore.Identity("original-run", "fault", 1)).orElseThrow();
+        assertThat(retained.outcome()).isEqualTo(ModelAttemptStore.Outcome.KNOWN_RESPONSE);
+        assertThat(retained.response()).contains(answer);
+        assertThat(store.usage("original-run").observedCost()).isEqualByComparingTo("0.2");
+    }
+
     @Test
     void currentReadDoesNotReserveDispatchOrCloseAnOpenWindow() throws Exception {
         var store = new InMemoryModelAttemptStore(Clock.systemUTC());

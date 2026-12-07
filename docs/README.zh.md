@@ -29,6 +29,7 @@
 ## 持久执行、部署与恢复
 
 - [企业接入指南](reference/ENTERPRISE_ADOPTION.zh.md)
+- [构建配套的 CompileFlow 依赖](../integrations/compileflow/README.zh.md)
 - [CompileFlow Durable：构建与装配](../integrations/compileflow/longo-durable/README.zh.md)
 - [同库原子受理与会话投影](../integrations/compileflow/longo-durable/SAME_POSTGRESQL_PROFILE.zh.md)
 - **部署 Managed 服务**：[Longo Service](../services/longo-service/README.zh.md) · [Managed 产品安装（PREVIEW）](../packaging/managed/README.zh.md) · [Managed reference package](../examples/longo-example-managed/README.zh.md)

@@ -60,7 +60,7 @@ The packaged Local check proves dependency isolation and the controlled protocol
 
 ## Add Managed when recovery is required
 
-Managed preparation and execution require **JDK 21+**, the matching CF snapshot dependency graph, and an explicitly supplied PostgreSQL database for execution. Select a matching Java installation before preparing the artifacts. From the Longo checkout:
+Managed preparation and execution require **JDK 21+**, [the paired CompileFlow dependencies](../../integrations/compileflow/README.md), and an explicitly supplied PostgreSQL database for execution. Select a matching Java installation before preparing the artifacts. From the Longo checkout:
 
 ```sh
 ./mvnw -B -ntp -pl longo-bom -am install -DskipTests

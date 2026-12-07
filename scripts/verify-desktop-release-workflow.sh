@@ -69,7 +69,7 @@ check(trigger.startswith("  workflow_dispatch:\n")
       "dispatch", "explicit opt-in for installer publishing")
 producer = job("paired-product").splitlines()
 check("    uses: ./.github/workflows/compileflow-upstream.yml" in producer
-      and "      compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}" in producer,
+      and not any(line.strip().startswith("compileflow_ref:") for line in producer),
       "paired-product", "the paired upstream workflow and selected commit")
 
 for name in ("terminal-distribution", "packaged-clean-room", "publish-release"):
@@ -104,11 +104,10 @@ for name in ("terminal-distribution", "packaged-clean-room", "publish-release"):
           name, "this run's paired upstream artifact")
     verify = [
         i for i, step in enumerate(steps)
-        if "          COMPILEFLOW_UPSTREAM_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}" in step.splitlines()
-        and '''        run: >-
+        if '''        run: >-
           python3 scripts/verify-paired-sources.py verify-upstream-transfer
           --directory "$RUNNER_TEMP/upstream-transfer"
-          --compileflow-ref "$COMPILEFLOW_UPSTREAM_REF"
+          --compileflow-ref "$(cat integrations/compileflow/upstream.ref)"
 ''' in step
         and not re.search(r"^        (?:if|continue-on-error):", step, re.MULTILINE)
     ]

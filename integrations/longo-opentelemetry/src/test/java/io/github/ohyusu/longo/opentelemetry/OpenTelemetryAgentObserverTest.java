@@ -2,6 +2,7 @@ package io.github.ohyusu.longo.opentelemetry;
 
 import io.github.ohyusu.longo.api.event.EventCode;
 import io.github.ohyusu.longo.api.Agent;
+import io.github.ohyusu.longo.api.Tool;
 import io.github.ohyusu.longo.api.event.AgentEvent;
 import io.github.ohyusu.longo.api.event.AgentEventCodes;
 import io.github.ohyusu.longo.api.identity.MessageId;
@@ -9,7 +10,15 @@ import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.ToolCallId;
 import io.github.ohyusu.longo.api.identity.TurnId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
+import io.github.ohyusu.longo.api.model.AgentModel;
+import io.github.ohyusu.longo.api.model.ModelCallContext;
+import io.github.ohyusu.longo.api.model.ModelCapabilities;
+import io.github.ohyusu.longo.api.model.ModelRequest;
 import io.github.ohyusu.longo.api.model.ModelResponse;
+import io.github.ohyusu.longo.api.model.ModelStreamEvent;
+import io.github.ohyusu.longo.api.tool.EffectKind;
+import io.github.ohyusu.longo.api.tool.ToolCall;
+import io.github.ohyusu.longo.api.tool.ToolResult;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.runtime.AgentResult;
 import io.github.ohyusu.longo.api.runtime.AgentRunHandle;
@@ -41,6 +50,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
@@ -139,6 +149,62 @@ class OpenTelemetryAgentObserverTest {
         assertThat(metricReader.collectAllMetrics())
             .extracting(MetricData::getName)
             .containsExactlyInAnyOrder("longo.run.duration", "longo.model.duration");
+    }
+
+    @Test
+    void propagatesAnExplicitRequestContextIntoModelAndToolCallbacks() {
+        var tracer = openTelemetry.getTracer("application");
+        Span upstream = tracer.spanBuilder("request").startSpan();
+        Context requestContext = upstream.storeInContext(Context.root());
+        var call = new ToolCall(ToolCallId.of("lookup_1"), "lookup", "{}");
+        var script = new ScriptedModel("test:model")
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("proposal"), "", List.of(call))))
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("final"), "done", List.of())));
+
+        AgentModel model = new AgentModel() {
+            @Override
+            public String id() {
+                return script.id();
+            }
+
+            @Override
+            public ModelCapabilities capabilities() {
+                return script.capabilities();
+            }
+
+            @Override
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> events) {
+                try (var scope = requestContext.makeCurrent()) {
+                    tracer.spanBuilder("application.model").startSpan().end();
+                    return script.generate(request, context, events);
+                }
+            }
+        };
+        Tool tool = Tool.builder("lookup").description("Look up a value").inputSchema("{\"type\":\"object\"}")
+            .effect(EffectKind.READ_ONLY).synchronous((invocation, context) -> {
+                try (var scope = requestContext.makeCurrent()) {
+                    tracer.spanBuilder("application.tool").startSpan().end();
+                    return ToolResult.success("found");
+                }
+            }).build();
+        Agent agent = Agent.builder().id("lookup-agent").version("1").instructions("Look up a value")
+            .model(model).tool(tool).build();
+        try (var runner = AgentRunners.create()) {
+            var handle = runner.start(agent, AgentRequest.text("lookup"));
+            var telemetry = observer.observe(handle, requestContext);
+            assertThat(handle.await().text()).isEqualTo("done");
+            telemetry.toCompletableFuture().join();
+        } finally {
+            upstream.end();
+        }
+
+        var spans = spanExporter.getFinishedSpanItems();
+        String parentId = upstream.getSpanContext().getSpanId();
+        assertThat(span(spans, "longo.run").getParentSpanId()).isEqualTo(parentId);
+        assertThat(span(spans, "application.tool").getParentSpanId()).isEqualTo(parentId);
+        assertThat(spans).filteredOn(span -> span.getName().equals("application.model"))
+            .hasSize(2).allMatch(span -> span.getParentSpanId().equals(parentId));
     }
 
     @Test

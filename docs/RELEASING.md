@@ -18,7 +18,7 @@ immutable. Run the candidate workflow before upload.
   root POM; the Desktop workflow rejects a mismatched tag before packaging.
 - `CHANGELOG.md` and the declared API contract are complete.
 
-The optional CompileFlow bridge builds separately with its paired upstream revision.
+Build the optional CompileFlow bridge from the [paired upstream revision](../integrations/compileflow/README.md) recorded in the release checkout.
 
 ## Review publication history
 
@@ -89,7 +89,7 @@ A successful current-candidate run produces `target/release-staging/` containing
 source and Javadoc JAR sets, POMs, legal files, the aggregate CycloneDX 1.6
 SBOM and `SHA256SUMS`. The verifier also checks stable automatic module names,
 embedded LICENSE/NOTICE files, the API's JDK-only dependency surface and the
-kernel footprint budget (API/Core JAR sizes plus a five-JAR, 4 MiB reviewed
+kernel footprint budget (API/Core/Protocol JAR sizes plus a five-JAR, 4 MiB reviewed
 Core runtime allowlist), and the absence of SNAPSHOT dependencies in a real
 release. Before staging, JDK 17 also regenerates the effective public classfile
 surface of all selected JARs and compares supported public types, their generic

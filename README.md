@@ -90,7 +90,7 @@ Longo Code provides a desktop, browser and terminal interface for software devel
 - [Terminal: build, configure a provider and launch](product/clients/terminal/README.md)
 - [Web interface](product/clients/web/README.md)
 
-Desktop source builds require JDK 21+, Bun 1.3.14, Node.js 22.12.0+ and the paired CompileFlow artifacts. See the client guides for exact build commands, provider configuration and platform requirements. The client packages are not published to npm.
+Desktop source builds require JDK 21+, Bun 1.3.14, Node.js 22.12.0+ and the [paired CompileFlow artifacts](integrations/compileflow/README.md). See the client guides for exact build commands, provider configuration and platform requirements. The client packages are not published to npm.
 
 ## Documentation
 

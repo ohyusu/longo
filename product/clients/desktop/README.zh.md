@@ -6,7 +6,7 @@
 
 ## 源码快速入门
 
-安装 JDK 21+、Bun 1.3.14、Node.js 22.12.0+，准备配对 CompileFlow 依赖。
+安装 JDK 21+、Bun 1.3.14 和 Node.js 22.12.0+，并[构建配套的 CompileFlow 依赖](../../../integrations/compileflow/README.zh.md)。
 Node.js 运行固定 Electron package 的 installer 和 CLI。
 当前源码 launcher 在 Local 和 Managed 模式均使用完整 Product Maven graph。在 macOS 或 Linux 上从全新 repository checkout 运行：
 

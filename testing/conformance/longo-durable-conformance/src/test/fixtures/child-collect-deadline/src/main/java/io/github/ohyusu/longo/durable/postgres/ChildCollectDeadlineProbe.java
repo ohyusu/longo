@@ -108,7 +108,8 @@ public final class ChildCollectDeadlineProbe {
     private static void crashPrepare(Fixture f, Path checkpoint) throws Exception {
         f.startOriginal(); f.faults.dropCollect.set(true); f.prepareCollect(); f.controls.deliverChild();
         Observation original = f.awaitDelivery();
-        require(original.observedAt().isBefore(f.prepared.deadline()), "Crash source was not accepted before D");
+        require(original.observedAt().isBefore(f.prepared.deadline()),
+                "Crash source was not accepted before D: observedAt=" + original.observedAt() + " deadline=" + f.prepared.deadline());
         await(() -> f.faults.blockedCollect.get() > 0, "blocked notification before abrupt JVM death");
         require(f.databaseNow().plusMillis(500).isBefore(f.prepared.deadline()), "Crash checkpoint missed pending Wait window");
         require(f.rows("SELECT result_digest FROM cfa_durable_receipt WHERE tenant=? AND run_id=? AND operation='pg-child-collect'",
@@ -184,7 +185,8 @@ public final class ChildCollectDeadlineProbe {
         f.prepareCollect();
         f.controls.deliverChild();
         Observation original = f.awaitDelivery();
-        require(original.observedAt().isBefore(f.prepared.deadline()), "Original parent acceptance must precede D");
+        require(original.observedAt().isBefore(f.prepared.deadline()),
+                "Original parent acceptance must precede D: observedAt=" + original.observedAt() + " deadline=" + f.prepared.deadline());
         await(() -> f.faults.blockedCollect.get() > 0, "real collect notification attempts");
         var receipt = f.awaitCollect();
         require(receipt.value().result().outcome().name().equals("SUCCEEDED"), "Late notification lost an on-time original delivery");
@@ -440,7 +442,9 @@ public final class ChildCollectDeadlineProbe {
                     new CommandReadContext.Submit(session, ACTOR, Optional.empty()));
             turn = ((CommandReceipt.TurnAccepted) submitted.result()).turnRef();
             run = controls.parentEntered.get(30, TimeUnit.SECONDS);
-            Instant deadline = databaseNow().plusSeconds(controls.multiple ? 120 : 8).truncatedTo(ChronoUnit.MILLIS);
+            // The original deadline includes child startup, collect preparation and the observation commit.
+            // Leave setup time on hosted runners while keeping the single-child deadline inside the 30s observe barrier.
+            Instant deadline = databaseNow().plusSeconds(controls.multiple ? 120 : 25).truncatedTo(ChronoUnit.MILLIS);
             var request = new ChildSubmitRequest(new ChildDestination.NewSession(childTarget),
                     SubmitRequest.of(List.of(MessageContent.text("ORIGINAL_CHILD")), Optional.empty(), Optional.empty(),
                             OptionalLong.empty(), Optional.of(deadline)));

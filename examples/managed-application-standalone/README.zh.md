@@ -60,7 +60,7 @@ cp target/research-application-1.0.0.jar runtime/lib/io.github.ohyusu.longo.exam
 
 ## 需要恢复能力时增加 Managed
 
-Managed preparation 与执行要求 **JDK 21+**、匹配的 CF snapshot dependency graph，并在执行时显式提供 PostgreSQL database。准备 artifact 前选择匹配的 Java installation。从 Longo checkout 运行：
+准备和运行 Managed 应用需要 **JDK 21+**、[配套的 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，以及一个明确指定的 PostgreSQL 数据库。准备制品之前，请切换到相应的 Java 版本。在 Longo 仓库根目录执行：
 
 ```sh
 ./mvnw -B -ntp -pl longo-bom -am install -DskipTests

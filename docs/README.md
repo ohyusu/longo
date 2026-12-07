@@ -29,6 +29,7 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 ## Deploy and recover durable applications
 
 - [Enterprise integration overview](reference/ENTERPRISE_ADOPTION.md)
+- [Build the paired CompileFlow dependencies](../integrations/compileflow/README.md)
 - [CompileFlow Durable: build and assemble](../integrations/compileflow/longo-durable/README.md)
 - [Same-database admission and session projection](../integrations/compileflow/longo-durable/SAME_POSTGRESQL_PROFILE.md)
 - **Managed service and installation:** [Longo Service](../services/longo-service/README.md) · [Managed product installation (PREVIEW)](../packaging/managed/README.md) · [Managed reference package](../examples/longo-example-managed/README.md)

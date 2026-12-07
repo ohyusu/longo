@@ -82,21 +82,21 @@ The following content is not copied even if maliciously inserted in `AgentEvent.
 
 This is a strict allowlist, not a denylist that guesses from field names. Agent/model/tool names are application-configured observable identities. If names themselves contain tenant or personal information, the application must first correct its naming policy.
 
-## 5. Exact boundary of context propagation
+## 5. Trace context propagation
 
-`observe(handle)` captures `Context.current()` at the call site and derives the Run span with that parent; an explicit parent context can also be passed. Because the observation layer consumes already-produced events, it cannot travel back in time and make already-scheduled Provider/Tool automatic instrumentation a child of the derived Run span.
+`observe(handle)` uses the `Context.current()` of the subscribing thread as the parent of the derived `longo.run` span. You can also pass a parent explicitly. The observer reads events after they occur; it cannot change the parent of a model or tool span that has already started.
 
-If the application wants other instrumentation in Runtime workers to inherit the same upstream request context, explicitly supply an OTel-wrapped executor:
+Capture the parent on the request-handling thread and pass it to the observer, even when subscribing on another thread:
 
 ```java
-Executor propagated = Context.taskWrapping(applicationExecutor);
-var options = AgentRunnerOptions.builder()
-        .executor(propagated)
-        .toolExecutor(propagated)
-        .build();
+Context requestContext = Context.current();
+var handle = runner.start(agent, request);
+var telemetry = observer.observe(handle, requestContext);
 ```
 
-Automatic instrumentation and the derived Run span then share the upstream trace. This does not establish that the observation adapter owns or changes the Runtime's internal context. Stronger parent-child relationships require a separate public instrumentation hook and cross-Runner conformance first, not hardcoding an OTel SDK in Core.
+Model adapters and tool calls use separate boundary thread pools. In the model or tool callback assembled for this request, wrap the actual call with `try (var scope = requestContext.makeCurrent()) { ... }`. If the adapter submits asynchronous work, propagate the context to the thread that performs that work and close the scope on that thread. When reusing an Agent, resolve the context for each run instead of capturing one request's parent span in a shared callback.
+
+The [executable example](../../integrations/longo-opentelemetry/src/test/java/io/github/ohyusu/longo/opentelemetry/OpenTelemetryAgentObserverTest.java) uses a real Runner and checks the parent of each model, tool and observer-exported span.
 
 ## 6. Version and failure policy
 

@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: security-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: security-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag') }}
 
 jobs:
   dependency-review:
@@ -70,8 +70,6 @@ jobs:
   paired-product:
     if: github.event.repository.visibility == 'public' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
     uses: ./.github/workflows/compileflow-upstream.yml
-    with:
-      compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
 
   codeql:
     if: github.event.repository.visibility == 'public'
@@ -97,12 +95,10 @@ jobs:
           name: ${{ needs.paired-product.outputs.upstream_artifact }}
           path: ${{ runner.temp }}/upstream-transfer
       - name: Verify upstream commit, paired manifest and every transferred JAR/POM
-        env:
-          COMPILEFLOW_UPSTREAM_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
         run: >-
           python3 scripts/verify-paired-sources.py verify-upstream-transfer
           --directory "$RUNNER_TEMP/upstream-transfer"
-          --compileflow-ref "$COMPILEFLOW_UPSTREAM_REF"
+          --compileflow-ref "$(cat integrations/compileflow/upstream.ref)"
       - name: Initialize CodeQL
         uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
         with:

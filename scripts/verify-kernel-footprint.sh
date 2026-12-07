@@ -5,7 +5,7 @@ set -eu
 project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$project_root"
 
-for command_name in jq wc awk tr; do
+for command_name in jq wc awk tr cmp sort; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
         echo "Kernel footprint verification requires: $command_name" >&2
         exit 1
@@ -16,8 +16,9 @@ project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
     help:evaluate -Dexpression=project.version)
 api_jar="longo-api/target/longo-api-$project_version.jar"
 core_jar="longo-core/target/longo-core-$project_version.jar"
+protocol_jar="longo-protocol/target/longo-protocol-$project_version.jar"
 sbom="target/longo-$project_version-bom.json"
-for artifact in "$api_jar" "$core_jar"; do
+for artifact in "$api_jar" "$core_jar" "$protocol_jar"; do
     if [ ! -s "$artifact" ]; then
         echo "Kernel footprint input is missing: $artifact" >&2
         exit 1
@@ -28,15 +29,21 @@ if [ ! -s "$sbom" ]; then
     exit 1
 fi
 
-# Reviewed JDK 17 baselines: API 728531 bytes; Core 261943 bytes.
+# Reviewed JDK 17 baselines: API 728531 bytes; Core 261943 bytes; Protocol 207767 bytes.
 # Keep one fixed 8 KiB allowance per artifact. Further growth requires review;
 # never derive these limits from the candidate being checked.
 # See docs/architecture/KERNEL_FOOTPRINT_BUDGET.md.
 api_max_bytes=736723
 core_max_bytes=270135
+protocol_max_bytes=215959
 third_party_max_bytes=4194304
 api_bytes=$(wc -c < "$api_jar" | tr -d '[:space:]')
 core_bytes=$(wc -c < "$core_jar" | tr -d '[:space:]')
+protocol_bytes=$(wc -c < "$protocol_jar" | tr -d '[:space:]')
+if [ "$protocol_bytes" -gt "$protocol_max_bytes" ]; then
+    echo "Protocol JAR exceeds the reviewed byte budget: $protocol_bytes > $protocol_max_bytes" >&2
+    exit 1
+fi
 if [ "$api_bytes" -gt "$api_max_bytes" ]; then
     echo "API JAR exceeds the reviewed byte budget: $api_bytes > $api_max_bytes" >&2
     exit 1
@@ -63,7 +70,8 @@ trap 'exit 130' INT TERM HUP
 
 approved_coordinates="$evidence_dir/approved-coordinates"
 approved_jars="$evidence_dir/approved-jars"
-jq -r '
+all_coordinates="$evidence_dir/runtime-coordinates"
+jq -er '
     . as $bom
     | ($bom.components[]
         | select(.group == "io.github.ohyusu.longo"
@@ -76,16 +84,31 @@ jq -r '
         . as $seen
         | ([.[] as $ref | $graph[$ref][]?] - $seen | length) == 0;
         . + [.[] as $ref | $graph[$ref][]?] | unique)
+    | (INDEX($bom.components[]; ."bom-ref")) as $components
     | .[] as $ref
-    | $bom.components[]
-    | select(."bom-ref" == $ref)
-    | select(.group != "io.github.ohyusu.longo")
+    | $components[$ref] // error("Missing component in Core runtime closure: " + $ref)
     | "\(.group)|\(.name)|\(.version)"
-' "$sbom" | LC_ALL=C sort > "$approved_coordinates"
-approved_coordinate_count=$(wc -l < "$approved_coordinates" | tr -d '[:space:]')
-if [ "$approved_coordinate_count" -ne 5 ]; then
-    echo "Core SBOM closure must contain exactly five reviewed" \
-        "third-party components; found: $approved_coordinate_count" >&2
+' "$sbom" > "$all_coordinates"
+# Account for every first-party dependency, including the Protocol JAR in the embedded runtime.
+awk -F '|' '$1 == "io.github.ohyusu.longo"' "$all_coordinates" | LC_ALL=C sort > "$evidence_dir/first-party"
+printf 'io.github.ohyusu.longo|%s|%s\n' longo-api "$project_version" longo-core "$project_version" \
+    longo-protocol "$project_version" > "$evidence_dir/expected-first-party"
+if ! cmp -s "$evidence_dir/first-party" "$evidence_dir/expected-first-party"; then
+    echo "Core SBOM closure must contain the reviewed API, Core and Protocol JARs at $project_version" >&2
+    exit 1
+fi
+awk -F '|' '$1 != "io.github.ohyusu.longo"' "$all_coordinates" | LC_ALL=C sort > "$approved_coordinates"
+awk -F '|' '{ print $1 "|" $2 }' "$approved_coordinates" > "$evidence_dir/third-party"
+cat > "$evidence_dir/expected-third-party" <<'COORDINATES'
+com.fasterxml.jackson.core|jackson-annotations
+com.networknt|json-schema-validator
+org.slf4j|slf4j-api
+tools.jackson.core|jackson-core
+tools.jackson.core|jackson-databind
+COORDINATES
+if ! cmp -s "$evidence_dir/third-party" "$evidence_dir/expected-third-party"; then
+    echo "Core SBOM closure must contain exactly the five reviewed third-party components" >&2
+    cat "$evidence_dir/third-party" >&2
     exit 1
 fi
 
@@ -97,20 +120,6 @@ if [ ! -d "$maven_repository" ]; then
 fi
 : > "$approved_jars"
 while IFS='|' read -r group_id artifact_id artifact_version; do
-    [ -n "$group_id" ] || continue
-    case "$group_id:$artifact_id" in
-        com.networknt:json-schema-validator|\
-        tools.jackson.core:jackson-databind|\
-        com.fasterxml.jackson.core:jackson-annotations|\
-        org.slf4j:slf4j-api|\
-        tools.jackson.core:jackson-core)
-            ;;
-        *)
-            echo "Core runtime dependency is not on the reviewed allowlist:" \
-                "$group_id:$artifact_id:$artifact_version" >&2
-            exit 1
-            ;;
-    esac
     group_path=$(printf '%s' "$group_id" | tr '.' '/')
     jar_file="$maven_repository/$group_path/$artifact_id/$artifact_version"
     jar_file="$jar_file/$artifact_id-$artifact_version.jar"
@@ -142,5 +151,6 @@ if [ "$third_party_bytes" -gt "$third_party_max_bytes" ]; then
     exit 1
 fi
 
-printf 'Kernel footprint verified: api-bytes=%s core-bytes=%s third-party-jars=%s third-party-bytes=%s\n' \
-    "$api_bytes" "$core_bytes" "$third_party_count" "$third_party_bytes"
+runtime_bytes=$((api_bytes + core_bytes + protocol_bytes + third_party_bytes))
+printf 'Kernel footprint verified: api-bytes=%s core-bytes=%s protocol-bytes=%s third-party-jars=%s third-party-bytes=%s runtime-bytes=%s\n' \
+    "$api_bytes" "$core_bytes" "$protocol_bytes" "$third_party_count" "$third_party_bytes" "$runtime_bytes"

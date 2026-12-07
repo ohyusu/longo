@@ -13,7 +13,7 @@
 - `product/clients/desktop/package.json` 与根 POM 具有相同发布版本；Desktop workflow 在打包前拒绝不匹配 tag。
 - `CHANGELOG.md` 及声明的 API 合同完整。
 
-可选 CompileFlow bridge 使用其配对 upstream revision 单独构建。
+按发布源码中记录的[配对版本](../integrations/compileflow/README.zh.md)构建可选的 CompileFlow 集成。
 
 ## 审查发布历史
 
@@ -53,7 +53,7 @@ sh scripts/package-source-release.sh \
 
 当前发布范围包含十九个 Java artifact，由 `scripts/release-modules.txt` 与 `scripts/release-artifact-variants.json` 定义，包括同版本第一方 Protocol 和 Session codec artifact、嵌入式 HTTP preview 适配器、远端 Session client 和本地 diagnostics。[兼容性政策](COMPATIBILITY_POLICY.zh.md)定义公开合同。
 
-成功的当前候选运行产生 `target/release-staging/`，包含选定发布 binary、source 和 Javadoc JAR 集合、POM、法律文件、聚合 CycloneDX 1.6 SBOM 及 `SHA256SUMS`。验证器还检查稳定 automatic module name、嵌入 LICENSE/NOTICE 文件、API 仅 JDK 依赖的接口面、kernel footprint 预算（API/Core JAR 大小，加上经审查的五 JAR、4 MiB Core runtime allowlist），以及真实发布不存在 SNAPSHOT 依赖。staging 前，JDK 17 还重新生成所有选定 JAR 的有效公开 classfile 接口面，与已审查 `docs/reference/PUBLIC_API_BASELINE.txt` 比较受支持公开类型、其泛型签名、擦除后 descriptor 及常量；任何增加、移除或变更均失败。
+成功的当前候选运行产生 `target/release-staging/`，包含选定发布 binary、source 和 Javadoc JAR 集合、POM、法律文件、聚合 CycloneDX 1.6 SBOM 及 `SHA256SUMS`。验证器还检查稳定 automatic module name、嵌入 LICENSE/NOTICE 文件、API 仅 JDK 依赖的接口面、kernel footprint 预算（API、Core 和 Protocol JAR 大小，加上经审查的五 JAR、4 MiB Core runtime allowlist），以及真实发布不存在 SNAPSHOT 依赖。staging 前，JDK 17 还重新生成所有选定 JAR 的有效公开 classfile 接口面，与已审查 `docs/reference/PUBLIC_API_BASELINE.txt` 比较受支持公开类型、其泛型签名、擦除后 descriptor 及常量；任何增加、移除或变更均失败。
 
 `scripts/release-modules.txt` 记录 Java module 身份；`scripts/release-artifact-variants.json` 还固定精确 variants、parent/BOM POM、唯一 Harness `tests` 测试 classpath attachment 与已有 parent `cyclonedx` JSON metadata attachment。发布范围门禁证明默认 reactor 恰好为这些选定 Java artifact、BOM 及显式非发布的 Product/example 和孵化制品；Central Profile 排除非发布制品，同时保留对 `VALIDATED` deployment 的人工审查。之后，下游 smoke consumer 从 staged Parent/JAR/POM 字节重建 Maven repository，将所有选定坐标解析到新的 local repository，比较解析字节，并在 Java 17 module path 编译有代表性的受支持公开入口。内部 Protocol/codec 发布不使其协作类型成为受支持公开 API。
 

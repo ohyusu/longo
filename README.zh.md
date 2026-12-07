@@ -90,7 +90,7 @@ Longo Code 为软件开发任务提供桌面、浏览器和终端界面。Java �
 - [终端：构建、配置模型和启动](product/clients/terminal/README.zh.md)
 - [Web 界面](product/clients/web/README.zh.md)
 
-桌面端源码构建需要 JDK 21+、Bun 1.3.14、Node.js 22.12.0+ 和配套的 CompileFlow 制品。具体构建命令、模型配置及平台要求见各客户端指南。目前客户端包尚未发布到 npm。
+桌面端源码构建需要 JDK 21+、Bun 1.3.14、Node.js 22.12.0+ 和[配套的 CompileFlow 制品](integrations/compileflow/README.zh.md)。具体构建命令、模型配置及平台要求见各客户端指南。目前客户端包尚未发布到 npm。
 
 ## 文档
 

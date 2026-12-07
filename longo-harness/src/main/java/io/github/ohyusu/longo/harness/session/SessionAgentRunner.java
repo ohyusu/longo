@@ -52,6 +52,7 @@ public final class SessionAgentRunner implements AgentRunner {
     private final SessionBoundaryInvoker boundaries;
     private final Object activeRunLock = new Object();
     private AgentRunHandle activeRun;
+    private boolean startingRun;
     private boolean closed;
 
     /**
@@ -149,6 +150,13 @@ public final class SessionAgentRunner implements AgentRunner {
             if (activeRun != null) {
                 throw new IllegalStateException("Session already has an active Agent Run: " + sessionId.value());
             }
+            if (startingRun) {
+                throw new IllegalStateException("Session already has a starting Agent Run: " + sessionId.value());
+            }
+            startingRun = true;
+        }
+        AgentRunHandle started;
+        try {
             RunStepMaterializer materializer = harness
                 .<RunStepMaterializer>map(value -> new HarnessStepMaterializer(value, Optional.of(sessionId), observer.stepSources(),observer::toolTextPreviewSources))
                 .orElseGet(() -> observer.stepSources().<RunStepMaterializer>map(value -> new HarnessStepMaterializer(
@@ -157,11 +165,19 @@ public final class SessionAgentRunner implements AgentRunner {
             RunStepMaterializer observed = (base, input, run, turn, number, conversation, usage, deadline, cancellation) ->
                 materializer.materialize(observer.stepAgent(base), input, run, turn, number, conversation, usage, deadline, cancellation)
                     .thenApply(binding -> { observer.step(binding); return binding; });
-            AgentRunHandle started = loopRunner.start(agent, request, (runId, deadline, cancellation) -> {
+            started = loopRunner.start(agent, request, (runId, deadline, cancellation) -> {
                 observer.bound(runId, deadline);
                 return new SessionCausalCommitter(sessionId, store, runId, deadline, cancellation, clock, boundaries,
                         observer.summarySourcePrefix());
             }, observed, runId -> new SessionRunControlInbox(sessionId, runId, inputInbox, observer), observer::modelCalls);
+        } catch (RuntimeException | Error failure) {
+            synchronized (activeRunLock) {
+                startingRun = false;
+            }
+            throw failure;
+        }
+        synchronized (activeRunLock) {
+            startingRun = false;
             activeRun = started;
             started.result().whenComplete((ignored, failure) -> {
                 synchronized (activeRunLock) {

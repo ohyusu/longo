@@ -79,6 +79,29 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn("default: false", provider)
         self.assertNotIn("secrets: inherit", provider)
 
+    def test_automatic_runs_do_not_cancel_explicit_or_scheduled_validation(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        security = (WORKFLOWS / "security.yml").read_text()
+        for name, workflow in (("ci", ci), ("security", security)):
+            with self.subTest(workflow=name):
+                self.assertIn("group: " + name + "-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}", workflow)
+        self.assertIn("github.event_name != 'workflow_dispatch'", ci)
+        self.assertIn("github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag')", security)
+
+    def test_project_workflows_consume_the_checkout_upstream_revision(self):
+        for file in WORKFLOWS.glob("*.yml"):
+            with self.subTest(file=file.name):
+                self.assertNotIn("vars.COMPILEFLOW_UPSTREAM_REF", file.read_text())
+        for file in ("desktop-platform.yml", "security.yml", "provider-conformance.yml"):
+            with self.subTest(file=file):
+                workflow = (WORKFLOWS / file).read_text()
+                self.assertNotRegex(workflow, r"(?m)^ +compileflow_ref:")
+        for file in ("compileflow-upstream.yml", "evaluation-baseline.yml"):
+            with self.subTest(file=file):
+                workflow = (WORKFLOWS / file).read_text()
+                self.assertIn("scripts/verify-paired-sources.py upstream-ref", workflow)
+                self.assertIn("ref: ${{ steps.upstream.outputs.ref }}", workflow)
+
     def test_java_analysis_covers_routine_changes_and_preserves_full_release_scan(self):
         security = job_blocks((WORKFLOWS / "security.yml").read_text())
         sdk = security["codeql-sdk"]
