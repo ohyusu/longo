@@ -157,7 +157,7 @@ class AppWebSocketGatewayTest {
 
         @Override
         public AppProtocol.TerminalOpenResult open(AppProtocol.TerminalOpenParams params) {
-            return new AppProtocol.TerminalOpenResult(snapshot(), "", cursor, false);
+            return new AppProtocol.TerminalOpenResult(snapshot(), "", 0, false);
         }
 
         @Override

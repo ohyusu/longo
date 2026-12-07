@@ -155,6 +155,38 @@ class ProductInteractiveTerminalServiceTest {
     }
 
     @Test
+    void continuesFromOpenWithoutLosingImmediateChildOutput() throws Exception {
+        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        String marker = "__STARTUP_OUTPUT__";
+        String[] command = windows ? new String[] {"cmd.exe", "/d", "/c", "echo " + marker}
+                : new String[] {"/bin/sh", "-c", "printf " + marker};
+        Path workspace = Files.createDirectory(temporary.resolve("startup-workspace"));
+        ProductSessionStore sessions = store("startup-sessions", workspace);
+        SessionId task = SessionId.of("terminal-startup");
+        sessions.prepare(task);
+        try (var terminals = new ProductInteractiveTerminalService(
+                ignored -> ProductExecutionEnvironment.local(workspace), sessions, command)) {
+            var opened = terminals.open(new AppProtocol.TerminalOpenParams(task.value(), 80, 24));
+            var displayed = new StringBuilder(opened.output());
+            long cursor = opened.nextCursor();
+            long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            do {
+                var page = terminals.read(new AppProtocol.TerminalReadParams(opened.terminal().terminalId(), cursor, 4));
+                assertThat(page.truncated()).isFalse();
+                displayed.append(page.output());
+                cursor = page.nextCursor();
+                if (page.terminal().status() == AppProtocol.TerminalStatus.EXITED
+                        && cursor == page.terminal().outputCursor()) {
+                    assertThat(displayed.toString()).containsOnlyOnce(marker);
+                    return;
+                }
+                if (page.output().isEmpty()) Thread.sleep(10);
+            } while (System.nanoTime() < deadline);
+            throw new AssertionError("Terminal did not finish its startup output");
+        }
+    }
+
+    @Test
     void publishesExitedOnlyAfterThePtyReaderDrainsTrailingOutput() throws Exception {
         Assumptions.assumeFalse(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win"));
         Path workspace = Files.createDirectory(temporary.resolve("exit-boundary-workspace"));
