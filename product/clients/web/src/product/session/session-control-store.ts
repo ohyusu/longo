@@ -29,6 +29,7 @@ export interface SessionControlState {
   readonly parentScope: string;
   readonly submissionReadiness: "UNAVAILABLE" | "READY" | "NOT_READY" | "UNKNOWN";
   readonly commands: readonly SessionCommandCard[];
+  readonly instructionDraft: string;
   readonly selection?: TurnTargetParams | SessionTargetParams;
   readonly snapshot?: SessionDocument;
   readonly turn?: SessionDocument;
@@ -64,6 +65,8 @@ interface SessionContentRead {
 export class SessionControlStore {
   private state: SessionControlState;
   private readonly listeners = new Set<() => void>();
+  // Unsent edits live only in this workbench. The command journal retains offered originals.
+  private readonly instructionDrafts = new Map<string, { text: string; commandKey?: string }>();
   private readonly storageKey: string;
   private readonly deliveryStorageKey: string;
   private readonly controlOffers = new Map<string, { readonly original: OriginalSessionCommand; readonly pending: Promise<void> }>();
@@ -83,12 +86,16 @@ export class SessionControlStore {
     const deliveryIntents = deliveries === null ? [] : parseDeliveries(deliveries);
     const retained = storage.getItem(this.storageKey);
     const commands = retained === null ? [] : parseJournal(retained);
-    this.state = { authority, parentScope, submissionReadiness: "UNAVAILABLE", commands, outputs: [], refreshing: false, pauseRefreshing: false, pauseSupport: "UNKNOWN", interactions: [], reviews: [], deliveryIntents, busy: false, controlsInFlight: [] };
+    this.state = { authority, parentScope, submissionReadiness: "UNAVAILABLE", commands, instructionDraft: "", outputs: [], refreshing: false, pauseRefreshing: false, pauseSupport: "UNKNOWN", interactions: [], reviews: [], deliveryIntents, busy: false, controlsInFlight: [] };
   }
   getSnapshot = (): SessionControlState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   private publish(change: Partial<SessionControlState>): void {
-    this.state = { ...this.state, ...change }; this.listeners.forEach(listener => listener());
+    const selection = change.selection;
+    this.state = { ...this.state, ...change, ...(selection === undefined ? {} : {
+      instructionDraft: this.instructionDrafts.get(instructionSlot(selection))?.text ?? "",
+    }) };
+    this.listeners.forEach(listener => listener());
   }
   async select(ref: TurnTargetParams | SessionTargetParams): Promise<void> {
     try {
@@ -401,6 +408,14 @@ export class SessionControlStore {
     await this.send({ method: "session/create", params: { parentScope: this.state.parentScope, commandKey: secureRandomUuid(),
       intentVersion: "cfa.command-intent/1", request: this.state.authority.defaultCreateRequest, retryOriginal: false } });
   }
+  editInstruction(text: string): void {
+    const selection = this.state.selection;
+    if (selection === undefined) return;
+    const slot = instructionSlot(selection);
+    if (text.length === 0) this.instructionDrafts.delete(slot);
+    else this.instructionDrafts.set(slot, { text });
+    this.publish({ instructionDraft: text });
+  }
   async submit(text: string): Promise<void> {
     if (this.state.submissionReadiness !== "READY") {
       this.publish({ diagnostic: "Workspace readiness has not been confirmed; no submission was sent" }); return;
@@ -414,8 +429,11 @@ export class SessionControlStore {
     if (unresolved !== undefined) {
       this.publish({ diagnostic: "This original submission is already retained; look up its admission before sending again" }); return;
     }
+    const commandKey = secureRandomUuid();
+    const draft = this.instructionDrafts.get(instructionSlot(ref));
+    if (draft?.text === text) draft.commandKey = commandKey;
     await this.send({ method: "session/submit", params: { scope: ref.scope, sessionId: ref.sessionId,
-      commandKey: secureRandomUuid(), intentVersion: "cfa.command-intent/1", retryOriginal: false, request } });
+      commandKey, intentVersion: "cfa.command-intent/1", retryOriginal: false, request } });
   }
   async pause(): Promise<void> {
     const selected = this.state.selection;
@@ -527,6 +545,14 @@ export class SessionControlStore {
     if (!offered && prior?.projectionFailure && !accepted.projectionFailure)
       accepted = { ...accepted, projectionFailure: prior.projectionFailure };
     this.card(original, { accepted, ...(original.method === "session/create" ? { retired: false } : {}) });
+    if (original.method === "session/submit") {
+      const slot = instructionSlot(original.params);
+      if (this.instructionDrafts.get(slot)?.commandKey === original.params.commandKey) {
+        this.instructionDrafts.delete(slot);
+        if (this.state.selection !== undefined && instructionSlot(this.state.selection) === slot)
+          this.publish({ instructionDraft: "" });
+      }
+    }
     const target = commandTarget(accepted);
     if (navigate && target !== undefined) {
       this.clearObservations();
@@ -665,6 +691,10 @@ export class SessionControlStore {
     } finally { this.publish({ busy: false }); }
   }
 }
+function instructionSlot(ref: SessionTargetParams): string {
+  return JSON.stringify([ref.scope, ref.sessionId]);
+}
+
 /** Same ReadCut.samePrefix projection, never permission to skip a current content read. */
 function sameOutputPrefix(previous: SessionDocument | undefined, observed: SessionDocument): boolean {
   if (previous === undefined || observed.apiVersion === undefined || previous.apiVersion !== observed.apiVersion
