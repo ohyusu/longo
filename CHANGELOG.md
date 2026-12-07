@@ -12,6 +12,8 @@
 - Concurrent TypeScript App Client close requests now share one transport exit. Queued
   requests rejected before their first write report `AppRequestNotSent`. Requests already
   handed to the transport retain their original outcome or failure.
+- Background output preserves the current task title and archive state while streaming.
+  Changes to a background task’s status still update the directory.
 - Event observers can resubscribe or reject asynchronously during replay and live delivery
   without duplicating the current event or interrupting other observers.
 - Accounted model calls recheck cancellation and deadlines after reserving an attempt.
