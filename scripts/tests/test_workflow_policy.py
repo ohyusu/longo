@@ -79,6 +79,24 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn("default: false", provider)
         self.assertNotIn("secrets: inherit", provider)
 
+    def test_java_analysis_covers_routine_changes_and_preserves_full_release_scan(self):
+        security = job_blocks((WORKFLOWS / "security.yml").read_text())
+        sdk = security["codeql-sdk"]
+        full = security["codeql"]
+        paired = security["paired-product"]
+        self.assertIn("    if: " + PUBLIC + "\n", sdk)
+        self.assertNotRegex(sdk, r"(?m)^    needs:")
+        self.assertIn("build-mode: manual", sdk)
+        self.assertIn("./mvnw -B -ntp -DskipTests clean compile", sdk)
+        self.assertIn("category: /language:java-kotlin/sdk\n", sdk)
+        self.assertIn("needs: paired-product", full)
+        self.assertIn("-Pcompileflow-integration,acp,mcp,managed-product,desktop-product-providers", full)
+        self.assertIn("category: /language:java-kotlin\n", full)
+        for trigger in ("github.event_name == 'schedule'",
+                        "github.event_name == 'workflow_dispatch'", "github.ref_type == 'tag'"):
+            self.assertIn(trigger, paired)
+        self.assertNotIn("github.event_name == 'pull_request'", paired)
+
     def test_rejects_private_override_and_nonstandard_runner(self):
         text = (WORKFLOWS / "ci.yml").read_text()
         self.assertTrue(violations(text.replace(PUBLIC, "true", 1)))

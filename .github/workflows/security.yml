@@ -38,6 +38,35 @@ jobs:
             BlueOak-1.0.0, CC0-1.0, EPL-2.0,
             GPL-2.0-with-classpath-exception, ISC, MIT, MIT-0, Python-2.0
 
+  codeql-sdk:
+    if: github.event.repository.visibility == 'public'
+    name: CodeQL Java SDK security analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+      - name: Compile the independent SDK reactor
+        run: ./mvnw -B -ntp -DskipTests clean compile
+      - name: Analyze
+        uses: github/codeql-action/analyze@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          category: /language:java-kotlin/sdk
+
   paired-product:
     if: github.event.repository.visibility == 'public' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
     uses: ./.github/workflows/compileflow-upstream.yml

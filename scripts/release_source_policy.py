@@ -17,7 +17,7 @@ GENERATED_DIRECTORIES = {
 }
 PUBLIC_HIDDEN_DIRECTORIES = {'.github', '.mvn', '.storybook'}
 PRIVATE_PREFIXES = (
-    'out/', 'logs/', 'docs/greenfield/', 'docs/research/', 'docs/architecture/adr/',
+    'out/', 'logs/', 'docs/greenfield/', 'docs/research/',
     'testing/review-probes/', 'testing/bakeoff/', 'evals/code/evidence/',
     'evals/code/adapters/order-session/', 'evals/code/corpus/order-session-v1/',
     'product/clients/desktop/packaging/staging/',
@@ -27,6 +27,11 @@ PRIVATE_FILE_PATTERNS = (
     'evals/code/*_upstream_*.py',
     'scripts/*-research.sh',
     'docs/*_MIGRATION_IMPLEMENTATION.md',
+)
+# Architecture decision records are private release inputs, regardless of module or locale.
+ADR_DIRECTORIES = {'adr', 'adrs', 'architecture-decision-records', 'architecture_decision_records'}
+ADR_DOCUMENT = re.compile(
+    r'^(?:adrs?|architecture[-_]decision[-_]records?)(?:[._-].*)?\.(?:md|mdx|rst|txt|adoc)$', re.I
 )
 # Dated internal reviews can appear under any documentation version or module.
 DATED_INTERNAL_NOTE = re.compile(r'(?:^|_)(?:REVIEW|EVOLUTION)_\d{4}_\d{2}_\d{2}(?:\.zh)?\.md$', re.I)
@@ -68,6 +73,8 @@ def path_violation(name):
         return 'local configuration directory'
     if any(part in GENERATED_DIRECTORIES or part.startswith('test-results-') for part in parts):
         return 'generated or local state directory'
+    if any(part.casefold() in ADR_DIRECTORIES for part in parts[:-1]) or ADR_DOCUMENT.fullmatch(parts[-1]):
+        return 'private architecture decision record'
     if (name.startswith(PRIVATE_PREFIXES) or any(fnmatchcase(name, pattern) for pattern in PRIVATE_FILE_PATTERNS)
             or DATED_INTERNAL_NOTE.search(parts[-1])):
         return 'private review or historical run evidence'

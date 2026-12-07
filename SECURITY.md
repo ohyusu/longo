@@ -69,9 +69,11 @@ third-party notices. Historical passing logs are not a current security review.
 
 Hosted workflows use only standard GitHub-hosted runners in public repositories.
 Dependency review checks pull requests. OSV scans the main branch and release
-tags; full Java CodeQL analysis runs on release tags, the weekly security
-schedule or explicit dispatch. JavaScript and TypeScript analysis also checks
-ordinary changes. Tag attestation uses GitHub's public-repository service.
+tags. Java CodeQL checks the independent SDK reactor on ordinary changes and
+all security workflow runs. The separate full Java analysis includes the
+CompileFlow integration and Managed product on release tags, the weekly
+security schedule or explicit dispatch. JavaScript and TypeScript analysis also
+checks ordinary changes. Tag attestation uses GitHub's public-repository service.
 
 Private checkouts use the same local tests, dependency inventory and license
 verification without hosted paid features. A skipped workflow is not passing
