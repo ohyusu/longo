@@ -84,9 +84,9 @@ class WorkflowPolicyTest(unittest.TestCase):
         security = (WORKFLOWS / "security.yml").read_text()
         for name, workflow in (("ci", ci), ("security", security)):
             with self.subTest(workflow=name):
-                self.assertIn("group: " + name + "-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}", workflow)
-        self.assertIn("github.event_name != 'workflow_dispatch'", ci)
-        self.assertIn("github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag')", security)
+                routine = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag')"
+                self.assertIn("group: " + name + "-${{ github.workflow }}-${{ github.event_name }}-${{ (" + routine + ") && github.ref || github.run_id }}", workflow)
+                self.assertIn("cancel-in-progress: ${{ " + routine + " }}", workflow)
 
     def test_project_workflows_consume_the_checkout_upstream_revision(self):
         for file in WORKFLOWS.glob("*.yml"):
