@@ -15,6 +15,7 @@ import io.github.ohyusu.longo.producthost.workspace.ProductExecutionEnvironment;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
+import io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.harness.session.SessionCommit;
@@ -473,7 +474,7 @@ public final class ProductSessionStore implements SessionStore {
                 throw failure("session.fork-version-unavailable", "Requested historical source version does not exist");
             }
             List<SessionEntry> selectedEntries =
-                    List.copyOf(snapshot.entries().subList(0, Math.toIntExact(sourceVersion)));
+                    journalEntries(snapshot.entries().subList(0, Math.toIntExact(sourceVersion)));
             SessionEntry selectedTail = selectedEntries.get(selectedEntries.size() - 1);
             if (purpose == SessionPurpose.RECOVERY) {
                 if (isCompletedTurnBoundary(selectedTail)) {
@@ -1571,10 +1572,29 @@ public final class ProductSessionStore implements SessionStore {
         Objects.requireNonNull(entries, "entries");
         try {
             prepare(sessionId);
-            return store(sessionId).append(sessionId, expectedVersion, entries);
+            return store(sessionId).append(sessionId, expectedVersion, journalEntries(entries));
         } catch (RuntimeException failure) {
             return CompletableFuture.failedFuture(failure);
         }
+    }
+
+    private static List<SessionEntry> journalEntries(List<SessionEntry> entries) {
+        // One excess entry preserves FileSessionStore's bounded capacity rejection.
+        return entries.stream().limit(SessionStore.MAX_PAGE_ENTRIES + 1L).map(entry -> {
+            AgentMessage message = entry.message();
+            if (!message.toolCalls().isEmpty() || message.providerContinuation()
+                    .filter(value -> DeepSeekChatCompletionsModel.PROVIDER_ID.equals(value.providerId())
+                            && DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL.equals(value.protocol()))
+                    .isEmpty()) {
+                return entry;
+            }
+            // DeepSeek final reasoning is private. Tool-round reasoning remains available for exact replay.
+            AgentMessage visible = AgentMessage.builder(message.id(), message.role())
+                .content(message.content())
+                .metadata(message.metadata())
+                .build();
+            return new SessionEntry(entry.sequence(), entry.runId(), visible, entry.createdAt(), entry.metadata());
+        }).toList();
     }
 
     private List<Candidate> candidates() throws IOException {
@@ -1806,7 +1826,9 @@ public final class ProductSessionStore implements SessionStore {
             if (purpose == SessionPurpose.RECOVERY && targetPrefix.head().version() != copiedEntries) {
                 throw new IllegalStateException("Recovery target was already consumed; choose a fresh target Session");
             }
-            if (!sourcePrefix.entries().equals(targetPrefix.entries())) {
+            // Existing forks may retain the original prefix. New forks of legacy history omit final reasoning.
+            if (!sourcePrefix.entries().equals(targetPrefix.entries())
+                    && !journalEntries(sourcePrefix.entries()).equals(targetPrefix.entries())) {
                 throw failure("session.fork-target-diverged", "Published fork does not match its declared source prefix");
             }
             return Optional.of(
