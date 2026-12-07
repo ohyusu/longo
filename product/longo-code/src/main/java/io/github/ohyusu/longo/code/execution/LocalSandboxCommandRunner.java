@@ -19,8 +19,9 @@ import java.util.Objects;
  * deny network access, and confine descendants. Seatbelt denies repository control path names
  * and their resolved symbolic-link targets;
  * bubblewrap keeps existing regular repository control metadata read-only and rejects symbolic
- * metadata paths that Linux mount namespaces cannot protect without following the link. An
- * unsupported, unavailable, or unprotectable backend fails before process dispatch.</p>
+ * metadata paths that Linux mount namespaces cannot protect without following the link.
+ * Construction checks the launcher and directories. At dispatch the launcher applies the sandbox
+ * policy. If the host denies sandbox setup, the command fails before the requested program runs.</p>
  *
  * <p>This is capability confinement, not a persistent cleanup receipt. Linux's
  * PID namespace and parent-death signal do not provide this implementation with

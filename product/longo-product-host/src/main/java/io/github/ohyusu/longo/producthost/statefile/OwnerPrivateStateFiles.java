@@ -163,6 +163,15 @@ public final class OwnerPrivateStateFiles {
         LockEntry local = JVM_LOCKS.computeIfAbsent(key, ignored -> new LockEntry());
         if (local.lock.isHeldByCurrentThread()) throw invalid(label + " cannot be acquired recursively");
         local.lock.lock();
+        try {
+            return withFileLock(key, local, label, create, operation);
+        } finally {
+            local.lock.unlock();
+        }
+    }
+
+    private static <T> T withFileLock(Path key, LockEntry local, String label, boolean create,
+            LockedOperation<T> operation) throws IOException {
         FileChannel channel = null;
         FileLock held = null;
         Throwable primary = null;
@@ -202,7 +211,8 @@ public final class OwnerPrivateStateFiles {
                     if (!channel.isOpen()) throw new IOException(label + " channel retirement is unconfirmed");
                     channel.close();
                 } catch (IOException | RuntimeException | Error failure) {
-                    if (retirement == null) retirement = failure; else retirement.addSuppressed(failure);
+                    if (retirement == null) retirement = failure;
+                    else if (retirement != failure) retirement.addSuppressed(failure);
                 }
             }
             if (retirement != null) {
@@ -211,8 +221,7 @@ public final class OwnerPrivateStateFiles {
                 local.uncertainChannel = channel;
                 local.uncertainLock = held;
             }
-            local.lock.unlock();
-            if (retirement != null) {
+            if (retirement != null && retirement != primary) {
                 if (primary != null) primary.addSuppressed(retirement);
                 else if (retirement instanceof IOException failure) throw failure;
                 else if (retirement instanceof RuntimeException failure) throw failure;

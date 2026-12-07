@@ -919,8 +919,10 @@ public final class CodeWorkspace implements AutoCloseable {
         /**
          * Runs model-requested commands in the platform-native local sandbox. The workspace and
          * Product-owned execution directories are writable, repository control metadata is
-         * protected, network is denied, and descendants inherit the boundary. If the operating
-         * system backend is unavailable, workspace construction fails closed.
+         * protected, network is denied, and descendants inherit the boundary. Workspace construction
+         * checks the platform launcher and execution directories. On Linux it also checks protected
+         * repository metadata paths for symbolic links. The launcher establishes isolation at command
+         * dispatch. If host policy denies sandbox setup, the command fails before the requested program runs.
          *
          * @return this builder
          */

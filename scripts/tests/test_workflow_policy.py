@@ -79,6 +79,15 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn("default: false", provider)
         self.assertNotIn("secrets: inherit", provider)
 
+    def test_automatic_runs_do_not_cancel_explicit_or_scheduled_validation(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        security = (WORKFLOWS / "security.yml").read_text()
+        for name, workflow in (("ci", ci), ("security", security)):
+            with self.subTest(workflow=name):
+                self.assertIn("group: " + name + "-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}", workflow)
+        self.assertIn("github.event_name != 'workflow_dispatch'", ci)
+        self.assertIn("github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag')", security)
+
     def test_project_workflows_consume_the_checkout_upstream_revision(self):
         for file in WORKFLOWS.glob("*.yml"):
             with self.subTest(file=file.name):

@@ -11,6 +11,7 @@ import io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.ZoneOffset;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -167,9 +168,7 @@ class ModelAttemptAccountingConformanceTest {
     void responseWindowAndResultRaceHaveOnePersistentWinner() throws Exception {
         String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
         var store = new PostgresModelAttemptStore(database, tenant, 5);
-        var r = reservation(run, "call", "0.4", Instant.now().plusMillis(100));
-        store.reserve(r);
-        Thread.sleep(150);
+        var r = reserveAndAwaitResponseDeadline(store, run);
         var barrier = new CyclicBarrier(2);
         var pool = Executors.newFixedThreadPool(2);
         try {
@@ -203,9 +202,7 @@ class ModelAttemptAccountingConformanceTest {
     void lateUsageRefinesBillingWithoutReturningUnknownReservationOrReplacingConflictingCharge() throws Exception {
         String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
         var store = new PostgresModelAttemptStore(database, tenant, 5);
-        var r = reservation(run, "call", "0.4", Instant.now().plusMillis(100));
-        store.reserve(r);
-        Thread.sleep(150);
+        var r = reserveAndAwaitResponseDeadline(store, run);
         store.closeWindow(r.identity());
         store.recordUsage(r.identity(), "charge", ModelUsage.unreported());
         store.recordUsage(r.identity(), "charge", new ModelUsage(1, 1, new BigDecimal("0.2")));
@@ -635,6 +632,25 @@ class ModelAttemptAccountingConformanceTest {
         }
         assertThat(calls).hasValue(2);
         assertThat(completion.usage().costReported()).isFalse();
+    }
+
+    private static ModelAttemptStore.Reservation reserveAndAwaitResponseDeadline(ModelAttemptStore store, String run)
+            throws SQLException {
+        try (var connection = database.getConnection();
+                var clock = connection.createStatement();
+                var now = clock.executeQuery("SELECT clock_timestamp()");
+                var wait = connection.prepareStatement("SELECT clock_timestamp() FROM pg_sleep_until(?)")) {
+            now.next();
+            var deadline = now.getTimestamp(1).toInstant().plusSeconds(5);
+            var reservation = reservation(run, "call", "0.4", deadline);
+            assertThat(store.reserve(reservation)).isTrue();
+            wait.setTimestamp(1, Timestamp.from(deadline));
+            try (var expired = wait.executeQuery()) {
+                expired.next();
+                assertThat(expired.getTimestamp(1).toInstant()).isAfterOrEqualTo(deadline);
+            }
+            return reservation;
+        }
     }
 
     private static boolean reserve(ModelAttemptStore store, ModelAttemptStore.Reservation r) {
