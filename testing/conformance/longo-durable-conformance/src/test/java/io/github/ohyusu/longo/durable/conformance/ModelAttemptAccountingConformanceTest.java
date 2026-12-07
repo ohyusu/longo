@@ -100,6 +100,44 @@ class ModelAttemptAccountingConformanceTest {
     }
 
     @Test
+    void cancellationBeforeDispatchStaysTerminalWhenTheSameProviderErrorIsRetryable() {
+        String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var store = new PostgresModelAttemptStore(database, tenant, 5);
+        var reopened = new PostgresModelAttemptStore(database, tenant, 5);
+        String code = "MODEL_ATTEMPT_CANCELLED";
+        var policy = new ModelAttemptPolicy("cancel-retry", ModelAttemptPolicy.CostMode.STRICT, true,
+                Duration.ofSeconds(30), 2, Set.of(code));
+        var cost = new ModelAttemptCost(new BigDecimal("0.2"), true);
+        var deadline = Instant.now().plusSeconds(30);
+        for (String call : List.of("cancelled-before-dispatch", "provider-failed")) {
+            var first = new ModelAttemptStore.Identity(run, call, 1);
+            assertThat(store.reserve(new ModelAttemptStore.Reservation(first, "a".repeat(64), policy, cost,
+                    BigDecimal.ONE, deadline))).isTrue();
+            boolean preDispatch = call.equals("cancelled-before-dispatch");
+            if (preDispatch) {
+                store.cancelBeforeDispatch(first);
+            } else {
+                store.fail(first, Optional.of(code), Duration.ZERO, Optional.empty(), ModelUsage.zero());
+            }
+            var attempt = reopened.find(first).orElseThrow();
+            assertThat(attempt.outcome()).isEqualTo(ModelAttemptStore.Outcome.KNOWN_FAILURE);
+            var failure = attempt.failure().orElseThrow();
+            assertThat(failure.errorCode()).isEqualTo(code);
+            assertThat(failure.usage()).isEqualTo(ModelUsage.zero());
+            var second = new ModelAttemptStore.Reservation(new ModelAttemptStore.Identity(run, call, 2),
+                    "a".repeat(64), policy, cost, BigDecimal.ONE, deadline);
+            if (preDispatch) {
+                assertThat(failure.retryNotBefore()).isEmpty();
+                assertThatThrownBy(() -> reopened.reserve(second)).isInstanceOf(IllegalStateException.class);
+                assertThat(reopened.find(second.identity())).isEmpty();
+            } else {
+                assertThat(failure.retryNotBefore()).isPresent();
+                assertThat(reopened.reserve(second)).isTrue();
+            }
+        }
+    }
+
+    @Test
     void concurrentReservationsCannotOverspendAndScopeDoesNotLeak() throws Exception {
         String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
         var first = new PostgresModelAttemptStore(database, tenant, 5);

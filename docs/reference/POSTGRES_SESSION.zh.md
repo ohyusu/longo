@@ -10,7 +10,7 @@ adapter 不创建线程，JDBC 在调用线程同步执行，非阻塞应用必�
 
 每个 Store 构造时永久绑定一个 `namespace`。namespace 必须来自已经认证的 tenant/application scope，
 不能直接信任请求参数。主键 `(namespace_key, session_key)` 按精确字节隔离同名 Session。
-它不是 D2 的 `(scope, sessionId)` 命令 authority；该完整身份到 journal namespace 的绑定由宿主负责。
+宿主负责把命令的 `(scope, sessionId)` 映射到对应的日志命名空间和 Session。
 
 adapter 默认保存明文 transcript 和 Provider 私有 continuation。生产数据库必须限制 runtime/migration/
 backup/admin 访问并启用组织要求的传输、磁盘、备份与 KMS 防护；普通 transcript 导出不得顺带暴露私有
@@ -34,16 +34,17 @@ V1 在 Flyway 事务内创建当前表和 generation 标记。它不转换、清
 
 ## 3. 并发与资源模型
 
-宿主的 `DataSource` 必须返回空闲且 `autoCommit=true` 的连接。每次调用只接管本次取得的连接租约和
-自己开启的新事务；遇到 `autoCommit=false` 时返回 `session.connection-state-invalid`，在执行 SQL、
-修改连接状态或主动 commit/rollback 前拒绝。取得的连接租约仍会 close，`DataSource` 本身始终由宿主管理。
+宿主提供并管理 `DataSource`。Store 要求取得的连接空闲且 `autoCommit=true`，每次调用使用自己的事务。
+如果取得的连接已经处于手动提交模式，Store 在执行 SQL 前以 `session.connection-state-invalid` 拒绝操作。
+为避免连接池归还句柄时隐式提交已有事务，Store 先调用 `Connection.abort()` 终止物理连接。
+只有终止成功才调用 `close()`。如果终止失败，Store 保留原错误，并跳过 `close()`。
 
 - append 先 `INSERT ... ON CONFLICT DO NOTHING` 建立 header，再用普通 `FOR UPDATE` 行锁串行化同一
   Session writer；不同 Session 不互相串行化；
 - page 在单个 `REPEATABLE READ` 事务中选择或延续固定 version，只读有界 sequence 区间；并发 append
   不进入旧 cursor；
-- append 只锁 header、查询本次 message identity 并返回固定大小 `SessionCommit`，不读取或反序列化既有
-  transcript；
+- append 在写事务前检查批次内重复的 `MessageId`。写入时，数据库唯一约束会拒绝同一 Session 中
+  已存在的 `MessageId`。成功时返回固定大小的 `SessionCommit`，无需加载历史消息。
 - 复制批次前先检查条数上限，写事务前完成本次批次的有界 encode/decode 等值、重复 MessageId 和容量检查；
   既有数据加本次批次的总配额在同一写事务中检查；
 - 缺口、越界、重复 MessageId、损坏 retained payload 或查询投影不一致均明确拒绝；

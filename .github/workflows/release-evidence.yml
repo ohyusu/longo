@@ -39,11 +39,20 @@ jobs:
           distribution: temurin
           java-version: '17.0.20+8'
           cache: maven
-      - name: Verify source, tag and project version
+      - name: Verify development source
+        if: github.ref_type != 'tag'
         env:
-          ALLOW_SNAPSHOT_RELEASE: ${{ github.ref_type == 'tag' && '0' || '1' }}
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: sh scripts/check-release-source.sh "$RELEASE_TAG"
+          ALLOW_SNAPSHOT_RELEASE: '1'
+        run: sh scripts/check-release-source.sh
+      - name: Package and verify tagged source
+        if: github.ref_type == 'tag'
+        env:
+          ALLOW_SNAPSHOT_RELEASE: '0'
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir "$RUNNER_TEMP/release-source"
+          sh scripts/package-source-release.sh \
+            "$RUNNER_TEMP/release-source/longo-${RELEASE_TAG#v}-source.tar.gz" "$RELEASE_TAG"
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install --yes ripgrep
       - name: Build candidate and SBOM
@@ -83,11 +92,22 @@ jobs:
             target/release-scan/bom.json
           if-no-files-found: error
           retention-days: 30
+      - name: Upload verified source archive and checksum
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: longo-source-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-source/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Attest release artifacts
         if: github.ref_type == 'tag'
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
         with:
-          subject-path: target/release-staging/*
+          subject-path: |
+            target/release-staging/*
+            ${{ runner.temp }}/release-source/*
 
   runtime-vulnerabilities:
     if: github.event.repository.visibility == 'public'

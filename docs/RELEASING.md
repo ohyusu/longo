@@ -226,8 +226,12 @@ with `--update`, and review the inventory diff.
 
 The tag must be `v${project.version}`. The `Release evidence` workflow runs full
 CI, rebuilds the candidate on JDK 17, verifies reproducibility, uploads evidence
-and scans the resolved dependency inventory. Public tag builds attest artifacts
-with GitHub OIDC/Sigstore. Tags are never moved or reused.
+and scans the resolved dependency inventory. A tag run also packages the reviewed
+Git tree and attests the Maven staging files, source archive and checksum with
+GitHub OIDC/Sigstore. After the workflow succeeds, download its
+`longo-source-<run-id>` artifact and attach the enclosed
+`longo-<version>-source.tar.gz` and its matching `.sha256` file to the GitHub
+Release. Use those exact bytes. Tags are never moved or reused.
 
 ## Longo Code Terminal
 

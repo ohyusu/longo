@@ -131,7 +131,7 @@ class LocalSandboxCommandRunnerTest {
     @ParameterizedTest
     @ValueSource(strings = {".git", ".codex"})
     void protectsMetadataSymlinkTargetInsideWorkspaceOrFailsBeforeDispatch(String name) throws Exception {
-        assumeBackendAvailable();
+        requireSandboxLauncher();
         Path root = Files.createDirectory(temporary.resolve("workspace"));
         Path target = Files.createDirectories(root.resolve("metadata/nested"));
         Path original = Files.writeString(target.resolve("config"), "original");
@@ -166,7 +166,7 @@ class LocalSandboxCommandRunnerTest {
     @Test
     void rejectsLinuxMetadataSymlinkCreatedAfterSandboxConstruction() throws Exception {
         Assumptions.assumeTrue(isLinux());
-        assumeBackendAvailable();
+        requireSandboxLauncher();
         Path root = Files.createDirectory(temporary.resolve("workspace"));
         Path target = Files.createDirectories(root.resolve("metadata/nested"));
         Path original = Files.writeString(target.resolve("config"), "original");
@@ -188,7 +188,7 @@ class LocalSandboxCommandRunnerTest {
     @Test
     void failsBeforeDispatchWhenMacMetadataSymlinkCannotBeResolved() throws Exception {
         Assumptions.assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac"));
-        assumeBackendAvailable();
+        requireSandboxLauncher();
         Path root = Files.createDirectory(temporary.resolve("workspace"));
         Files.createSymbolicLink(root.resolve(".git"), root.resolve("missing"));
         try (CodeWorkspace workspace = CodeWorkspace
@@ -222,15 +222,45 @@ class LocalSandboxCommandRunnerTest {
         }
     }
 
-    private static void assumeBackendAvailable() {
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (os.contains("mac")) {
-            requireOrSkip(Files.isExecutable(Path.of("/usr/bin/sandbox-exec")), "macOS Seatbelt launcher");
+    private static void assumeBackendAvailable() throws IOException, InterruptedException {
+        Path launcher = requireSandboxLauncher();
+        if (!isLinux()) {
             return;
         }
-        requireOrSkip(os.contains("linux")
-                && (Files.isExecutable(Path.of("/usr/bin/bwrap")) || Files.isExecutable(Path.of("/bin/bwrap"))),
-                "Linux bubblewrap launcher");
+        // A container may install bubblewrap while denying the socket it needs for an isolated network.
+        // Probe the host independently so a failing Longo command can never cause a test to skip.
+        ProcessBuilder builder = new ProcessBuilder(launcher.toString(), "--unshare-net", "--ro-bind", "/", "/",
+                "--", "/bin/true");
+        builder.environment().clear();
+        builder.environment().put("LC_ALL", "C");
+        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        Process probe = builder.start();
+        try (var diagnostics = probe.getErrorStream()) {
+            assertThat(probe.waitFor(10, TimeUnit.SECONDS)).as("bubblewrap network probe completed").isTrue();
+            int exit = probe.exitValue();
+            String error = new String(diagnostics.readAllBytes(), StandardCharsets.UTF_8).strip();
+            if (exit == 1 && error.equals(
+                    "bwrap: loopback: Failed to create NETLINK_ROUTE socket: Operation not permitted")) {
+                requireOrSkip(false, error);
+            }
+            assertThat(exit).as("bubblewrap network probe: %s", error).isZero();
+        } finally {
+            probe.destroyForcibly();
+        }
+    }
+
+    private static Path requireSandboxLauncher() {
+        if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
+            Path launcher = Path.of("/usr/bin/sandbox-exec");
+            requireOrSkip(Files.isExecutable(launcher), "macOS Seatbelt launcher");
+            return launcher;
+        }
+        Path launcher = Path.of("/usr/bin/bwrap");
+        if (!Files.isExecutable(launcher)) {
+            launcher = Path.of("/bin/bwrap");
+        }
+        requireOrSkip(isLinux() && Files.isExecutable(launcher), "Linux bubblewrap launcher");
+        return launcher;
     }
 
     private static boolean isLinux() {

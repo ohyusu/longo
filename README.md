@@ -12,10 +12,10 @@ Longo 是独立维护的开源 Java 框架，用于在 JVM 上构建和运行 AI
 
 ## 快速开始
 
-准备 JDK 17+，在仓库根目录执行：
+准备 JDK 17+，在仓库根目录构建示例及其依赖，然后运行示例。
 
 ```bash
-./mvnw -B -ntp install
+./mvnw -B -ntp -pl :longo-example-quickstart -am install
 ./mvnw -q -pl :longo-example-quickstart exec:java
 ```
 
