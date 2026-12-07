@@ -1316,8 +1316,13 @@ public final class AgentLoopRunner implements AgentRunner {
             ToolExecutionContext context = new ToolExecutionContext(toolDeadline,
                     () -> handle.cancellationRequested() || cancellationSignal.toCompletableFuture().isDone(), progress);
             boundary = boundaries.invoke(() -> {
-                // The worker can start after the deadline before Awaiter observes it.
-                // Admit the actual handler here; later completion remains an authoritative fact.
+                // Executor admission is not handler admission. The worker may start
+                // after cancellation or the deadline, before Awaiter can retire it.
+                if (context.cancellationToken().isCancellationRequested()) {
+                    return CompletableFuture.completedFuture(ToolResult.failure("TOOL_CANCELLED",
+                            "Tool was not executed because the run was cancelled"));
+                }
+                // Later completion of an admitted handler remains an authoritative fact.
                 if (!clock.instant().isBefore(toolDeadline)) {
                     return CompletableFuture.completedFuture(ToolResult.terminalFailure("TOOL_TIMEOUT_BEFORE_DISPATCH",
                             "Tool deadline elapsed before dispatch"));
