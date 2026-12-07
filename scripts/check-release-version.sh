@@ -6,7 +6,14 @@ expected_version=${1:-}
 project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$project_root"
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=project.version)
+    help:evaluate -Dexpression=project.version) || {
+    status=$?
+    printf 'Unable to determine the Maven project version (exit %s)\n' "$status" >&2
+    if [ -n "$project_version" ]; then
+        printf '%s\n' "$project_version" >&2
+    fi
+    exit "$status"
+}
 
 if [ -z "$project_version" ]; then
     echo "Unable to determine the Maven project version" >&2

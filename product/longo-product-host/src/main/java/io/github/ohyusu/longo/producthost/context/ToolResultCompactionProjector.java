@@ -435,7 +435,7 @@ public final class ToolResultCompactionProjector implements ContextProjector {
         long bytes = utf8Bytes(descriptor.mediaType())
                 + descriptor.name().map(ToolResultCompactionProjector::utf8Bytes).orElse(0L);
         if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
-            return Math.addExact(bytes, embedded.data().length);
+            return Math.addExact(bytes, embedded.byteLength());
         }
         if (descriptor instanceof ResourceDescriptor.Reference reference) {
             return Math.addExact(bytes, utf8Bytes(reference.uri().toString()));
@@ -448,7 +448,7 @@ public final class ToolResultCompactionProjector implements ContextProjector {
         long tokens = textTokens(descriptor.mediaType())
                 + descriptor.name().map(ToolResultCompactionProjector::textTokens).orElse(0L);
         if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
-            return Math.addExact(tokens, divideRoundUp(embedded.data().length, 3));
+            return Math.addExact(tokens, divideRoundUp(embedded.byteLength(), 3));
         }
         if (descriptor instanceof ResourceDescriptor.Reference reference) {
             return Math.addExact(tokens, textTokens(reference.uri().toString()));

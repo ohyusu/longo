@@ -99,6 +99,73 @@ class ProductGitHubPullRequestServiceTest {
     }
 
     @Test
+    void anotherHostedTargetCannotAcknowledgeTheOriginalCreation() {
+        var original = observedService("https://github.com/acme/orders.git", "main", "[]");
+        var originalParams = params(original.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN)), true);
+        for (var changed : List.of(
+                observedService("https://github.com/acme/archive.git", "main",
+                        requests(41, "OPEN").replace("acme/orders", "acme/archive")),
+                observedService("https://github.com/acme/orders.git", "stable",
+                        requests(41, "OPEN").replace("\"main\"", "\"stable\"")))) {
+            assertThat(changed.create(originalParams).outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.STALE);
+            assertThat(changed.reconcile(originalParams).outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.UNKNOWN);
+        }
+    }
+
+    @Test
+    void replaySelectsTheOriginalCommitAfterAnotherOpenRequestMovedItsHead() {
+        var original = observedService("https://github.com/acme/orders.git", "main", requests(39, "CLOSED", "c".repeat(40)));
+        var originalParams = params(original.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN)), true);
+        String receipts = requests(41, "MERGED").replace("]", ",") + requests(42, "OPEN", "d".repeat(40)).substring(1);
+        var reopened = observedService("ssh://github.com/acme/orders.git", "main", receipts);
+        for (var result : List.of(reopened.create(originalParams), reopened.reconcile(originalParams))) {
+            assertThat(result.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.ALREADY_CREATED);
+            assertThat(result.receipt()).singleElement().satisfies(receipt -> {
+                assertThat(receipt.number()).isEqualTo(41);
+                assertThat(receipt.commitOid()).isEqualTo(COMMIT);
+            });
+        }
+        var movedOnly = observedService("github.com:acme/orders.git", "main", requests(42, "OPEN", "d".repeat(40)));
+        assertThat(movedOnly.create(originalParams).outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.STALE);
+        assertThat(movedOnly.reconcile(originalParams).outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.UNKNOWN);
+    }
+
+    @Test
+    void recoveryCannotChooseBetweenTwoNewRequestsForTheSameCommit() {
+        var original = observedService("https://github.com/acme/orders.git", "main", "[]");
+        var params = params(original.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN)), false);
+        String listing = requests(41, "CLOSED").replace("]", ",") + requests(42, "OPEN").substring(1);
+        var dispatched = new AtomicBoolean();
+        var originalProcess = service((directory, command) -> {
+            if ("repo".equals(command.get(1))) return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            if ("list".equals(command.get(2))) return success(dispatched.get() ? listing : "[]");
+            assertThat(command.subList(0, 3)).isEqualTo(List.of("gh", "pr", "create"));
+            dispatched.set(true);
+            return success("https://github.com/acme/orders/pull/41\n");
+        });
+        var created = originalProcess.create(params);
+        assertThat(created.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.CREATED);
+        assertThat(created.receipt().get(0).number()).isEqualTo(41);
+        var reopened = observedService("https://github.com/acme/orders.git", "main", listing);
+        var observed = reopened.reconcile(params);
+        assertThat(observed.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.UNKNOWN);
+        assertThat(observed.receipt()).isEmpty();
+        var repeat = reopened.create(params);
+        assertThat(repeat.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.STALE);
+        assertThat(repeat.receipt()).isEmpty();
+    }
+
+    private ProductGitHubPullRequestService observedService(String remote, String base, String listing) {
+        return service(remote, (directory, command) -> {
+            if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {
+                return success("{\"defaultBranchRef\":{\"name\":\"" + base + "\"}}");
+            }
+            assertThat(command.subList(0, 3)).isEqualTo(List.of("gh", "pr", "list"));
+            return success(listing);
+        });
+    }
+
+    @Test
     void returnsAnExistingOpenRequestInsteadOfCreatingADuplicate() {
         ProductGitHubPullRequestService service = service((directory, command) -> {
             if (command.subList(0, 3).equals(List.of("gh", "repo", "view"))) {

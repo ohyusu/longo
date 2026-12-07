@@ -292,6 +292,83 @@ class ProductQuestionAppProtocolTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"run/steer,STEERING,false", "run/followUp,FOLLOW_UP,true"})
+    @Timeout(45)
+    void retryAcknowledgesAcceptedReferenceAfterWorkspaceChange(String method, String placement, boolean rename)
+            throws Exception {
+        Path file = workspace.resolve("Review.txt");
+        Files.writeString(file, "first version");
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of(
+                "LONGO_PROVIDER", "openai", "LONGO_MODEL", "fixture-model", "OPENAI_API_KEY", "fixture-secret",
+                "LONGO_WORKSPACE", workspace.toString(),
+                "LONGO_SESSION_DIRECTORY", runtimeRoot.resolve("sessions").toString()), workspace);
+        String question = JSON.writeValueAsString(Map.of("question", "Continue?", "options", List.of("Yes", "No"),
+                "allowFreeText", false));
+        ScriptedModel model = new ScriptedModel("retry-reference")
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("ask"), "",
+                    List.of(new ToolCall(ToolCallId.of("wait"), "ask_user", question)))));
+        try (Connection connection = new Connection(new LongoAppServer("retry-reference",
+                new LongoCodeProductHost(configuration, model)))) {
+            connection.send(request("init", "initialize", "{\"protocolVersion\":\"2\",\"clientVersion\":\"retry\","
+                    + "\"capabilities\":{" + capabilities() + "}}"));
+            assertThat(connection.response("init").get("error")).isNull();
+            connection.event("initialized");
+            connection.send(request("start", "run/start", JSON.writeValueAsString(Map.of("prompt",
+                    JSON.readTree(promptJson("Ask before continuing")), "inputId", "start-input",
+                    "sessionId", "retry-session", "intent", "NORMAL", "approvalPolicy", "REQUEST_APPROVAL",
+                    "collaborationMode", "DEFAULT", "modelProfileId", "", "metadata", Map.of()))));
+            String runId = connection.response("start").at("/result/runId").stringValue();
+            connection.event("question/requested");
+
+            connection.send(request("search", "workspace/reference/search", JSON.writeValueAsString(Map.of(
+                    "sessionId", "retry-session", "query", "Review.txt", "kinds", List.of("FILE"), "limit", 1))));
+            JsonNode candidate = connection.response("search").at("/result/candidates/0");
+            Map<String, Object> reference = Map.of("kind", "REFERENCE", "text", "", "referenceType", "file",
+                    "referenceId", candidate.get("id").stringValue(), "referenceLabel", candidate.get("label").stringValue(),
+                    "attributes", Map.of("path", candidate.get("path").stringValue()));
+            Map<String, Object> prompt = Map.of("version", 1, "parts", List.of(reference), "attachments", List.of(),
+                    "metadata", Map.of());
+            String control = JSON.writeValueAsString(Map.of("runId", runId, "inputId", "review-input", "prompt", prompt));
+            connection.send(request("first", method, control));
+            JsonNode first = connection.response("first");
+            assertThat(first.at("/result/accepted").booleanValue()).isTrue();
+            assertThat(first.at("/result/placement").stringValue()).isEqualTo(placement);
+            if (rename) {
+                connection.send(request("promote", "session/input/promote", JSON.writeValueAsString(Map.of(
+                        "sessionId", "retry-session", "inputId", "review-input", "expectedRevision", 1))));
+                assertThat(connection.response("promote").at("/result/outcome").stringValue()).isEqualTo("APPLIED");
+                Files.move(file, workspace.resolve("Review-renamed.txt"));
+            } else {
+                Files.writeString(file, "second version");
+            }
+
+            connection.send(request("retry", method, control));
+            JsonNode retry = connection.response("retry");
+            assertThat(retry.get("error")).as(retry.toString()).isNull();
+            assertThat(retry.at("/result/accepted").booleanValue()).isTrue();
+            assertThat(retry.at("/result/placement").stringValue()).isEqualTo("STEERING");
+            connection.send(request("list", "session/input/list", "{\"sessionId\":\"retry-session\"}"));
+            JsonNode items = connection.response("list").at("/result/items");
+            assertThat(items).hasSize(1);
+            assertThat(items.get(0).get("inputId").stringValue()).isEqualTo("review-input");
+            assertThat(items.get(0).get("revision").longValue()).isEqualTo(rename ? 2 : 1);
+
+            connection.send(request("conflict", method, JSON.writeValueAsString(Map.of("runId", runId,
+                    "inputId", "review-input", "prompt", JSON.readTree(promptJson("Different content"))))));
+            assertThat(connection.response("conflict").at("/error/data/reasonCode").stringValue())
+                .isEqualTo("protocol.session-input-id-reused");
+            connection.send(request("fresh", method, JSON.writeValueAsString(Map.of("runId", runId,
+                    "inputId", "fresh-input", "prompt", prompt))));
+            JsonNode fresh = connection.response("fresh");
+            if (rename) {
+                assertThat(fresh.at("/error/data/reasonCode").stringValue()).isEqualTo("protocol.invalid-params");
+            } else {
+                assertThat(fresh.at("/result/accepted").booleanValue()).isTrue();
+            }
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"DEFAULT,true,false", "PLAN,true,false", "DEFAULT,false,false", "DEFAULT,true,true"})
     @Timeout(45)
     void runStartHonorsExplicitDeliveryOnlyWhenWorkspaceChangesAreAllowed(String mode, boolean requestChange,

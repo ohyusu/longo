@@ -4,6 +4,7 @@ import io.github.ohyusu.longo.api.wire.PublicContentCodec;
 import io.github.ohyusu.longo.api.error.ErrorInfo;
 import io.github.ohyusu.longo.api.session.*;
 import io.github.ohyusu.longo.api.wire.CommandIntentCodec;
+import io.github.ohyusu.longo.api.wire.SessionConfigurationCodec;
 import io.github.ohyusu.longo.api.wire.CommandIntentInput;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
 import io.github.ohyusu.longo.protocol.decode.ChildWorkReader;
@@ -434,8 +435,21 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             Objects.requireNonNull(request, "request");
             return AgentClient.this.command(sessionPath(ref) + "/configuration", lookup(key),
                     new CommandIntentInput.UpdateSession(ref, actor, request, Optional.empty()),
-                    CommandReceipt.Kind.UPDATE_SESSION, CommandReceipt.SessionUpdated.class,
-                    receipt -> targetSession(receipt).equals(ref));
+                    CommandReceipt.Kind.UPDATE_SESSION, CommandReceipt.SessionUpdated.class, receipt -> {
+                        var updated = ((CommandReceipt.SessionUpdated) receipt.result()).configuration();
+                        if (!updated.sessionRef().equals(ref) || updated.revision() - 1 != request.expectedRevision()) {
+                            return false;
+                        }
+                        if (request.expectedRevision() == 0) {
+                            // The creation ceiling determines the entire initial configuration and its digest.
+                            var initial = SessionConfiguration.initial(ref, updated.ceiling());
+                            return initial.updated(request, receipt.commandRef(), receipt.admittedRevision()).equals(updated);
+                        }
+                        // Applying the same explicit sets and resets must leave their reported values unchanged.
+                        var limits = updated.runLimits();
+                        var expected = request.apply(limits, updated.ceiling());
+                        return SessionConfigurationCodec.limits(limits).equals(SessionConfigurationCodec.limits(expected));
+                    });
         }
 
         @Override

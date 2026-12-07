@@ -5,6 +5,8 @@ import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.model.ModelCallContext;
+import io.github.ohyusu.longo.api.model.ModelExecutionException;
+import io.github.ohyusu.longo.api.model.ModelFailureKind;
 import io.github.ohyusu.longo.api.model.ModelRequest;
 import io.github.ohyusu.longo.api.model.ModelResponse;
 import io.github.ohyusu.longo.api.model.ModelResponseStatus;
@@ -16,6 +18,9 @@ import io.github.ohyusu.longo.producthost.provider.ProductModelCapabilityProfile
 import io.github.ohyusu.longo.producthost.provider.ProductModelFactory;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderConfiguration;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderFactory;
+import io.github.ohyusu.longo.producthost.provider.ProductProviderRetryPolicy;
+import io.github.ohyusu.longo.producthost.provider.ProductProviderRetryingModel;
+import io.github.ohyusu.longo.producthost.provider.ProductProviderTelemetry;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
 import io.github.ohyusu.longo.producthost.configuration.ProductModelCatalog;
 import org.junit.jupiter.api.Test;
@@ -28,9 +33,11 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.concurrent.TimeUnit;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OpenAiProductProviderFactoryTest {
     @Test
@@ -118,6 +125,41 @@ class OpenAiProductProviderFactoryTest {
         assertThat(profile.contextWindowTokens()).isEqualTo(272_000);
         assertThat(profile.contextWindowMode()).isEqualTo(ProductModelCapabilityProfile.ContextWindowMode.SHARED);
         assertThat(profile.hasKnownContextWindow()).isTrue();
+    }
+
+    @Test
+    void actualProductProviderDoesNotRetryBeforeServerMinimumOrBeyondRunDeadline() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(429)
+                    .setHeader("Content-Type", "application/json")
+                    .setHeader("Retry-After", "30")
+                    .setBody("{\"error\":{\"message\":\"limited\",\"type\":\"rate_limit_error\"}}"));
+            server.start();
+            ProductProviderConfiguration configuration = new ProductProviderConfiguration("gpt-product", "secret",
+                    Optional.of(server.url("/v1/").uri()), Duration.ofSeconds(10), 1_024);
+            try (ProductModelHandle handle = new OpenAiProductProviderFactory().create(configuration)) {
+                var telemetry = new ProductProviderTelemetry();
+                var model = new ProductProviderRetryingModel(handle.model(),
+                        ProductProviderRetryPolicy.forProvider(ProductHostConfiguration.Provider.OPENAI_COMPATIBLE),
+                        telemetry);
+                var context = new ModelCallContext(RunId.of("rate-limited-run"), TurnId.of("rate-limited-turn"),
+                        Instant.now().plusSeconds(15), () -> false);
+                var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("rate-limited-user"), "work")),
+                        List.of(), Map.of());
+                assertThatThrownBy(() -> model.generate(request, context, ignored -> {})
+                        .toCompletableFuture().get(3, TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(ModelExecutionException.class)
+                        .satisfies(failure -> {
+                            var cause = (ModelExecutionException) failure.getCause();
+                            assertThat(cause.errorCode()).isEqualTo("OPENAI_HTTP_429");
+                            assertThat(cause.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+                            assertThat(cause.retryAfter()).contains(Duration.ofSeconds(30));
+                        });
+                assertThat(server.getRequestCount()).isEqualTo(1);
+                assertThat(telemetry.evidenceData()).containsEntry("providerRetryAttempts", 0)
+                        .containsEntry("providerRetryScheduledAttempts", 0);
+            }
+        }
     }
 
     @Test

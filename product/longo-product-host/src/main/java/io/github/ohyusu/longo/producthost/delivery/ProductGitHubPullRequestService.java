@@ -70,12 +70,21 @@ final class ProductGitHubPullRequestService {
     }
 
     AppProtocol.GitPullRequestPreviewResult preview(AppProtocol.GitPullRequestPreviewParams params) {
+        return preview(params, null);
+    }
+
+    private AppProtocol.GitPullRequestPreviewResult preview(AppProtocol.GitPullRequestPreviewParams params,
+            AppProtocol.GitPullRequestParams original) {
         Objects.requireNonNull(params, "params");
         TargetDiscovery discovery = discoverTarget(params.sessionId(), params.runId());
         if (!discovery.available()) {
             return unavailable(params.sessionId(), params.runId(), discovery.reasonCode(), discovery.explanation());
         }
         PullRequestTarget target = discovery.target().orElseThrow();
+        if (original != null && !matches(target, original)) {
+            return unavailable(params.sessionId(), params.runId(), "git.pull-request-target-changed",
+                    "The hosted target changed after the pull-request preview was created");
+        }
         Observation observation = observe(target);
         if (!observation.available()) {
             return unavailable(params.sessionId(), params.runId(), observation.reasonCode(), observation.explanation());
@@ -86,6 +95,15 @@ final class ProductGitHubPullRequestService {
             .filter(request -> request.state().equals("OPEN") || request.commitOid().equals(target.commitOid()))
             .max(Comparator.comparingLong(HostedPullRequest::number));
         if (existing.isPresent()) {
+            // A preview can show any open request for this branch. Only an original post-preview
+            // request at the requested commit can settle a create operation.
+            if (original != null) {
+                existing = newlyCreated(original, observation);
+                if (existing.isEmpty()) {
+                    return unavailable(params.sessionId(), params.runId(), "git.pull-request-preview-stale",
+                            "The existing hosted request does not confirm the original creation");
+                }
+            }
             AppProtocol.GitPullRequestReceipt receipt = receipt(target, existing.orElseThrow());
             return new AppProtocol.GitPullRequestPreviewResult(AppProtocol.GitPullRequestPreviewOutcome.ALREADY_EXISTS,
                     params.sessionId(), params.runId(), target.repository().host(), target.repository().name(),
@@ -104,7 +122,7 @@ final class ProductGitHubPullRequestService {
     AppProtocol.GitPullRequestResult create(AppProtocol.GitPullRequestParams params) {
         Objects.requireNonNull(params, "params");
         AppProtocol.GitPullRequestPreviewResult preview =
-                preview(new AppProtocol.GitPullRequestPreviewParams(params.sessionId(), params.runId()));
+                preview(new AppProtocol.GitPullRequestPreviewParams(params.sessionId(), params.runId()), params);
         if (preview.outcome() == AppProtocol.GitPullRequestPreviewOutcome.ALREADY_EXISTS) {
             return success(AppProtocol.GitPullRequestOutcome.ALREADY_CREATED, params, preview.receipt().get(0));
         }
@@ -117,7 +135,8 @@ final class ProductGitHubPullRequestService {
         PullRequestTarget target = targetFrom(params);
         CommandResult dispatched = createHostedPullRequest(target, params);
         Observation observed = observe(target);
-        Optional<HostedPullRequest> created = newlyCreated(params, observed);
+        Optional<HostedPullRequest> created = newlyCreated(params, observed,
+                dispatched.success() && !dispatched.truncated() ? new String(dispatched.stdout(), StandardCharsets.UTF_8).strip() : "");
         if (created.isPresent()) {
             return success(AppProtocol.GitPullRequestOutcome.CREATED, params, receipt(target, created.orElseThrow()));
         }
@@ -282,15 +301,20 @@ final class ProductGitHubPullRequestService {
     }
 
     private Optional<HostedPullRequest> newlyCreated(AppProtocol.GitPullRequestParams params, Observation observation) {
-        if (!observation.available()) {
-            return Optional.empty();
-        }
-        return observation
-            .requests()
-            .stream()
-            .filter(request -> request.number() > params.expectedPreviousRequestNumber()
-                    && request.commitOid().equals(params.expectedCommitOid()))
-            .max(Comparator.comparingLong(HostedPullRequest::number));
+        return newlyCreated(params, observation, "");
+    }
+
+    private Optional<HostedPullRequest> newlyCreated(AppProtocol.GitPullRequestParams params, Observation observation,
+            String createdUrl) {
+        if (!observation.available()) return Optional.empty();
+        // The original command URL narrows the hosted observation. Recovery must establish
+        // a unique match from its frozen preview and current listing alone.
+        var matches = observation.requests().stream()
+                .filter(request -> request.number() > params.expectedPreviousRequestNumber()
+                        && request.commitOid().equals(params.expectedCommitOid())
+                        && (createdUrl.isEmpty() || request.url().equals(createdUrl)))
+                .limit(2).toList();
+        return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
     }
 
     private boolean matches(AppProtocol.GitPullRequestPreviewResult preview, AppProtocol.GitPullRequestParams params) {
@@ -306,7 +330,9 @@ final class ProductGitHubPullRequestService {
         return target.repository().host().equals(params.host())
                 && target.repository().name().equals(params.repository())
                 && target.baseBranch().equals(params.baseBranch()) && target.headBranch().equals(params.headBranch())
-                && target.commitOid().equals(params.expectedCommitOid());
+                && target.commitOid().equals(params.expectedCommitOid())
+                && previewDigest(params.sessionId(), params.runId(), target, params.expectedPreviousRequestNumber())
+                    .equals(params.previewDigest());
     }
 
     private PullRequestTarget targetFrom(AppProtocol.GitPullRequestParams params) {

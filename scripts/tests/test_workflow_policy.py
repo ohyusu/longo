@@ -1,6 +1,7 @@
 """Guard the free hosted verification boundary and explicit external usage."""
 
 from pathlib import Path
+import importlib.util
 import re
 import unittest
 
@@ -84,9 +85,41 @@ class WorkflowPolicyTest(unittest.TestCase):
         security = (WORKFLOWS / "security.yml").read_text()
         for name, workflow in (("ci", ci), ("security", security)):
             with self.subTest(workflow=name):
-                self.assertIn("group: " + name + "-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}", workflow)
-        self.assertIn("github.event_name != 'workflow_dispatch'", ci)
-        self.assertIn("github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag')", security)
+                routine = "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type != 'tag')"
+                self.assertIn("group: " + name + "-${{ github.workflow }}-${{ github.event_name }}-${{ (" + routine + ") && github.ref || github.run_id }}", workflow)
+                self.assertIn("cancel-in-progress: ${{ " + routine + " }}", workflow)
+
+    def test_license_exception_is_exact_and_does_not_disable_other_checks(self):
+        security = job_blocks((WORKFLOWS / "security.yml").read_text())["dependency-review"]
+        self.assertIn("fail-on-severity: moderate", security)
+        self.assertIn("fail-on-scopes: runtime, development, unknown", security)
+        self.assertIn("license-check: true", security)
+        self.assertNotIn("continue-on-error:", security)
+        self.assertNotIn("warn-only:", security)
+        self.assertNotIn("allow-ghsas:", security)
+        self.assertIn("allow-dependencies-licenses: pkg:maven/org.apache.maven.plugins/maven-javadoc-plugin@3.12.0", security)
+        self.assertIn("DEPENDENCY_CHANGES: ${{ steps.dependency-review.outputs.dependency-changes }}", security)
+        self.assertIn("run: python3 scripts/verify-dependency-license-exceptions.py", security)
+        spec = importlib.util.spec_from_file_location("license_exceptions", ROOT / "scripts/verify-dependency-license-exceptions.py")
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        reviewed = {"change_type": "added", "name": guard.COORDINATE,
+                    "package_url": guard.PACKAGE + "@" + guard.VERSION, "version": guard.VERSION,
+                    "manifest": "pom.xml", "license": guard.LICENSE}
+        guard.verify([])
+        guard.verify([reviewed])
+        guard.verify([dict(reviewed, change_type="removed", version="3.11.2", package_url=guard.PACKAGE)])
+        guard.verify([dict(reviewed, name="other:package", package_url="pkg:maven/other/package@1.0")])
+        for changed in ({"version": "3.12.1"}, {"package_url": guard.PACKAGE + "@3.12.1"},
+                        {"license": "GPL-3.0-only"}, {"manifest": "other/pom.xml"},
+                        {"package_url": guard.PACKAGE.upper() + "@3.12.0", "name": ""},
+                        {"package_url": "pkg:maven/org.apache.maven.plugins%2Fmaven-javadoc-plugin@4.0", "name": ""}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                guard.verify([dict(reviewed, **changed)])
+        with self.assertRaises(ValueError):
+            guard.verify({})
+        with self.assertRaises(ValueError):
+            guard.verify([{}])
 
     def test_project_workflows_consume_the_checkout_upstream_revision(self):
         for file in WORKFLOWS.glob("*.yml"):
@@ -119,6 +152,15 @@ class WorkflowPolicyTest(unittest.TestCase):
                         "github.event_name == 'workflow_dispatch'", "github.ref_type == 'tag'"):
             self.assertIn(trigger, paired)
         self.assertNotIn("github.event_name == 'pull_request'", paired)
+
+    def test_paired_workflow_provisions_separate_close_drain_databases(self):
+        body = job_blocks((WORKFLOWS / "compileflow-upstream.yml").read_text())["process-and-durable"]
+        for variable, database in (("LONGO_CLOSE_DRAIN_JDBC_URL", "longo_ci_close_drain"),
+                                   ("LONGO_CLOSE_DRAIN_APPLICATION_JDBC_URL", "longo_ci_close_drain_application")):
+            self.assertIn(f"{variable}: jdbc:postgresql://127.0.0.1:5432/{database}\n", body)
+            self.assertIn(f'createdb" -h 127.0.0.1 -U postgres {database}\n', body)
+        self.assertIn("LONGO_CLOSE_DRAIN_USER: postgres", body)
+        self.assertIn("LONGO_CLOSE_DRAIN_PASSWORD: postgres", body)
 
     def test_rejects_private_override_and_nonstandard_runner(self):
         text = (WORKFLOWS / "ci.yml").read_text()

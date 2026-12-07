@@ -408,9 +408,14 @@ public final class CodeWorkspace implements AutoCloseable {
      * Mutation tools check this while holding {@link #mutationLock()}.
      */
     public void requireMutationOpen() {
-        requireOpen();
-        if (mutationAdmissionClosed.get()) {
-            throw new IllegalStateException("Code workspace no longer admits mutations");
+        synchronized (mutationLock) {
+            requireOpen();
+            if (mutationAdmissionClosed.get()) {
+                throw new IllegalStateException("Code workspace no longer admits mutations");
+            }
+            if (commandSettlementUnconfirmed) {
+                throw new IllegalStateException("Workspace command settlement is unconfirmed; mutations remain blocked");
+            }
         }
     }
 

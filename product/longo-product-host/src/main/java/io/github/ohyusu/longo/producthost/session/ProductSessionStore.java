@@ -1539,7 +1539,7 @@ public final class ProductSessionStore implements SessionStore {
             }
             tail = tailPage.entries().get(0);
         }
-        return tail.message().role() == MessageRole.ASSISTANT && tail.message().toolCalls().isEmpty()
+        return isCompletedTurnBoundary(tail)
                 ? CodeSessionCompletion.COMPLETED
                 : CodeSessionCompletion.INCOMPLETE;
     }
@@ -1826,7 +1826,10 @@ public final class ProductSessionStore implements SessionStore {
     }
 
     private static boolean isCompletedTurnBoundary(SessionEntry entry) {
-        return entry.message().role() == MessageRole.ASSISTANT && entry.message().toolCalls().isEmpty();
+        // Journals without a causal boundary retain their original role-based completion rule.
+        String boundary = entry.metadata().get("causalBoundary");
+        return entry.message().role() == MessageRole.ASSISTANT && entry.message().toolCalls().isEmpty()
+                && (boundary == null || "final".equals(boundary));
     }
 
     private Optional<ProductToolExchangeCheckpointState> readToolExchangeCheckpoint(Path packagePath) {

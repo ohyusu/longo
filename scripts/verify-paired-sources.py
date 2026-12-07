@@ -17,6 +17,7 @@ import re
 import shutil
 import stat
 import subprocess
+import tempfile
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -41,6 +42,7 @@ REPORT_LOCATIONS = {
     "compileflow-agent-durable-conformance/v1": (
         DURABLE.REPORTS, {**{DURABLE.PACKAGE + name: methods for name, methods in DURABLE.REQUIRED.items()},
                           DURABLE.SESSION_CLASS: DURABLE.SESSION_REQUIRED,
+                          DURABLE.CLOSE_DRAIN_CLASS: DURABLE.CLOSE_DRAIN_REQUIRED,
                           **{name: methods for name, (_, methods) in DURABLE.SHARED_REQUEST_REQUIRED.items()}}),
 }
 
@@ -48,6 +50,8 @@ REPORT_LOCATIONS = {
 def report_directory(schema, class_name):
     if schema == "compileflow-agent-durable-conformance/v1" and class_name == DURABLE.SESSION_CLASS:
         return DURABLE.SESSION_REPORTS
+    if schema == "compileflow-agent-durable-conformance/v1" and class_name == DURABLE.CLOSE_DRAIN_CLASS:
+        return DURABLE.CLOSE_DRAIN_REPORTS
     if schema == "compileflow-agent-durable-conformance/v1" and class_name in DURABLE.SHARED_REQUEST_REQUIRED:
         return DURABLE.SHARED_REQUEST_REQUIRED[class_name][0]
     return REPORT_LOCATIONS[schema][0]
@@ -70,7 +74,7 @@ def timestamp():
 
 
 def git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args], stderr=subprocess.PIPE)
+    return subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), *args], stderr=subprocess.PIPE)
 
 
 def git_root(path):
@@ -81,7 +85,119 @@ def git_root(path):
     return root
 
 
-def snapshot(root, manifest):
+def commit_crlf_paths(root, head, names):
+    """Only the original tree may declare a deterministic checkout conversion."""
+    if not names:
+        return set()
+    info = Path(os.fsdecode(git(root, "rev-parse", "--git-path", "info/attributes")).strip())
+    if not info.is_absolute():
+        info = root / info
+    if info.exists() or info.is_symlink():
+        return set()  # local attribute overrides are not commit evidence
+    with tempfile.TemporaryDirectory(prefix="longo-git-index-") as directory:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(directory) / "index"), GIT_ATTR_NOSYSTEM="1")
+        command = ["git", "--no-replace-objects", "-C", str(root),
+                   "-c", "core.attributesFile=" + os.devnull]
+        subprocess.run(command + ["read-tree", head], env=env, check=True,
+                       stdout=subprocess.DEVNULL)
+        names_input = b"".join(os.fsencode(name) + b"\0" for name in names)
+        fields = subprocess.run(command + ["check-attr", "--cached", "-z", "--stdin",
+                                           "text", "eol", "filter", "ident", "working-tree-encoding"],
+                                env=env, input=names_input, stdout=subprocess.PIPE, check=True).stdout.split(b"\0")
+    if fields[-1:] != [b""] or (len(fields) - 1) % 3:
+        raise ValueError("invalid original upstream Git attributes")
+    attributes = {}
+    for index in range(0, len(fields) - 1, 3):
+        name, key, value = fields[index:index + 3]
+        attributes.setdefault(os.fsdecode(name), {})[key] = value
+    inactive = {b"unspecified", b"unset"}
+    return {name for name in names
+            if attributes.get(name, {}).get(b"text") == b"set"
+            and attributes[name].get(b"eol") == b"crlf"
+            and all(attributes[name].get(key) in inactive for key in
+                    (b"filter", b"ident", b"working-tree-encoding"))}
+
+
+def matches_commit_tree(root, head, files):
+    """Compare captured membership, modes and bytes to original Git objects.
+
+    The only nonliteral bytes admitted are the committed explicit text/CRLF
+    checkout rule, needed by Windows launchers. No local filters are executed.
+    """
+    tree = {}
+    for record in git(root, "ls-tree", "-r", "-l", "-z", "--full-tree", head).split(b"\0"):
+        if not record:
+            continue
+        header, name = record.split(b"\t", 1)
+        mode, kind, oid, length = header.split()
+        if kind != b"blob" or mode not in (b"100644", b"100755", b"120000"):
+            return False
+        tree[os.fsdecode(name)] = (mode, oid, int(length))
+    if tree.keys() != files.keys():
+        return False
+    converted = []
+    for name, (mode, oid, length) in tree.items():
+        entry = files[name]
+        if mode == b"120000":
+            if entry["kind"] != "symlink" or entry["bytes"] != length:
+                return False
+        elif (entry["kind"] != "file"
+              or bool(int(entry["mode"], 8) & stat.S_IXUSR) != (mode == b"100755")):
+            return False
+        elif entry["bytes"] != length:
+            if entry["bytes"] < length:
+                return False
+            converted.append(name)
+    crlf = commit_crlf_paths(root, head, converted)
+    if crlf != set(converted):
+        return False
+    # One Git process, one blob at a time; never materialize the entire tree.
+    blobs = {}
+    with subprocess.Popen(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        try:
+            for name, (_, oid, length) in tree.items():
+                entry = files[name]
+                convert = name in crlf
+                cache_key = (oid, convert)
+                if cache_key not in blobs:
+                    process.stdin.write(oid + b"\n")
+                    process.stdin.flush()
+                    fields = process.stdout.readline().split()
+                    if fields != [oid, b"blob", str(length).encode("ascii")]:
+                        raise ValueError("cannot inspect original upstream Git blob")
+                    remaining = length
+                    size = 0
+                    previous_cr = False
+                    hashed = hashlib.sha256()
+                    while remaining:
+                        chunk = process.stdout.read(min(remaining, 1024 * 1024))
+                        if not chunk:
+                            raise ValueError("incomplete original upstream Git blob")
+                        remaining -= len(chunk)
+                        if convert:
+                            starts_with_continuation = previous_cr and chunk.startswith(b"\n")
+                            previous_cr = chunk.endswith(b"\r")
+                            if starts_with_continuation:
+                                chunk = b"\n" + chunk[1:].replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                            else:
+                                chunk = chunk.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+                        hashed.update(chunk)
+                        size += len(chunk)
+                    if process.stdout.read(1) != b"\n":
+                        raise ValueError("invalid original upstream Git blob boundary")
+                    blobs[cache_key] = (size, hashed.hexdigest())
+                if blobs[cache_key] != (entry["bytes"], entry["sha256"]):
+                    return False
+        finally:
+            process.stdin.close()
+            process.stdout.close()
+        if process.wait() != 0:
+            raise ValueError("failed to inspect original upstream Git tree")
+    return True
+
+
+def snapshot(root, manifest, *, compare_commit=False):
     head = git(root, "rev-parse", "HEAD").decode("ascii").strip()
     names = set(git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split(b"\0"))
     files = {}
@@ -110,7 +226,10 @@ def snapshot(root, manifest):
     if head != git(root, "rev-parse", "HEAD").decode("ascii").strip():
         raise ValueError(f"HEAD changed while fingerprinting: {root}")
     encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-    return {"path": str(root), "head": head, "filesSha256": sha256(encoded), "files": files}
+    result = {"path": str(root), "head": head, "filesSha256": sha256(encoded), "files": files}
+    if compare_commit:
+        result["matchesCommitTree"] = matches_commit_tree(root, head, files)
+    return result
 
 
 def artifacts(repository):
@@ -175,7 +294,8 @@ def capture(root, upstream, repository, manifest):
     captured_ns = time.time_ns()
     value = {"schema": SCHEMA, "phase": "captured", "capturedAt": timestamp(),
              "capturedAtNs": captured_ns, "repository": str(repository),
-             "root": snapshot(root, manifest), "upstream": snapshot(upstream, manifest)}
+             "root": snapshot(root, manifest),
+             "upstream": snapshot(upstream, manifest, compare_commit=True)}
     write(manifest, value)
     return value
 
@@ -187,7 +307,7 @@ def unchanged_sources(value, manifest):
     if roots[0] == roots[1]:
         raise ValueError("root and upstream must be distinct Git roots")
     for label, root in zip(("root", "upstream"), roots):
-        actual = snapshot(root, manifest)
+        actual = snapshot(root, manifest, compare_commit=label == "upstream")
         expected = value[label]
         if actual != expected:
             changed = sorted(name for name in actual["files"].keys() | expected["files"].keys()
@@ -334,6 +454,8 @@ def require_transfer_ref(value, compileflow_ref):
         raise ValueError("upstream transfer requires a verified paired source manifest")
     if value["upstream"]["head"] != compileflow_ref:
         raise ValueError("upstream transfer commit differs from the configured CompileFlow ref")
+    if value["upstream"].get("matchesCommitTree") is not True:
+        raise ValueError("upstream transfer requires the exact upstream commit tree; dirty inputs are local evidence only")
 
 
 def export_upstream(manifest, output, compileflow_ref):

@@ -16,6 +16,7 @@ import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.api.runtime.RunTermination;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
+import io.github.ohyusu.longo.appserver.session.CodeSessionInputBinding;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputPrompt;
 import io.github.ohyusu.longo.harness.session.input.InMemorySessionInputInbox;
 import io.github.ohyusu.longo.harness.session.SessionId;
@@ -46,7 +47,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 
@@ -208,27 +208,19 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
         });
     }
 
-    public Optional<CodeSessionInputPrompt> prompt(SessionId sessionId, MessageId messageId) {
+    public Optional<CodeSessionInputBinding> binding(SessionId sessionId, MessageId messageId) {
         SessionId exactSession = Objects.requireNonNull(sessionId, "sessionId");
         MessageId exactMessage = Objects.requireNonNull(messageId, "messageId");
         return withLock(exactSession, () -> {
             InboxState state = readStateLocked(exactSession);
-            Optional<SessionInputItem> item = state
-                .items()
-                .stream()
-                .filter(candidate -> candidate.message().id().equals(exactMessage))
-                .filter(candidate -> candidate.status().active() || candidate.status() == SessionInputStatus.NOT_APPLIED)
-                .findFirst();
-            if (item.isEmpty()) {
-                return Optional.empty();
-            }
-            AppProtocol.ProductPromptSubmission structured = state.prompts().get(exactMessage);
-            if (structured != null) {
-                return Optional.of(new CodeSessionInputPrompt(structured, true));
-            }
-            AgentMessage canonical = item.orElseThrow().message();
-            return Optional.of(CodeSessionInputPrompt.canonicalText(canonical));
+            return state.items().stream().filter(item -> item.message().id().equals(exactMessage))
+                .findFirst()
+                .map(item -> new CodeSessionInputBinding(item, Optional.ofNullable(state.prompts().get(exactMessage))));
         });
+    }
+
+    public Optional<CodeSessionInputPrompt> prompt(SessionId sessionId, MessageId messageId) {
+        return binding(sessionId, messageId).flatMap(CodeSessionInputBinding::editablePrompt);
     }
 
     public SessionInputMutationResult replacePrompt(SessionId sessionId, MessageId messageId, long expectedRevision,
@@ -447,16 +439,14 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
     private static LinkedHashMap<MessageId, AppProtocol.ProductPromptSubmission> retainedPrompts(
             List<SessionInputItem> before, List<SessionInputItem> items,
             Map<MessageId, AppProtocol.ProductPromptSubmission> prompts) {
-        Set<MessageId> retained =
-                items
-            .stream()
-            .map(item -> item.message().id())
-            .collect(Collectors.toUnmodifiableSet());
+        Map<MessageId, AgentMessage> retained = items.stream()
+            .map(SessionInputItem::message)
+            .collect(Collectors.toMap(AgentMessage::id, Function.identity()));
         LinkedHashMap<MessageId, AppProtocol.ProductPromptSubmission> result = new LinkedHashMap<>(prompts);
-        // A prepared prompt is not an accepted inbox item yet. Only removal of a known
-        // prior item, or explicit abandonment, owns removal of that input's material.
+        // Keep prepared material until offer or abandonment. An eviction or a canonical-only
+        // replacement of a prior item invalidates the submitted document for that identity.
         for (SessionInputItem item : before) {
-            if (!retained.contains(item.message().id())) {
+            if (!item.message().equals(retained.get(item.message().id()))) {
                 result.remove(item.message().id());
             }
         }

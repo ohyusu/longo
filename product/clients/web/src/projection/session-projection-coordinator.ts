@@ -54,6 +54,7 @@ export class SessionProjectionCoordinator {
   private readonly scheduleVolatileCommit: (commit: () => void) => void;
   private readonly projections = new Map<string, SessionProjection>();
   private readonly pendingAdmissions = new Map<string, number>();
+  private readonly measuredTextBytes = new WeakMap<ProjectionSnapshot, number>();
   private globals: ProjectionGlobals;
   private selectedKey: string;
   private readonly inactiveProjectionLimit: number;
@@ -220,8 +221,18 @@ export class SessionProjectionCoordinator {
       return;
     }
     const target = this.projectionForEvent(event);
+    const background = target !== this.selectedProjection();
+    if (background && target.store.getSnapshot().sessions !== this.globals.sessions) {
+      // Start the event from the current directory. The displayed task may have
+      // renamed or archived this background task since its last notification.
+      target.store.applyAuthoritative((current) => ({ ...current, sessions: this.globals.sessions }));
+    }
+    const previousSessions = target.store.getSnapshot().sessions;
     target.controller.accept(event, delivery);
-    this.publishSessionSummary(event.sessionId, target.store.getSnapshot());
+    const current = target.store.getSnapshot();
+    if (background && current.sessions !== previousSessions) {
+      this.publishSessionSummary(event.sessionId, current);
+    }
     this.evictInactiveProjections();
   }
 
@@ -274,7 +285,7 @@ export class SessionProjectionCoordinator {
       .map(([key, projection]) => ({
         key,
         projection,
-        textBytes: retainedTextBytes(projection.store.getSnapshot()),
+        textBytes: this.snapshotTextBytes(projection.store.getSnapshot()),
       }));
     let totalRetainedTextBytes = inactive.reduce((total, item) => total + item.textBytes, 0);
     let retainedCount = inactive.length;
@@ -287,6 +298,16 @@ export class SessionProjectionCoordinator {
       retainedCount--;
       totalRetainedTextBytes -= textBytes;
     }
+  }
+
+  private snapshotTextBytes(snapshot: ProjectionSnapshot): number {
+    // Store publications replace the immutable snapshot. Only the same snapshot
+    // can reuse its measurement, and its entry disappears when the snapshot does.
+    const measured = this.measuredTextBytes.get(snapshot);
+    if (measured !== undefined) return measured;
+    const bytes = retainedTextBytes(snapshot);
+    this.measuredTextBytes.set(snapshot, bytes);
+    return bytes;
   }
 
   private createProjection(seed: ProjectionSnapshot): SessionProjection {

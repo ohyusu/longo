@@ -209,6 +209,14 @@ receipt 为依据；请求中的 HEAD、tree 和 message 不构成再次提交�
 `delivery/git/reconcile` 只核对原操作，不发起提交或 Worktree fast-forward。“应用到本地”是用户
 显式调用 `delivery/git/commit` 的交付动作，不能接到只读核对入口。响应丢失不能证明 Git 未发生变化。
 
+Push 回执关联原预览的远端、端点、分支引用和提交。重投已经成功的请求时，
+`previousRemoteOid` 仍取原预览值；`observedAt` 记录本次观察时间。只读核对可以在本地
+切换分支后确认原远端引用。另一个远端即使含有相同提交，也不能确认原操作。
+
+Pull Request 预览会展示同一分支已有的开放 PR。原创建请求的确认还需匹配原仓库、基础分支、
+源分支、提交及预览时已见的最大 PR 编号。若有多条更新的 PR 同时匹配，原成功创建命令
+返回的 URL 可以指明其中一条；只读恢复缺少该证据时返回 `UNKNOWN`。
+
 ## 5. 最终输出与 Coding task truth
 
 Runtime 的 `AgentResult.COMPLETED` 只表示 loop 接受了最终模型响应。App Server 的 task-final 来自
@@ -410,6 +418,10 @@ RUNNING 与 TERMINAL Run；终态按进程保留策略回收。
 只读接入。三次请求使用不同 RPC 身份，所有关闭边界继续拒绝状态晋升；网络故障、方法不支持、
 版本或能力不兼容不会触发无限重试或重新协商。原 `initialize()` 和显式缓存恢复 API 仍保留，
 第一方 Web 启动以 Host 的只读接入结果为准。
+
+新终端从位置 0 开始消费输出。`terminal/open` 返回的 `nextCursor` 只覆盖本次交付的字符和显式
+标记为 `truncated` 的前缀。即使子进程已写出提示符，只要打开响应没有交付字符也没有截断，
+首次 `terminal/read` 仍从 0 读取。`terminal.outputCursor` 表示子进程输出的当前末尾。
 
 `read_` 前缀只能用于 `terminal/read`，表达可重复查询的有界输出游标，不表达变更受理。
 它不进入 Java 的产品请求身份账本；相同查询再次发送可以读取更新的输出。

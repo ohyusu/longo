@@ -164,7 +164,8 @@ class ApplicationEvidenceGateTest(unittest.TestCase):
             "LONGO_DURABLE_APPLICATION_TEST_URL": "jdbc:postgresql://localhost:5432/application",
             "LONGO_SCOPED_TEST_URL": "jdbc:postgresql://localhost:5432/scoped",
             **{variable: f"jdbc:postgresql://localhost:5432/managed_{index}"
-               for index, variable in enumerate(EVIDENCE.MANAGED_DATABASE_CONTRACTS.values())},
+               for index, variable in enumerate((*EVIDENCE.MANAGED_DATABASE_CONTRACTS.values(),
+                                                 *EVIDENCE.CLOSE_DRAIN_DATABASES))},
         })
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -177,8 +178,22 @@ class ApplicationEvidenceGateTest(unittest.TestCase):
         for name, methods in EVIDENCE.REQUIRED.items():
             self.write_suite(name, methods)
         self.write_session_suite()
+        self.write_close_drain_suite()
         for class_name, (_, methods) in EVIDENCE.SHARED_REQUEST_REQUIRED.items():
             self.write_shared_suite(class_name, methods)
+
+    def write_close_drain_suite(self):
+        class_name = EVIDENCE.CLOSE_DRAIN_CLASS
+        path = self.root / EVIDENCE.CLOSE_DRAIN_REPORTS / ("TEST-" + class_name + ".xml")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        suite = ET.Element("testsuite", name=class_name, tests=str(sum(EVIDENCE.CLOSE_DRAIN_REQUIRED.values())),
+                           failures="0", errors="0", skipped="0")
+        properties = ET.SubElement(suite, "properties")
+        ET.SubElement(properties, "property", name="java.class.path", value=self.classpath)
+        for method in EVIDENCE.CLOSE_DRAIN_REQUIRED:
+            ET.SubElement(suite, "testcase", classname=class_name, name=method)
+        ET.ElementTree(suite).write(path)
+        return path, suite
 
     def write_shared_suite(self, class_name, methods):
         path = self.root / EVIDENCE.SHARED_REQUEST_REQUIRED[class_name][0] / ("TEST-" + class_name + ".xml")
@@ -233,10 +248,10 @@ class ApplicationEvidenceGateTest(unittest.TestCase):
             "queuedInputsSurviveRestartAndEachUsesHistoryOfThePrecedingAppliedRun"], 2)
         result = EVIDENCE.verify(self.root, 1)
         self.assertEqual(result["tests"], sum(sum(methods.values()) for methods in EVIDENCE.REQUIRED.values())
-                         + sum(EVIDENCE.SESSION_REQUIRED.values())
+                         + sum(EVIDENCE.SESSION_REQUIRED.values()) + sum(EVIDENCE.CLOSE_DRAIN_REQUIRED.values())
                          + sum(sum(methods.values()) for _, methods in EVIDENCE.SHARED_REQUEST_REQUIRED.values()))
         self.assertEqual(result["databaseTests"], sum(sum(methods.values()) for methods in EVIDENCE.REQUIRED.values())
-                         + sum(EVIDENCE.SESSION_REQUIRED.values()))
+                         + sum(EVIDENCE.SESSION_REQUIRED.values()) + sum(EVIDENCE.CLOSE_DRAIN_REQUIRED.values()))
         self.assertEqual(result["sharedRequestTests"], 28)
         self.assertEqual(sum(EVIDENCE.SESSION_REQUIRED.values()), 16)
         self.assertIn("AtomicAdmissionProjectionConformanceTest", EVIDENCE.REQUIRED)
@@ -395,6 +410,27 @@ class ApplicationEvidenceGateTest(unittest.TestCase):
         with patch.dict(os.environ, {variables[1]: os.environ[variables[0]] + "?sslmode=disable"}):
             with self.assertRaisesRegex(ValueError, "must be separate"):
                 EVIDENCE.verify(self.root, 1)
+
+    def test_close_drain_requires_both_independent_databases_and_all_six_cases(self):
+        self.assertEqual(6, sum(EVIDENCE.CLOSE_DRAIN_REQUIRED.values()))
+        for variable in EVIDENCE.CLOSE_DRAIN_DATABASES:
+            with patch.dict(os.environ, {variable: ""}):
+                with self.assertRaisesRegex(ValueError, variable):
+                    EVIDENCE.verify(self.root, 1)
+        first, second = EVIDENCE.CLOSE_DRAIN_DATABASES
+        with patch.dict(os.environ, {second: os.environ[first] + "?sslmode=disable"}):
+            with self.assertRaisesRegex(ValueError, "must be separate"):
+                EVIDENCE.verify(self.root, 1)
+        path, suite = self.write_close_drain_suite()
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "missing or stale report"):
+            EVIDENCE.verify(self.root, 1)
+        path, suite = self.write_close_drain_suite()
+        ET.SubElement(suite.find("testcase"), "skipped", message="database unavailable")
+        suite.set("skipped", "1")
+        ET.ElementTree(suite).write(path)
+        with self.assertRaisesRegex(ValueError, "failed, skipped or retried"):
+            EVIDENCE.verify(self.root, 1)
 
     def test_managed_contracts_cannot_be_omitted_or_skipped(self):
         classes = EVIDENCE.MANAGED_DATABASE_CONTRACTS

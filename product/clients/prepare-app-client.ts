@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { cp, lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readBuildFile } from "../../scripts/read-build-file.js";
+import { MAX_BUFFERED_BUILD_FILE_BYTES, readBuildFile } from "../../scripts/read-build-file.js";
 import { verifyInstalledAppClient } from "./app-client-package.js";
 
 const clients = dirname(fileURLToPath(import.meta.url));
@@ -21,10 +21,16 @@ if (consumerManifest.dependencies?.[packageName] !== "file:./.app-client") {
 }
 
 type Input = { readonly path: string; readonly bytes: Buffer };
+// Bound the entire in-memory snapshot as well as each individual file. The SDK
+// is a small source/declaration package, never a container for runtime binaries.
+const MAX_SNAPSHOT_ENTRIES = 2048;
+const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 const hash = (bytes: Uint8Array | string): string => createHash("sha256").update(bytes).digest("hex");
 async function regularFiles(directory: string): Promise<string[]> {
   const files: string[] = [];
+  let visited = 0;
   async function walk(path: string): Promise<void> {
+    if (++visited > MAX_SNAPSHOT_ENTRIES) throw new Error("App Client snapshot exceeds its entry budget");
     const info = await lstat(path);
     if (info.isSymbolicLink()) throw new Error("Unexpected symlink in App Client inputs: " + path);
     if (info.isDirectory()) {
@@ -35,20 +41,33 @@ async function regularFiles(directory: string): Promise<string[]> {
   await walk(directory);
   return files;
 }
+async function readSnapshotInputs(root: string, files: readonly string[]): Promise<Input[]> {
+  if (files.length > MAX_SNAPSHOT_ENTRIES) throw new Error("App Client snapshot exceeds its entry budget");
+  const entries: Input[] = [];
+  let remaining = MAX_SNAPSHOT_BYTES;
+  // Each read is admitted against the remaining aggregate budget before allocation.
+  // Concurrent reads against a shared remaining counter would over-admit.
+  for (const file of files) {
+    const bytes = await readBuildFile(file, Math.min(MAX_BUFFERED_BUILD_FILE_BYTES, remaining));
+    remaining -= bytes.length;
+    entries.push({ path: relative(root, file), bytes });
+  }
+  return entries;
+}
+
 async function inputs(): Promise<Input[]> {
   const files = [
     ...["package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md"].map(name => join(sdk, name)),
     ...await regularFiles(join(sdk, "src")),
     ...await regularFiles(join(clients, "protocol/generated")),
   ].sort();
-  return Promise.all(files.map(async file => ({ path: relative(clients, file), bytes: await readBuildFile(file) })));
+  return readSnapshotInputs(clients, files);
 }
 const inputKey = (entries: readonly Input[]): string => hash(JSON.stringify(entries.map(entry =>
   [entry.path.replaceAll("\\", "/"), entry.bytes.length, hash(entry.bytes)])));
 async function artifactKey(directory: string): Promise<string> {
   const files = await regularFiles(directory);
-  return inputKey(await Promise.all(files.filter(p => p !== join(directory, ".snapshot.json"))
-    .map(async file => ({ path: relative(directory, file), bytes: await readBuildFile(file) }))));
+  return inputKey(await readSnapshotInputs(directory, files.filter(p => p !== join(directory, ".snapshot.json"))));
 }
 async function validSnapshot(directory: string, key: string): Promise<boolean> {
   try {

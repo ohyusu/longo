@@ -44,6 +44,64 @@ import org.junit.jupiter.api.Test;
 
 class DeepSeekChatCompletionsModelTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {400, 429, 503})
+    void retainsHttpStatusAndRetryAfterWithoutWaitingForAnUnusedErrorBody(int status) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var headersSent = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        server.createContext("/chat/completions", exchange -> {
+            try {
+                exchange.getRequestBody().readAllBytes();
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.getResponseHeaders().set("Retry-After", "7");
+                exchange.sendResponseHeaders(status, 0);
+                try (OutputStream output = exchange.getResponseBody()) {
+                    output.write("incomplete error body".getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                    headersSent.countDown();
+                    release.await(15, TimeUnit.SECONDS);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        var model = new DeepSeekChatCompletionsModel(
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                "non-secret-test-key", "deepseek-v4-flash", 384_000, true,
+                DeepSeekReasoningEffort.LOW, Duration.ofSeconds(20), Duration.ofSeconds(10));
+        try {
+            var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("status-user"), "work")),
+                    List.of(), Map.of());
+            var context = new ModelCallContext(RunId.of("status-run"), TurnId.of("status-turn"),
+                    Instant.now().plusSeconds(20), () -> false);
+            var result = model.generate(request, context, ignored -> {}).toCompletableFuture();
+            assertThat(headersSent.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> result.get(3, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(ModelExecutionException.class)
+                    .satisfies(failure -> {
+                        var cause = (ModelExecutionException) failure.getCause();
+                        assertThat(cause.errorCode()).isEqualTo("DEEPSEEK_HTTP_" + status);
+                        assertThat(cause.kind()).isEqualTo(status == 503
+                                ? ModelFailureKind.UNKNOWN : ModelFailureKind.KNOWN_FAILURE);
+                        assertThat(cause.retryAfter()).contains(Duration.ofSeconds(7));
+                        assertThat(cause.usage()).isEqualTo(ModelUsage.unreported());
+                        assertThat(cause.providerResponseId()).isEmpty();
+                    });
+            assertThat(release.getCount()).isOne();
+        } finally {
+            release.countDown();
+            try {
+                model.close();
+            } finally {
+                server.stop(0);
+            }
+        }
+    }
+
     @Test
     void distinguishesAuthoritativeOutcomesWithIdenticalToolContent() throws Exception {
         List<String> requestBodies = new ArrayList<>();

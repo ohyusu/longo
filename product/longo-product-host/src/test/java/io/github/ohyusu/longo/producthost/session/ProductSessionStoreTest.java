@@ -1766,7 +1766,7 @@ class ProductSessionStoreTest {
     }
 
     @Test
-    void transcriptShowsOnlyTheAcceptedFinalAnswerAfterFinalizationContinuation() throws Exception {
+    void onlyTheAcceptedFinalAnswerCanBeDisplayedAndForkedAfterFinalizationContinuation() throws Exception {
         Path workspace = Files.createDirectory(root.resolve("workspace-finalization-transcript"));
         Path sessions = root.resolve("sessions-finalization-transcript");
         ProductSessionStore catalog = catalog(sessions, workspace);
@@ -1800,6 +1800,44 @@ class ProductSessionStoreTest {
         assertThat(page.items())
             .extracting(CodeSessionTranscriptItem::messageId)
             .containsExactly(MessageId.of("user-final"), MessageId.of("accepted-final"));
+
+        ProductSessionStore reopened = catalog(sessions, workspace);
+        SessionId candidateBranch = SessionId.of("candidate-branch");
+        assertThatThrownBy(() -> reopened.fork(sessionId, candidateBranch, 2, CodeSessionForkModelProfile.INHERIT))
+            .isInstanceOf(ProductCatalogFiles.CatalogFailure.class)
+            .extracting("reasonCode")
+            .isEqualTo("session.fork-version-not-turn-boundary");
+        assertThat(reopened.transcript(candidateBranch, -1, 0, 10)).isEmpty();
+
+        SessionId acceptedBranch = SessionId.of("accepted-branch");
+        assertThat(reopened.fork(sessionId, acceptedBranch, 4, CodeSessionForkModelProfile.INHERIT).sourceVersion())
+            .isEqualTo(4);
+        assertThat(reopened.transcript(acceptedBranch, -1, 0, 10).orElseThrow().items())
+            .isEqualTo(page.items());
+    }
+
+    @Test
+    void aPersistedHistoryEndingAtAFinalizationCandidateRequiresRecovery() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path sessions = root.resolve("sessions");
+        SessionId existing = SessionId.of("previous-candidate-cut");
+        SessionId recovery = SessionId.of("candidate-recovery");
+        SessionEntry input = entry(1, AgentMessage.user(MessageId.of("user"), "Run the test"));
+        SessionEntry candidate = new SessionEntry(2, input.runId(),
+                AgentMessage.assistant(MessageId.of("candidate"), "No command was run", List.of()),
+                input.createdAt().plusSeconds(1), Map.of("causalBoundary", "finalization-continuation"));
+        catalog(sessions, workspace).append(existing, 0, List.of(input, candidate)).toCompletableFuture().join();
+
+        ProductSessionStore reopened = catalog(sessions, workspace);
+        assertThat(reopened.sessions(10)).singleElement().satisfies(summary -> {
+            assertThat(summary.completion()).isEqualTo(CodeSessionCompletion.INCOMPLETE);
+            assertThat(summary.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY_REQUIRED);
+        });
+        assertThatThrownBy(() -> reopened.prepareForRun(existing, CodeRunIntent.NORMAL))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("cannot be continued directly");
+        assertThat(reopened.recover(existing, recovery, CodeSessionForkModelProfile.INHERIT).sourceVersion())
+            .isEqualTo(2);
+        assertThat(reopened.prepareForRun(recovery, CodeRunIntent.RECOVERY)).isEqualTo(TEST_PROFILE);
     }
 
     @Test

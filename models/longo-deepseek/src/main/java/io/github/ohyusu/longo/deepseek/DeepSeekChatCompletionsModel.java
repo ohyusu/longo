@@ -102,7 +102,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     private static final int MAX_TEXT_CHARACTERS = 4_194_304;
     private static final int MAX_ARGUMENT_CHARACTERS = 1_048_576;
     private static final int MAX_DELTA_CHARACTERS = 8_192;
-    private static final int MAX_ERROR_BODY_BYTES = 65_536;
     private static final int MAX_CONCURRENT_CALLS = 9;
     private static final Duration DEFAULT_STREAM_IDLE_TIMEOUT = Duration.ofMinutes(5);
     private static final JsonFactory JSON_FACTORY = JsonFactory
@@ -329,6 +328,17 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                         call.closeResponseBody();
                         return;
                     }
+                    if (response.statusCode() != 200) {
+                        // The received status and Retry-After are already Provider facts.
+                        // The unused error body cannot delay or replace their classification,
+                        // and does not need a streaming parser slot.
+                        try {
+                            result.completeExceptionally(httpStatusFailure(response, accumulator));
+                        } finally {
+                            call.closeResponseBody();
+                        }
+                        return;
+                    }
                     try {
                         call.refreshIdleDeadline(deadlineExecutor, streamIdleTimeout);
                     } catch (RejectedExecutionException unavailable) {
@@ -420,11 +430,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                     return;
                 }
                 InputStream input = response.body();
-                if (response.statusCode() != 200) {
-                    input.readNBytes(MAX_ERROR_BODY_BYTES + 1);
-                    throw new HttpStatusFailure(response.statusCode(),
-                            RetryAfter.parse(response.headers().firstValue("Retry-After").orElse(null), Instant.now()));
-                }
                 String contentType = response.headers().firstValue("Content-Type").orElse("");
                 if (!contentType.toLowerCase(Locale.ROOT).startsWith("text/event-stream")) {
                     throw new InvalidStreamResponse("DeepSeek response was not text/event-stream");
@@ -757,6 +762,19 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 Optional.empty());
     }
 
+    private static ModelExecutionException httpStatusFailure(HttpResponse<?> response,
+            DeepSeekStreamAccumulator accumulator) {
+        int status = response.statusCode();
+        ModelFailureKind kind = switch (status) {
+            case 400, 401, 402, 403, 404, 422, 429 -> ModelFailureKind.KNOWN_FAILURE;
+            default -> ModelFailureKind.UNKNOWN;
+        };
+        return new ModelExecutionException(kind, "DEEPSEEK_HTTP_" + status,
+                "DeepSeek request failed with HTTP " + status + " after dispatch", null, accumulator.responseId(),
+                RetryAfter.parse(response.headers().firstValue("Retry-After").orElse(null), Instant.now()),
+                accumulator.usage);
+    }
+
     private static ModelExecutionException dispatchedFailure(Throwable failure, DeepSeekStreamAccumulator accumulator) {
         Throwable cause = unwrap(failure);
         if (cause instanceof ModelExecutionException known) {
@@ -764,17 +782,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         }
         if (cause instanceof InvalidStreamResponse) {
             return invalidResponse(cause, accumulator);
-        }
-        if (cause instanceof HttpStatusFailure service) {
-            int status = service.statusCode();
-            ModelFailureKind kind = status == 429
-                    ? ModelFailureKind.KNOWN_FAILURE
-                    : Set.of(400, 401, 402, 403, 404, 422).contains(status)
-                    ? ModelFailureKind.KNOWN_FAILURE
-                    : ModelFailureKind.UNKNOWN;
-            return new ModelExecutionException(kind, "DEEPSEEK_HTTP_" + status,
-                    "DeepSeek request failed with HTTP " + status + " after dispatch", cause, accumulator.responseId(),
-                    service.retryAfter(), accumulator.usage);
         }
         if (cause instanceof ConnectException || cause instanceof UnknownHostException) {
             return new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "DEEPSEEK_CONNECT_FAILED",
@@ -1458,25 +1465,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     private static final class StreamIdleTimeoutException extends IOException {
         private StreamIdleTimeoutException() {
             super("DeepSeek stream was idle beyond the configured limit");
-        }
-    }
-
-    private static final class HttpStatusFailure extends IOException {
-        private final int statusCode;
-        private final Duration retryAfter;
-
-        private HttpStatusFailure(int statusCode, Optional<Duration> retryAfter) {
-            super("DeepSeek HTTP status " + statusCode);
-            this.statusCode = statusCode;
-            this.retryAfter = retryAfter.orElse(null);
-        }
-
-        private int statusCode() {
-            return statusCode;
-        }
-
-        private Optional<Duration> retryAfter() {
-            return Optional.ofNullable(retryAfter);
         }
     }
 

@@ -80,6 +80,10 @@ jobs:
       LONGO_MANAGED_CONNECTION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_connection
       LONGO_DURABLE_HOST_ISOLATION_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_host_isolation
       LONGO_MANAGED_MAIN_TEST_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_managed_main
+      LONGO_CLOSE_DRAIN_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_close_drain
+      LONGO_CLOSE_DRAIN_APPLICATION_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/longo_ci_close_drain_application
+      LONGO_CLOSE_DRAIN_USER: postgres
+      LONGO_CLOSE_DRAIN_PASSWORD: postgres
       LONGO_RECOVERY_ADMIN_URL: jdbc:postgresql://127.0.0.1:5432/postgres
       LONGO_RECOVERY_ADMIN_USER: postgres
       LONGO_RECOVERY_ADMIN_PASSWORD: postgres
@@ -140,6 +144,8 @@ jobs:
           "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_connection
           "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_host_isolation
           "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_managed_main
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_close_drain
+          "$LONGO_POSTGRES_BIN/createdb" -h 127.0.0.1 -U postgres longo_ci_close_drain_application
       - name: Capture both working trees before building
         run: |
           python3 -B -m unittest discover -s scripts -p 'test_verify_*.py'

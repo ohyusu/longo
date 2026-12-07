@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -80,6 +81,7 @@ public final class CommandTool {
      * The enclosing Run deadline remains authoritative and may still end this grace.
      */
     private static final Duration SETTLEMENT_GRACE = Duration.ofSeconds(10);
+    private static final long ARTIFACT_PUBLICATION_WAIT_SECONDS = 2L;
     private static final String ARGV_INPUT_SCHEMA =
             """
             {"type":"object","additionalProperties":false,
@@ -901,7 +903,18 @@ public final class CommandTool {
                 return capture.failedArtifact();
             }
         }, readers);
-        return interruptions.join(publication);
+        try {
+            return interruptions.get(publication, ARTIFACT_PUBLICATION_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException unsettled) {
+            // The worker may still hold the writer lock or publish later. Never wait on
+            // that lock here, adopt a late reference, or claim the artifact is absent.
+            return capture.unconfirmedPublication();
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof Error fatal) {
+                throw fatal;
+            }
+            return capture.unconfirmedPublication();
+        }
     }
 
     private static Map<String, Object> result(RunWorkspace workspace, CommandRequest request,
@@ -1212,6 +1225,7 @@ public final class CommandTool {
         private final CommandOutputPreview visible = new CommandOutputPreview(PREVIEW_HEAD_BYTES, PREVIEW_TAIL_BYTES);
         private final MavenFailsafeEvidence.Output mavenOutput;
         private volatile boolean forcedTruncated;
+        private volatile long observedBytes;
         private int chunkIndex;
 
         private OutputCapture(RunWorkspace workspace, InputStream input, ArtifactWriter artifact, FaultPoint faultPoint,
@@ -1235,6 +1249,7 @@ public final class CommandTool {
                     if (mavenOutput != null) mavenOutput.finishLine();
                     break;
                 }
+                observedBytes += read;
                 if (mavenOutput != null) mavenOutput.append(buffer, read);
                 visible.append(buffer, 0, read);
                 artifact.write(buffer, 0, read);
@@ -1253,6 +1268,11 @@ public final class CommandTool {
                     visible.omittedCompilerDiagnostic(), artifact.totalBytes(),
                     visible.truncated() || forcedTruncated || !complete,
                     truncationReason(complete, artifact.truncated()), ref, artifact.truncated(), complete);
+        }
+
+        private CapturedOutput unconfirmedPublication() {
+            return new CapturedOutput("[command output publication is unconfirmed]", "", observedBytes,
+                    true, "ARTIFACT_PUBLICATION_UNCONFIRMED", null, true, false);
         }
 
         private CapturedOutput failedArtifact() {
