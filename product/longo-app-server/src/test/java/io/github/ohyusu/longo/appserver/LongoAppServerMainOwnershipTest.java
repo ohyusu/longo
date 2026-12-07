@@ -4,10 +4,13 @@ import io.github.ohyusu.longo.appserver.task.CodeProductCapability;
 import io.github.ohyusu.longo.appserver.task.CodeProductHost;
 import io.github.ohyusu.longo.appserver.task.CodeTask;
 import io.github.ohyusu.longo.appserver.task.CodeTaskRequest;
+import io.github.ohyusu.longo.appserver.task.ProductHostStartupDiagnostic;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -18,6 +21,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
@@ -34,10 +39,52 @@ class LongoAppServerMainOwnershipTest {
     @BeforeEach
     void resetHosts() {
         FirstHost.constructions.set(0);
+        FirstHost.constructionFailure = null;
         FirstHost.closes.set(0);
         FirstHost.declarationFailure = null;
         FirstHost.closeFailure = null;
         SecondHost.constructions.set(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void constructorsPublishOnlyRecognizedStartupDiagnostics(boolean explicit) throws IOException {
+        ClassLoader loader = serviceLoader(FirstHost.class.getName());
+        withHostProperties("construction-test", () -> {
+            if (!explicit) System.clearProperty(LongoAppServerMain.HOST_PROPERTY);
+            var missing = ProductHostStartupDiagnostic.missingSetting("LONGO_PROVIDER");
+            assertStartupMessage(loader, missing, "LONGO_PROVIDER is required");
+            var unavailable = ProductHostStartupDiagnostic.missingProviderPack("anthropic");
+            assertStartupMessage(loader, new IllegalArgumentException("constructor-private-detail", unavailable),
+                    "Provider pack is not installed: anthropic");
+            assertStartupMessage(loader, new IllegalStateException("constructor-private-detail", unavailable),
+                    "Provider pack is not installed: anthropic");
+            String generic = "Could not create CodeProductHost " + FirstHost.class.getName();
+            assertStartupMessage(loader, new IllegalArgumentException("LONGO_PROVIDER is required"), generic);
+            assertStartupMessage(loader, new IllegalStateException("constructor-private-detail",
+                    new IllegalArgumentException("nested-private-detail")), generic);
+        });
+    }
+
+    @Test
+    void unknownStartupIdentifiersCannotBecomePublicDiagnostics() {
+        assertThatThrownBy(() -> ProductHostStartupDiagnostic.missingSetting("private-value"))
+            .hasMessage("Unknown product startup setting");
+        assertThatThrownBy(() -> ProductHostStartupDiagnostic.missingProviderPack("private-value"))
+            .hasMessage("Unknown product provider pack");
+    }
+
+    private static void assertStartupMessage(ClassLoader loader, RuntimeException failure, String expected) {
+        FirstHost.constructionFailure = failure;
+        var stdout = new ByteArrayOutputStream();
+        var stderr = new ByteArrayOutputStream();
+        try (var diagnostics = new PrintStream(stderr, true, StandardCharsets.UTF_8)) {
+            assertThat(LongoAppServerMain.run(new String[0], new ByteArrayInputStream(new byte[0]),
+                    stdout, diagnostics, loader)).isEqualTo(1);
+        }
+        assertThat(stdout.size()).isZero();
+        assertThat(stderr.toString(StandardCharsets.UTF_8)).isEqualTo("longo-runtime: " + expected
+                + System.lineSeparator());
     }
 
     @Test
@@ -158,12 +205,14 @@ class LongoAppServerMainOwnershipTest {
 
     public static final class FirstHost implements CodeProductHost {
         static final AtomicInteger constructions = new AtomicInteger();
+        static RuntimeException constructionFailure;
         static final AtomicInteger closes = new AtomicInteger();
         static RuntimeException declarationFailure;
         static RuntimeException closeFailure;
 
         public FirstHost() {
             constructions.incrementAndGet();
+            if (constructionFailure != null) throw constructionFailure;
         }
 
         @Override

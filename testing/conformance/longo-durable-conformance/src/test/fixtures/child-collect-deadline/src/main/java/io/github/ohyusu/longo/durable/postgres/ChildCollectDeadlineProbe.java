@@ -260,11 +260,19 @@ public final class ChildCollectDeadlineProbe {
             require(f.faults.observeLockAttempt.await(5, TimeUnit.SECONDS), "Production observe did not attempt actual parent lock");
             int observePid = f.faults.observeBackendPid.get();
             require(observePid > 0 && observePid != blockerPid, "Original observe backend was not identified");
-            await(() -> !f.rows("SELECT pid FROM pg_stat_activity WHERE pid=? AND wait_event_type='Lock'"
-                            + " AND ?=ANY(pg_blocking_pids(pid))", observePid, blockerPid).isEmpty(),
-                    "original observe backend blocked by this fixture's parent lock");
-            blockedAt = f.databaseNow();
-            require(blockedAt.isBefore(f.prepared.deadline()), "Original observe was not blocked before deadline");
+            // Record the database time in the same query that witnesses this exact wait edge.
+            var lockSample = new AtomicReference<Instant>();
+            await(() -> {
+                var waiters = f.rows("SELECT clock_timestamp() AS blocked_at FROM pg_stat_activity"
+                        + " WHERE pid=? AND wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))",
+                        observePid, blockerPid);
+                if (waiters.isEmpty()) return false;
+                lockSample.set(waiters.get(0).instant("blocked_at"));
+                return true;
+            }, "original observe backend blocked by this fixture's parent lock");
+            blockedAt = lockSample.get();
+            require(blockedAt.isBefore(f.prepared.deadline()), "Original observe was not blocked before deadline: blockedAt="
+                    + blockedAt + " deadline=" + f.prepared.deadline());
             await(() -> !f.databaseNow().isBefore(f.prepared.deadline().plusMillis(100)), "database deadline while parent lock is held");
             c.commit();
         }

@@ -22,6 +22,45 @@ class ProviderContinuationIsolationProjectorTest {
     private static final String TARGET_MODEL = "deepseek-current";
 
     @Test
+    void omitsIncompatiblePrivateContinuationFromTheEffectivePlainReply() {
+        for (ProviderContinuation source : List.of(
+                new ProviderContinuation("deepseek", Optional.of("prior-model"),
+                        DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "private"),
+                new ProviderContinuation("prior-provider", Optional.of(TARGET_MODEL),
+                        DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "private"),
+                new ProviderContinuation("deepseek", Optional.of(TARGET_MODEL), "prior.protocol", "private"))) {
+            AgentMessage original = AgentMessage.builder(MessageId.of("reply"), MessageRole.ASSISTANT)
+                .text("Visible answer")
+                .metadata(Map.of("origin", "session"))
+                .providerContinuation(source)
+                .build();
+
+            AgentMessage effective = transform(List.of(original)).get(0);
+
+            assertThat(effective.id()).isEqualTo(original.id());
+            assertThat(effective.role()).isEqualTo(original.role());
+            assertThat(effective.content()).isEqualTo(original.content());
+            assertThat(effective.metadata()).isEqualTo(original.metadata());
+            assertThat(effective.toolCalls()).isEmpty();
+            assertThat(effective.providerContinuation()).isEmpty();
+            assertThat(original.providerContinuation()).contains(source);
+        }
+    }
+
+    @Test
+    void preservesPlainRepliesWithCompatibleOrAbsentContinuation() {
+        String protocol = DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL;
+        List<AgentMessage> original = List.of(
+                AgentMessage.assistantWithContinuation(MessageId.of("exact"), "Answer", List.of(),
+                        new ProviderContinuation("deepseek", Optional.of(TARGET_MODEL), protocol, "exact")),
+                AgentMessage.assistantWithContinuation(MessageId.of("agnostic"), "Answer", List.of(),
+                        new ProviderContinuation("deepseek", Optional.empty(), protocol, "agnostic")),
+                AgentMessage.assistant(MessageId.of("plain"), "Answer", List.of()));
+
+        assertThat(transform(original)).isSameAs(original);
+    }
+
+    @Test
     void withholdsIncompatiblePrivateContinuationWithoutMutatingSessionFact() {
         ProviderContinuation sourceContinuation = new ProviderContinuation("deepseek", Optional.of("deepseek-prior"),
                 DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "PRIVATE_PRIOR_REASONING");

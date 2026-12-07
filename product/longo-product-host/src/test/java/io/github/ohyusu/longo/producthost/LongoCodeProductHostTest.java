@@ -24,6 +24,8 @@ import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.api.identity.ToolCallId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
+import io.github.ohyusu.longo.api.message.ProviderContinuation;
+import io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel;
 import io.github.ohyusu.longo.api.model.ModelResponse;
 import io.github.ohyusu.longo.api.model.ModelResponseStatus;
 import io.github.ohyusu.longo.api.model.ModelUsage;
@@ -54,6 +56,8 @@ import io.github.ohyusu.longo.testkit.ScriptedModel;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import java.nio.file.Files;
@@ -1441,6 +1445,33 @@ class LongoCodeProductHostTest {
                 .doesNotContain("run");
             assertThat(artifacts.resolve("execution-home")).isDirectory();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void privateFinalReasoningIsOmittedWhenTheProductCommitsAnAnswer(boolean streamText) throws Exception {
+        Path sessions = runtimeRoot.resolve("sessions");
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of(
+                "LONGO_PROVIDER", "deepseek", "LONGO_MODEL", "deepseek-v4-flash", "DEEPSEEK_API_KEY", "fixture",
+                "LONGO_WORKSPACE", workspace.toString(), "LONGO_SESSION_DIRECTORY", sessions.toString()), workspace);
+        SessionId session = SessionId.of("private-answer");
+        String visible = "Public answer";
+        var response = ModelResponse.completed(AgentMessage.assistantWithContinuation(MessageId.of("answer"), visible,
+                List.of(), new ProviderContinuation(DeepSeekChatCompletionsModel.PROVIDER_ID,
+                        Optional.of(configuration.model()), DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "fixture-final")));
+        var model = new ScriptedModel("answer-fixture").enqueue(response,
+                streamText ? List.of(new ModelStreamEvent.OutputTextDelta(visible)) : List.of());
+        try (CodeTask run = new LongoCodeProductHost(configuration, model)
+                .open(CodeTaskRequest.normal(LongoCodeProductHostTest::rejectApproval, session))) {
+            assertThat(run.start(AgentRequest.text("Answer a question")).await().runtimeResult().termination())
+                    .isEqualTo(RunTermination.COMPLETED);
+        }
+        ProductSessionStore reopened = new ProductSessionStore(sessions, workspace, configuration.modelProfile());
+        var entries = reopened.page(SessionCursor.start(session), 2).toCompletableFuture().join().entries();
+        assertThat(entries).hasSize(2);
+        assertThat(entries.get(1).message().requireTextOnly()).isEqualTo(visible);
+        assertThat(entries.get(1).message().providerContinuation().isEmpty()).isTrue();
+        assertThat(response.message().providerContinuation().isPresent()).isTrue();
     }
 
     @Test

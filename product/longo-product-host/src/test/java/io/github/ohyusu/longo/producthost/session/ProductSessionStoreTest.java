@@ -7,6 +7,8 @@ import io.github.ohyusu.longo.producthost.configuration.ProductModelProfile;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
 import io.github.ohyusu.longo.producthost.context.ProductPromptDisplayProjection;
 import io.github.ohyusu.longo.producthost.workspace.ProductExecutionEnvironment;
+import io.github.ohyusu.longo.api.content.MessageContent;
+import io.github.ohyusu.longo.api.content.ResourceDescriptor;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.harness.session.SessionId;
@@ -15,6 +17,8 @@ import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.api.message.ProviderContinuation;
 import io.github.ohyusu.longo.harness.session.SessionEntry;
+import io.github.ohyusu.longo.session.file.FileSessionStore;
+import io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel;
 import io.github.ohyusu.longo.harness.session.SessionCursor;
 import io.github.ohyusu.longo.api.tool.ToolCall;
 import io.github.ohyusu.longo.api.tool.ToolResult;
@@ -1686,6 +1690,121 @@ class ProductSessionStoreTest {
             assertThat(page.items().get(2).toolOutcome()).isEqualTo("SUCCEEDED");
             assertThat(Files.readAllBytes(dataPath(sessions, sessionId))).containsExactly(canonicalBefore);
         }
+    }
+
+    @Test
+    void reopenedJournalKeepsToolContinuationAndOnlyThePublicFinalMessage() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path sessions = root.resolve("sessions");
+        ProductSessionStore catalog = catalog(sessions, workspace);
+        SessionId source = SessionId.of("journal-retention");
+        var callId = ToolCallId.of("read");
+        var intent = entry(1, AgentMessage.assistantWithContinuation(MessageId.of("intent"), "Inspecting",
+                List.of(new ToolCall(callId, "read", "{}")), continuation("tool-only-sentinel")));
+        var result = entry(2, AgentMessage.tool(MessageId.of("result"), callId, "public result",
+                ToolResultFact.from("read", ToolResult.success("public result")), Map.of("kind", "fixture")));
+        var original = entry(3, journalAnswer("final-only-sentinel"));
+        catalog.append(source, 0, List.of(intent, result, original)).toCompletableFuture().join();
+
+        ProductSessionStore reopened = catalog(sessions, workspace);
+        var page = reopened.page(SessionCursor.start(source), 3).toCompletableFuture().join();
+        var finalEntry = page.entries().get(2);
+        assertThat(page.entries().subList(0, 2).equals(List.of(intent, result))).isTrue();
+        assertThat(finalEntry.message().providerContinuation().isEmpty()).isTrue();
+        assertThat(finalEntry.message().content()).isEqualTo(original.message().content());
+        assertThat(finalEntry.message().metadata()).isEqualTo(original.message().metadata());
+        assertThat(finalEntry.message().id()).isEqualTo(original.message().id());
+        assertThat(finalEntry.message().role()).isEqualTo(original.message().role());
+        assertThat(finalEntry.sequence()).isEqualTo(original.sequence());
+        assertThat(finalEntry.runId()).isEqualTo(original.runId());
+        assertThat(finalEntry.createdAt()).isEqualTo(original.createdAt());
+        assertThat(finalEntry.metadata()).isEqualTo(original.metadata());
+        assertThat(original.message().providerContinuation().isPresent()).isTrue();
+        String bytes = Files.readString(dataPath(sessions, source));
+        assertThat(bytes.contains("final-only-sentinel")).isFalse();
+        assertThat(bytes.contains("tool-only-sentinel")).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void copyingLegacyHistoryDropsFinalContinuationWithoutRewritingTheSource(boolean recovery) throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path sessions = root.resolve("sessions");
+        ProductSessionStore catalog = catalog(sessions, workspace);
+        SessionId source = SessionId.of("legacy-source");
+        SessionId target = SessionId.of("new-target");
+        catalog.prepare(source);
+        var history = new ArrayList<>(List.of(entry(1, journalAnswer("old-final-sentinel"))));
+        if (recovery) history.add(entry(2, AgentMessage.user(MessageId.of("next-input"), "Continue")));
+        new FileSessionStore(packagePath(sessions, source)).append(source, 0, history).toCompletableFuture().join();
+        byte[] original = Files.readAllBytes(dataPath(sessions, source));
+        assertThat(new String(original, StandardCharsets.UTF_8).contains("old-final-sentinel")).isTrue();
+
+        var fork = recovery ? catalog.recover(source, target, CodeSessionForkModelProfile.INHERIT)
+                : catalog.fork(source, target);
+        var reopened = catalog(sessions, workspace);
+        assertThat(recovery ? reopened.recover(source, target, CodeSessionForkModelProfile.INHERIT)
+                : reopened.fork(source, target)).isEqualTo(fork);
+        assertThat(Files.readString(dataPath(sessions, target)).contains("old-final-sentinel")).isFalse();
+        assertThat(java.util.Arrays.equals(original, Files.readAllBytes(dataPath(sessions, source)))).isTrue();
+    }
+
+    @Test
+    void otherProviderReplayProtocolsArePreservedExactlyEvenOnFinalAnswers() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path sessions = root.resolve("sessions");
+        ProductSessionStore catalog = catalog(sessions, workspace);
+        SessionId source = SessionId.of("other-protocols");
+        var values = List.of(
+                new ProviderContinuation("openai", Optional.empty(), "openai.responses.stateless-output-items.v1", "fixture"),
+                new ProviderContinuation("another", Optional.empty(), DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "fixture"),
+                new ProviderContinuation(DeepSeekChatCompletionsModel.PROVIDER_ID, Optional.empty(), "other.protocol/1", "fixture"));
+        var entries = new ArrayList<SessionEntry>();
+        for (var value : values) {
+            int sequence = entries.size() + 1;
+            entries.add(entry(sequence, AgentMessage.assistantWithContinuation(MessageId.of("answer-" + sequence),
+                    "Visible answer", List.of(), value)));
+        }
+        catalog.append(source, 0, entries).toCompletableFuture().join();
+        var reopened = catalog(sessions, workspace).page(SessionCursor.start(source), values.size()).toCompletableFuture().join();
+        assertThat(reopened.entries().equals(entries)).isTrue();
+    }
+
+    @Test
+    void existingLegacyForkAcceptsOnlyTheExactOrProjectedSourcePrefix() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path sessions = root.resolve("sessions");
+        ProductSessionStore catalog = catalog(sessions, workspace);
+        SessionId source = SessionId.of("legacy-source");
+        SessionId target = SessionId.of("legacy-target");
+        catalog.prepare(source);
+        var history = List.of(entry(1, journalAnswer("old-final-sentinel")));
+        new FileSessionStore(packagePath(sessions, source)).append(source, 0, history).toCompletableFuture().join();
+        var fork = catalog.fork(source, target);
+        Path targetFile = dataPath(sessions, target);
+        // Recreate a pre-upgrade target using the original journal codec and its own Session identity.
+        Files.delete(targetFile);
+        var rawTarget = new FileSessionStore(packagePath(sessions, target));
+        rawTarget.append(target, 0, history).toCompletableFuture().join();
+        assertThat(catalog.fork(source, target)).isEqualTo(fork);
+
+        Files.delete(targetFile);
+        rawTarget.append(target, 0, List.of(entry(1, journalAnswer("different-sentinel")))).toCompletableFuture().join();
+        assertThatThrownBy(() -> catalog.fork(source, target)).hasMessageContaining("declared source prefix");
+    }
+
+    private static ProviderContinuation continuation(String value) {
+        return new ProviderContinuation(DeepSeekChatCompletionsModel.PROVIDER_ID, Optional.of("fixture"),
+                DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, value);
+    }
+
+    private static AgentMessage journalAnswer(String continuationValue) {
+        return AgentMessage.builder(MessageId.of("public-answer"), MessageRole.ASSISTANT)
+            .content(List.of(MessageContent.text("Visible answer"),
+                    MessageContent.resource(ResourceDescriptor.embedded("text/plain", new byte[] {65}))))
+            .metadata(Map.of("source", "fixture"))
+            .providerContinuation(continuation(continuationValue))
+            .build();
     }
 
     @Test

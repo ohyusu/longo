@@ -19,8 +19,8 @@ import java.util.concurrent.CompletionStage;
  *
  * <p>Completed tool calls remain structurally intact for the target Provider.
  * When their opaque continuation belongs to another provider, protocol or
- * model, only the effective request receives an explicit neutral continuation;
- * the committed Session entry is never rewritten.</p>
+ * model, the effective request uses an explicit neutral continuation for tool
+ * calls and omits it for plain replies. The Session keeps the original entry.</p>
  */
 public final class ProviderContinuationIsolationProjector implements ContextProjector {
     private static final String WITHHELD_REASONING =
@@ -39,7 +39,7 @@ public final class ProviderContinuationIsolationProjector implements ContextProj
 
     @Override
     public ContributionIdentity identity() {
-        return ContributionIdentity.of("provider-continuation-isolation", "1");
+        return ContributionIdentity.of("provider-continuation-isolation", "2");
     }
 
     @Override
@@ -59,9 +59,11 @@ public final class ProviderContinuationIsolationProjector implements ContextProj
                 .builder(message.id(), message.role())
                 .content(message.content())
                 .toolCalls(message.toolCalls())
-                .providerContinuation(
-                        new ProviderContinuation(providerId, Optional.of(modelId), protocol, WITHHELD_REASONING))
                 .metadata(message.metadata());
+            if (!message.toolCalls().isEmpty()) {
+                projected.providerContinuation(
+                        new ProviderContinuation(providerId, Optional.of(modelId), protocol, WITHHELD_REASONING));
+            }
             message.inResponseTo().ifPresent(projected::inResponseTo);
             message.toolResultPayload().ifPresent(projected::toolResultPayload);
             message.toolResult().ifPresent(projected::toolResult);
@@ -71,7 +73,8 @@ public final class ProviderContinuationIsolationProjector implements ContextProj
     }
 
     private boolean requiresProjection(AgentMessage message) {
-        if (message.role() != MessageRole.ASSISTANT || message.toolCalls().isEmpty()) {
+        if (message.role() != MessageRole.ASSISTANT
+                || (message.toolCalls().isEmpty() && message.providerContinuation().isEmpty())) {
             return false;
         }
         return message
