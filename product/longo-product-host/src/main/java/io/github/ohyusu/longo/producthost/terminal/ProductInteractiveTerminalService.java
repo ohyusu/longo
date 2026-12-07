@@ -16,6 +16,7 @@ import com.pty4j.unix.UnixPtyProcess;
 import com.sun.jna.Platform;
 import com.pty4j.WinSize;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -333,24 +334,36 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
             this.sessionId = sessionId;
             this.title = title;
             this.process = process;
-            this.reader = new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8);
-            this.physicalInput = Platform.isLinux() && process instanceof UnixPtyProcess unix
-                    ? new LinuxTerminalInput(unix.getPty().getMasterFD(), () -> inputClosed) : process.getOutputStream();
+            InputStream output;
+            if (Platform.isLinux() && process instanceof UnixPtyProcess unix) {
+                LinuxTerminalIo streams = LinuxTerminalIo.open(unix, () -> inputClosed);
+                output = streams.output();
+                this.physicalInput = streams.input();
+            } else {
+                output = process.getInputStream();
+                this.physicalInput = process.getOutputStream();
+            }
+            this.reader = new InputStreamReader(output, StandardCharsets.UTF_8);
             this.writer = new OutputStreamWriter(physicalInput, StandardCharsets.UTF_8);
             this.releaseWorkspace = releaseWorkspace;
         }
 
         private void startIo() {
-            Thread readerThread = new Thread(this::readLoop, "longo-terminal-" + terminalId);
-            readerThread.setDaemon(true);
+            boolean readerStarted = false;
             try {
+                Thread readerThread = new Thread(this::readLoop, "longo-terminal-" + terminalId);
+                readerThread.setDaemon(true);
                 readerThread.start();
+                readerStarted = true;
                 Thread writerThread = new Thread(this::writeLoop, "longo-terminal-input-" + terminalId);
                 writerThread.setDaemon(true);
                 writerThread.start();
             } catch (RuntimeException | Error failure) {
                 stopInput();
                 closeInputWriter();
+                if (!readerStarted) {
+                    closeOutputReader();
+                }
                 throw failure;
             }
         }
@@ -368,11 +381,7 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
                 // Process exit closes the PTY stream. Lifecycle is settled below.
             } finally {
                 stopInput();
-                try {
-                    reader.close();
-                } catch (IOException ignored) {
-                    // The reader owns its stream; control requests never wait on its monitor.
-                }
+                closeOutputReader();
                 settleExit();
             }
         }
@@ -409,6 +418,14 @@ public final class ProductInteractiveTerminalService implements InteractiveTermi
             } finally {
                 stopInput();
                 closeInputWriter();
+            }
+        }
+
+        private void closeOutputReader() {
+            try {
+                reader.close();
+            } catch (IOException ignored) {
+                // The reader owns its stream; control requests never wait on its monitor.
             }
         }
 

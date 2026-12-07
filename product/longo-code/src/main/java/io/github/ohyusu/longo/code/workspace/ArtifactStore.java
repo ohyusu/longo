@@ -212,6 +212,7 @@ public interface ArtifactStore {
             }
             finished = true;
             try {
+                store.faults().hit(FaultPoint.ARTIFACT_BEFORE_FORCE, 0);
                 channel.force(true);
                 channel.close();
                 return store.commit(id, kind, partial, retainedBytes, HexFormat.of().formatHex(digest.digest()),

@@ -1,6 +1,7 @@
 package io.github.ohyusu.longo.code.execution;
 
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import io.github.ohyusu.longo.code.evidence.CodeJson;
@@ -552,7 +553,8 @@ public final class CommandTool {
         }
 
         try (SettlementInterruptions interruptions = new SettlementInterruptions()) {
-            ExecutorService readers = Executors.newFixedThreadPool(3, runnable -> {
+            // All three pipe workers may still be blocked when a truncated artifact needs publication.
+            ExecutorService readers = Executors.newFixedThreadPool(4, runnable -> {
                 Thread thread = new Thread(runnable, "longo-code-output");
                 thread.setDaemon(true);
                 return thread;
@@ -642,8 +644,8 @@ public final class CommandTool {
             if (treeSettled) {
                 settlement.treeSettled();
             }
-            CapturedOutput out = finishCapture(stdoutFuture, stdout, process.getInputStream(), interruptions);
-            CapturedOutput err = finishCapture(stderrFuture, stderr, process.getErrorStream(), interruptions);
+            CapturedOutput out = finishCapture(stdoutFuture, stdout, process.getInputStream(), readers, interruptions);
+            CapturedOutput err = finishCapture(stderrFuture, stderr, process.getErrorStream(), readers, interruptions);
             boolean domainSettled =
                     !workspace.requiresBackendSettlement()
                     || occurrence.backendCleanupVerified();
@@ -869,7 +871,7 @@ public final class CommandTool {
     }
 
     private static CapturedOutput finishCapture(Future<Void> future, OutputCapture capture, InputStream input,
-            SettlementInterruptions interruptions) {
+            ExecutorService readers, SettlementInterruptions interruptions) {
         boolean complete = true;
         try {
             interruptions.get(future, 200, TimeUnit.MILLISECONDS);
@@ -890,10 +892,20 @@ public final class CommandTool {
             complete = false;
             capture.forceTruncated();
         }
+        boolean captured = complete;
+        // FileChannel.force closes an artifact's channel if its thread is interrupted.
+        // Publish on the command's I/O executor while retaining the caller's interruption.
+        CompletableFuture<CapturedOutput> publication = CompletableFuture.supplyAsync(() -> {
+            try {
+                return capture.finish(captured);
+            } catch (IOException artifactFailure) {
+                return capture.failedArtifact();
+            }
+        }, readers);
         try {
-            return capture.finish(complete);
-        } catch (IOException artifactFailure) {
-            return capture.failedArtifact();
+            return publication.join();
+        } finally {
+            interruptions.interrupted |= Thread.interrupted();
         }
     }
 

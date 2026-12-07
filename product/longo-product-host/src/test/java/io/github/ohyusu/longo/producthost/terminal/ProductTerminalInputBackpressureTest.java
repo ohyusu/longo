@@ -190,7 +190,7 @@ class ProductTerminalInputBackpressureTest {
                     .filter(entry -> entry.getKey().getName().contains(terminalId))
                     .anyMatch(entry -> Arrays.stream(entry.getValue()).anyMatch(frame ->
                             (frame.getClassName().equals("com.pty4j.unix.Pty") && frame.getMethodName().equals("write"))
-                                    || (frame.getClassName().equals(LinuxTerminalInput.class.getName())
+                                    || (frame.getClassName().startsWith(LinuxTerminalIo.class.getName() + "$")
                                             && frame.getMethodName().equals("awaitWritable"))));
             if (writing) {
                 return;

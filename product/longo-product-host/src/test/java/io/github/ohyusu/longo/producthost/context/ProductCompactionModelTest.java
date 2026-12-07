@@ -161,24 +161,30 @@ class ProductCompactionModelTest {
 
     @Test
     void cancellingSummaryViewCancelsOnlyItsCallAndLateUsageCannotRewriteTerminalResult() throws Exception {
-        var cancellations = new AtomicInteger();
+        var cancellationRequested = new CountDownLatch(1);
         var entered = new CountDownLatch(1);
+        var returnStage = new CompletableFuture<Void>();
         var pending = new CompletableFuture<ModelResponse>() {
             @Override public boolean cancel(boolean interrupt) {
-                cancellations.incrementAndGet();
+                cancellationRequested.countDown();
                 return false;
             }
         };
         var bridge = new ProductCompactionModel(model((request, context) -> {
             entered.countDown();
+            returnStage.join();
             return pending;
         }), RunStepAuthority.UNRESTRICTED);
         try (var run = new ScopeRun(bridge)) {
             var view = bridge.generate(request(), run.context("summary"), ignored -> {}).toCompletableFuture();
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
-            assertTrue(view.cancel(true));
-            assertTrue(view.isCancelled());
-            assertTrue(cancellations.get() > 0);
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                assertTrue(view.cancel(true));
+                assertTrue(view.isCancelled());
+            } finally {
+                returnStage.complete(null);
+            }
+            assertTrue(cancellationRequested.await(5, TimeUnit.SECONDS));
             assertFalse(run.scope.snapshot().revoked());
             assertFalse(run.main.isCancelled());
             var result = run.finish();

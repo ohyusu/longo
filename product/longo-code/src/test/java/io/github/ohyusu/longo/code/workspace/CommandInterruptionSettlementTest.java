@@ -110,6 +110,35 @@ class CommandInterruptionSettlementTest {
     }
 
     @Test
+    void interruptDuringArtifactPublicationRetainsBothStreams() throws Exception {
+        var caller = new AtomicReference<Thread>();
+        try (CodeWorkspace workspace = CodeWorkspace.builder(root).faultInjector((point, index) -> {
+            Thread thread = caller.get();
+            if (point == FaultPoint.ARTIFACT_BEFORE_FORCE && thread != null) {
+                thread.interrupt();
+            }
+        }).build()) {
+            Invocation call = new Invocation(workspace, "output");
+            caller.set(call.thread);
+            call.thread.start();
+            call.assertSettled(workspace);
+            var command = CodeJson.object(workspace.evidenceJson()).get("commands").get(0);
+            assertThat(command.get("settlement").get("reason").stringValue()).isEqualTo("INTERRUPTED_AFTER_DISPATCH");
+            for (String stream : List.of("stdout", "stderr")) {
+                var evidence = command.get(stream);
+                assertThat(evidence.get("captureComplete").booleanValue()).isTrue();
+                String uri = evidence.get("artifact").stringValue();
+                assertThat(uri).startsWith("artifact://");
+                Path data = workspace.artifactDirectory().resolve(uri.substring("artifact://".length()) + ".data");
+                assertThat(Files.size(data)).isEqualTo(evidence.get("bytes").longValue());
+                if ("stdout".equals(stream)) {
+                    assertThat(Files.readString(data)).isEqualTo("settled-output");
+                }
+            }
+        }
+    }
+
+    @Test
     void anotherInterruptDuringTerminationDoesNotAbandonProcessSettlement() throws Exception {
         try (CodeWorkspace workspace = CodeWorkspace.builder(root).build()) {
             Invocation call = new Invocation(workspace, "slow-shutdown");

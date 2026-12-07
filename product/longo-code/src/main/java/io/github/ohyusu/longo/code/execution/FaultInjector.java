@@ -20,6 +20,7 @@ public interface FaultInjector {
         STDERR_READ,
         WORKSPACE_CAPTURE,
         ARTIFACT_WRITE,
+        ARTIFACT_BEFORE_FORCE,
         PATCH_JOURNAL_WRITE,
         PATCH_AFTER_DIRECTORY,
         PATCH_AFTER_MOVE,
