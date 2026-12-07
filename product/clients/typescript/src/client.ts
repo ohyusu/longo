@@ -5146,14 +5146,18 @@ function assertTerminalListResult(
 function assertTerminalOutputResult(
   value: unknown,
   terminal: TerminalSnapshot,
+  requestedCursor: number,
   maxCharacters: number,
-): { readonly output: string; readonly nextCursor: number; readonly truncated: boolean } {
+): void {
   if (!isRecord(value) || typeof value.output !== "string" || value.output.length > maxCharacters
     || !isIntegerInRange(value.nextCursor, 0, terminal.outputCursor)
     || typeof value.truncated !== "boolean") {
     throw invalidTerminalResult();
   }
-  return value as unknown as { readonly output: string; readonly nextCursor: number; readonly truncated: boolean };
+  const start = value.nextCursor - value.output.length;
+  if (start < requestedCursor || value.truncated !== (start > requestedCursor)) {
+    throw invalidTerminalResult();
+  }
 }
 
 function assertTerminalOpenResult(
@@ -5166,7 +5170,7 @@ function assertTerminalOpenResult(
     throw invalidTerminalResult();
   }
   const terminal = assertTerminalSnapshot(value.terminal, params.sessionId);
-  assertTerminalOutputResult(value, terminal, capabilities.maxTerminalReadCharacters);
+  assertTerminalOutputResult(value, terminal, 0, capabilities.maxTerminalReadCharacters);
   return value as unknown as TerminalOpenResult;
 }
 
@@ -5183,7 +5187,7 @@ function assertTerminalReadResult(
   if (terminal.terminalId !== params.terminalId) {
     throw invalidTerminalResult();
   }
-  assertTerminalOutputResult(value, terminal, params.maxCharacters);
+  assertTerminalOutputResult(value, terminal, params.cursor, params.maxCharacters);
   return value as unknown as TerminalReadResult;
 }
 
