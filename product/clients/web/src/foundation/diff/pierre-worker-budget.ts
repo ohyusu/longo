@@ -4,6 +4,9 @@
  */
 export const PIERRE_AST_CACHE_ENTRIES = 100;
 
+/** Larger sides retain their full numbered diff and review actions without per-token styling. */
+export const PIERRE_MAX_TOKENIZED_LINES = 2_000;
+
 /**
  * Longo renders one review surface at a time. Two workers preserve parallel
  * highlighting without multiplying Shiki/WASM memory on high-core developer machines.

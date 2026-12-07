@@ -10,6 +10,7 @@ import type {
 import {
   PIERRE_AST_CACHE_ENTRIES,
   PIERRE_DIFF_WORKERS,
+  PIERRE_MAX_TOKENIZED_LINES,
   shouldUsePierreWorker,
 } from "./pierre-worker-budget";
 
@@ -57,6 +58,11 @@ export default function PierreDiffRenderer({
       ? null
       : toPierreSelection(selectedLines);
   const interactive = onSelectedLinesChange !== undefined && selectedLines == null;
+  const onLineSelected = useCallback((range: SelectedLineRange | null) => {
+    onSelectedLinesChange?.(range === null
+      ? null
+      : fromPierreSelection(normalizePierreSelection(container.current, range)));
+  }, [onSelectedLinesChange]);
   const useWorker = shouldUsePierreWorker(patch);
   const markRendered = useCallback((
     node: HTMLElement,
@@ -133,6 +139,7 @@ export default function PierreDiffRenderer({
         disableFileHeader: true,
         hunkSeparators: "simple",
         stickyHeader: false,
+        tokenizeMaxLength: PIERRE_MAX_TOKENIZED_LINES,
         tokenizeMaxLineLength: 2_000,
         maxLineDiffLength: 2_000,
         lineHoverHighlight: interactive ? "number" : "disabled",
@@ -140,10 +147,7 @@ export default function PierreDiffRenderer({
         enableGutterUtility: interactive,
         onPostRender: markRendered,
         ...(!interactive || onSelectedLinesChange === undefined ? {} : {
-          onLineSelected: (range: SelectedLineRange | null) =>
-            onSelectedLinesChange(range === null
-              ? null
-              : fromPierreSelection(normalizePierreSelection(container.current, range))),
+          onLineSelected,
         }),
       }}
     />

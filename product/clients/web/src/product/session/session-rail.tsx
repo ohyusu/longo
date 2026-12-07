@@ -494,6 +494,7 @@ export function SessionRail({
                 && sessions.some((candidate) => candidate.id === session.forkedFromSessionId);
               const attention = selectedSessionId === session.id ? selectedSessionAttention : undefined;
               const statusLabel = sessionStatusLabel(t, session, attention);
+              const updatedLabel = sessionUpdatedLabel(i18n, session.updatedAt);
               return (
                 <div
                   key={session.id}
@@ -537,7 +538,7 @@ export function SessionRail({
                     disabled={switchingSessionId === session.id
                       || archivePending === session.id
                       || (showArchived && onRestoreAndSelect === undefined)}
-                    aria-label={`${session.title || t("session.untitled")} · ${statusLabel} · ${sessionUpdatedLabel(i18n, session.updatedAt)}${showArchived
+                    aria-label={`${session.title || t("session.untitled")} · ${statusLabel} · ${updatedLabel}${showArchived
                       ? ` · ${t("session.archive.restoreAndOpen")}` : ""}`}
                     title={`${statusLabel} · ${session.repository} · ${sessionBranchLabel(i18n, session)} · ${session.model.length > 0
                       ? productModelLabel(session.model)
@@ -581,7 +582,7 @@ export function SessionRail({
                           dateTime={session.updatedAt}
                           title={session.updatedAt}
                         >
-                          {sessionUpdatedLabel(i18n, session.updatedAt)}
+                          {updatedLabel}
                         </time>
                       </span>
                     </span>

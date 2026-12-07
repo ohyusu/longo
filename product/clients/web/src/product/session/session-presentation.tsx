@@ -217,6 +217,8 @@ export function SessionStatus({
   return <History data-session-phase={phase} aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />;
 }
 
+const sessionDateFormatters = new Map<ProductI18n["locale"], Intl.DateTimeFormat>();
+
 export function sessionUpdatedLabel(
   i18n: ProductI18n,
   updatedAt: string,
@@ -231,8 +233,10 @@ export function sessionUpdatedLabel(
   if (elapsedHours < 24) return i18n.t("session.time.hours", { count: elapsedHours });
   const elapsedDays = Math.floor(elapsedHours / 24);
   if (elapsedDays < 7) return i18n.t("session.time.days", { count: elapsedDays });
-  return new Intl.DateTimeFormat(i18n.locale, {
-    month: "short",
-    day: "numeric",
-  }).format(timestamp);
+  let formatter = sessionDateFormatters.get(i18n.locale);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(i18n.locale, { month: "short", day: "numeric" });
+    sessionDateFormatters.set(i18n.locale, formatter);
+  }
+  return formatter.format(timestamp);
 }

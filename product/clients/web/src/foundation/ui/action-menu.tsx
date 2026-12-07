@@ -44,33 +44,43 @@ export function ActionMenu({
         )}
       </BaseMenu.Trigger>
       <BaseMenu.Portal>
-        <BaseMenu.Positioner side={side} align="end" sideOffset={6} collisionPadding={12} className="z-50 outline-none">
-          <BaseMenu.Popup className="w-[min(22rem,calc(100vw-1.5rem))] origin-[var(--transform-origin)] rounded-[var(--radius-lg)] border border-[var(--border)]/70 bg-[var(--popover)] p-1 text-[var(--popover-foreground)] shadow-[var(--shadow-3)] outline-none">
-            {options.map((option) => (
-              <BaseMenu.Item
-                key={option.id}
-                className="cursor-default rounded-[var(--radius-sm)] px-2.5 py-2 outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-[var(--accent)]"
-                disabled={option.disabled}
-                label={option.label}
-                onClick={option.onSelect}
-                aria-current={option.selected ? "true" : undefined}
-              >
-                <span className="flex items-start gap-2">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[0.8125rem] font-medium">{option.label}</span>
-                    {option.description !== undefined && (
-                      <span className="mt-0.5 block text-xs leading-4 text-[var(--muted-foreground)]">
-                        {option.description}
-                      </span>
-                    )}
-                  </span>
-                  {option.selected && <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[var(--brand)]" />}
-                </span>
-              </BaseMenu.Item>
-            ))}
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
+        <ActionMenuPopup side={side} options={options} />
       </BaseMenu.Portal>
     </BaseMenu.Root>
+  );
+}
+
+// The portal mounts its contents only while the menu is open.
+function ActionMenuPopup({ side, options }: {
+  readonly side: "top" | "bottom";
+  readonly options: readonly ActionMenuOption[];
+}) {
+  return (
+    <BaseMenu.Positioner side={side} align="end" sideOffset={6} collisionPadding={12} className="z-50 outline-none">
+      <BaseMenu.Popup className="w-[min(22rem,calc(100vw-1.5rem))] origin-[var(--transform-origin)] rounded-[var(--radius-lg)] border border-[var(--border)]/70 bg-[var(--popover)] p-1 text-[var(--popover-foreground)] shadow-[var(--shadow-3)] outline-none">
+        {options.map((option) => (
+          <BaseMenu.Item
+            key={option.id}
+            className="cursor-default rounded-[var(--radius-sm)] px-2.5 py-2 outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-[var(--accent)]"
+            disabled={option.disabled}
+            label={option.label}
+            onClick={option.onSelect}
+            aria-current={option.selected ? "true" : undefined}
+          >
+            <span className="flex items-start gap-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.8125rem] font-medium">{option.label}</span>
+                {option.description !== undefined && (
+                  <span className="mt-0.5 block text-xs leading-4 text-[var(--muted-foreground)]">
+                    {option.description}
+                  </span>
+                )}
+              </span>
+              {option.selected && <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[var(--brand)]" />}
+            </span>
+          </BaseMenu.Item>
+        ))}
+      </BaseMenu.Popup>
+    </BaseMenu.Positioner>
   );
 }

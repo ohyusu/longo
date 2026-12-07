@@ -64,19 +64,20 @@ export function AgentTimeline<T>({
   const historyPrependLoadFrameRef = useRef(0);
   const historyPrependAnchorRef = useRef<HistoryPrependAnchorAdjustment | undefined>(undefined);
   const disclosureAnchorAdjustmentRef = useRef<DisclosureAnchorAdjustment | undefined>(undefined);
+  const getItemKey = useCallback((index: number) => getKey(items[index]!), [items, getKey]);
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 112,
-    getItemKey: (index) => getKey(items[index]!),
+    getItemKey,
     // Tail appends must not invoke key-anchor reconciliation while somebody
     // is reading history: the retained keys did not move. A true prepend and
     // a live-end reader still need end anchoring.
     anchorTo: atEndRef.current || historyPrepending ? "end" : "start",
     followOnAppend: true,
     scrollEndThreshold: END_THRESHOLD_PX,
-    // Keep enough measured history mounted for disclosure/anchor correction.
-    overscan: 10,
+    // Keep neighboring rows measured; a pending prepend pins its own anchor below.
+    overscan: 4,
     rangeExtractor: (range) => {
       const indexes = defaultRangeExtractor(range);
       const anchorKey = historyPrependAnchorRef.current?.key;

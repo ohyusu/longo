@@ -224,13 +224,14 @@ async function installInputLatencyProbe(page: Page, name: string): Promise<void>
     const pendingFrames = new Set<number>();
     const onInput = () => {
       const startedAt = performance.now();
-      const handle = requestAnimationFrame((paintBoundary) => {
+      const handle = requestAnimationFrame(() => {
         pendingFrames.delete(handle);
-        samples.push(Math.max(0, paintBoundary - startedAt));
+        // A frame timestamp can precede an input that started during that frame.
+        samples.push(performance.now() - startedAt);
       });
       pendingFrames.add(handle);
     };
-    composer.addEventListener("input", onInput);
+    composer.addEventListener("input", onInput, true);
     Object.assign(window, {
       [`__longoInputProbe_${probeName}`]: {
         composer,
@@ -254,7 +255,7 @@ async function finishInputLatencyProbe(page: Page, name: string): Promise<InputL
       samples: number[];
     }>)[`__longoInputProbe_${probeName}`];
     if (state === undefined) throw new Error(`Missing input latency probe ${probeName}`);
-    state.composer.removeEventListener("input", state.onInput);
+    state.composer.removeEventListener("input", state.onInput, true);
     for (const handle of state.pendingFrames) cancelAnimationFrame(handle);
     const sorted = [...state.samples].sort((left, right) => left - right);
     return {

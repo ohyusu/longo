@@ -19,7 +19,7 @@ import type {
   ProjectionSnapshot,
 } from "@ohyusu/longo-app-client/projection";
 import { ArrowLeft, ChevronDown, Files, Folder, FolderOpen, ListTodo, LoaderCircle, SquareTerminal } from "lucide-react";
-import { startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref } from "react";
+import { memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref } from "react";
 import { CommandRegistry } from "@/foundation/commands/command-registry";
 import { useCommandKeybindings } from "@/foundation/commands/keybindings";
 import { modalCommandSurfaceOpen } from "@/foundation/commands/command-surface";
@@ -1360,6 +1360,14 @@ export function Workbench({
     updateDetailTab("output");
     setReviewSurface({ kind: reviewWorkspaceLayout ? "overview" : "panel" });
   }, [projection.selectedSessionId, reviewWorkspaceLayout, updateDetailTab]);
+  const openTimelineProviderSettings = useCallback((provider?: ProductProvider) => {
+    openSettings("model", provider);
+  }, [openSettings]);
+  const openReviewDiff = useCallback((path?: string) => {
+    void actions.ensureSessionDiff?.();
+    updateDetailTab("diff");
+    setReviewSurface({ kind: "diff", ...(path === undefined ? {} : { path }) });
+  }, [actions, updateDetailTab]);
   const openMarkdownFile = useCallback((target: WorkspaceFileLink) => {
     setFileTarget(target);
     updateDetailTab("files");
@@ -2371,14 +2379,7 @@ export function Workbench({
               onPreviewReference={previewWorkspaceReference}
               onReadArtifactPage={actions.readArtifactPage}
               {...(actions.readDiffPatch === undefined ? {} : { onReadDiffPatch: actions.readDiffPatch })}
-              onOpenReview={(path) => {
-                void actions.ensureSessionDiff?.();
-                updateDetailTab("diff");
-                setReviewSurface({
-                  kind: "diff",
-                  ...(path === undefined ? {} : { path }),
-                });
-              }}
+              onOpenReview={openReviewDiff}
               pendingReviewFeedbackCount={pendingReviewFeedbackCount}
               onOpenPendingReviewFeedback={returnToPendingReviewFeedback}
               {...(gitDeliverySupported && selectedActiveTask === undefined && pendingReviewFeedbackCount === 0
@@ -2419,17 +2420,10 @@ export function Workbench({
           <section className="flex min-w-0 flex-1 flex-col" aria-label={i18n.t("workbench.label")}>
             <ConnectionNotice projection={projection} />
             <ProjectionTimelineView
-              onOpenProviderSettings={(provider) => openSettings("model", provider)}
+              onOpenProviderSettings={openTimelineProviderSettings}
               mode={productState.preferences.transcriptMode}
               onOpenOutput={openTimelineOutput}
-              onOpenReview={(path) => {
-                void actions.ensureSessionDiff?.();
-                updateDetailTab("diff");
-                setReviewSurface({
-                  kind: "diff",
-                  ...(path === undefined ? {} : { path }),
-                });
-              }}
+              onOpenReview={openReviewDiff}
               {...(actions.forkSession !== undefined && selectedActiveTask === undefined ? {
                 onBranchFromVersion: actions.forkSession,
               } : {})}
@@ -2464,14 +2458,7 @@ export function Workbench({
                 onPreviewReference={previewWorkspaceReference}
                 onReadArtifactPage={actions.readArtifactPage}
                 {...(actions.readDiffPatch === undefined ? {} : { onReadDiffPatch: actions.readDiffPatch })}
-                onOpenReview={(path) => {
-                  void actions.ensureSessionDiff?.();
-                  updateDetailTab("diff");
-                  setReviewSurface({
-                    kind: "diff",
-                    ...(path === undefined ? {} : { path }),
-                  });
-                }}
+                onOpenReview={openReviewDiff}
                 pendingReviewFeedbackCount={pendingReviewFeedbackCount}
                 onOpenPendingReviewFeedback={returnToPendingReviewFeedback}
                 {...(gitDeliverySupported && selectedActiveTask === undefined && pendingReviewFeedbackCount === 0
@@ -2708,12 +2695,12 @@ export function Workbench({
   );
 }
 
-function ProjectionTimelineView(
+const ProjectionTimelineView = memo(function ProjectionTimelineView(
   props: Omit<ComponentProps<typeof TimelineView>, "projection">,
 ) {
   const projection = useProjection();
   return <TimelineView projection={projection} {...props} />;
-}
+});
 
 function availableModelProfileId(
   profiles: ProjectionSnapshot["productHost"]["modelProfiles"],
