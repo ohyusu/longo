@@ -313,6 +313,11 @@ product_edge = re.compile(r"longo-(code|app-server|product-host|web|product-prov
 kernel_edge = re.compile(r"longo-(protocol|http|harness|extension|skills|governance|web-search.*|session-.+|openai|deepseek|spring-ai|opentelemetry|diagnostics|process|durable|code|app-server|product-host|web)")
 harness_edge = re.compile(r"longo-(http|skills|governance|web-search.*|session-.+|openai|deepseek|spring-ai|opentelemetry|diagnostics|process|durable|code|app-server|product-host|web)")
 protocol_allowed = {(owner, "longo-api"), ("tools.jackson.core", "jackson-core")}
+spring_provider_packs = {
+    "product/provider-packs/longo-product-provider-anthropic/pom.xml",
+    "product/provider-packs/longo-product-provider-zhipu/pom.xml",
+}
+spring_edges = spring_provider_packs | {"models/longo-spring-ai/pom.xml"}
 
 for pom in sorted(framework | products):
     root = ET.parse(pom).getroot()
@@ -349,6 +354,10 @@ for pom in sorted(framework | products):
             group, artifact = value("groupId"), value("artifactId")
             if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", part) for part in (group, artifact)):
                 fail("unresolved or unsupported dependency coordinate")
+            if (group == "org.springframework" or group.startswith("org.springframework.")) and pom not in spring_edges:
+                fail("Spring dependencies belong to explicit optional integration edges: " + artifact)
+            if group == owner and artifact == "longo-spring-ai" and pom not in spring_provider_packs:
+                fail("Spring AI bridge must not become a mandatory runtime dependency")
             if group == owner:
                 if pom in framework and product_edge.fullmatch(artifact):
                     fail("Framework must not depend on Product: " + artifact)

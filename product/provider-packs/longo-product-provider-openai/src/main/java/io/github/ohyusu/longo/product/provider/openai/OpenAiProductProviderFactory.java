@@ -68,6 +68,8 @@ public final class OpenAiProductProviderFactory implements ProductProviderFactor
             .builder()
             .apiKey(configuration.apiKey())
             .maxRetries(0)
+            .followRedirects(false)
+            .addInterceptor(SingleDispatchRequest::intercept)
             .timeout(configuration.modelTimeout())
             .responseValidation(nativeOpenAiEndpoint);
         configuration
@@ -78,6 +80,7 @@ public final class OpenAiProductProviderFactory implements ProductProviderFactor
             AgentModel model = OpenAiResponsesModel
                 .builder(client, configuration.model())
                 .streaming(true)
+                .singlePhysicalAttemptGuaranteed()
                 .promptCacheKeyEnabled(nativeOpenAiEndpoint)
                 .build();
             return ProductModelHandle.owned(model, OpenAiProductProviderFactory::usage, capabilityProfile(configuration),

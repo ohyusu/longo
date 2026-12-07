@@ -144,6 +144,21 @@ class ProductProviderRuntimeTest {
         }
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "openai,302", "openai,307", "openai,503", "zhipu,302", "zhipu,307", "zhipu,503"
+    })
+    void accountedDispatchNeverFollowsOrReplaysProviderRequest(String provider, int status) throws Exception {
+        try (Endpoint endpoint = new Endpoint(provider, "{}", status)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> generate(provider, endpoint,
+                    new ModelRequest(messages(), List.of(), Map.of()), new ArrayList<>()))
+                    .hasCauseInstanceOf(io.github.ohyusu.longo.api.model.ModelExecutionException.class);
+            assertThat(endpoint.request()).isNotBlank();
+            assertThat(endpoint.requests).isEmpty();
+            assertThat(endpoint.followups.get()).isZero();
+        }
+    }
+
     private static ModelResponse generate(String provider, Endpoint endpoint, ModelRequest request,
             List<ModelStreamEvent> events) throws Exception {
         ProductProviderFactory factory = ServiceLoader
@@ -159,11 +174,16 @@ class ProductProviderRuntimeTest {
             return handle
                 .model()
                 .generate(request,
-                        new ModelCallContext(RunId.of("run"), TurnId.of("turn"), Instant.now().plusSeconds(10), () -> false),
+                        accountedContext(),
                         events::add)
                 .toCompletableFuture()
                 .get(15, TimeUnit.SECONDS);
         }
+    }
+
+    private static ModelCallContext accountedContext() {
+        var logical = new ModelCallContext(RunId.of("run"), TurnId.of("turn"), Instant.now().plusSeconds(10), () -> false);
+        return logical.physicalAttempt(1, logical.deadline());
     }
 
     private static List<AgentMessage> messages() {
@@ -200,8 +220,13 @@ class ProductProviderRuntimeTest {
     private static final class Endpoint implements AutoCloseable {
         private final HttpServer server;
         private final LinkedBlockingQueue<String> requests = new LinkedBlockingQueue<>();
+        private final java.util.concurrent.atomic.AtomicInteger followups = new java.util.concurrent.atomic.AtomicInteger();
 
         private Endpoint(String provider, String response) throws Exception {
+            this(provider, response, 200);
+        }
+
+        private Endpoint(String provider, String response, int status) throws Exception {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             String path = provider.equals("openai") ? "/v1/responses" : "/v1/chat/completions";
             server.createContext(path, exchange -> {
@@ -214,9 +239,19 @@ class ProductProviderRuntimeTest {
                     }
                     requests.add(new String(exchange.getRequestBody().readNBytes(64_000), StandardCharsets.UTF_8));
                     byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
-                    exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-                    exchange.sendResponseHeaders(200, bytes.length);
+                    exchange.getResponseHeaders().set("Content-Type", status == 200 ? "text/event-stream" : "application/json");
+                    if (status != 200) {
+                        exchange.getResponseHeaders().set("Location", "/other");
+                        exchange.getResponseHeaders().set("Retry-After", "0");
+                    }
+                    exchange.sendResponseHeaders(status, bytes.length);
                     exchange.getResponseBody().write(bytes);
+                }
+            });
+            server.createContext("/other", exchange -> {
+                try (exchange) {
+                    followups.incrementAndGet();
+                    exchange.sendResponseHeaders(400, -1);
                 }
             });
             server.start();
