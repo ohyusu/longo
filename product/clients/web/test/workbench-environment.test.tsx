@@ -227,7 +227,12 @@ describe("New-task execution environment", () => {
     </ProjectionProvider>;
     try {
       const view = render(tree(false));
-      await waitFor(() => expect(registry?.isEnabled("session.archive")).toBe(true));
+      const selectedId = runtime.projection.getSnapshot().selectedSessionId;
+      await waitFor(() => {
+        // Loading the selected draft updates navigation callbacks before the first activity frame.
+        expect(screen.getByTestId("composer").dataset.identity?.startsWith(`${selectedId}:`)).toBe(true);
+        expect(registry?.isEnabled("session.archive")).toBe(true);
+      });
       const initialRegistrationCount = registration.mock.calls.length;
       act(() => {
         runtime.projection.applyAuthoritative((current) => ({
