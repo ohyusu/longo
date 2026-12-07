@@ -28,6 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Reject vulnerable or unreviewed dependency changes
+        id: dependency-review
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
           fail-on-severity: moderate
@@ -37,6 +38,13 @@ jobs:
             Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSD-4-Clause,
             BlueOak-1.0.0, CC0-1.0, EPL-2.0,
             GPL-2.0-with-classpath-exception, ISC, MIT, MIT-0, Python-2.0
+          # The upstream action matches package names, not versions. The next
+          # step constrains this reviewed license metadata exception precisely.
+          allow-dependencies-licenses: pkg:maven/org.apache.maven.plugins/maven-javadoc-plugin@3.12.0
+      - name: Verify the reviewed license exception scope
+        env:
+          DEPENDENCY_CHANGES: ${{ steps.dependency-review.outputs.dependency-changes }}
+        run: python3 scripts/verify-dependency-license-exceptions.py
 
   codeql-sdk:
     if: github.event.repository.visibility == 'public'
