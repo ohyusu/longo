@@ -6,6 +6,8 @@ import io.github.ohyusu.longo.api.model.ModelUsage;
 import io.github.ohyusu.longo.api.runtime.AgentCancellationException;
 import com.openai.errors.OpenAIServiceException;
 import com.openai.models.responses.Response;
+import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -19,7 +21,7 @@ final class OpenAiFailures {
                 "OpenAI request was rejected before dispatch: " + bounded(failure), failure, Optional.empty());
     }
 
-    static RuntimeException dispatched(Throwable failure) {
+    static RuntimeException dispatched(Throwable failure, Instant receivedAt) {
         Throwable cause = unwrap(failure);
         if (cause instanceof AgentCancellationException cancelled) {
             return new ModelExecutionException(ModelFailureKind.UNKNOWN, "OPENAI_CANCELLED_OUTCOME_UNKNOWN",
@@ -29,14 +31,15 @@ final class OpenAiFailures {
         if (cause instanceof ModelExecutionException modelFailure) {
             return modelFailure;
         }
-        ModelFailureKind kind = ModelFailureKind.UNKNOWN;
-        String code = "OPENAI_DISPATCH_UNKNOWN";
-        if (cause instanceof OpenAIServiceException service && isDefinitelyRejected(service.statusCode())) {
-            kind = ModelFailureKind.KNOWN_FAILURE;
-            code = "OPENAI_HTTP_" + service.statusCode();
+        if (cause instanceof OpenAIServiceException service) {
+            int status = service.statusCode();
+            ModelFailureKind kind = isDefinitelyRejected(status) ? ModelFailureKind.KNOWN_FAILURE : ModelFailureKind.UNKNOWN;
+            Optional<Duration> retryAfter = OpenAiRetryAfter.minimumDelay(service.headers(), receivedAt);
+            return new ModelExecutionException(kind, "OPENAI_HTTP_" + status,
+                    "OpenAI Provider call failed with HTTP " + status, cause, Optional.empty(), retryAfter);
         }
-        return new ModelExecutionException(kind, code, "OpenAI Provider call failed: " + bounded(cause), cause,
-                Optional.empty());
+        return new ModelExecutionException(ModelFailureKind.UNKNOWN, "OPENAI_DISPATCH_UNKNOWN",
+                "OpenAI Provider call failed: " + bounded(cause), cause, Optional.empty());
     }
 
     static RuntimeException invalidResponse(Response response, Throwable failure) {

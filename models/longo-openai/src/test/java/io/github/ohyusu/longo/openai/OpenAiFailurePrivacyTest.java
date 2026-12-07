@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.ohyusu.longo.api.model.ModelExecutionException;
 import io.github.ohyusu.longo.api.model.ModelFailureKind;
 import io.github.ohyusu.longo.api.runtime.AgentCancellationException;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,7 @@ class OpenAiFailurePrivacyTest {
 
         List<RuntimeException> failures = List.of(
                 OpenAiFailures.invalidRequest(original),
-                OpenAiFailures.dispatched(new CompletionException(original)),
+                OpenAiFailures.dispatched(new CompletionException(original), Instant.EPOCH),
                 OpenAiFailures.invalidResponse(null, original));
 
         for (RuntimeException failure : failures) {
@@ -37,7 +38,7 @@ class OpenAiFailurePrivacyTest {
     void cancellationDoesNotExposeTheCallerOrSdkMessage() {
         AgentCancellationException original = new AgentCancellationException(PRIVATE_DETAIL);
 
-        ModelExecutionException failure = (ModelExecutionException) OpenAiFailures.dispatched(original);
+        ModelExecutionException failure = (ModelExecutionException) OpenAiFailures.dispatched(original, Instant.EPOCH);
 
         assertThat(failure.kind()).isEqualTo(ModelFailureKind.UNKNOWN);
         assertThat(failure.errorCode()).isEqualTo("OPENAI_CANCELLED_OUTCOME_UNKNOWN");
