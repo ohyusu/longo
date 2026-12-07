@@ -211,6 +211,11 @@ receipt 为依据；请求中的 HEAD、tree 和 message 不构成再次提交�
 再检查其他本地分支可达、且不属于当前 HEAD 历史的最近 256 个提交。仅由 tag、远端跟踪引用或悬空对象
 保留的提交不进入第二次查找。携带原预览摘要核对时，超出可查范围的操作可能返回 `UNKNOWN`。
 
+源提交收据证明分支更新已完成。Host 随后尝试同步原 checkout 的暂存区，并保留用户独立暂存的内容。
+若 Host 在两步之间退出，只读核对可返回原收据，暂存区仍可能保存提交前的版本。
+Original Session 在继续目标交付前，会核对收据的操作号、父提交、树和提交消息。
+若同一 Run 的已有收据与原请求冲突，返回 `STALE` 和 `git.original-delivery-conflict`，目标验证保持原状。
+
 `delivery/git/reconcile` 只核对原操作，不发起提交或 Worktree fast-forward。“应用到本地”是用户
 显式调用 `delivery/git/commit` 的交付动作，不能接到只读核对入口。响应丢失不能证明 Git 未发生变化。
 
