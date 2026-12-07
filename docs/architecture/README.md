@@ -24,9 +24,9 @@ CF owns general durable execution semantics; Longo owns the domain semantics of 
 - [Product Host (Chinese)](../reference/PRODUCT_HOST.zh.md)
 - [Durable conformance](../reference/DURABLE_CONFORMANCE.md)
 - [Performance baseline](../reference/PERFORMANCE_BASELINE.md)
-- [Threat model (Chinese)](../reference/THREAT_MODEL.zh.md)
+- [Threat model](../reference/THREAT_MODEL.md)
 - [Web Search / Evidence](../reference/WEB_SEARCH_EVIDENCE.md)
-- [Operations runbook (Chinese)](../reference/OPERATIONS_RUNBOOK.zh.md)
+- [Operations runbook](../reference/OPERATIONS_RUNBOOK.md)
 - [Releasing](../RELEASING.md)
 
 ## Three semantic layers and three engineering planes

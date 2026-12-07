@@ -1,5 +1,7 @@
 # Longo Protocol
 
+English | [简体中文](README.zh.md)
+
 First-party readers used by Core for strict tool-result JSON syntax, by the
 Session HTTP adapter for typed command decoding, and by the Java client for
 strict receipts, observations and errors. The module depends on the JDK,
@@ -27,7 +29,7 @@ first-party consumers. The BOM manages that version; it does not promise indepen
 reader compatibility or arbitrary mixed-version combinations. Publication includes the
 binary, source, Javadoc and POM even though the reader types are outside the supported
 application API. Release candidates must satisfy the artifact, public API and
-downstream consumer gates in the [release criteria](../docs/reference/RELEASE_CRITERIA.zh.md).
+downstream consumer gates in the [release criteria](../docs/reference/RELEASE_CRITERIA.md).
 
 `SelectedCommandReader.forVersion(exactVersion)` interprets command bodies
 under the explicitly selected `cfa.command-intent/1` contract. Its `read(document,
@@ -77,4 +79,4 @@ a read failure establishes command rejection, authorizes retry or changes a
 previously verified receipt. The transport client must separately verify source,
 status and request context before classifying a command reply.
 
-Profile capability combinations are specified in the [capability contract](../docs/reference/CAPABILITY_COMPOSITION.zh.md).
+Profile capability combinations are specified in the [capability contract](../docs/reference/CAPABILITY_COMPOSITION.md).

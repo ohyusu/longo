@@ -69,7 +69,7 @@ File plain/BOM、Protocol/HTTP 各自的 BOM 消费和允许的内部 tests 附�
 本地 SNAPSHOT smoke 不等于正式 release 消费资格。签名 ZIP 的集合、bytes、checksum 和
 签名须全部匹配实际 manifest；两个发布 job 的未签名摘要必须一致。
 Central 上传只能是显式的 USER_MANAGED 阶段；最终公开发布另行授权。
-详细命令与证据保存边界见[发布流程](../RELEASING.md)。
+详细命令与证据保存边界见[发布流程](../RELEASING.zh.md)。
 
 ### 运行状态与事件解读
 

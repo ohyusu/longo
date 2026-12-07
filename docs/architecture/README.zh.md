@@ -27,7 +27,7 @@ CF 拥有通用持久执行语义；Longo 拥有 Agent、Session、Turn 与 Harn
 - [威胁模型](../reference/THREAT_MODEL.zh.md)
 - [Web Search / Evidence](../reference/WEB_SEARCH_EVIDENCE.zh.md)
 - [运维手册](../reference/OPERATIONS_RUNBOOK.zh.md)
-- [发布流程](../RELEASING.md)
+- [发布流程](../RELEASING.zh.md)
 
 ## 三层语义主干与三个工程平面
 

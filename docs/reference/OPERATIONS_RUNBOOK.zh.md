@@ -1,5 +1,7 @@
 # Longo 运维与事件响应手册
 
+[English](OPERATIONS_RUNBOOK.md) | 简体中文
+
 生产接入方需在自己的部署环境中演练以下故障处置流程，并验证恢复结果。
 
 ## 1. 运行责任边界
@@ -129,7 +131,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 ### 6.5 Supply-chain/release compromise
 
-1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.md#development-and-release-checks)要求提供 OIDC 构建证明的版本，同时核验证明。
+1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.zh.md#开发和发布检查)要求提供 OIDC 构建证明的版本，同时核验证明。
 2. 对照 pinned action/dependency commit 和构建日志，确定首次受影响版本；
 3. 撤销发布 token/签名密钥/仓库 credential；
 4. 发布 GitHub Security Advisory，说明受影响/修复版本与可验证指标；

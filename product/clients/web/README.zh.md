@@ -10,7 +10,7 @@ Product 层拥有 Session、Timeline、Composer 和 Review/Evidence。第三方�
 
 Java launcher 接受 `LONGO_EXECUTION_MODE=local`（默认）或 `managed`。Managed 模式选择 `ManagedSessionProductHost` 并连接已有 Managed Session service。源码与打包 launcher 使用同一 `managed-product,desktop-product-providers` Maven graph；打包后的 Managed 启动还需要其 `EXECUTION_MODES` capability 条目。
 
-源码启动前将 `LONGO_MANAGED_CONFIGURATION_FILE` 设置为已有私有 Product 配置。Service 拥有数据库状态、Session 接纳与执行；Web Host 是其 client。Renderer 不接收 execution mode、数据库配置或凭据。Browser 通过该 Desktop 既有 Java Web Host 访问 Desktop session。固定安装入口 `longo serve`、`longo app-server` 和 `longo web` 及显式外部准备条件见 [Managed 安装指南](../../../packaging/managed/README.md)。
+源码启动前将 `LONGO_MANAGED_CONFIGURATION_FILE` 设置为已有私有 Product 配置。Service 拥有数据库状态、Session 接纳与执行；Web Host 是其 client。Renderer 不接收 execution mode、数据库配置或凭据。Browser 通过该 Desktop 既有 Java Web Host 访问 Desktop session。固定安装入口 `longo serve`、`longo app-server` 和 `longo web` 及显式外部准备条件见 [Managed 安装指南](../../../packaging/managed/README.zh.md)。
 
 每次 Renderer 启动针对同一 Java Host 调用 SDK 的 `initializeOrAttach()`。只读 `runtime/attach` 响应提供原协商 capabilities，当前 Run membership 来自 Host catalog 与 snapshots。只有显式 `NOT_INITIALIZED` 才允许新初始化。因此即使本地 initialization metadata 从未保存或浏览器存储不可用，Renderer 恢复仍可用。第一方 Java Host 和 SDK/Web 一同更新：该握手需要 `runtime/attach`，遇到旧 Host 的 `METHOD_NOT_FOUND` 停止。
 

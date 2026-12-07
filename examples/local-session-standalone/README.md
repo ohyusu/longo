@@ -1,5 +1,7 @@
 # Independent Local Session consumer
 
+English | [简体中文](README.zh.md)
+
 This small application imports the Longo BOM without inheriting the repository parent. It uses one consumer-owned model and read Tool with the actual Harness. It requires no CF compiler/runtime, Managed service, JDBC, database, external model credential or test library.
 
 For a first multi-turn application, start with the [two-turn embedded quickstart](../longo-example-harness/README.md). It creates one Session and waits for each Turn before submitting the next. This package then exercises the same public contract from independently built Direct and HTTP consumers; the [Research example](../managed-application-standalone/README.md) shows how to supply your own READ business code. The controlled consumers establish their stated protocol and lifecycle behavior, not first-time integration cost or real model task quality.

@@ -1,29 +1,31 @@
 # Managed reference package
 
-这是可独立运行的 CF/Longo **PREVIEW** 参考包。默认 `read` 应用使用真实 `OpenAiResponsesModel`、官方 Java SDK 和持久 Session 服务，通过 `lookup_document` 读取原 Release 内的非秘密文档目录。SDK 重试关闭；执行与恢复仍由 CF/Longo 管理。`orders` 是另一个固定应用，复用现有目标数据库、原生审批和退款回执合同。
+English | [简体中文](README.zh.md)
 
-本包是与 Longo 制品同版本交付的第一方参考实现。Release 编制、Profile 预览和证据输出使用的内部编码与校验类型不是应用扩展 API；独立业务应用请以公开的 `ManagedApplicationFactory` 等受支持契约为准。
+This is a standalone CF/Longo **PREVIEW** reference package. The default `read` application uses the actual `OpenAiResponsesModel`, official Java SDK and durable Session service. Its `lookup_document` reads a non-secret document catalog in the original Release. SDK retries are disabled; execution and recovery remain managed by CF/Longo. `orders` is a separate fixed application reusing the existing target database, native approval and refund receipt contracts.
 
-本入口只接受 `mode: "PREVIEW"`，不代表生产资格已通过。普通 READ 不要求退款数据库、RESPOND 或退款 RuntimeCompatibility。文档目录的全部内容由当前 Session owner 的 READ 权限授予；不适合放入需要独立目标权限判断的数据。不会按模型输入打开文件路径或访问 URL。
+This first-party reference implementation ships in the same version as the Longo artifacts. Internal encoding and validation types used in Release preparation, Profile preview and evidence output are not application extension APIs. Independent business applications should use supported contracts such as the public `ManagedApplicationFactory`.
 
-## 1. 生成独立运行包
+This entry point accepts only `mode: "PREVIEW"` and does not establish production qualification. Ordinary READ does not require a refund database, RESPOND or refund RuntimeCompatibility. Access to the entire document catalog is granted by the current Session owner's READ permission; do not put data requiring separate target authorization there. No file path or URL is opened according to model input.
 
-已有交付包可直接从第2节开始，运行无需Maven或仓库源码。以下为从源码重新构建：先按[Durable构建前置条件](../../integrations/compileflow/longo-durable/README.md)安装同版本自研CF制品（TBBPM、Durable runtime/PostgreSQL及reactor依赖）。尚未取得正式发行资格，不能假设这些snapshot制品已在公共仓库发布。
+## 1. Build the standalone distribution
 
-需要 JDK 21+、Maven 3.9+、Python 3、POSIX shell 和 `unzip`。下面命令在仓库根目录运行；输出目录必须尚不存在。源码可按 Java 17 编译，但发布和运行检查要求实际 JDK 至少 21。
+With an existing distribution, start directly at section 2; execution requires neither Maven nor repository source. To rebuild from source, first install the same-version in-house CF artifacts (TBBPM, Durable runtime/PostgreSQL and reactor dependencies) according to the [Durable build prerequisites](../../integrations/compileflow/longo-durable/README.md). Formal release qualification has not yet been obtained; do not assume these snapshot artifacts are published in a public repository.
+
+Requires JDK 21+, Maven 3.9+, Python 3, POSIX shell and `unzip`. Run the following commands from the repository root; the output directory must not exist. Source may compile with Java 17, but publication and runtime checks require actual JDK 21 or later.
 
 ```sh
 export LONGO_HOME="$HOME/cfa-managed-preview"
 python3 scripts/package_managed.py --output "$LONGO_HOME"
 ```
 
-该脚本运行 `compileflow-durable` reactor 的 Maven `package`，默认不跳过测试。需要 Maven settings 时，可追加 `-- -s /absolute/path/settings.xml`。成功后运行包包含 `bin/longo`、`classpath.list`、`lib/` 和 `package.sha256.json`，不依赖工作区的 `target/classes`。
+The script runs Maven `package` on the `compileflow-durable` reactor and does not skip tests by default. To provide Maven settings, append `-- -s /absolute/path/settings.xml`. On success the package contains `bin/longo`, `classpath.list`, `lib/` and `package.sha256.json`, independently of workspace `target/classes`.
 
-`classpath.list` 是真实有序 JAR 集合。准备 Release 和服务启动都使用该集合，拒绝额外、缺失或改动的发布字节；不要改用 `lib/*` 准备或启动 Release。升级时生成新的包与 Release，保留恢复旧 Session 所需的原注册和材料。
+`classpath.list` is the actual ordered JAR set. Both Release preparation and service startup use that set, rejecting extra, missing or altered published bytes. Do not use `lib/*` to prepare or start a Release. For upgrades create a new package and Release, retaining original registration and materials needed to recover old Sessions.
 
-## 2. 准备 READ Release
+## 2. Prepare a READ Release
 
-先填写实际可用的模型 ID，并提供有对应权限的 API key。`LONGO_MODEL_ENDPOINT` 可为 HTTPS；普通 HTTP 仅允许 loopback，用于明确的本机协议测试。发布文件只记录逻辑凭据引用，不包含 key。
+First supply an actual available model ID and API key with the appropriate permission. `LONGO_MODEL_ENDPOINT` may be HTTPS; ordinary HTTP is allowed only on loopback for explicit local protocol testing. Publication files record logical credential references, not keys.
 
 ```sh
 export LONGO_WORK="$HOME/cfa-read-demo"
@@ -51,21 +53,21 @@ PY
 "$LONGO_HOME/bin/longo" inspect "$LONGO_WORK/releases/r1"
 ```
 
-Spec 要求精确规范字节，无尾换行；时间窗口也是十进制字符串。更改文档、模型配置或代码会形成新的 Release。准备命令不调用模型、不迁移数据库、不授予资格，也不修改在线默认版本。输出的 `releaseRef` 必须用于后续配置；bundle 由 `release.json` 和 `content/<bare SHA-256>` 构成。
+Spec requires exact canonical bytes without a trailing newline; time windows are decimal strings too. Changing documents, model configuration or code creates a new Release. Preparation does not invoke the model, migrate the database, grant qualification or change the online default version. Use the returned `releaseRef` in subsequent configuration; the bundle consists of `release.json` and `content/<bare SHA-256>`.
 
-## 3. 配置凭据、数据库和身份
+## 3. Configure credentials, database and identity
 
-先由数据库管理员提供一个独立、空的 PostgreSQL 数据库，例如 `cfa_read`，以及有该源库迁移和运行权限的 LOGIN 用户。参考验收使用 PostgreSQL 17；`admin-install` 不创建数据库、用户或密码。普通 READ 只使用这一源库。
+First have a database administrator provide an isolated empty PostgreSQL database, for example `cfa_read`, and a LOGIN user with migration and runtime permissions on that source database. Reference acceptance uses PostgreSQL 17; `admin-install` does not create the database, user or password. Ordinary READ uses only this source database.
 
-请设置这些环境变量：
+Set these environment variables:
 
-- `LONGO_SOURCE_URL`：例如 `jdbc:postgresql://127.0.0.1:5432/cfa_read`。当前配置不接受 URL query、内嵌凭据或额外连接属性。
-- `LONGO_SOURCE_USER`、`LONGO_SOURCE_PASSWORD`：实际源库用户和密码。
-- `LONGO_MODEL_API_KEY`：实际模型凭据。
-- `LONGO_READ_TOKEN`、`LONGO_MANAGEMENT_TOKEN`：两个不同的服务访问 token。
-- `LONGO_INBOX_KEY`、`LONGO_MATERIAL_KEY`：各自独立、32 字节随机值的标准 Base64。
+- `LONGO_SOURCE_URL`: for example `jdbc:postgresql://127.0.0.1:5432/cfa_read`. Current configuration rejects URL queries, embedded credentials and additional connection properties.
+- `LONGO_SOURCE_USER`, `LONGO_SOURCE_PASSWORD`: actual source database user and password.
+- `LONGO_MODEL_API_KEY`: actual model credential.
+- `LONGO_READ_TOKEN`, `LONGO_MANAGEMENT_TOKEN`: two distinct service access tokens.
+- `LONGO_INBOX_KEY`, `LONGO_MATERIAL_KEY`: independent random 32-byte values in standard Base64.
 
-首次演示可生成后四项；重启和恢复必须保存并继续使用原 inbox key、材料解密 key 和稳定身份。不要每次启动重新生成。
+The last four items can be generated for a first demonstration. Preserve and reuse original inbox key, material decryption key and stable identity on restart and recovery; do not regenerate them at each startup.
 
 ```sh
 export LONGO_READ_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
@@ -74,7 +76,7 @@ export LONGO_INBOX_KEY="$(python3 -c 'import base64,secrets; print(base64.b64enc
 export LONGO_MATERIAL_KEY="$(python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())')"
 ```
 
-以下脚本只写引用和非秘密配置。它生成一次 ownerBindingRef，作为本部署受信配置对该 owner 的稳定标识，不能当作 token 或权限。两个输出文件必须是新文件；后续原样保存。
+The following script writes references and non-secret configuration only. It generates ownerBindingRef once as the trusted configuration's stable identifier for that owner in this deployment, not as a token or permission. Both output files must be new files and retained unchanged thereafter.
 
 ```sh
 python3 - <<'PY'
@@ -115,24 +117,24 @@ for filename, value in [('serve.json', config), ('install.json', {'schema': 'cfa
 PY
 ```
 
-任一 secret 引用可改为 `{"file":"secrets/model-key"}`，与 `env` 二选一。文件路径相对配置目录，要求普通文件且不能向 group/others 开放权限；例如 `chmod 600`。内容为一个 UTF-8 单行值，允许最后一个换行。AES/inbox 文件内容仍为标准 Base64 文本。材料 key ring 可保留多个旧 key，`writeKeyId` 选择当前写入 key。
+Any secret reference may use `{"file":"secrets/model-key"}` instead of `env`, but not both. Paths are relative to the configuration directory and must refer to regular files without group/other permissions; for example, `chmod 600`. Content is a single UTF-8 line, with an optional final newline. AES/inbox files still contain standard Base64 text. The material key ring may retain multiple old keys; `writeKeyId` selects the current write key.
 
-Auth 是进程启动时激活的受信内存授权表；修改配置文件不会在线撤权，必须重新部署进程。凭据轮换可在同一 actor 下配置多个 token。Business 和 management token 相互独立，不能复用同一 token。READ 应用拒绝 RESPOND 和 approver 配置。
+Auth is a trusted in-memory authorization table activated at process startup. Editing the configuration file does not revoke access online; redeploy the process. Credential rotation may configure multiple tokens for the same actor. Business and management tokens are independent and must not reuse a token. The READ application rejects RESPOND and approver configuration.
 
-## 4. 安装后启动
+## 4. Install and start
 
 ```sh
 "$LONGO_HOME/bin/longo" admin-install "$LONGO_WORK/install.json"
 "$LONGO_HOME/bin/longo" serve "$LONGO_WORK/serve.json"
 ```
 
-安装命令只迁移显式配置的数据库；服务启动不会自动迁移。成功启动输出 `READY http://127.0.0.1:8080/`，以实际 ready URI 为准；端口为 `0` 时由操作系统分配。HTTP listener 仅绑定 loopback，外部接入需另外部署受信 TLS gateway。
+Installation migrates only explicitly configured databases; service startup does not migrate automatically. Successful startup prints `READY http://127.0.0.1:8080/`; use the actual ready URI. With port `0`, the operating system assigns the port. The HTTP listener binds loopback only; external access requires a separately deployed trusted TLS gateway.
 
-首次启动从已配置的 Release 集合初始化在线接纳策略；已有策略不会被重启时的 `defaultReleaseRef` 覆盖。编辑 release 列表也不是热加载，必须重启才能注册新代码/句柄。旧 Session 始终绑定原 Release，不能回退到最新版本。
+The first startup initializes online admission policy from the configured Release set. Existing policy is not overwritten by `defaultReleaseRef` on restart. Editing the release list is not hot reload either; restart to register new code/handles. Old Sessions always bind their original Release and cannot fall back to the latest version.
 
-## 5. 使用公开 Java 客户端
+## 5. Use the public Java client
 
-另开终端，沿用相同的运行包和 `LONGO_READ_TOKEN`。将原 key 和意图保存在调用方；示例在发送命令前输出并 flush 原 scope/key。下列追加日志保留这些恢复身份，并保留 Java 进程退出码。
+Open another terminal, using the same distribution and `LONGO_READ_TOKEN`. Retain original keys and intent at the caller. The example prints and flushes original scope/key before sending commands. The following append logs retain those recovery identities and the Java process exit code.
 
 ```sh
 LONGO_CLASSPATH="$(python3 - "$LONGO_HOME" <<'PY'
@@ -151,34 +153,33 @@ cat "$LONGO_WORK/client.jsonl"
 printf 'Client exit: %s\n' "$LONGO_CLIENT_STATUS"
 ```
 
-示例只用公开 `AgentClient`：CREATE、SUBMIT、Turn 观察、固定 cut 输出分页和类型化内容。命令响应不确定时，仅查询原 key 并核对原 intent fingerprint；`ABSENT_AT_READ` 不是可以换新 key 的证明。重复上述命令必须保持原 create/submit key 和文本不变；需要新的业务 Turn 时才选择新的 submit key。
+The example uses only public `AgentClient`: CREATE, SUBMIT, Turn observation, fixed-cut output pagination and typed content. With uncertain command response, only look up the original key and check original intent fingerprint. `ABSENT_AT_READ` is not proof that a new key is safe. Repeat the above command with unchanged original create/submit key and text; choose a new submit key only for a new business Turn.
 
-当前源码的普通 Turn outputs/effects 从原不可变前缀重建固定 cut，不占显式 Session snapshot 的 32 槽预算；多个 Session 的显式 snapshot 仍按同 owner 共享预算。集合引用保持原 cut 和到期时间，后续读取不会续期。收到显式 snapshot 的 `OBSERVATION_CAPACITY` 时保留原回执和 key，普通 Turn 读取仍可继续，不重复创建业务任务或撤销执行。旧冻结包遵从其自身合同；本三 Turn 验收不代表 PG 长会话持续观察和跨 JVM 旧引用恢复已取得完整资格。
+In current source, ordinary Turn outputs/effects reconstruct a fixed cut from the original immutable prefix and do not consume the explicit Session snapshot's 32-slot budget. Explicit snapshots of multiple Sessions still share the budget under the same owner. Collection references retain original cut and expiry; subsequent reads do not renew them. On explicit snapshot `OBSERVATION_CAPACITY`, retain original receipt and key; ordinary Turn reads can continue without creating duplicate business tasks or undoing execution. Old frozen packages follow their own contract. This three-Turn acceptance does not establish complete qualification for persistent long-session PG observation or cross-JVM recovery of old references.
 
-命令 accepted 只表示已接纳，不表示执行完成。示例分别输出 progress、termination 和 effect knowledge：遇到 WAITING/BLOCKED、失败终态或本地等待到期会退出 `2`；客户端关闭不取消服务端执行。输出分页或权限发生变化时，应重新观察，不能拼接不同 cut。原 key 重放不产生新任务；每次命令前打印的身份应保留到结果已确认。
+Command accepted means admitted, not execution complete. The example prints progress, termination and effect knowledge separately. WAITING/BLOCKED, failed terminal state or local wait expiry exits `2`; client closure does not cancel server execution. When output pagination or permissions change, observe again rather than joining different cuts. Original-key replay produces no new task; retain the identity printed before each command until its outcome is confirmed.
 
-管理接口使用独立管理凭据。当前包含 `GET /v1/management/release-admission-policy`、带原 key/CAS revision 的 `PUT`、原管理命令回执查询，以及 `GET /v1/management/releases/{releaseRef}/dependencies`。关闭某 Release 的新 Session 接纳不会终止它的已有 Session；依赖计数只覆盖明确的源库快照和本机注册观察，不能据此删除 Release。没有 HTTP drain、retire 或 delete 接口。
+Management uses separate management credentials. Current operations include `GET /v1/management/release-admission-policy`, `PUT` with original key/CAS revision, original management command receipt lookup, and `GET /v1/management/releases/{releaseRef}/dependencies`. Closing admission of new Sessions for a Release does not terminate existing Sessions. Dependency counts cover only an explicit source database snapshot and local registration observation; they do not justify deleting a Release. There are no HTTP drain, retire or delete endpoints.
 
-## 可选 Orders 边界
+## Optional Orders boundary
 
-`cfa prepare orders SPEC NEW_BUNDLE` 使用 `cfa.example.orders-release-spec/v1`，不是将 READ 配置改名即可运行。它要求独立源/目标数据库、真实受限 broker 角色及 `PostgresRefundDeployment.Binding`、原目标请求和当前 H/A/B 权限、目标材料加密，以及外部受信资格 registry 和对应 RuntimeCompatibility。管理员使用安装配置中的 `targetAdmin` 与 `targetDeployment` 显式安装目标表/ACL，运行配置只持 broker 连接；完整 broker 是可信计算边界，当前包不承诺 OS 进程隔离。
+`cfa prepare orders SPEC NEW_BUNDLE` uses `cfa.example.orders-release-spec/v1`; renaming READ configuration is insufficient. It requires independent source/target databases, actual restricted broker role and `PostgresRefundDeployment.Binding`, original target request and current H/A/B permissions, encrypted target material, external trusted qualification registry and corresponding RuntimeCompatibility. Administrators explicitly install target tables/ACL with `targetAdmin` and `targetDeployment` in installation configuration; runtime configuration holds only broker connection. The full broker is a trusted computing boundary; this package does not promise OS process isolation.
 
-订单 spec 还包含 `target`、`accountId`、`operationNamespace`、逻辑 `targetBroker` 凭据引用和 `approvalWindowMillis`；其余模型/源字段与 READ 同型，但没有 documents。服务配置每条 orders Release 需要 `compatibilityRef`，并增加 `orders.target/targetDeployment/targetMaterial/executor/security/qualificationRegistry/qualificationAuthorities`。`executor` 必须为 SERVICE，目标 scope/account/credential 与原 spec 精确相同。准备命令不生成资格、不签发 ALLOWED，也不创建业务退款请求。实际退款 key 只来自原 SUBMIT 的 `metadata.refundRequestId`，不能由模型输入另选。
+The orders spec also contains `target`, `accountId`, `operationNamespace`, logical `targetBroker` credential reference and `approvalWindowMillis`. Remaining model/source fields have the READ shape, but no documents. Each orders Release in service configuration requires `compatibilityRef`, with additional `orders.target/targetDeployment/targetMaterial/executor/security/qualificationRegistry/qualificationAuthorities`. `executor` must be SERVICE; target scope/account/credential exactly match original spec. Preparation does not generate qualification, issue ALLOWED or create a business refund request. Actual refund key comes only from original SUBMIT `metadata.refundRequestId`; model input cannot select another.
 
-当前 starter 仍为 PREVIEW；Orders 资格 reader 使用显式集成测试模式，不能将测试资格记录当作生产 LIVE。缺少原资格、原目标授权或原材料时，应先完成这些部署条件，不得编造记录使启动通过。正式生产部署、在线 IAM、远程 Host/KMS 隔离与独立资格签发不是此参考包的承诺。
+The current starter remains PREVIEW. The Orders qualification reader uses explicit integration-test mode; test qualification records are not production LIVE. If original qualification, target authorization or material is missing, complete those deployment prerequisites rather than fabricate records to pass startup. Formal production deployment, online IAM, remote Host/KMS isolation and independent qualification issuance are not commitments of this reference package.
 
+### External Orders package integration consumer
 
-### Orders 包外集成消费
+The repository provides `scripts/verify_managed_orders_package.py`, directly consuming a frozen distribution without rebuilding with Maven or copying the distribution. Use an unedited formal or frozen private package; SHA-256 of all published files and original Release is checked before and after execution. The output directory must be outside the checkout and must not exist. Verification requires JDK 21+, Python 3, `psql` and an isolated PostgreSQL 17 test cluster.
 
-仓库提供 `scripts/verify_managed_orders_package.py`，直接消费已冻结的运行包，不重新 Maven 构建，也不复制运行包。请使用未被编辑的正式包或已冻结的私有包；执行前后会核对全部发布文件和原 Release 的 SHA-256。输出目录必须在 checkout 之外且尚不存在。验证需要 JDK 21+、Python 3、`psql` 和独立的 PostgreSQL 17 测试集群。
+A database administrator first creates two fresh databases and four distinct roles. The source database is owned by source LOGIN, and target database by the administrator. Target owner is NOLOGIN; broker/source/workload are LOGIN, all without elevated privileges, role membership or `session_replication_role` parameter privilege. Connections use SCRAM and distinct random passwords. Do not grant source/workload target access or manually create target tables. The script does not create, clear or delete databases/roles. Set before execution:
 
-数据库管理员先创建两个全新的数据库与四个独立角色：源库由 source LOGIN 拥有，目标库由管理员拥有；target owner 为 NOLOGIN，broker/source/workload 为 LOGIN，均无高权限、角色 membership 或 `session_replication_role` 参数权限。连接使用 SCRAM 和不同的随机密码。不要给 source/workload 目标权限，也不要手工创建目标表。脚本不会创建、清空或删除数据库/角色。运行前设置：
-
-- `JAVA_HOME`：实际 JDK 21+ 的 home。
-- `LONGO_PACKAGE_TEST_URL`、`LONGO_PACKAGE_TEST_USER`、`LONGO_PACKAGE_TEST_PASSWORD`：独立源库和 source 角色。
-- `LONGO_PACKAGE_TARGET_TEST_URL`、`LONGO_PACKAGE_TARGET_USER`、`LONGO_PACKAGE_TARGET_PASSWORD`：独立目标库和 broker 角色。
-- `LONGO_PACKAGE_ADMIN_USER`、`LONGO_PACKAGE_ADMIN_PASSWORD`：目标库迁移、ACL 安装和测试 seed 的管理员。
-- `LONGO_PACKAGE_OWNER_ROLE`、`LONGO_PACKAGE_WORKLOAD_USER`：目标 NOLOGIN owner 和无目标访问权的 workload LOGIN。
+- `JAVA_HOME`: actual JDK 21+ home.
+- `LONGO_PACKAGE_TEST_URL`, `LONGO_PACKAGE_TEST_USER`, `LONGO_PACKAGE_TEST_PASSWORD`: isolated source database and source role.
+- `LONGO_PACKAGE_TARGET_TEST_URL`, `LONGO_PACKAGE_TARGET_USER`, `LONGO_PACKAGE_TARGET_PASSWORD`: isolated target database and broker role.
+- `LONGO_PACKAGE_ADMIN_USER`, `LONGO_PACKAGE_ADMIN_PASSWORD`: administrator for target database migration, ACL installation and test seeding.
+- `LONGO_PACKAGE_OWNER_ROLE`, `LONGO_PACKAGE_WORKLOAD_USER`: target NOLOGIN owner and workload LOGIN with no target access.
 
 ```sh
 python3 scripts/verify_managed_orders_package.py \
@@ -187,15 +188,15 @@ python3 scripts/verify_managed_orders_package.py \
   --psql /absolute/path/to/psql
 ```
 
-`admin-install` 负责迁移源/目标 schema、目标对象归属与精确 SQL ACL；独立的 `OrdersPackageFixture.java` 仅在证据目录编译和运行，准备真实订单、H/A/B 权限、原退款请求及 `INTEGRATION_TEST_ONLY` 资格材料。服务仍只加载原 `classpath.list` 的发布 JAR，不加载 fixture 类。管理员密码不进入服务环境。测试不调用付费模型，而是让实际官方 SDK 消费受控 Responses 协议；真实 `lookup_order` 从目标 SQL 读取版本 7，再提议同版本退款。
+`admin-install` migrates source/target schemas and installs target object ownership and exact SQL ACLs. Independent `OrdersPackageFixture.java` is compiled and run only in the evidence directory, preparing actual orders, H/A/B permissions, original refund request and `INTEGRATION_TEST_ONLY` qualification material. The service still loads only published JARs from original `classpath.list`, not fixture classes. Administrator password does not enter the service environment. Tests make no paid model calls; the actual official SDK consumes a controlled Responses protocol. Actual `lookup_order` reads version 7 from target SQL and proposes a same-version refund.
 
-同一场景验证 A 创建/提交、B 以自己的身份读取原 Interaction/Pview、原 WAIT 跨 JVM、原生审批采纳、唯一一次退款到余额 400/版本 8、终态再次重启后原回执保持，以及现有四个管理操作。代理仅丢失已观察到 HTTP 202 的 RESPOND 回复，随后按原 key 恢复；这不代表注入了目标 commit-ACK loss 或验证了包级 UNKNOWN 恢复。B 不继承 A 的 ownerBinding，也不能读取 A 的 Turn 或私有 PreparedCall。
+The same scenario verifies A CREATE/SUBMIT, B reading the original Interaction/Pview under B's own identity, original WAIT across JVMs, native approval adoption, exactly one refund to balance 400/version 8, original receipt preserved after another terminal-state restart, and the four existing management operations. The proxy loses only the RESPOND reply for which HTTP 202 was observed, then recovers by original key; this does not establish injection of target commit-ACK loss or package-level UNKNOWN recovery. B does not inherit A's ownerBinding and cannot read A's Turn or private PreparedCall.
 
-结果写入 `result.json`，原 HTTP、SQL 事实、材料摘要和服务退出证据写入 `evidence/`。服务重启沿用同一持久材料目录和原 key；实际完整 JDK 测量会暂存归档，启动前按真实 JDK 大小检查剩余空间，失败不伪造资格或跳过测量。每 2 秒观察一次；本用例不覆盖长期高频观察。测试材料不授予生产 LIVE 资格，不替代真实模型质量、HA/PITR 或进程隔离验收。
+Results go to `result.json`; original HTTP, SQL facts, material digests and service exit evidence go to `evidence/`. Service restart reuses the same durable material directory and original keys. Actual full JDK measurement stages an archive; before startup, remaining space is checked against actual JDK size. Failure neither fabricates qualification nor skips measurement. Observation occurs every 2 seconds; this case does not cover sustained high-frequency observation. Test material grants no production LIVE qualification and does not substitute for actual model quality, HA/PITR or process isolation acceptance.
 
-### 继续尚未启动服务的准备阶段
+### Continue preparation when the service has not started
 
-若某次验证已完成准备、但从未启动服务，可用同版本验证器继续原阶段：
+If verification completed preparation but never started the service, use the same-version verifier to continue the original phase:
 
 ```sh
 python3 scripts/verify_managed_orders_package.py \
@@ -205,6 +206,6 @@ python3 scripts/verify_managed_orders_package.py \
   --psql /absolute/path/to/psql
 ```
 
-沿用原数据库环境和角色凭据。入口校验原完整 runtime、Release、保留材料、源文件、数据库绑定与外部资格 registry，再用真实 SQL 验证源库没有 Session、命令或执行事实，目标原订单/退款请求、当前权限均匹配且没有审批、退款或回执。它不重新迁移、seed、prepare、签发资格或生成业务请求。原 provider 端口必须可绑定，不能换端口并改写 Release。当前 fixture 面向当前 Service 包；消费旧冻结 runtime 时须保留与其匹配的验证器适配，不改写旧 JAR。
+Reuse original database environment and role credentials. The entry point checks original complete runtime, Release, retained materials, source files, database binding and external qualification registry, then uses actual SQL to verify the source database has no Sessions, commands or execution facts. Target original order/refund request and current permissions must match, with no approval, refund or receipt. It does not remigrate, seed, prepare, issue qualification or generate business requests. The original provider port must be bindable; do not switch ports and rewrite the Release. Current fixture targets current Service package. Consuming an old frozen runtime requires retaining its matching verifier adaptation, not rewriting old JARs.
 
-此入口仅恢复首次服务启动前的准备工作。已经接纳命令、生成材料或执行工具的失败运行必须保留原密钥和身份，通过原运行的恢复路径处理；不能再次通过此入口替换密钥或重建业务请求。后续服务 JVM 仍使用同一组密钥。等待目标状态失败时，验证器保存 `*-last.json` 中的最后一次实际 Turn 观察，便于区分阻塞、失败终态与等待超时。
+This entry point restores only preparation before first service startup. A failed run that already admitted commands, generated materials or executed a Tool must retain original keys and identities and follow the original run's recovery path; do not replace keys or recreate business requests with this entry point. Subsequent service JVMs still use the same keys. When waiting for target state fails, the verifier retains the last actual Turn observation in `*-last.json`, to distinguish blockage, failed terminal state and observation timeout.

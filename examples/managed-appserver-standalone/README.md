@@ -1,5 +1,7 @@
 # Managed App Server public consumer
 
+English | [简体中文](README.zh.md)
+
 This independent Maven consumer starts
 `LongoAppServerMain` in a child JVM with the explicit
 `ManagedSessionProductHost` class and drives:

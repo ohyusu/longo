@@ -1,7 +1,9 @@
 # Longo Threat Model
 
+[English](THREAT_MODEL.md) | 简体中文
+
 > 本模型记录 Developer Preview 的威胁、设计控制和验证边界。架构与因果语义以
-> [架构 Source of Truth](../architecture/README.md) 为准，不另建 Kernel/Harness contract。
+> [架构 Source of Truth](../architecture/README.zh.md) 为准，不另建 Kernel/Harness contract。
 > 控制描述不等于当前候选已完成安全验收；发布方仍须执行同版本验证、独立复核和部署演练。
 
 ## 1. 方法、范围与停止线
@@ -99,7 +101,7 @@ PARTIAL 表示控制还依赖宿主或真实环境；EXTERNAL 表示必须由部
 TM-19 的上游交叉复现必须分别覆盖健康基线、resolved candidate 与多任务，比较原始测试集合和评分。
 研究 evaluator 还存在独立的供应链许可边界：上游根 `LICENSE` 与部分实际执行文件的 SPDX 标识不一致。
 源码直跑须先完成文件级许可复核并在 clone/执行前明确确认研究用途，不进入默认商用 CI 或发布链，
-也不随 Longo 分发。用途确认不替代许可授权；具体约束见 [安全政策](../../SECURITY.md)。
+也不随 Longo 分发。用途确认不替代许可授权；具体约束见 [安全政策](../../SECURITY.zh.md)。
 
 ## 5. 安全不变量与验证位置
 

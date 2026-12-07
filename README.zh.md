@@ -36,7 +36,7 @@ Order A-1 is paid.
 | 显式会话状态 | [StatefulAgent.java](examples/longo-example-quickstart/src/main/java/io/github/ohyusu/longo/example/quickstart/StatefulAgent.java) |
 | 结构化最终输出 | [StructuredOutputAgent.java](examples/longo-example-quickstart/src/main/java/io/github/ohyusu/longo/example/quickstart/StructuredOutputAgent.java) |
 | 最终结果检查 | [FinalizationAgent.java](examples/longo-example-quickstart/src/main/java/io/github/ohyusu/longo/example/quickstart/FinalizationAgent.java) |
-| 多轮会话 | [Local 两轮入门](examples/longo-example-harness/README.md) |
+| 多轮会话 | [Local 两轮入门](examples/longo-example-harness/README.zh.md) |
 
 安装同仓制品后，可以指定主类运行其他示例：
 
@@ -52,7 +52,7 @@ Order A-1 is paid.
 |---|---|---|
 | 在 Java 应用内运行工具循环 | `Agent`、`AgentRunner` | JDK 17+；进程内执行，不依赖数据库或 CompileFlow |
 | 管理多轮会话和扩展能力 | `HarnessAgent` | 显式管理 Session、Turn、工具选择、上下文和预算 |
-| 从其他进程访问 Local Session | [HTTP / Client 示例](examples/local-session-standalone/README.md) | 通过共同 Session API 访问原 owner；HTTP 本身不提供重启恢复 |
+| 从其他进程访问 Local Session | [HTTP / Client 示例](examples/local-session-standalone/README.zh.md) | 通过共同 Session API 访问原 owner；HTTP 本身不提供重启恢复 |
 | 发布可恢复的业务 Agent | [Managed 应用](examples/managed-application-standalone/README.md) | JDK 21+、配对 CompileFlow 制品、PostgreSQL 与发布配置 |
 | 接入审批和业务写入 | [Managed READ / WRITE 示例](examples/campaign-publish-consumer/MANAGED.md) | 宿主提供当前身份和资源权限；业务适配器提供写入与原业务凭证查询 |
 | 使用软件开发工作台 | [Longo Code](docs/product/LONGO_CODE.zh.md) | 由 Java Product Host 管理执行、工作区和交付，客户端展示和提交用户操作 |
@@ -121,11 +121,11 @@ try (AgentRunner runner = AgentRunners.create()) {
 | 委派给子 Agent 并采用结果 | [Child Session](examples/child-session-standalone/README.zh.md) |
 | 显式使用、纠正和撤销记忆 | [Local Memory](examples/memory-standalone/README.zh.md) / [Managed Memory](examples/managed-memory-standalone/README.zh.md) |
 | 限制历史工具文本的请求大小 | [Context 预览](examples/context-preview-standalone/README.zh.md) |
-| 准备检索和异步摘要 | [Context 操作](examples/context-operation-standalone/README.md) |
-| 从已提交的历史前缀继续 | [Session 分支](examples/session-fork-standalone/README.md) |
+| 准备检索和异步摘要 | [Context 操作](examples/context-operation-standalone/README.zh.md) |
+| 从已提交的历史前缀继续 | [Session 分支](examples/session-fork-standalone/README.zh.md) |
 | 核实外部操作的原始结果 | [Durable 运维](docs/reference/DURABLE_OPERATIONS.zh.md) |
 
-各示例说明自己的运行条件和验证范围。Local owner 默认最多累计接纳 64 个 Session，共同 Session API 默认每个 Session 最多累计接纳 128 个 Turn；关闭句柄不回补累计额度。生命周期与预算见 [Local Session 说明](examples/local-session-standalone/README.md#local-lifetime-budgets-and-ownership)。
+各示例说明自己的运行条件和验证范围。Local owner 默认最多累计接纳 64 个 Session，共同 Session API 默认每个 Session 最多累计接纳 128 个 Turn；关闭句柄不回补累计额度。生命周期与预算见 [Local Session 说明](examples/local-session-standalone/README.zh.md#local-生命周期预算与所有权)。
 
 ## Longo Code
 
@@ -180,7 +180,7 @@ Web 和 Desktop 提供产品会话界面。Terminal 包提供启动、配置和�
 
 CompileFlow 集成需要从指定源码版本安装所需的 `2.0.0-SNAPSHOT` 制品。`managed-product` 与 `compileflow-durable` 选择其一；`compileflow-durable-conformance` 附加故障验证，`desktop-product-providers` 附加产品 Provider。
 
-产品 CI 通过 `COMPILEFLOW_UPSTREAM_REF` 指定公开 `alibaba/compileflow` 仓库中经审查的完整 40 位提交 SHA。[配对构建](.github/workflows/compileflow-upstream.yml)固定上游源码和制品摘要。发布步骤、独立消费者验证、平台验证和外部服务门禁见[发布流程](docs/RELEASING.md)。
+产品 CI 通过 `COMPILEFLOW_UPSTREAM_REF` 指定公开 `alibaba/compileflow` 仓库中经审查的完整 40 位提交 SHA。[配对构建](.github/workflows/compileflow-upstream.yml)固定上游源码和制品摘要。发布步骤、独立消费者验证、平台验证和外部服务门禁见[发布流程](docs/RELEASING.zh.md)。
 
 ## 模块
 

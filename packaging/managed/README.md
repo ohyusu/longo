@@ -1,5 +1,7 @@
 # Managed product installation (PREVIEW)
 
+English | [简体中文](README.zh.md)
+
 This package contains one ordered CF/Longo runtime closure and the existing
 `@ohyusu/longo-app-client` npm tarball. `bin/longo` launches the existing
 Managed service or Managed App Server in the foreground. The service remains

@@ -1,5 +1,7 @@
 # 原业务结果核验：接入与操作指南
 
+[English](DURABLE_OPERATIONS.md) | 简体中文
+
 当前入口为 Developer Preview。应用可以在自己的服务中挂载原 Run 查询、原 Tool 检查及结果核验；已有 CF Run/Effect、Longo 原调用和目标业务凭证继续拥有各自事实。它复用已装配的 `DurableAgentHost`，不创建新的执行域、worker 或恢复账本。
 
 本入口处理的是“原操作的结果现在是否已经可核实”。它不接受客户端填写成功结果，不执行新的业务 WRITE，不把取消当作撤销已经发生的作用，也不为任意 WRITE 工具授予 Managed 资格。普通 Managed READ 应用和第一方 Refund/Workspace 的发布合同保持各自范围，见[能力矩阵](CAPABILITY_COMPOSITION.zh.md#5-host-配置)。

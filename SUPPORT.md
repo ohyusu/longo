@@ -44,6 +44,6 @@ the outcome may be `UNKNOWN`.
 
 - [Quickstart and module overview](README.md)
 - [Documentation navigation](docs/README.md)
-- [Operations runbook](docs/reference/OPERATIONS_RUNBOOK.zh.md)
+- [Operations runbook](docs/reference/OPERATIONS_RUNBOOK.md)
 - [Capabilities and limitations](docs/reference/CAPABILITY_COMPOSITION.md)
 - [Compatibility policy](docs/COMPATIBILITY_POLICY.md)

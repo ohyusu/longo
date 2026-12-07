@@ -44,8 +44,8 @@ Tool arguments or Session data publicly.
   custom metadata, adapters and exported diagnostics require their own data
   review. Do not encode credentials or personal data in names or correlation IDs.
 
-The [threat model](docs/reference/THREAT_MODEL.zh.md) records the maintained risk
-boundaries. The [operations runbook](docs/reference/OPERATIONS_RUNBOOK.zh.md) covers
+The [threat model](docs/reference/THREAT_MODEL.md) records the maintained risk
+boundaries. The [operations runbook](docs/reference/OPERATIONS_RUNBOOK.md) covers
 containment, investigation and recovery. Architecture ownership is defined in
 the [architecture index](docs/architecture/README.md).
 

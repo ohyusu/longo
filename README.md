@@ -36,7 +36,7 @@ Start with [QuickstartApplication.java](examples/longo-example-quickstart/src/ma
 | Explicit session state | [StatefulAgent.java](examples/longo-example-quickstart/src/main/java/io/github/ohyusu/longo/example/quickstart/StatefulAgent.java) |
 | Structured final output | [StructuredOutputAgent.java](examples/longo-example-quickstart/src/main/java/io/github/ohyusu/longo/example/quickstart/StructuredOutputAgent.java) |
 | Final result validation | [FinalizationAgent.java](examples/longo-example-quickstart/src/main/java/io/github/ohyusu/longo/example/quickstart/FinalizationAgent.java) |
-| Multi-turn sessions | [Local two-turn example (Chinese)](examples/longo-example-harness/README.md) |
+| Multi-turn sessions | [Local two-turn example](examples/longo-example-harness/README.md) |
 
 After installing the artifacts from this repository, specify a main class to run another example:
 
@@ -115,15 +115,15 @@ Introductory applications use the public API shown in the quickstart. The standa
 | Publish a standalone Local / Managed application | [Research application](examples/managed-application-standalone/README.md) |
 | Invoke existing read-only Java business logic | [Enterprise READ](examples/enterprise-read-standalone/README.md) |
 | Combine business reads, approvals and writes | [Campaign publication](examples/campaign-publish-consumer/MANAGED.md) |
-| Select skills for different sessions | [Local Skills (Chinese)](examples/skills-standalone/README.md) |
+| Select skills for different sessions | [Local Skills](examples/skills-standalone/README.md) |
 | Integrate an ACP client | [ACP stdio](examples/acp-standalone/README.md) |
-| Integrate host-approved MCP tools | [MCP stdio (Chinese)](examples/mcp-standalone/README.md) |
+| Integrate host-approved MCP tools | [MCP stdio](examples/mcp-standalone/README.md) |
 | Delegate to a child agent and adopt its result | [Child Session](examples/child-session-standalone/README.md) |
-| Explicitly use, correct and revoke memory | [Local Memory](examples/memory-standalone/README.md) / [Managed Memory (Chinese)](examples/managed-memory-standalone/README.md) |
+| Explicitly use, correct and revoke memory | [Local Memory](examples/memory-standalone/README.md) / [Managed Memory](examples/managed-memory-standalone/README.md) |
 | Bound the request size of historical tool text | [Context preview](examples/context-preview-standalone/README.md) |
 | Prepare retrieval and asynchronous summaries | [Context operation](examples/context-operation-standalone/README.md) |
 | Continue from a committed history prefix | [Session fork](examples/session-fork-standalone/README.md) |
-| Reconcile the original outcome of an external operation | [Durable operations (Chinese)](docs/reference/DURABLE_OPERATIONS.zh.md) |
+| Reconcile the original outcome of an external operation | [Durable operations](docs/reference/DURABLE_OPERATIONS.md) |
 
 Each example documents its own prerequisites and verification scope. By default, a Local owner admits at most 64 Sessions cumulatively, and the common Session API admits at most 128 Turns per Session cumulatively. Closing a handle does not replenish the cumulative allowance. See [Local Session lifetime budgets and ownership](examples/local-session-standalone/README.md#local-lifetime-budgets-and-ownership).
 
@@ -131,7 +131,7 @@ Each example documents its own prerequisites and verification scope. By default,
 
 ### Start the desktop client from source
 
-Prepare Bun 1.3.14, Node.js 22.12.0+, JDK 21+ and the paired CompileFlow artifacts. Node.js is used for the Electron installer and CLI. Both Local and Managed modes of the current Desktop source launcher assemble the full product dependency graph and require JDK 21+. See [runtime prerequisites (Chinese)](docs/reference/CAPABILITY_COMPOSITION.md#5-host-configuration) for the separate JDK configuration of the Git resource worker.
+Prepare Bun 1.3.14, Node.js 22.12.0+, JDK 21+ and the paired CompileFlow artifacts. Node.js is used for the Electron installer and CLI. Both Local and Managed modes of the current Desktop source launcher assemble the full product dependency graph and require JDK 21+. See [runtime prerequisites](docs/reference/CAPABILITY_COMPOSITION.md#5-host-configuration) for the separate JDK configuration of the Git resource worker.
 
 On macOS / Linux, run from the repository root:
 

@@ -15,6 +15,8 @@ async function fixture() {
   await mkdir(join(snapshot, "dist/types"), { recursive: true });
   await mkdir(join(consumer, "node_modules/@ohyusu"), { recursive: true });
   await writeFile(join(snapshot, "package.json"), '{"exports":{".":"./dist/index.js"}}');
+  await writeFile(join(snapshot, "README.md"), "# English\n");
+  await writeFile(join(snapshot, "README.zh.md"), "# 中文\n");
   await writeFile(join(snapshot, "dist/index.js"), 'export * from "./chunk.js";');
   await writeFile(join(snapshot, "dist/chunk.js"), "export const value = 1;");
   await writeFile(join(snapshot, "dist/types/index.d.ts"), "export declare const value: number;");
@@ -30,6 +32,15 @@ describe("installed App Client snapshot", () => {
   test("accepts the complete regular-file copy", async () => {
     const { consumer } = await fixture();
     await verifyInstalledAppClient(consumer, packageName);
+  });
+
+  test("rejects a missing or stale localized README", async () => {
+    const { consumer, installed } = await fixture();
+    const translated = join(installed, "README.zh.md");
+    await writeFile(translated, "# Stale\n");
+    await expect(verifyInstalledAppClient(consumer, packageName)).rejects.toThrow("file differs from snapshot");
+    await rm(translated);
+    await expect(verifyInstalledAppClient(consumer, packageName)).rejects.toThrow();
   });
 
   test("rejects a stale shared chunk with unchanged entrypoint", async () => {

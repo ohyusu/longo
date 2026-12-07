@@ -1,5 +1,7 @@
 # Managed binary deployment cutover
 
+English | [简体中文](README.zh.md)
+
 `scripts/verify_managed_binary_cutover.py` consumes two frozen Research HTTP
 distributions through their original ordered JAR classpaths. It uses existing
 public Session and Management clients, the original pause consumer and the

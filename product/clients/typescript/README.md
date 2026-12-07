@@ -1,5 +1,7 @@
 # Longo App Protocol TypeScript client
 
+English | [简体中文](README.zh.md)
+
 This directory contains the first-party, dependency-free runtime client for
 the incubating Longo App Protocol. It is deliberately private and
 is not a published package yet.
@@ -46,7 +48,7 @@ strict external NodeNext declarations, and a browser build of the `./client`
 entry. Use `--output PATH` to retain verification evidence outside the checkout. It does not start
 a Java service, publish a package, or grant Managed/production qualification.
 
-`npm pack --ignore-scripts` requires a completed `bun run build`. Only `dist`
+`npm pack --ignore-scripts` requires a completed `bun run build`. Only `dist`, the two language editions of the README
 and normal package metadata are shipped. The generated protocol declarations
 are included under `dist/types`; no package export reaches checkout sources.
 Bun ESM splitting preserves shared class identity across the root and subpaths.

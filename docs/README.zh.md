@@ -30,9 +30,9 @@
 - [App Server 协议](reference/APP_SERVER_PROTOCOL.zh.md)
 - [Provider 一致性验证](reference/PROVIDER_CONFORMANCE.zh.md)
 - [Web Search 与 Evidence](reference/WEB_SEARCH_EVIDENCE.zh.md)
-- [MCP 集成（英文）](../integrations/longo-mcp/README.md)
-- [ACP 产品协议边缘（英文）](../product/protocols/longo-acp/README.md)
-- [TypeScript 客户端（英文）](../product/clients/typescript/README.md)
+- [MCP 集成](../integrations/longo-mcp/README.zh.md)
+- [ACP 产品协议边缘](../product/protocols/longo-acp/README.zh.md)
+- [TypeScript 客户端](../product/clients/typescript/README.zh.md)
 - [Terminal 客户端（英文）](../product/clients/terminal/README.md)
 - [Web 客户端](../product/clients/web/README.zh.md)
 - [Desktop 客户端（英文）](../product/clients/desktop/README.md)
@@ -60,7 +60,7 @@
 - [对抗性可靠性基准](reference/ADVERSARIAL_RELIABILITY_BENCHMARK.zh.md)
 - [性能基线](reference/PERFORMANCE_BASELINE.zh.md)
 - [发布标准](reference/RELEASE_CRITERIA.zh.md)
-- [发布流程（英文）](RELEASING.md)
+- [发布流程](RELEASING.zh.md)
 - [变更日志](../CHANGELOG.zh.md)
 
 ## 贡献与支持

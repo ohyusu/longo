@@ -36,4 +36,4 @@ Longo 为每种公共契约指定支持级别。
 
 Provider、MCP、A2A、ACP、OpenTelemetry、存储和 CompileFlow 适配器独立发布支持的上游版本矩阵。升级上游协议或 SDK 不得改变 API/Core 掌握的循环、Effect 或取消语义。不支持的上游组合在适配器构建或派发时失败，而不是静默降级。
 
-发布资格和消费者检查见 [发布指南（英文）](RELEASING.md)。
+发布资格和消费者检查见 [发布指南](RELEASING.zh.md)。

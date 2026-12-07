@@ -1,5 +1,7 @@
 # Local Context application
 
+English | [简体中文](README.zh.md)
+
 Independent application for asynchronous summary preparation and authorized retrieval through the same public Session API, using Direct or real HTTP access. The Host binds the policies, sources, model and tool; the client prepares work, queries the original receipt and explicitly selects a candidate for a future Turn.
 
 The summary uses the original Run's logical-call and cost budgets. Completing it does not adopt it or start another Turn. The example preserves an appended suffix and verifies the original Tool result bytes. It also exercises same-key replay, revision competition, source revocation, cancellation, deadline, late usage and a real forwarding proxy that discards one accepted HTTP reply.

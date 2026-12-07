@@ -1,5 +1,7 @@
 # Longo App Server
 
+English | [简体中文](README.zh.md)
+
 `LongoAppServerMain` is the public stdio entry point for an external App Protocol consumer. It owns the App Server lifecycle and the single `CodeProductHost`; a client only reads/writes protocol frames and never starts a second runtime.
 
 The smallest real Java/TypeScript consumer check is:

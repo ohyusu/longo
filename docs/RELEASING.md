@@ -1,5 +1,7 @@
 # Releasing Longo
 
+English | [简体中文](RELEASING.zh.md)
+
 The root POM defines the candidate version. Published Maven coordinates are
 immutable. Run the candidate workflow before upload.
 

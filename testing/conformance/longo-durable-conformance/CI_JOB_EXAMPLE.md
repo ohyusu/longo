@@ -1,15 +1,17 @@
-# CI 作业工具：复用原 Effect 等待最终结果
+# CI job Tool: reuse the original Effect until the final result
 
-这个参考实现的工具契约是“为指定源码版本运行 CI，并返回最终结果”。CI 接受提交只说明作业已启动，不能提前作为工具成功交给模型。实现使用现有的 `DurableToolBinding.reconcile`；生产 Core 和 CF 无需新增状态或接口。
+English | [简体中文](CI_JOB_EXAMPLE.zh.md)
 
-参考代码位于：
+The Tool contract of this reference implementation is "run CI for a specified source revision and return the final result." CI accepting the submission establishes only that a job has started; it cannot be submitted to the model prematurely as Tool success. The implementation uses the existing `DurableToolBinding.reconcile`; production Core and CF need no new state or interface.
 
-- [CiJobToolExample.java](src/test/java/io/github/ohyusu/longo/durable/conformance/CiJobToolExample.java)：绑定、原作业查询与取消。
-- [CiJobToolConformanceTest.java](src/test/java/io/github/ohyusu/longo/durable/conformance/CiJobToolConformanceTest.java)：真实 Longo Host、CF Worker、PostgreSQL 与可重开的本地 CI 作业文件。
+Reference code:
 
-## 作者需要提供什么
+- [CiJobToolExample.java](src/test/java/io/github/ohyusu/longo/durable/conformance/CiJobToolExample.java): binding, original job lookup and cancellation.
+- [CiJobToolConformanceTest.java](src/test/java/io/github/ohyusu/longo/durable/conformance/CiJobToolConformanceTest.java): real Longo Host, CF Worker, PostgreSQL and a reopenable local CI job file.
 
-作者实现业务特定的 `CiService`，负责提交、按原身份查询、取消原作业，以及将已验证的 CI 回调持久化。绑定组装只需一次：
+## What the author supplies
+
+The author implements a business-specific `CiService` for submission, lookup by original identity, cancellation of the original job and durable recording of verified CI callbacks. Assemble the binding once:
 
 ```java
 var binding = CiJobToolExample.bind(
@@ -21,32 +23,32 @@ var binding = CiJobToolExample.bind(
         nativeEngine::getRun);
 ```
 
-`Harness` 演示了 Host 构造时尚未取得 `nativeEngine` 的组装顺序。这里传入的读取函数必须查询原 CF Run，不能读取另建的业务取消标志。测试用 `completesRun()` 让 CI 最终结果直接完成本次 Agent 请求；普通工具也可以在确认后继续 Agent 循环。
+`Harness` demonstrates the assembly order when constructing the Host before obtaining `nativeEngine`. The supplied read function must query the original CF Run, not a separately created business cancellation flag. The test uses `completesRun()` so the final CI result completes this Agent request directly; ordinary tools can continue the Agent loop after confirmation.
 
-这个封装集中处理了每个作者原本需要重复书写的 execute/reconcile 结果映射与取消检查。它仍是可复制的业务参考代码，并未成为通用挂起工具 API。
+The wrapper centralizes the execute/reconcile result mapping and cancellation checks that each author would otherwise have to repeat. It remains copyable business reference code, not a general-purpose suspending Tool API.
 
-## 事实与生命周期
+## Facts and lifecycle
 
-| 事实 | 权威归属及处理 |
+| Fact | Authority and handling |
 | --- | --- |
-| 原作业身份 | `DurableEffectContext.idempotencyKey()`，即同一个 CF Effect ID。提交、查询、取消、回调都绑定这个身份及原输入。 |
-| CI 已接受或仍在运行 | CI 作业事实已知，最终工具结果尚未确认。execute 返回 `UNKNOWN`，桥接层让原 Effect 进入冻结的 RECONCILE 策略；不会向模型提交最终失败。 |
-| 回调先于 execute 返回 | CI 服务先持久化终态，再确认回调。下一次对账读取这个事实，不依赖尚未创建的 WaitToken 或内存回调表。 |
-| 提交响应丢失 | 对账按原 Effect ID 查询。查不到也保持未知；示例不会重新提交，也不会把“未找到”当作“确定未执行”。 |
-| Host 重开 | 新的 Host 和 CI 客户端读取相同的 CF、Agent 证据及外部作业事实，继续原 Effect。 |
-| 取消 | 读取 CF 的首个持久停止意图，以同一个 stop intent 请求取消原作业。状态查询不可用时，仍可调用独立可用的取消接口；没有原停止意图不得取消。请求成功不等于作业已经取消。 |
-| 取消后迟到成功 | 保留真实的作业成功结果，结算原 Effect。原 Run 的取消决定保持不变，Agent 不恢复执行。 |
-| 长时间没有终态 | 对账次数或恢复期限耗尽后进入现有人工复核流程。作者需要按 CI 时长设置有限预算，不能把这条路径当成无限等待。 |
+| Original job identity | `DurableEffectContext.idempotencyKey()`, the same CF Effect ID. Submission, lookup, cancellation and callback all bind this identity and original input. |
+| CI has accepted or is still running | CI job fact is known but the final Tool result is unconfirmed. execute returns `UNKNOWN`; the bridge enters the original Effect's frozen RECONCILE policy without submitting a final failure to the model. |
+| Callback precedes execute return | The CI service persists the terminal state before acknowledging the callback. The next reconciliation reads that fact, without depending on a WaitToken not yet created or an in-memory callback table. |
+| Submission response lost | Reconciliation queries by original Effect ID. Not found remains unknown; the example neither resubmits nor treats "not found" as "definitely not executed." |
+| Host reopened | New Host and CI client read the same CF, Agent evidence and external job facts, continuing the original Effect. |
+| Cancellation | Read CF's first durable stop intent and use that same stop intent to request cancellation of the original job. When status lookup is unavailable, an independently available cancellation endpoint may still be invoked. No cancellation without the original stop intent. Request success is not job cancellation confirmation. |
+| Late success after cancellation | Preserve the actual successful job result and settle the original Effect. Original Run cancellation remains unchanged; Agent execution does not resume. |
+| No terminal state for a long period | Exhaustion of reconciliation attempts or recovery deadline enters the existing manual review flow. Authors must set a finite budget for the CI duration; this is not infinite waiting. |
 
-默认 `WAIT_CONFIRMED` 停止策略会保留未决 Effect，直到原作业结果得到确认。示例没有先完成“提交作业”的 Effect 再裸接一个 Wait，因此取消不会丢失仍在外部运行的作业身份。
+The default `WAIT_CONFIRMED` stop policy retains the unresolved Effect until the original job outcome is confirmed. The example does not complete a "submit job" Effect and then attach a bare Wait, so cancellation does not lose the identity of an externally running job.
 
-外部 CI 必须支持稳定的客户端操作键和按该键查询，或者在业务接入层已有等价的持久关联。仅在响应里返回一个无法从原键查询的随机 job ID，响应丢失后就不足以完成这条恢复路径。客户端还必须绑定响应身份、拒绝输入冲突，并使用每次调用提供的 I/O 截止时间。
+External CI must support a stable client operation key and lookup by that key, or an equivalent durable association must already exist in business integration. Returning only a random job ID that cannot be looked up from the original key is insufficient for recovery after response loss. The client must also bind response identity, reject input conflicts and use the I/O deadline supplied for each call.
 
-## 离线运行验证
+## Offline execution verification
 
-测试不连接模型服务或真实远端 CI。它需要真实的本机 PostgreSQL 和已构建的配对 CF 依赖；“离线”指业务依赖受控，不表示省略数据库。
+The test connects neither to a model service nor real remote CI. It requires real local PostgreSQL and built paired CF dependencies. "Offline" means controlled business dependencies, not omitting the database.
 
-使用 JDK 17，从 Longo 根目录运行以下命令。`CF_SOURCE` 示例指向相邻的 CF 仓库，请按实际配对源码位置设置；各项目使用自己的 Maven wrapper。`LONGO_DURABLE_TEST_URL` 必须指向明确隔离的测试 PostgreSQL，测试角色需要 `CREATEDB`；每个用例创建随机数据库，保留现场供失败诊断，不清理其他数据库。
+Run the following commands from the Longo root with JDK 17. The example `CF_SOURCE` points to the neighboring CF repository; set it to the actual paired source location. Each project uses its own Maven wrapper. `LONGO_DURABLE_TEST_URL` must point to explicitly isolated test PostgreSQL, with a test role having `CREATEDB`. Each case creates a random database and preserves it for failure diagnosis; no other database is cleaned.
 
 ```bash
 export TEST_M2="$PWD/target/ci-job-example-maven-cache"
@@ -70,19 +72,19 @@ export LONGO_DURABLE_TEST_USER='cfa_ci_fixture'
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-新 Maven 缓存首次需要下载构建依赖；缓存准备完成后，上述两次 Maven 调用均可加 `-o`。使用已有测试域时按其配置设置 `LONGO_DURABLE_TEST_PASSWORD`。没有测试 URL 时，JUnit 会跳过本类，不能把跳过视为验证通过。
+A fresh Maven cache first needs build dependencies downloaded. Once prepared, both Maven invocations above may use `-o`. Set `LONGO_DURABLE_TEST_PASSWORD` according to the existing test domain's configuration. Without the test URL, JUnit skips this class; a skip is not successful verification.
 
-四个场景分别在 COMPILED 和 INTERPRETED 模式运行：
+Four scenarios run in both COMPILED and INTERPRETED modes:
 
-1. 回调先于提交响应，重复相同回调幂等，冲突结果被拒绝；最终仍是同一个 Effect。
-2. CI 持久接受后丢失响应，关闭 Host，重开 CI 客户端，在 Host 停机期间记录回调，再重开 Host 完成原任务。
-3. 取消请求已记录但取消结果未确认，Run 尚不终结；重开后接受原作业的迟到成功，Effect 结算而 Run 保持取消。
-4. 状态查询持续失败时先保留 UNKNOWN 和失败诊断；收到原 CF 停止意图后，通过独立可用的取消接口确认原作业取消，保持同一个 Effect、操作键、输入和 stop intent，仍只提交一次。
+1. Callback precedes submission response; repeating the same callback is idempotent and conflicting results are rejected; the same Effect remains.
+2. CI durably accepts submission but the response is lost; close the Host, reopen the CI client, record a callback while the Host is down, then reopen Host to complete the original task.
+3. Cancellation request is recorded but its result remains unconfirmed, so the Run is not terminal yet. After reopening, accept late success of the original job; Effect settles and Run remains cancelled.
+4. Persistent status lookup failure initially preserves UNKNOWN and failure diagnosis. After receiving the original CF stop intent, use an independently available cancellation endpoint to confirm original job cancellation, preserving the same Effect, operation key, input and stop intent. Submission still occurs only once.
 
-断言读取原生 `cf_durable_effect`，检查唯一 Effect、`dispatch_attempts=1`、实际对账次数、未决期间无人工复核及最终结算。业务文件另行检查实际提交调用数和作业数均为 1。测试输出 `CI_EXAMPLE` 行记录每个场景的原 Run/Effect 身份及实际计数。
+Assertions read native `cf_durable_effect` to check the single Effect, `dispatch_attempts=1`, actual reconciliation count, no manual review while unresolved and final settlement. Business files independently establish that actual submission calls and job counts are both 1. The test prints `CI_EXAMPLE` lines recording original Run/Effect identities and actual counts for each scenario.
 
-## 明确的边界
+## Explicit boundaries
 
-本地 CI stub 用原子文件替换保存一个作业，测试只同时使用一个客户端实例；验证的是客户端与 Host 实例重开，不是多进程并发、断电恢复或真实 CI 接入认证。回调通过受控方法注入，未提供 HTTP Webhook 服务、签名校验或跨租户授权。
+The local CI stub stores one job through atomic file replacement; tests use only one client instance at a time. They verify reopening the client and Host, not multi-process concurrency, power-loss recovery or real CI integration authentication. Callbacks are injected through controlled methods. No HTTP Webhook server, signature verification or cross-tenant authorization is provided.
 
-回调不会直接唤醒 CF。这里按冻结的 `recoveryDelay` 查询，因此观察延迟和查询成本真实存在。这是利用现有原语完成的外部操作闭环参考，不是通用 event-driven await、定时任务平台或任意 Java 调用栈续接能力。
+Callbacks do not wake CF directly. Lookup follows the frozen `recoveryDelay`, so observation latency and lookup costs are real. This is an external-operation closed-loop reference using existing primitives, not a general event-driven await facility, scheduling platform or arbitrary Java call-stack continuation.

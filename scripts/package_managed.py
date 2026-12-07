@@ -150,7 +150,8 @@ def package_product(args, repo):
     if ':' in str(destination) or '\n' in str(destination):
         raise ValueError('Unsupported classpath directory')
     rows, sdk, sdk_sha, versions = product_inputs(args)
-    templates = [repo / 'packaging/managed/bin/longo', repo / 'packaging/managed/README.md', repo / 'LICENSE', repo / 'NOTICE']
+    templates = [repo / 'packaging/managed/bin/longo', repo / 'packaging/managed/README.md',
+                 repo / 'packaging/managed/README.zh.md', repo / 'LICENSE', repo / 'NOTICE']
     template_hashes = {path: file_digest(regular_input(path)) for path in templates}
     # mkdir claims a previously nonexistent output atomically; rename could replace
     # another owner's empty directory. Cleanup only releases this exact inode.
@@ -165,7 +166,7 @@ def package_product(args, repo):
         shutil.copyfile(sdk, destination / 'sdk' / sdk.name)
         if file_digest(destination / 'sdk' / sdk.name) != sdk_sha or file_digest(sdk) != sdk_sha:
             raise ValueError('SDK changed during package copy')
-        for source, target in zip(templates, ['bin/longo', 'README.md', 'LICENSE', 'NOTICE']):
+        for source, target in zip(templates, ['bin/longo', 'README.md', 'README.zh.md', 'LICENSE', 'NOTICE']):
             shutil.copyfile(source, destination / target)
             if file_digest(destination / target) != template_hashes[source] or file_digest(source) != template_hashes[source]:
                 raise ValueError('Packaging source changed during copy')
@@ -255,8 +256,8 @@ def main():
         (stage / 'bin').mkdir()
         shutil.copy2(module / 'bin/longo', stage / 'bin/longo')
         (stage / 'bin/longo').chmod(0o755)
-        if (module / 'README.md').is_file():
-            shutil.copy2(module / 'README.md', stage / 'README.md')
+        for name in ('README.md', 'README.zh.md'):
+            shutil.copy2(regular_input(module / name), stage / name)
         java = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_HOME') else 'java'
         # Only package inspection uses wildcard expansion. Release preparation and execution use classpath.list.
         subprocess.run([java, '-cp', str(stage / 'lib/*'),

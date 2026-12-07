@@ -36,6 +36,6 @@ Desktop uses the Longo user data directory by default; an absolute path can be s
 
 ## Installation and security
 
-See the [project README](../../README.md) for launch and build instructions. Model credentials are managed by the Host; clients do not own runtime secrets or authority. Secure storage and sandbox capabilities must be verified independently on each operating system. See the [threat model (Chinese)](../reference/THREAT_MODEL.zh.md).
+See the [project README](../../README.md) for launch and build instructions. Model credentials are managed by the Host; clients do not own runtime secrets or authority. Secure storage and sandbox capabilities must be verified independently on each operating system. See the [threat model](../reference/THREAT_MODEL.md).
 
 Longo Code remains a Developer Preview. Source execution, model effectiveness, signed installers and production deployment qualification are distinct acceptance scopes. The current version does not promise arbitrary remote workspaces, every model/tool combination or automated production delivery. Distribution and platform support depend on actual verification; see the [release criteria](../reference/RELEASE_CRITERIA.md).

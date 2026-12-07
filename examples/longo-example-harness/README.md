@@ -1,15 +1,17 @@
 # Embedded Harness quickstart
 
-JDK 17；仅依赖 Harness，不需要 CLI、HTTP Service、CF、数据库或云端凭据。
-这是随源码提供的示例：参与 reactor 编译和测试，不部署 Maven 制品，不纳入 BOM 或稳定 API，
-也不提供独立应用发行包。下述 install 仅供本地源码运行，不授予 Central 发布资格。
+English | [简体中文](README.zh.md)
+
+JDK 17; depends only on Harness. No CLI, HTTP Service, CF, database or cloud credentials are required.
+This example ships with source: it participates in reactor compilation and tests, publishes no Maven artifact, is not in the BOM or stable API, and offers no standalone application distribution.
+The install below is for local source execution only and does not establish Central publication qualification.
 
 ```sh
 ./mvnw -B -ntp -pl :longo-example-harness -am install
 ./mvnw -q -pl :longo-example-harness exec:java
 ```
 
-输出：
+Output:
 
 ```text
 Order A-1 is paid.
@@ -17,31 +19,27 @@ Order A-1 is paid.
 scope=PROCESS_LOCAL; verification=NOT_REQUESTED; turns=2
 ```
 
-## 按顺序完成两轮
+## Complete two turns in order
 
-完整实现是 [EmbeddedOrderAgent.java](src/main/java/io/github/ohyusu/longo/example/harness/EmbeddedOrderAgent.java)：
+The full implementation is [EmbeddedOrderAgent.java](src/main/java/io/github/ohyusu/longo/example/harness/EmbeddedOrderAgent.java):
 
-1. 在一个 `HarnessAgent` owner 下取得 `SessionAccess`，保留原 CREATE scope/key，创建一个 Session。
-2. 保留第一轮 SUBMIT key，读取接纳回执中的 `TurnRef`；使用 `SessionReads.awaitTerminal(...)` 等待原 Turn，再用 `SessionReads.messages(...)` 读取同一个固定 cut 的消息。
-3. 在同一 Session 上为第二轮输入使用新的命令键，重复观察过程。只有新逻辑输入使用新键；未确认的原命令通过原 scope/key 查询。
-4. 结束观察时关闭 `SessionHandle`，结束整个 Local owner 生命周期时关闭 `HarnessAgent`；应用另行关闭自己创建的模型和其他借出资源。
+1. Obtain `SessionAccess` under one `HarnessAgent` owner, retain original CREATE scope/key and create a Session.
+2. Retain the first SUBMIT key and read `TurnRef` from the admission receipt. Use `SessionReads.awaitTerminal(...)` to await that exact Turn, then `SessionReads.messages(...)` to read messages from the same fixed cut.
+3. Submit the second input on that Session with a new command key and repeat observation. Only new logical input uses a new key; look up an unconfirmed original command by its original scope/key.
+4. Close the `SessionHandle` when finished observing, and close `HarnessAgent` when the entire Local owner lifecycle ends. The application separately closes the models and other borrowed resources it created.
 
-同一个 Session 接纳两轮输入，每轮都执行真实本地只读 Tool。`RecordedModel` 是离线确定性模型；
-此示例证明 SDK 与工具循环的接线，不是云模型质量或成本实测。生产模型通过 `AgentModel` 显式注入。
-`HarnessPresets.businessReadOnly()` 在工具派发入口检查效果声明，任何非 READ_ONLY 工具都不能执行。
+One Session admits two inputs; each Turn executes a real local read-only Tool. `RecordedModel` is a deterministic offline model. This example demonstrates SDK and Tool loop wiring, not measured cloud model quality or cost. Production models are explicitly injected through `AgentModel`.
+`HarnessPresets.businessReadOnly()` checks effect declarations at Tool dispatch; no non-READ_ONLY Tool can execute.
 
-示例使用 `HarnessAgent.sessionAccess()` 返回的共同类型合同；远端消费者使用 `AgentClient` 实现相同的
-`SessionAccess`。CREATE/SUBMIT 在发送前保留原 scope/key，接纳回执与 Turn 结果分开；未确认接纳时先查
-`creationCommand`/`command`，不能换键重发。输出通过固定 cut 的 `outputs` 与 `content` 读取。
+The example uses the shared typed contract returned by `HarnessAgent.sessionAccess()`. Remote consumers use `AgentClient`, which implements the same `SessionAccess`. Retain original CREATE/SUBMIT scope/key before sending; admission receipts and Turn outcomes are separate. For unconfirmed admission, look up `creationCommand`/`command` first, rather than resending with a different key. Read output through fixed-cut `outputs` and `content`.
 
-`SessionHandle.close()` 只解除当前观察句柄，不关闭会话、取消 Turn 或关闭借用的模型/工具。
-`cancelTurn` 是显式业务控制，排队取消先赢时模型和工具入口均为零；`closeNewWork` 拒绝新提交，
-`sealCommands` 拒绝新逻辑命令，原 key 查询与重放仍保留。最终资源关闭由 `HarnessAgent` 所有者负责。
-观察缓存有界，过期或容量不足明确返回错误；查询错误不代表原命令未接纳。
+`SessionHandle.close()` only detaches the current observation handle. It does not close the Session, cancel a Turn or close borrowed models/tools.
+`cancelTurn` is explicit business control; when queued cancellation wins first, both model and Tool entry counts are zero. `closeNewWork` rejects new submissions and `sealCommands` rejects new logical commands, while original-key lookup and replay remain available. Final resource closure belongs to the `HarnessAgent` owner.
+Observation caches are bounded, with explicit errors for expiry or exhausted capacity. Lookup errors do not mean an original command was not admitted.
 
-## 有界观察与输出读取
+## Bounded observation and output reads
 
-`SessionReads` 适合应用或命令行线程，调用方式如下：
+`SessionReads` is appropriate for application or command-line threads:
 
 ```java
 TurnResponse observed = SessionReads.awaitTerminal(
@@ -49,35 +47,31 @@ TurnResponse observed = SessionReads.awaitTerminal(
 var messages = SessionReads.messages(session, observed, Duration.ofSeconds(10));
 ```
 
-每次调用使用一个累计的单调时钟期限，不为每一页或每一次查询重新分配完整超时。
-输出读取默认最多 64 页、1,000 个输出、4 MiB 声明的消息材料；可用
-`SessionReads.MessageReadLimits` 明确调整。它先验证固定 cut、完整数量、重复 ID、游标环与累计字节，
-然后读取消息材料，保留原 `OutputRef` 和所有消息部分；不会静默截断或把最后一句话当成业务成功。
-材料字节上限不等于解码后的堆内存上限，原读取端继续认证材料和当前披露权限。
+Each invocation uses one cumulative monotonic deadline; it does not grant a fresh full timeout to each page or lookup.
+Output reads default to at most 64 pages, 1,000 outputs and 4 MiB of declared message material; adjust explicitly with `SessionReads.MessageReadLimits`.
+It first validates the fixed cut, complete count, duplicate IDs, cursor cycles and cumulative bytes, then reads message material while preserving original `OutputRef` and all message parts. It neither truncates silently nor treats the last sentence as business success.
+The material byte bound is not a bound on decoded heap memory. The original reader continues to authenticate material and current disclosure permissions.
 
-TERMINAL 只表示执行结束，verification、effects、delivery、publication 仍须分别判断。
-WAITING 或 BLOCKED 不会触发自动批准、重提或解除阻塞；需要交互时，调用方显式观察并响应原 Interaction。
-超时、线程中断、查询失败均不取消原 Turn、不改写原异步结果、不关闭借用句柄。
-调用方可保留原 scope/key/receipt，稍后继续观察。
-这是阻塞式便利函数，应在应用线程使用；`SessionHandle` 实现必须及时返回异步 stage，
-并自行为返回 stage 前的同步 I/O 配置期限。
+TERMINAL means only that execution ended; verification, effects, delivery and publication must be evaluated independently.
+WAITING or BLOCKED does not trigger automatic approval, resubmission or unblocking; when interaction is required, the caller explicitly observes and responds to the original Interaction.
+Timeouts, thread interruption and lookup failure neither cancel the original Turn, mutate its asynchronous result nor close a borrowed handle.
+The caller may retain original scope/key/receipt and continue observation later.
+This is a blocking convenience helper for application threads; `SessionHandle` implementations must return asynchronous stages promptly and configure deadlines for synchronous I/O occurring before stage return.
 
-## 预算、资源和下一步
+## Budgets, resources and next steps
 
-一个 Local owner 最多累计接纳 64 个 Session；此处共同 Session API 默认每个 Session 累计 128 个 Turn，
-CREATE 可请求更低额度。完成或取消 Turn、关闭 Session 以及解除句柄都不回补累计额度。
-每个 Turn 的 `RunLimits` 与 Session 容量分开；后续配置更新不改写已经接纳的 Turn。
-准确上限、关闭语义与底层 `openSession(int)` 的区别见
-[Local 生命周期与预算](../local-session-standalone/README.md#local-lifetime-budgets-and-ownership)。
+One Local owner admits at most 64 Sessions cumulatively; this shared Session API defaults to 128 admitted Turns per Session, and CREATE can request a lower limit.
+Completion or cancellation of a Turn, Session closure and handle detachment do not replenish those cumulative budgets.
+Per-Turn `RunLimits` are independent of Session capacity; subsequent configuration updates do not change an already admitted Turn.
+See [Local lifecycle, budgets and ownership](../local-session-standalone/README.md#local-lifetime-budgets-and-ownership) for exact limits, closure semantics and differences from lower-level `openSession(int)`.
 
-Local 保存的是当前进程 incarnation 的事实，不支持跨进程恢复、审批 Interaction 或动态 Release。
-完成此例后，可用 [独立 Research 应用](../managed-application-standalone/README.md) 编写自己的固定资料 READ 工具；
-其默认 Local POM 不引入 CF、Service 或数据库。需要 HTTP 时使用
-[Local v1 入口](../../services/longo-http/README.md)；需要持久执行时按 Research 的显式 Managed 路径准备服务。
-通用 Managed READ 作者不提供强审批 WRITE；当前强审批由 Refund / Workspace 专门运行时承接。
-共同接口不代表相同持久保证，受控示例也不测量真实任务质量或首次集成成本。
+Local retains facts of the current process incarnation, not cross-process recovery, approval Interaction or dynamic Release.
+After this example, use the [independent Research application](../managed-application-standalone/README.md) to implement your own fixed-document READ Tool. Its default Local POM has no CF, Service or database dependency.
+For HTTP use the [Local v1 entry point](../../services/longo-http/README.md); for durable execution prepare the service using Research's explicit Managed path.
+The general Managed READ authoring API does not offer strong-approval WRITE; dedicated Refund / Workspace runtimes currently handle strong approval.
+A shared interface does not establish identical persistence guarantees, and controlled examples do not measure real task quality or first integration cost.
 
-## English: first two turns
+## First two turns at a glance
 
 This is a JDK 17+ embedded example with no CF, Managed service, database or cloud credential requirement.
 Run the commands above, then follow `EmbeddedOrderAgent`: create one Session, submit the first input, observe

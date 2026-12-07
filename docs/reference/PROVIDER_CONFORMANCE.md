@@ -1,0 +1,111 @@
+# Provider conformance gates
+
+English | [简体中文](PROVIDER_CONFORMANCE.zh.md)
+
+This page lists requests, responses and stream events supported by each model adapter, and how to run offline replay and live verification.
+
+DeepSeek Chat Completions and the blocking/streaming entry points of Spring AI derive `AgentMessage.id()` from run and model turn. Read `ModelResponse.providerResponseId()` when correlating server logs. Two requests may return the same server ID. A changing ID within one stream remains response inconsistency; tool results continue matching by `ToolCallId`.
+
+## Supported content and final delivery
+
+Distinguish **request forms that Longo adapters can represent losslessly** from **network qualification already achieved by a specific Provider/model**. This table describes current adapter contracts, not a promise that all models, MIME types or regions of a vendor support the inputs. Resource descriptors do not read files or download URIs; external references are handled by the actual Provider according to its protocol.
+
+| Content or capability | Native OpenAI Responses | Spring AI ChatModel bridge | Current DeepSeek adapter |
+|---|---|---|---|
+| USER / CONTEXT text | Supported | Supported | Supported |
+| USER / CONTEXT embedded resources and URI references | Images map to image, others to file; qualify model/MIME over network separately | Map to Media; verify specific ChatModel/Provider capability separately | Reject before request |
+| Order of text and resources | Preserve ordered parts | Accept text before resources only; reject text following resources | Reject resources before request |
+| Provider-private resource IDs | Accept OpenAI identity only; no cross-Provider reuse | Generic bridge cannot prove ownership; reject before request | Reject before request |
+| Resources in Tool result | Retain resources, text and optional structured JSON | Text Tool-output protocol carries no resources; reject before request | Text Tool-output protocol carries no resources; reject before request |
+| Plain-text Tool result with structured JSON | Retain ordered parts and JSON | Retain existing JSON-first projection; original payload unchanged | Retain existing JSON-first projection; original payload unchanged |
+| Native structured output | Mappable; model must support | Explicit capability declaration and options losslessly expressing schema required | Not provided by current adapter |
+| AgentResult final answer | All three paths follow Longo final admission contract: text + optional structured output | Same | Same |
+
+Ordered parts and structured JSON in Tool payload are parallel facts. Spring AI and DeepSeek always apply existing `requireTextOnly()` validation before choosing JSON projection; presence of JSON cannot silently discard resources. To expose images/files in Tool results to a model, choose an adapter path able to represent them or have Harness explicitly produce an authorized content projection. Adapters do not download, transcode or guess a textual substitute.
+
+`ModelCapabilities` currently provides fast compatibility checks for tool calling and structured output, not a comprehensive media capability catalog. Media qualification follows actual mappings and Provider conformance above. Resource-bearing input/history does not automatically expand `AgentResult` final delivery; file/image delivery additionally needs product resource ownership, authorization and consumer contract.
+
+### Validity immediately before actual dispatch
+
+Completed request mapping does not mean the call has started. Spring AI Host executor may queue BLOCKING requests; options preparation can also consume time or observe cancellation. The adapter therefore checks cancellation, absolute deadline and URI reference expiry under the same rule both before mapping and immediately before entering `ChatModel.call/stream`. Expiry or cancellation while queued prevents Provider entry without rerunning optionsFactory.
+
+Unsupported content or expired references remain local `KNOWN_FAILURE`; cancellation or run deadline observed before dispatch retains `AgentCancellationException`. Once Provider is entered, exceptions follow existing conservative classification. Cancellation exception alone cannot establish remote nonexecution; valid returned facts are not overwritten by later expiry. Adapter does not retry automatically.
+
+Deterministic regressions use controlled executor, internal Clock and actual ChatModel entry counts to check queue crossing deadline, resource expiry, cancellation during options preparation, post-dispatch exceptions and original response returned after deadline. DeepSeek resource + JSON negative case uses local HTTP endpoint to verify zero requests. Native OpenAI resource positive mappings remain verified by existing corpus.
+
+## Two layers of evidence
+
+### Recorded protocol gate
+
+Default `mvn verify` covers both native OpenAI Responses adapter and Spring AI 2.0 real OpenAI/Anthropic `ChatModel` ecosystem bridge boundaries. They connect to local `MockWebServer` to replay raw HTTP JSON/SSE. Adapters are not mocked; only network endpoints are pinned, so SDK parsing and adapter mapping can be reproduced reliably.
+
+Current corpus covers:
+
+- Native OpenAI Responses request puts exact model/options, strict Tool schema, structured output, `parallel_tool_calls=false` and `store=true` on the wire.
+- Native Tool continuation retains stable `call_id` and persists Provider output message, function/custom ToolCall and encrypted reasoning items. Recovery statelessly replays those output items and subsequent Tool outputs without depending on Provider-side storage.
+- Native response/failure retains explicit Provider-reported `0/0` usage. Missing Tool ID, 5xx and disconnect after dispatch fail closed as `UNKNOWN`, with SDK retry 0. Unknown options reject before dispatch.
+- Native Responses streaming projects bounded text/Tool observations by output item/index. Stable call ID and Tool ordinal are not guessed from strings. Only complete Response aggregated from completed/incomplete/failed terminal event can commit; preterminal EOF remains `UNKNOWN`.
+- OpenAI blocking tool call: response ID, ToolCall ID/name/arguments, finish reason, token usage and outbound tool definition.
+- OpenAI blocking parallel ToolCall: both complete call IDs, arguments and wire order retained; outbound request explicitly enables `parallel_tool_calls`.
+- Anthropic blocking thinking + text + `tool_use`: hidden reasoning excluded from application content; ToolCall identity, usage and stop reason retained.
+- OpenAI streaming text: ordered delta, terminal usage, response ID and `include_usage`.
+- OpenAI streaming multiple ToolCalls: actual SDK parses `tool_calls[].index/id/function`; Spring aggregates fragmented arguments per call; adapter retains both call IDs, arguments and first-appearance order.
+- Known Spring 2.0 limit for OpenAI single chunk with multiple parallel deltas: real replay reliably yields `UNKNOWN` with one request only; upstream assertion not misreported as complete ToolCall.
+- Anthropic streaming thinking + text: isolate `thinking`/`signature`, visible text delta, merged message start/delta usage.
+- Anthropic streaming multiple `tool_use` blocks: both content-block IDs, arguments and order retained.
+- OpenAI streaming Tool arguments exceeding 1 MiB: rejected by adapter after actual SDK and Spring buffer; no committable response. Adapter unit tests separately prove repeated argument fragments are not heuristically deduplicated and same ID with different name fails closed.
+- OpenAI 429, Anthropic 503 and OpenAI disconnect after request: SDK retry explicitly 0; each makes only 1 HTTP request and retains `MODEL_OUTCOME_UNKNOWN`.
+- OpenAI/Anthropic SSE EOF before termination event: even if SDK treats EOF as normal Flux completion, adapter requires actual finish reason, not successful synthesis from partial content.
+- OpenAI streaming missing usage: Spring AI synthesized `DefaultUsage(0,0)` is not Provider evidence; `inputTokensReported/outputTokensReported` remain false.
+- Predispatch cancellation produces zero Provider calls; STREAMING cancellation disposes upstream subscription; BLOCKING cancellation interrupts actual executor task.
+- Product Host's JDK 17 native direct-SSE gate keeps `deepseek` separate identity/key namespace, sends `thinking.type=enabled`, `reasoning_effort=max`, serial tools and usage. Requires `text/event-stream`; strict UTF-8 handles one-byte fragments, CRLF/LF, 16 MiB line/event, 64 MiB aggregation limit and unique `[DONE]`. Assembles ToolCall by index, separates reasoning from visible text, precisely returns private `reasoning_content` in second request, verifies Bearer credential not in JSON body; separately tests invalid UTF-8, missing stream terminator, 429 and continuation when tool turn omits reasoning.
+- OpenAI native Product pack and Anthropic Spring bridge pack are separate; actual `ServiceLoader` regressions prove discoverability, stable identity and no implicit mutual installation. Main product build rejects both SDK class sets; Terminal and Host both reject selection of uninstalled pack.
+- Packaging test executes `read_file` through local SSE endpoint, submits tool result, forks and resumes session. Checks private tool-turn continuation available after restart; credentials and final-turn reasoning are not written to Session.
+
+Spring AI 2.0 portable `AssistantMessage.ToolCall` has only ID/name/arguments, no OpenAI raw-delta index/sequence, and does not specify whether arguments are additive fragments or cumulative snapshots. OpenAI `ChunkMerger` in source handles per-call ordered fragmentation in this corpus, but has no complete routing evidence for multiple deltas in a single chunk or interleaved calls. OpenAI streaming configurations needing an absolute guarantee should explicitly set `parallelToolCalls(false)`; for parallel proposals, use current BLOCKING mode with positive corpus. On Spring AI upgrade rerun recorded corpus and live tests to check routing of multicall fragments. OpenAI Responses adapter is provided by independent module; Spring OpenAI corpus remains differential compatibility evidence rather than a required product path. Runtime local Tool concurrency remains independently determined by Effect policy.
+
+Official SDK default retries are set to 0. Once request leaves adapter, Runtime does not guess whether Provider began billing or generation. Generic Spring adapter conservatively retains postrequest failure as UNKNOWN. First-party DeepSeek adapter narrows classification only at official provable HTTP boundary: 429 RETRYABLE, 400/401/402/403/404/422 TERMINAL, other HTTP, stream disconnect or invalid SSE UNKNOWN. Retryable classification does not mean adapter automatically retries.
+
+Provider failure's two dimensions must not collapse into one enum. `ModelFailureKind` answers only whether occurrence outcome is known; a complete terminal response truncated by output/context limit uses `ModelResponseStatus.INCOMPLETE`. Exception cause initially remains stable adapter `errorCode`. Harness must not match exception message to trigger compaction, retry or downgrade. Promote a cause such as `CONTEXT_LIMIT` to new typed public fact only when at least two heterogeneous adapters prove it triggers the same Provider-neutral Runtime decision, rather than preemptively expanding to a generic Provider error hierarchy.
+
+### Live provider gate
+
+`live-providers` Maven profile and weekly/manual GitHub workflow run 8 ITs and 9 Provider requests: one text and one forced ToolCall each for native OpenAI Responses, Spring OpenAI bridge and Anthropic bridge; one DeepSeek thinking text and one two-request thinking ToolCall → private continuation return → final text loop. OpenAI and DeepSeek use native `tool_choice=required` and disable parallel ToolCall. DeepSeek final turn pins `tool_choice=none` and requires normal nonempty private continuation in tool turn. If DeepSeek returns complete ToolCall but explicitly omits `reasoning_content`, adapter preserves that fact as separate `deepseek.reasoning-content-omitted/1` continuation and replays empty field in tool-result turn, without fabricating reasoning, automatic retry or conflating omitted and normal continuation. Anthropic specifies sole tool and `disable_parallel_tool_use=true`, not depending on probability of model following prompt. Missing any key makes its test explicitly fail, never skip as pass. Workflow does not short-circuit with shell preflight before Maven but always enters the 8 ITs, so missing key, Provider rejection, broken protocol and assertion failure are judged by the same test entry; Failsafe XML/text reports saved even on job failure.
+
+Provider ITs call model adapters directly, not Managed service, using JDK 17+. Here `managed-product` selects product test modules; this verification floor does not change JDK 21+ requirement for actual Managed Host and Desktop source entry:
+
+```bash
+OPENAI_API_KEY=... \
+DEEPSEEK_API_KEY=... \
+ANTHROPIC_API_KEY=... \
+./mvnw -B -ntp \
+  -pl :longo-openai,:longo-spring-ai,:longo-product-host -am \
+  -Pmanaged-product,live-providers verify
+```
+
+Override default models with `LONGO_OPENAI_MODEL`, `LONGO_DEEPSEEK_MODEL` and `LONGO_ANTHROPIC_MODEL`. Repository DeepSeek live profile defaults to `deepseek-flash`; actual model availability, alias routing and account permission still require current Provider verification. For DeepSeek-only verification, inject credentials from controlled secret manager and explicitly authorize three paid requests:
+
+```bash
+LONGO_ALLOW_PAID_DEEPSEEK_LIVE_TEST=true \
+DEEPSEEK_API_KEY=... \
+JAVA_HOME=/absolute/path/to/jdk-17-or-newer \
+sh scripts/verify-live-deepseek-conformance.sh
+```
+
+Paid entry compiles only dependency chain and executes selected Provider IT. It explicitly skips Spotless and ordinary unit tests so zero-cost source gate does not couple to three live requests. Full Reactor, formatting and ordinary tests must independently pass their own gates. Paid script defaults to `deepseek-flash` and accepts explicitly selected `deepseek-v4-flash` and `deepseek-v4-pro`. Failsafe report must retain exactly two secret-free boundary evidence entries for selected model. Each contains elapsed, input/cache/output/reasoning tokens and stream event count, not key, prompt, reasoning content or response body.
+
+Both text and ToolCall gates now verify input/output token facts through Product Provider-neutral usage normalizer, requiring official DeepSeek response's complete `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` split. Hit count may be 0 because remote caching is best-effort, but missing field cannot masquerade as cache miss. ToolCall gate additionally requires unique nonempty call ID, exact tool name, Provider-scoped private continuation, second request accepting tool result and producing final marker, and reasoning progress events leaking no content. When Provider returns no cost, retain `costReported=false` rather than fabricating zero.
+
+Product may separately generate `ProductCostQuote`, explicitly labeled catalog estimate rather than Provider-reported cost. Quote consumes only Provider-normalized usage and `ProductModelPricingProfile` for exact model binding. When cache read/write prices differ and corresponding usage split is unreported, retain `estimatedCostComplete=false`. Each complete quote freezes currency, catalog revision and official source; later price changes must not recalculate history. Custom endpoint, unknown model or unknown price never uses official catalog. Capability belongs to Product Host, not Runtime/Harness. Provider adapter normalizes usage only; new models supply profile and conformance evidence. Model catalog retains adopted official price source, revision and time-period rules; recheck [official DeepSeek models and pricing](https://api-docs.deepseek.com/quick_start/pricing/) before updating. Pinned repository catalog is not a realtime price service and cannot cover custom endpoint billing.
+
+Same Product telemetry chain freezes model capability profile: `contextWindowTokens`, `contextWindowMode` and `promptCacheMode`. UI uses only most recent settled Provider-reported input tokens to calculate recent request / model window, never Run cumulative tokens masquerading as context occupancy or browser estimates driving compaction. Unknown window remains 0/UNKNOWN. If profile changes within a Run, Projection must reject rather than blend usage of different model bindings into one curve. Context admission and bounded Tool-result projection stay at Java Product Host/Harness boundary. Renderer expresses only facts supplied by Java Authority.
+
+Each IT uses JUnit report entries for applicable provider/model, boundary type, elapsed time, token, stream/reasoning counts and cache-read split, response ID, finish reason and ToolCall count. Workflow preserves raw Failsafe reports on both success and failure, without API key, prompt or Tool arguments.
+
+## Status judgment
+
+- Recorded tests pass: current pinned protocol corpus compatible with actual SDK stack.
+- Live tests pass: candidate compatible with actual service, credentials and model at that time.
+- Neither proves coverage of every model, region, rate limit or Provider failure window.
+
+Qualification matrix records actual recorded scope passed by current candidate, retaining live network verification as independent external gate. Candidate still must execute live gates above by Provider/model and add account/region/model rate-limit and latency distribution, long-response memory curve, OpenAI single-chunk multi-delta/interleaved-call matrix and corpus replay after SDK/protocol upgrade. Oversized arguments and repeated content are included in local real SDK/adapter gate, but process RSS bound before third-party buffer formation requires independent soak.

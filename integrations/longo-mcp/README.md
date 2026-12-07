@@ -1,5 +1,7 @@
 # MCP Client / Local READ
 
+English | [简体中文](README.zh.md)
+
 `longo-mcp` connects an application-owned local MCP server to the existing `ToolProvider`. It implements the modern **2026-07-28 stdio client**. There is no MCP Session or initialization handshake; the application continues to use the common Longo Session/Turn/Run APIs.
 
 This opt-in module implements a bounded Local READ profile, not complete MCP qualification. Its public boundary requires current authorization, first-write cancellation, finite capacity, no automatic replay and confirmed local cleanup. The independent consumer uses the pinned official TypeScript server declared in its fixture as an interoperability peer; it is not a production sidecar.

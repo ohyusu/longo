@@ -64,7 +64,8 @@
   },
   "types": "./dist/types/typescript/src/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "README.zh.md"
   ],
   "dependencies": {
     "@types/node": "26.2.0"
