@@ -4,15 +4,14 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
-  lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { readBoundedStateFileSync } from "./bounded-state-file.js";
 import type {
   PlatformLocale,
   PlatformLocalePreference,
@@ -38,9 +37,7 @@ export function readNativeLocalePreference(
 ): PlatformLocale {
   const fallback = resolveNativeLocale(systemLocale);
   try {
-    const stat = lstatSync(stateFile);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_STATE_BYTES) return fallback;
-    const decoded: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+    const decoded: unknown = JSON.parse(readBoundedStateFileSync(stateFile, MAX_STATE_BYTES).toString("utf8"));
     if (!isPersistedNativeLocaleState(decoded)) return fallback;
     return decoded.localePreference === ""
       ? fallback
