@@ -5,6 +5,7 @@ import java.util.ServiceConfigurationError;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.appserver.task.CodeProductCapability;
 import io.github.ohyusu.longo.appserver.task.CodeProductHost;
+import io.github.ohyusu.longo.appserver.task.ProductHostStartupDiagnostic;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -141,6 +142,8 @@ public final class LongoAppServerMain {
                     throw new IllegalArgumentException(selectedClass + " does not implement CodeProductHost");
                 }
                 return (CodeProductHost) type.getDeclaredConstructor().newInstance();
+            } catch (InvocationTargetException failure) {
+                throw hostConstructionFailure(selectedClass.trim(), failure);
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalArgumentException("Could not create CodeProductHost " + selectedClass, failure);
             }
@@ -152,7 +155,23 @@ public final class LongoAppServerMain {
                     "Expected exactly one CodeProductHost service; found " + discovered.size() + ". Set -D"
                     + HOST_PROPERTY + "=<class> to select one.");
         }
-        return discovered.get(0).get();
+        ServiceLoader.Provider<CodeProductHost> provider = discovered.get(0);
+        try {
+            return provider.get();
+        } catch (ServiceConfigurationError failure) {
+            throw hostConstructionFailure(provider.type().getName(), failure);
+        }
+    }
+
+    private static IllegalArgumentException hostConstructionFailure(String host, Throwable wrapper) {
+        Throwable cause = wrapper.getCause();
+        if (!(cause instanceof ProductHostStartupDiagnostic)
+                && (cause instanceof IllegalArgumentException || cause instanceof IllegalStateException)) {
+            cause = cause.getCause();
+        }
+        String message = cause instanceof ProductHostStartupDiagnostic diagnostic
+                ? diagnostic.getMessage() : "Could not create CodeProductHost " + host;
+        return new IllegalArgumentException(message, wrapper);
     }
 
     private static String runtimeVersion() {
@@ -168,15 +187,10 @@ public final class LongoAppServerMain {
     }
 
     private static String safeMessage(Throwable failure) {
-        Throwable current = failure;
-        while (current.getCause() != null
-                && (current instanceof InvocationTargetException
-                || current instanceof ServiceConfigurationError)) {
-            current = current.getCause();
-        }
-        String message = current.getMessage();
+        String message = failure instanceof ServiceConfigurationError
+                ? "Could not load the configured Product Host service" : failure.getMessage();
         if (message == null || message.isBlank()) {
-            return current.getClass().getSimpleName();
+            return failure.getClass().getSimpleName();
         }
         String sanitized = message.replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]", "�");
         return sanitized.length() <= 1_536 ? sanitized : sanitized.substring(0, 1_536);

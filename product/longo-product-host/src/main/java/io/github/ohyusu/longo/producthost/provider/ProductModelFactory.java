@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.producthost.provider;
 
+import io.github.ohyusu.longo.appserver.task.ProductHostStartupDiagnostic;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
 import io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel;
 import java.net.URI;
@@ -195,7 +196,8 @@ public final class ProductModelFactory {
         String providerPack = providerPack(configuration.provider());
         ProductProviderFactory selected = providerFactories().get(providerPack);
         if (selected == null) {
-            throw new IllegalStateException("Provider pack is not installed: " + providerPack);
+            var diagnostic = ProductHostStartupDiagnostic.missingProviderPack(providerPack);
+            throw new IllegalStateException(diagnostic.getMessage(), diagnostic);
         }
         return selected;
     }
