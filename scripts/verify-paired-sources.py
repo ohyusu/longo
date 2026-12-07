@@ -73,7 +73,7 @@ def timestamp():
 
 
 def git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args], stderr=subprocess.PIPE)
+    return subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), *args], stderr=subprocess.PIPE)
 
 
 def git_root(path):
@@ -84,7 +84,66 @@ def git_root(path):
     return root
 
 
-def snapshot(root, manifest):
+def matches_commit_tree(root, head, files):
+    """Compare captured bytes and membership to Git objects, not index/stat hints.
+
+    Git status can hide assume-unchanged paths, and checkout filters can
+    transform bytes. A transferable commit identity must name the actual
+    captured inputs, including executable bits and symlink targets.
+    """
+    tree = {}
+    for record in git(root, "ls-tree", "-r", "-z", "--full-tree", head).split(b"\0"):
+        if not record:
+            continue
+        header, name = record.split(b"\t", 1)
+        mode, kind, oid = header.split(b" ")
+        if kind != b"blob" or mode not in (b"100644", b"100755", b"120000"):
+            return False
+        tree[os.fsdecode(name)] = (mode, oid)
+    if tree.keys() != files.keys():
+        return False
+    # One Git process, one blob at a time; never materialize all tree bytes.
+    blobs = {}
+    with subprocess.Popen(["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        try:
+            for name, (mode, oid) in tree.items():
+                entry = files[name]
+                if mode == b"120000":
+                    if entry["kind"] != "symlink":
+                        return False
+                elif (entry["kind"] != "file"
+                      or bool(int(entry["mode"], 8) & stat.S_IXUSR) != (mode == b"100755")):
+                    return False
+                if oid not in blobs:
+                    process.stdin.write(oid + b"\n")
+                    process.stdin.flush()
+                    fields = process.stdout.readline().split()
+                    if len(fields) != 3 or fields[0] != oid or fields[1] != b"blob":
+                        raise ValueError("cannot inspect original upstream Git blob")
+                    length = int(fields[2])
+                    remaining = length
+                    hashed = hashlib.sha256()
+                    while remaining:
+                        chunk = process.stdout.read(min(remaining, 1024 * 1024))
+                        if not chunk:
+                            raise ValueError("incomplete original upstream Git blob")
+                        hashed.update(chunk)
+                        remaining -= len(chunk)
+                    if process.stdout.read(1) != b"\n":
+                        raise ValueError("invalid original upstream Git blob boundary")
+                    blobs[oid] = (length, hashed.hexdigest())
+                if blobs[oid] != (entry["bytes"], entry["sha256"]):
+                    return False
+        finally:
+            process.stdin.close()
+            process.stdout.close()
+        if process.wait() != 0:
+            raise ValueError("failed to inspect original upstream Git tree")
+    return True
+
+
+def snapshot(root, manifest, *, compare_commit=False):
     head = git(root, "rev-parse", "HEAD").decode("ascii").strip()
     names = set(git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split(b"\0"))
     files = {}
@@ -113,7 +172,10 @@ def snapshot(root, manifest):
     if head != git(root, "rev-parse", "HEAD").decode("ascii").strip():
         raise ValueError(f"HEAD changed while fingerprinting: {root}")
     encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-    return {"path": str(root), "head": head, "filesSha256": sha256(encoded), "files": files}
+    result = {"path": str(root), "head": head, "filesSha256": sha256(encoded), "files": files}
+    if compare_commit:
+        result["matchesCommitTree"] = matches_commit_tree(root, head, files)
+    return result
 
 
 def artifacts(repository):
@@ -178,7 +240,8 @@ def capture(root, upstream, repository, manifest):
     captured_ns = time.time_ns()
     value = {"schema": SCHEMA, "phase": "captured", "capturedAt": timestamp(),
              "capturedAtNs": captured_ns, "repository": str(repository),
-             "root": snapshot(root, manifest), "upstream": snapshot(upstream, manifest)}
+             "root": snapshot(root, manifest),
+             "upstream": snapshot(upstream, manifest, compare_commit=True)}
     write(manifest, value)
     return value
 
@@ -190,7 +253,7 @@ def unchanged_sources(value, manifest):
     if roots[0] == roots[1]:
         raise ValueError("root and upstream must be distinct Git roots")
     for label, root in zip(("root", "upstream"), roots):
-        actual = snapshot(root, manifest)
+        actual = snapshot(root, manifest, compare_commit=label == "upstream")
         expected = value[label]
         if actual != expected:
             changed = sorted(name for name in actual["files"].keys() | expected["files"].keys()
@@ -337,6 +400,8 @@ def require_transfer_ref(value, compileflow_ref):
         raise ValueError("upstream transfer requires a verified paired source manifest")
     if value["upstream"]["head"] != compileflow_ref:
         raise ValueError("upstream transfer commit differs from the configured CompileFlow ref")
+    if value["upstream"].get("matchesCommitTree") is not True:
+        raise ValueError("upstream transfer requires the exact upstream commit tree; dirty inputs are local evidence only")
 
 
 def export_upstream(manifest, output, compileflow_ref):

@@ -67,6 +67,10 @@ class PairedSourcesTest(unittest.TestCase):
     def git(root, *args):
         subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
+    def clean_upstream(self):
+        self.git(self.upstream, "restore", "--source=HEAD", "--staged", "--worktree", ".")
+        (self.upstream / "new.java").unlink()
+
     def capture(self):
         return PAIR.capture(self.root, self.upstream, self.repository, self.manifest)
 
@@ -130,6 +134,7 @@ class PairedSourcesTest(unittest.TestCase):
         self.assertEqual(files["source.java"]["sha256"], PAIR.sha256(b"dirty source\n"))
         self.assertEqual(files["new.java"]["sha256"], PAIR.sha256(b"untracked source\n"))
         self.assertNotIn("deleted.java", files)
+        self.assertFalse(bound["upstream"]["matchesCommitTree"])
         first, _ = self.evidence()
         second, _ = self.evidence("second")
         result = PAIR.verify(self.manifest, [first, second], self.output)
@@ -139,8 +144,68 @@ class PairedSourcesTest(unittest.TestCase):
         self.assertEqual(result["root"], bound["root"])
         self.assertEqual(PAIR.load(self.manifest)["phase"], "bound")
 
+    def test_dirty_upstream_can_be_qualified_locally_but_cannot_claim_its_head_as_exported_bytes(self):
+        bound = self.bind()
+        evidence, _ = self.evidence()
+        verified = PAIR.verify(self.manifest, [evidence], self.output)
+        self.assertEqual(verified["upstream"]["head"], bound["upstream"]["head"])
+        transfer = self.base / "transfer"
+        with self.assertRaisesRegex(ValueError, "exact upstream commit tree"):
+            PAIR.export_upstream(self.output, transfer, bound["upstream"]["head"])
+        self.assertFalse(transfer.exists())
+
+    def test_commit_tree_is_verified_from_bytes_even_when_git_status_hides_a_change(self):
+        self.clean_upstream()
+        self.git(self.upstream, "update-index", "--assume-unchanged", "source.java")
+        (self.upstream / "source.java").write_text("different bytes hidden from status\n")
+        self.assertEqual(PAIR.git(self.upstream, "status", "--porcelain"), b"")
+        self.assertFalse(self.capture()["upstream"]["matchesCommitTree"])
+
+    def test_commit_tree_does_not_follow_local_git_replacement_refs(self):
+        self.clean_upstream()
+        original = PAIR.git(self.upstream, "rev-parse", "HEAD").decode().strip()
+        (self.upstream / "source.java").write_text("replacement commit bytes\n")
+        self.git(self.upstream, "add", "source.java")
+        self.git(self.upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "replacement commit")
+        replacement = PAIR.git(self.upstream, "rev-parse", "HEAD").decode().strip()
+        self.git(self.upstream, "replace", original, replacement)
+        self.git(self.upstream, "checkout", "--quiet", "--detach", original)
+        self.assertEqual((self.upstream / "source.java").read_text(), "replacement commit bytes\n")
+        captured = self.capture()["upstream"]
+        self.assertEqual(captured["head"], original)
+        self.assertFalse(captured["matchesCommitTree"])
+
+    def test_commit_tree_requires_original_mode_membership_and_symlink_target(self):
+        self.clean_upstream()
+        executable = self.upstream / "run.sh"
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o755)
+        link = self.upstream / "input-link"
+        link.symlink_to("source.java")
+        self.git(self.upstream, "add", "run.sh", "input-link")
+        self.git(self.upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "executable and link fixture")
+        def matches():
+            return PAIR.snapshot(self.upstream, self.manifest, compare_commit=True)["matchesCommitTree"]
+        self.assertTrue(matches())
+        executable.chmod(0o644)
+        self.assertFalse(matches())
+        executable.chmod(0o755)
+        link.unlink()
+        link.symlink_to("deleted.java")
+        self.assertFalse(matches())
+        link.unlink()
+        link.symlink_to("source.java")
+        (self.upstream / "extra.java").write_text("extra")
+        self.assertFalse(matches())
+        (self.upstream / "extra.java").unlink()
+        (self.upstream / "deleted.java").unlink()
+        self.assertFalse(matches())
+
     def test_transfer_binds_commit_manifest_main_poms_and_separate_test_classifier(self):
-        self.capture()
+        self.clean_upstream()
+        self.assertTrue(self.capture()["upstream"]["matchesCommitTree"])
         self.install()
         jar = PAIR.artifact_path(self.repository, "compileflow-api-" + PAIR.VERSION + ".jar")
         tests = jar.with_name("compileflow-api-" + PAIR.VERSION + "-tests.jar")
@@ -166,11 +231,18 @@ class PairedSourcesTest(unittest.TestCase):
                 PAIR.verify_upstream_transfer(transfer, ref)
             path.write_bytes(original)
         manifest = transfer / "paired-sources.json"
-        manifest.write_text(manifest.read_text() + "\n")
+        original_manifest = manifest.read_text()
+        old_manifest = json.loads(original_manifest)
+        del old_manifest["upstream"]["matchesCommitTree"]
+        manifest.write_text(json.dumps(old_manifest))
+        with self.assertRaisesRegex(ValueError, "exact upstream commit tree"):
+            PAIR.verify_upstream_transfer(transfer, ref)
+        manifest.write_text(original_manifest + "\n")
         with self.assertRaisesRegex(ValueError, "manifest hash mismatch"):
             PAIR.verify_upstream_transfer(transfer, ref)
 
     def test_transfer_rejects_extra_snapshot_artifact_or_symlink(self):
+        self.clean_upstream()
         self.bind()
         evidence, _ = self.evidence()
         verified = PAIR.verify(self.manifest, [evidence], self.output)
