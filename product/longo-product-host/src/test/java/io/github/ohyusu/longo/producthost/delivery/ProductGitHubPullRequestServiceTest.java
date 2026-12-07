@@ -99,6 +99,54 @@ class ProductGitHubPullRequestServiceTest {
     }
 
     @Test
+    void createsAndReconcilesFromThePushedUpstreamWhenTheLocalBranchIsMain() {
+        String location = "https://github.com/acme/orders.git";
+        var created = new AtomicBoolean();
+        ProductGitHubPullRequestService.CommandRunner host = (directory, command) -> {
+            if ("repo".equals(command.get(1))) return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            assertThat(command).containsSubsequence("--head", "longo/task-41");
+            if ("list".equals(command.get(2))) return success(created.get() ? requests(41, "OPEN") : "[]");
+            assertThat(command.get(2)).isEqualTo("create");
+            assertThat(created.compareAndSet(false, true)).isTrue();
+            return success("https://github.com/acme/orders/pull/41");
+        };
+        var service = service(location, "main", "longo/task-41", host);
+        var preview = service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.READY);
+        assertThat(preview.headBranch()).isEqualTo("longo/task-41");
+        var original = params(preview, false);
+        assertThat(service.create(original).outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.CREATED);
+
+        var reopened = service(location, "main", "longo/task-41", host);
+        for (var result : List.of(reopened.reconcile(original), reopened.create(original))) {
+            assertThat(result.outcome()).isEqualTo(AppProtocol.GitPullRequestOutcome.ALREADY_CREATED);
+            assertThat(result.receipt().get(0).headBranch()).isEqualTo("longo/task-41");
+        }
+    }
+
+    @Test
+    void refusesAnUpstreamDefaultBranchEvenWhenTheLocalBranchHasAnotherName() {
+        var service = service("https://github.com/acme/orders.git", "longo/task-41", "main", (directory, command) -> {
+            if ("repo".equals(command.get(1))) return success("{\"defaultBranchRef\":{\"name\":\"main\"}}");
+            return success("[]");
+        });
+        var preview = service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.UNAVAILABLE);
+        assertThat(preview.reasonCode()).isEqualTo("git.pull-request-default-branch");
+    }
+
+    @Test
+    void refusesAnUpstreamNameBeyondThePullRequestProtocolLimit() {
+        String longBranch = "topic/".repeat(86) + "review";
+        var service = service("https://github.com/acme/orders.git", "local", longBranch, (directory, command) -> {
+            throw new AssertionError("An unrepresentable branch cannot be queried");
+        });
+        var preview = service.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN));
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPullRequestPreviewOutcome.UNAVAILABLE);
+        assertThat(preview.reasonCode()).isEqualTo("git.pull-request-head-branch-unavailable");
+    }
+
+    @Test
     void anotherHostedTargetCannotAcknowledgeTheOriginalCreation() {
         var original = observedService("https://github.com/acme/orders.git", "main", "[]");
         var originalParams = params(original.preview(new AppProtocol.GitPullRequestPreviewParams(SESSION, RUN)), true);
@@ -276,14 +324,20 @@ class ProductGitHubPullRequestServiceTest {
 
     private ProductGitHubPullRequestService service(String remoteLocation,
             ProductGitHubPullRequestService.CommandRunner runner) {
+        return service(remoteLocation, "longo/task-41", "longo/task-41", runner);
+    }
+
+    private ProductGitHubPullRequestService service(String remoteLocation, String localBranch, String upstreamBranch,
+            ProductGitHubPullRequestService.CommandRunner runner) {
+        String remoteRef = "refs/heads/" + upstreamBranch;
         AppProtocol.GitPushReceipt pushed = new AppProtocol.GitPushReceipt(SESSION, RUN, "origin", remoteLocation,
-                "longo/task-41", "refs/heads/longo/task-41", COMMIT, "b".repeat(40),
+                localBranch, remoteRef, COMMIT, "b".repeat(40),
                 Instant.now().toString());
         AppProtocol.GitPushPreviewResult push = new AppProtocol.GitPushPreviewResult(AppProtocol.GitPushPreviewOutcome.ALREADY_PUSHED,
-                SESSION, RUN, "origin", remoteLocation, "longo/task-41", "refs/heads/longo/task-41", COMMIT,
+                SESSION, RUN, "origin", remoteLocation, localBranch, remoteRef, COMMIT,
                 COMMIT, "", List.of(pushed), "", "");
         AppProtocol.GitCommitReceipt commit = new AppProtocol.GitCommitReceipt(UUID.randomUUID().toString(), SESSION,
-                RUN, COMMIT, "b".repeat(40), "c".repeat(40), "longo/task-41", "Fix order retries",
+                RUN, COMMIT, "b".repeat(40), "c".repeat(40), localBranch, "Fix order retries",
                 Instant.now().toString());
         return new ProductGitHubPullRequestService(temporary, ignored -> push, (sessionId, runId) -> Optional.of(commit),
                 Optional.empty(), runner);
