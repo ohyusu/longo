@@ -104,10 +104,9 @@ repository from staged Parent/JAR/POM bytes, resolves all selected coordinates i
 a fresh local repository, compares the resolved bytes, and compiles representative
 supported public entry points on the Java 17 module path. Internal Protocol/codec
 publication does not turn their collaboration types into supported public API.
-The gate then builds a second named
-consumer whose project dependency graph contains exactly API and Core. That
-minimal consumer actually runs a model → tool → model owned loop from the
-resolved artifacts. The external consumer uses private repositories, explicit minimal
+The gate then builds a second named consumer that depends directly on API and
+Core. Core brings in Protocol as a transitive dependency. This consumer runs a
+model → tool → model owned loop from the resolved artifacts. The external consumer uses private repositories, explicit minimal
 user/global settings and a controlled Maven/JVM launch environment. This consumer
 boundary does not certify the environment of upstream builds. The separate File-only
 plain/BOM lanes retain their fixed business fixture and compare actual resolved graphs;

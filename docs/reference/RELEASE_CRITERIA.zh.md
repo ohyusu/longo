@@ -62,7 +62,7 @@ MCP、A2A、Marketplace、动态 JVM package loader、IDE/UI、Multi-Agent 和�
 | Process-native Durable | stable topology、同路径 rematerialization、portable evidence、exact drift rejection、occurrence-frozen recovery、approval Wait 和 finalization Effect/reduce | 先完成当前 profile，再通过第 4 节全部晋级门禁 |
 | Supply chain / release | 完整源码归档、当前 API、候选仓库消费者、source/Javadoc、license/SBOM、checksum、签名及 provenance | 以 `scripts/release-modules.txt` 和 `scripts/release-artifact-variants.json` 展开精确集合；当前 19 个 Java 制品、parent/BOM 及附件共 80 个 Maven payload 身份，逐项核验制品内容 |
 
-发布消费者必须分别覆盖实际 staged 制品的 all-modules 编译、仅 API/Core 的执行循环、
+发布消费者必须分别覆盖实际 staged 制品的 all-modules 编译、仅直接依赖 API/Core（Core 传递引入 Protocol）的执行循环、
 File plain/BOM、Protocol/HTTP 各自的 BOM 消费和允许的内部 tests 附件。
 本地 SNAPSHOT smoke 不等于正式 release 消费资格。签名 ZIP 的集合、bytes、checksum 和
 签名须全部匹配实际 manifest；两个发布 job 的未签名摘要必须一致。
