@@ -9,6 +9,9 @@
   at a discarded finalization candidate is incomplete and can be recovered.
 - Opening a terminal preserves startup output for the first read. The App Client checks
   each terminal page against the text delivered and any reported truncation.
+- Concurrent TypeScript App Client close requests now share one transport exit. Queued
+  requests rejected before their first write report `AppRequestNotSent`. Requests already
+  handed to the transport retain their original outcome or failure.
 - Event observers can resubscribe or reject asynchronously during replay and live delivery
   without duplicating the current event or interrupting other observers.
 - Accounted model calls recheck cancellation and deadlines after reserving an attempt.
