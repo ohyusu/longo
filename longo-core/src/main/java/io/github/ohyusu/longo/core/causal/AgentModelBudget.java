@@ -150,7 +150,7 @@ public final class AgentModelBudget {
     private static long resourceUnits(ResourceDescriptor descriptor) {
         long units = descriptor.mediaType().length() + descriptor.name().map(String::length).orElse(0);
         if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
-            return Math.addExact(units, embedded.data().length);
+            return Math.addExact(units, embedded.byteLength());
         }
         if (descriptor instanceof ResourceDescriptor.Reference reference) {
             long referenceUnits = (long) reference.uri().toString().length()

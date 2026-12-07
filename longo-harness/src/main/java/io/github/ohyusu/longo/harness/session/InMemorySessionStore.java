@@ -225,7 +225,7 @@ public final class InMemorySessionStore implements SessionStore {
     private static long resourceCharacters(ResourceDescriptor descriptor) {
         long count = descriptor.mediaType().length() + descriptor.name().map(String::length).orElse(0);
         if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
-            return count + embedded.data().length;
+            return count + embedded.byteLength();
         }
         if (descriptor instanceof ResourceDescriptor.Reference reference) {
             return count + reference.uri().toString().length()

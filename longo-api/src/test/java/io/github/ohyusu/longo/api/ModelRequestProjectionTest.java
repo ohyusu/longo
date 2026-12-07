@@ -35,6 +35,21 @@ class ModelRequestProjectionTest {
     }
 
     @Test
+    void sizeOnlyProjectionCountsEveryRepeatedEmbeddedOccurrence() throws Exception {
+        var resource = ResourceDescriptor.embedded("application/octet-stream", new byte[64 * 1024]);
+        var empty = ResourceDescriptor.embedded("application/octet-stream", new byte[0]);
+        var message = AgentMessage.user(MessageId.of("u"), List.of(MessageContent.resource(resource)));
+        var emptyMessage = AgentMessage.user(MessageId.of("u"), List.of(MessageContent.resource(empty)));
+        var request = new ModelRequest(Collections.nCopies(4, message), List.of(), Map.of());
+        var emptyRequest = new ModelRequest(Collections.nCopies(4, emptyMessage), List.of(), Map.of());
+        long measured = ModelRequestProjection.encodedSize(request);
+        assertThat(measured - ModelRequestProjection.encodedSize(emptyRequest)).isEqualTo(4L * resource.byteLength());
+        var digest = MessageDigest.getInstance("SHA-256");
+        assertThat(ModelRequestProjection.updateAndCount(digest, request)).isEqualTo(measured);
+        assertThat(HexFormat.of().formatHex(digest.digest())).isNotEqualTo(digest(emptyRequest));
+    }
+
+    @Test
     void identicalPayloadRetainsEveryAuthoritativeToolResultFactInIdentity() throws Exception {
         var payload = ToolResultPayload.structured("same", "{ \"same\" : true }");
         List<ToolResultFact> facts = List.of(

@@ -163,7 +163,7 @@ public final class ModelRequestProjection {
         private void resource(ResourceDescriptor descriptor) {
             if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
                 tag(0);
-                bytes(embedded.data());
+                bytes(embedded);
             } else if (descriptor instanceof ResourceDescriptor.Reference reference) {
                 tag(1);
                 text(reference.uri().toString());
@@ -250,11 +250,11 @@ public final class ModelRequestProjection {
             tag(value);
         }
 
-        private void bytes(byte[] value) {
-            number(value.length);
-            size += value.length;
+        private void bytes(ResourceDescriptor.Embedded value) {
+            number(value.byteLength());
+            size += value.byteLength();
             if (digest != null) {
-                digest.update(value);
+                digest.update(value.data());
             }
         }
 

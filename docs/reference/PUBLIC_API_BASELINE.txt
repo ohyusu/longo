@@ -492,6 +492,9 @@ public final class io.github.ohyusu.longo.api.content.ResourceDescriptor$Embedde
   public byte[] data();
     descriptor: ()[B
 
+  public int byteLength();
+    descriptor: ()I
+
   public java.util.Optional<java.lang.String> name();
     descriptor: ()Ljava/util/Optional;
 
