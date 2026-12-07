@@ -4,6 +4,7 @@ import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import {createHash,randomUUID} from "node:crypto";
 import {execFileSync} from "node:child_process";
+import {readOutputMaterials} from "./output-materials.ts";
 
 const [deploymentFile,mode="first"] = process.argv.slice(2);
 if(!deploymentFile||!["first","restore"].includes(mode))throw new Error("consume.ts deployment.json first|restore");
@@ -124,13 +125,8 @@ try{
       if(value.nextPageRef===undefined)break;previous=value;
     }
     await save("outputs",pages);
-    const product=JSON.parse(await readFile(deployment.productConfiguration,"utf8"));
-    const token=(await readFile(product.credentialFile,"utf8")).trim();const content=[];
-    for(const output of pages.flatMap((page:any)=>page.items)){
-      const response=await fetch(product.endpoint+"/v1/materials/"+encodeURIComponent(output.contentRef),{
-        headers:{Authorization:"Bearer "+token,"CFA-Command-Scope":state.session.scope,Accept:"application/json"}});
-      assert.equal(response.status,200);content.push(await response.json());
-    }
+    const content=await readOutputMaterials(root, deployment.productConfiguration, state.session.scope,
+      pages.flatMap((page:any)=>page.items.map((output:any)=>output.contentRef)));
     await save("public-output-materials",content);assert.ok(JSON.stringify(content).includes("DEFAULT_ENTRY_COMPLETE"));
     state.terminal=observation;state.outputs=pages;await writeFile(join(root,"original-state.json"),JSON.stringify(state,null,2)+"\n");
     const review=await client.workspaceReview(state.session);await save("workspace-review",review);

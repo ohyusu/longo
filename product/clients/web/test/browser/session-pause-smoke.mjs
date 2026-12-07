@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -10,8 +10,8 @@ import { chromium, expect } from "@playwright/test";
 // Bounded local UI fixture: freezes product source, reuses installed dependencies, and never starts a real backend.
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const repository = resolve(web, "../../..");
-const allowed = join(repository, "target/r13-pause-product-20261118");
-const output = resolve(process.argv[2] ?? join(allowed, "browser-v1"));
+const allowed = join(repository, "target/session-pause-smoke");
+const output = resolve(process.argv[2] ?? join(allowed, "browser"));
 assert.ok(output.startsWith(allowed + "/") && !existsSync(output), "Use a new evidence directory within this task target");
 mkdirSync(output, { recursive: true });
 const frozen = join(output, "frozen");
@@ -33,8 +33,10 @@ function files(root) {
   return readdirSync(root, { withFileTypes: true }).flatMap(item => item.isDirectory()
     ? files(join(root, item.name)) : item.isFile() ? [join(root, item.name)] : []);
 }
-const frozenFiles = files(frozen).sort().map(path => ({ path: relative(frozen, path), bytes: statSync(path).size,
-  sha256: createHash("sha256").update(readFileSync(path)).digest("hex") }));
+const frozenFiles = files(frozen).sort().map(path => {
+  const bytes = readFileSync(path);
+  return { path: relative(frozen, path), bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+});
 writeFileSync(join(output, "source-hashes.json"), JSON.stringify({ repository, frozenFiles }, null, 2) + "\n");
 const bundled = await build({
   entryPoints: [join(frozen, "test/browser/session-pause-fixture.tsx")],

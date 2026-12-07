@@ -111,13 +111,6 @@ public final class ToolTextPreviewProjector implements ContextProjector {
                 +"\n[End preview. Omitted text is unknown here. Read original Turn outputs then content with current READ permission.]";
     }
     private static long canonicalBytes(AgentMessage message) {
-        Counter counter=new Counter();ModelRequestProjection.update(counter,new ModelRequest(List.of(message),List.of(),Map.of()));return counter.bytes;
-    }
-    private static final class Counter extends MessageDigest {
-        long bytes;Counter(){super("canonical-byte-count");}
-        @Override protected void engineUpdate(byte b){bytes++;}
-        @Override protected void engineUpdate(byte[] b,int offset,int length){bytes+=length;}
-        @Override protected byte[] engineDigest(){return new byte[0];}
-        @Override protected void engineReset(){bytes=0;}
+        return ModelRequestProjection.encodedSize(new ModelRequest(List.of(message), List.of(), Map.of()));
     }
 }

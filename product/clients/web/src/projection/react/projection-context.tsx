@@ -34,7 +34,7 @@ export function useProjection(): ProjectionSnapshot {
 
 /**
  * Keeps the product shell stable while one live assistant row only gains text.
- * The Timeline owns the volatile subscription; navigation, Composer, review,
+ * Only the live Timeline row subscribes to the text; navigation, Composer, review,
  * and native attention must not rebuild for every provider chunk.
  */
 export function useProjectionWithoutLiveAssistantText(): ProjectionSnapshot {
@@ -76,6 +76,7 @@ function sameProjectionOutsideLiveAssistantText(
   return leftLive.id === rightLive.id
     && leftLive.sessionId === rightLive.sessionId
     && leftLive.runId === rightLive.runId
+    && leftLive.occurredAt === rightLive.occurredAt
     && leftLive.kind === rightLive.kind
     && leftLive.phase === rightLive.phase
     && leftLive.streaming === rightLive.streaming

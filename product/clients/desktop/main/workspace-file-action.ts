@@ -1,8 +1,7 @@
 import type { WorkspaceFileContext } from "@ohyusu/longo-app-client/platform";
 import { createHash } from "node:crypto";
-import {
-  closeSync, constants, fstatSync, lstatSync, opendirSync, openSync, readSync, realpathSync, statSync,
-} from "node:fs";
+import { lstatSync, opendirSync, realpathSync, statSync } from "node:fs";
+import { readBoundedStateFileSync } from "./bounded-state-file.js";
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from "node:path";
 
 const MAX_WORKSPACE_PATH_BYTES = 4_096;
@@ -59,7 +58,7 @@ export function resolveWorkspaceForFileAction(
     if (commonDirectory === undefined || commonGitDirectory(gitDirectory) !== commonDirectory
       || !inside(commonDirectory, gitDirectory)) return undefined;
     if (hasForeignOwner(gitDirectory)) return undefined;
-    const payload = readBoundedMetadata(join(gitDirectory, OWNER_FILE), MAX_OWNER_BYTES);
+    const payload = readBoundedStateFileSync(join(gitDirectory, OWNER_FILE), MAX_OWNER_BYTES);
     if (hasForeignOwner(gitDirectory)) return undefined;
     const owner = JSON.parse(payload.toString("utf8")) as unknown;
     if (!isManagedOwner(owner)
@@ -181,7 +180,7 @@ function linkedGitDirectory(checkout: string): string | undefined {
   const marker = join(checkout, ".git");
   const facts = lstatSync(marker);
   if (facts.isSymbolicLink() || !facts.isFile()) return undefined;
-  const value = readBoundedMetadata(marker, MAX_GIT_POINTER_BYTES).toString("utf8");
+  const value = readBoundedStateFileSync(marker, MAX_GIT_POINTER_BYTES).toString("utf8");
   const match = /^gitdir: ([^\r\n]+)\r?\n?$/u.exec(value);
   if (match?.[1] === undefined || !isAbsolute(match[1])) return undefined;
   const directory = realpathSync(match[1]);
@@ -194,7 +193,7 @@ function repositoryGitDirectory(repository: string): string | undefined {
   if (facts.isSymbolicLink()) return undefined;
   if (facts.isDirectory()) return realpathSync(marker);
   if (!facts.isFile()) return undefined;
-  const value = readBoundedMetadata(marker, MAX_GIT_POINTER_BYTES).toString("utf8");
+  const value = readBoundedStateFileSync(marker, MAX_GIT_POINTER_BYTES).toString("utf8");
   const match = /^gitdir: ([^\r\n]+)\r?\n?$/u.exec(value);
   if (match?.[1] === undefined) return undefined;
   const selected = isAbsolute(match[1]) ? match[1] : join(repository, match[1]);
@@ -215,49 +214,13 @@ function commonGitDirectory(gitDirectory: string): string | undefined {
   if (facts.isSymbolicLink() || !facts.isFile()
     || facts.size < 1 || facts.size > MAX_WORKSPACE_PATH_BYTES) return undefined;
   const match = /^([^\r\n\0]+)\r?\n?$/u.exec(
-    readBoundedMetadata(marker, MAX_WORKSPACE_PATH_BYTES).toString("utf8"),
+    readBoundedStateFileSync(marker, MAX_WORKSPACE_PATH_BYTES).toString("utf8"),
   );
   if (match?.[1] === undefined) return undefined;
   // Git resolves this metadata relative to $GIT_DIR, not the working tree.
   const selected = isAbsolute(match[1]) ? match[1] : join(gitDirectory, match[1]);
   const directory = realpathSync(selected);
   return statSync(directory).isDirectory() ? directory : undefined;
-}
-
-/**
- * Reads one small metadata record through the checked descriptor. The pathname
- * checks do not change ancestor policy; the descriptor bounds actual I/O even
- * if the regular file grows after its size was observed.
- */
-function readBoundedMetadata(path: string, maximumBytes: number): Buffer {
-  const before = lstatSync(path, { bigint: true });
-  if (!before.isFile() || before.size > BigInt(maximumBytes)) {
-    throw new Error("Workspace metadata must be a bounded regular file");
-  }
-  const unixFlags = process.platform === "win32" ? 0
-    : (typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0)
-      | (typeof constants.O_NONBLOCK === "number" ? constants.O_NONBLOCK : 0);
-  const descriptor = openSync(path, constants.O_RDONLY | unixFlags);
-  try {
-    const opened = fstatSync(descriptor, { bigint: true });
-    const named = lstatSync(path, { bigint: true });
-    if (!opened.isFile() || !named.isFile()
-      || opened.dev !== before.dev || opened.ino !== before.ino
-      || opened.dev !== named.dev || opened.ino !== named.ino
-      || opened.size > BigInt(maximumBytes)) {
-      throw new Error("Workspace metadata changed while opening");
-    }
-    const buffer = Buffer.alloc(maximumBytes + 1);
-    let size = 0;
-    while (true) {
-      const count = readSync(descriptor, buffer, size, buffer.byteLength - size, null);
-      if (count === 0) return buffer.subarray(0, size);
-      size += count;
-      if (size > maximumBytes) throw new Error("Workspace metadata exceeds its byte budget");
-    }
-  } finally {
-    closeSync(descriptor);
-  }
 }
 
 function isManagedOwner(value: unknown): value is {
