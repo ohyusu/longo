@@ -1,5 +1,7 @@
 # Longo Java package 布局
 
+[English](PACKAGE_LAYOUT.md) | 简体中文
+
 ## 设计规则
 
 Java package 同时表达语义所有权、依赖方向和可见性边界。目录不按文件数量机械切分，也不能因为既有 `package-private` 依赖而维持巨型平包。

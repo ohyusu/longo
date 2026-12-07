@@ -1,5 +1,7 @@
 # Longo 对抗性可靠性基准 v1
 
+[English](ADVERSARIAL_RELIABILITY_BENCHMARK.md) | 简体中文
+
 这个基准检验 Longo 在取消、超时、进程崩溃和会话恢复后，能否准确记录一次操作的派发状态、外部效果和允许的下一步动作。场景、判定条件和测试方法见 [场景清单](../../evals/reliability/scenarios-v1.json)。
 
 ## 场景

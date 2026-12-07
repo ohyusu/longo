@@ -1,10 +1,12 @@
-# Managed Branch：真实 Child 历史上的公开分支消费者
+# Managed Branch: public fork consumer of actual Child history
 
-这个独立 POM 只依赖 Client/Jackson，通过公开 AgentClient 访问既有 Managed Service。Host、应用作者、Child 初始场景继续使用 `../../managed-child-standalone`；本目录增加 BranchClient、支持七次真实请求的受控 peer，以及显式声明 Fork 的当前 Host 配置模板。
+English | [简体中文](README.zh.md)
 
-## 构建与固定制品
+This standalone POM depends only on Client/Jackson and accesses existing Managed Service through public AgentClient. Host, application author and initial Child scenario continue using `../../managed-child-standalone`. This directory adds BranchClient, a controlled peer supporting seven actual requests and a current Host configuration template explicitly declaring Fork.
 
-先把同一次变更的 CF/Longo 制品安装到指定 Maven 仓库，在本目录以及原 Child Client、Child Host 目录分别构建：
+## Build and pin artifacts
+
+First install CF/Longo artifacts from the same change into designated Maven repository, then build separately in this directory and original Child Client and Child Host directories:
 
 ```sh
 mvn -Dmaven.repo.local="$LONGO_BRANCH_M2" package dependency:copy-dependencies
@@ -12,26 +14,26 @@ mvn -f ../../managed-child-standalone/pom.xml -Dmaven.repo.local="$LONGO_BRANCH_
 mvn -f ../../managed-child-standalone/host/pom.xml -Dmaven.repo.local="$LONGO_BRANCH_M2" package dependency:copy-dependencies
 ```
 
-分别保存 `$LONGO_BRANCH_CP`、`$LONGO_CHILD_CLIENT_CP`、`$LONGO_CHILD_HOST_CP`：对应应用 JAR 在首位，之后是该独立 POM 解析的有序依赖 JAR；不要重复依赖或用 workspace classes。准备 Release、首次启动和 RESTORE 必须使用相同的 Host JAR 字节。
+Save `$LONGO_BRANCH_CP`, `$LONGO_CHILD_CLIENT_CP` and `$LONGO_CHILD_HOST_CP` respectively: corresponding application JAR first, then ordered dependency JARs resolved by its standalone POM. Do not duplicate dependencies or use workspace classes. Release preparation, first start and RESTORE must use identical Host JAR bytes.
 
-沿原 Child 示例 README 准备 control 目录、私有凭据、模型定义、parent/target Release 和 source 数据库。本场景使用本目录 peer，替换原五请求 peer：
+Following original Child example README, prepare control directory, private credentials, model definitions, parent/target Release and source database. This scenario uses its own peer instead of original five-request peer:
 
 ```sh
 python3 tools/child_model_peer.py /absolute/peer.json
 ```
 
-peer.json 的字段与原 Child 示例一致：schema 为 `example.child-model-peer/1`，提供 port、credentialFile、evidenceDirectory、controlDirectory。读取其 ready.json 得到实际 endpoint，供 parent/target 模型定义使用。peer 固定验证原五次 Child 请求，再验证 source-suffix、branch 两次请求；它检查分支使用两份原 Child delivery，且不包含 source 后续追加的内容。
+peer.json fields match original Child example: schema `example.child-model-peer/1`, port, credentialFile, evidenceDirectory and controlDirectory. Read ready.json for actual endpoint used by parent/target model definitions. Peer verifies original five Child requests, then source-suffix and branch requests. It checks branch uses both original Child deliveries without subsequently appended source content.
 
-## 显式 Fork 配置
+## Explicit Fork configuration
 
-使用 `config/initialize.template.json` 填写原数据库、凭据、Release digest、bundle、目标状态路径。模板没有真实凭据；所有路径与 digest 占位符必须替换为本次实际值。执行入口继续是 `serve-children`：
+Use `config/initialize.template.json` to fill original database, credentials, Release digest, bundle and target state path. Template has no actual credentials. Replace every path and digest placeholder with actual values for this run. Execution entry remains `serve-children`:
 
 ```sh
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor \
   /absolute/control serve-children /absolute/host-initialize.json
 ```
 
-当前 `cfa.managed-read-host/v1` 通过 `sessionForks` 显式声明 Fork。Fork 不要求 `sessionControls`；本例同时声明 `children`，使用 `serve-children`。可选 controls 只作用于父 Session，目标的首次配置额度由 Child 协议独立声明。Fork 的四项均为规范正整数字符串：
+Current `cfa.managed-read-host/v1` explicitly declares Fork through `sessionForks`. Fork does not require `sessionControls`; this example also declares `children` and uses `serve-children`. Optional controls apply only to parent Session. Initial target configuration allowance is independently declared by Child protocol. All four Fork fields are canonical positive integer strings:
 
 ```json
 "sessionForks": {
@@ -42,15 +44,15 @@ java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor \
 }
 ```
 
-最大值分别为 16、65536、65536、67108864。没有隐式默认值或数值类型强制转换。当前业务 actor 需要显式 FORK_SESSION、CREATE_SESSION、READ 权限，以及原 Child 场景的既有权限。配置能力不会授予权限。
+Maximums respectively 16, 65536, 65536, 67108864. No implicit defaults or numeric coercion. Current business actor needs explicit FORK_SESSION, CREATE_SESSION and READ permissions plus existing original Child scenario permissions. Configured capability does not grant permission.
 
-Host 按公开入口选择 READ、Memory 或 Child 能力，再按显式声明添加 Fork。此例父 Session 具备 `CHILD_SESSIONS`、`SESSION_FORKS` 以及模板显式声明的 `SESSION_UPDATES`、`TURN_PAUSE`；Child target 只具备 `SESSION_UPDATES`（首次配置额度为 1）和 `TURN_PUBLICATION`，不继承父 Session 的控制额度或 Fork 能力。普通 READ/Memory 配置可省略 `children`，通过 `serve`/`serve-memory` 独立启用 Fork。
+Host chooses READ, Memory or Child through public entry point, then adds Fork according to explicit declaration. Parent Session here has `CHILD_SESSIONS`, `SESSION_FORKS` and template-declared `SESSION_UPDATES`, `TURN_PAUSE`; Child target has only `SESSION_UPDATES` (initial allowance 1) and `TURN_PUBLICATION`, inheriting neither parent control allowance nor Fork. Ordinary READ/Memory configuration may omit `children` and enable Fork independently via `serve`/`serve-memory`.
 
-## 消费与恢复
+## Consumption and recovery
 
-client.json 沿用原 Child 示例，包含 sessionBaseUri、credentialFile、issuerId、subjectId、commandPrefix、controlDirectory、targetStateFile 和 targetId。BranchClient 使用前四项；actor kind 固定 SERVICE。端口变化后只更新 sessionBaseUri，身份、原 key、状态文件和 Release 字节保持原值。
+client.json follows original Child example with sessionBaseUri, credentialFile, issuerId, subjectId, commandPrefix, controlDirectory, targetStateFile and targetId. BranchClient uses first four; actor kind fixed SERVICE. After port changes update only sessionBaseUri, preserving identity, original key, state file and Release bytes.
 
-先运行原 Child 消费者，它产生含原父 Session、Run 和 Child command 身份的 original.json；然后执行 Branch：
+Run original Child consumer first to produce original.json containing original parent Session, Run and Child command identities. Then run Branch:
 
 ```sh
 java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient \
@@ -59,9 +61,9 @@ java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
   exercise /absolute/client.json /absolute/child-evidence /absolute/new/branch-evidence
 ```
 
-Branch exercise 启动八个同键请求并要求同一回执/目标；验证 PG 目标初始 head 为真实 genesis 1；再次分支；向源追加后缀；确认原 key 重放不改变来源；目标提交新 Turn 并完成独立 Run。原受控 peer 同时检查完整有效输入，阻止源后缀泄漏。
+Branch exercise starts eight same-key requests and requires the same receipt/target; verifies PG target initial head is actual genesis 1; forks again; appends source suffix; confirms original-key replay does not change source; target submits new Turn and completes independent Run. Original controlled peer checks full effective input and prevents source suffix leakage.
 
-有序停止 Host，把原 children.state.mode 改为 RESTORE，并保留同一 state.path、完整 domain、secret、Release 和 Host JAR；使用原入口启动。更新 client.json 的实际新端口后执行：
+Stop Host orderly, change original children.state.mode to RESTORE, and retain same state.path, complete domain, secret, Release and Host JAR; start through original entry point. Update actual new port in client.json, then run:
 
 ```sh
 java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
@@ -69,8 +71,8 @@ java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
   /absolute/branch-evidence /absolute/new/restart-result.json
 ```
 
-verify 要求原 Fork receipt 字节、原父 scope/key 回查、目标 Run、SUBMIT receipt 和原 Child adoption Run 身份全部保留；不会创建替代目标。成功后有序停止 Host 与 peer，检查两者输出的 result.json。全部输出目录/结果文件应为新的路径，失败以非零退出保留原证据。
+verify requires original Fork receipt bytes, original parent scope/key lookup, target Run, SUBMIT receipt and original Child adoption Run identities all preserved, with no substitute target. On success stop Host and peer orderly and inspect both result.json outputs. All output directories/result files must be new paths; failures exit nonzero and retain original evidence.
 
-## 验证范围
+## Verification scope
 
-本包不授生产、完整 Branch/Child、工作区隔离、强写或 GC 删除资格；受控 peer 不代表真实模型质量评测。本目录不创建或控制数据库生命周期。
+This package grants no production, full Branch/Child, workspace isolation, strong writes or GC deletion qualification. Controlled peer is not live model-quality evaluation. This directory does not create or control database lifecycle.

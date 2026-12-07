@@ -1,5 +1,7 @@
 # Longo Code 产品与架构
 
+[English](LONGO_CODE.md) | 简体中文
+
 Longo Code 是本地优先的软件开发任务工作台。Desktop、Browser 和 Terminal 提供操作入口，
 Java Product Host 负责真实的 Agent 执行、工作区权限和交付状态。
 
@@ -20,7 +22,7 @@ Java Product Host 负责真实的 Agent 执行、工作区权限和交付状态�
 
 客户端不得自行产生执行结果、审批资格或 Git 交付事实。协议见
 [App Server 协议](../reference/APP_SERVER_PROTOCOL.zh.md)，运行边界见
-[Product Host](../reference/PRODUCT_HOST.zh.md) 和[架构规范](../architecture/README.md)。
+[Product Host](../reference/PRODUCT_HOST.zh.md) 和[架构规范](../architecture/README.zh.md)。
 
 ## 工作区与交付
 
@@ -39,7 +41,7 @@ Desktop 默认使用 Longo 用户数据目录，也可通过 `--user-data-dir` �
 
 ## 安装与安全
 
-从[项目 README](../../README.md)获取启动和构建说明。
+从[项目 README](../../README.zh.md)获取启动和构建说明。
 模型凭据通过 Host 管理，客户端不拥有运行时密钥或权限。不同操作系统的安全存储和沙箱能力
 需要独立验证。详见[威胁模型](../reference/THREAT_MODEL.zh.md)。
 

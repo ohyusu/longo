@@ -143,8 +143,9 @@ jobs:
       - name: Verify documentation links and terminology
         if: matrix.java == '17'
         run: |
-          python3 -m unittest scripts.tests.test_documentation
+          python3 -m unittest scripts.tests.test_documentation scripts.tests.test_documentation_localization
           python3 scripts/verify-documentation.py
+          python3 scripts/verify-documentation-localization.py --report
       - name: Verify frozen external JVM development corpus
         if: matrix.java == '17'
         run: sh scripts/verify-harnessbench-external-corpus.sh

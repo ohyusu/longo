@@ -1,5 +1,7 @@
 # PostgreSQL Session 运行契约
 
+[English](POSTGRES_SESSION.md) | 简体中文
+
 > 存储契约：共享 `/5` entry codec、精确 BYTEA 身份，使用 V1 初始化完整 schema。
 
 ## 1. 产品边界

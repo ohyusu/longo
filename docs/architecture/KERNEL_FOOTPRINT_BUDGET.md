@@ -1,5 +1,7 @@
 # Kernel artifact footprint budget
 
+English | [简体中文](KERNEL_FOOTPRINT_BUDGET.zh.md)
+
 Build the API and Core JARs with JDK 17 and generate the project's CycloneDX SBOM. From the repository root, run `sh scripts/verify-kernel-footprint.sh`. The gate measures each complete JAR, including licenses, notices, Maven metadata and ZIP entries.
 
 | Input | JDK 17 baseline | Fixed allowance | Maximum bytes |

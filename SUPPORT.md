@@ -1,5 +1,7 @@
 # Support
 
+English | [简体中文](SUPPORT.zh.md)
+
 Longo is a Developer Preview. Community support is best effort; the
 project does not currently publish a support SLA or a production-readiness
 commitment.
@@ -43,5 +45,5 @@ the outcome may be `UNKNOWN`.
 - [Quickstart and module overview](README.md)
 - [Documentation navigation](docs/README.md)
 - [Operations runbook](docs/reference/OPERATIONS_RUNBOOK.zh.md)
-- [Capabilities and limitations](docs/reference/CAPABILITY_COMPOSITION.zh.md)
+- [Capabilities and limitations](docs/reference/CAPABILITY_COMPOSITION.md)
 - [Compatibility policy](docs/COMPATIBILITY_POLICY.md)

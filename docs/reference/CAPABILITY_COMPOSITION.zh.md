@@ -1,5 +1,7 @@
 # Longo 当前能力组合与事实边界
 
+[English](CAPABILITY_COMPOSITION.md) | 简体中文
+
 本页定义 Developer Preview 的能力组合与运行边界。
 
 ## 1. 定位与分层

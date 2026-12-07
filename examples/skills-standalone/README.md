@@ -1,14 +1,16 @@
-# Local Skills 独立消费示例
+# Local Skills standalone consumer example
 
-此应用把已有 `SkillLoader`、`SkillCatalog`、Harness 和共同 Session API 连成可复现的消费链路。一个 `HarnessAgent` 同时承载两个 Session；每次原始 SUBMIT 显式选择本 Run 的 Skills。未选择时只有 catalog metadata，前一个 Turn 的选择不会成为下一个 Turn 的默认值。
+English | [简体中文](README.zh.md)
 
-`SelectionContributor` 是应用自身的选择策略。Host 启动时固定允许的 package root、name 和 digest，加载后持有不可变 catalog。`example.skills.selection.v1` 请求 metadata 仅表达有界选择意图，格式为最多 8 项 `{ "name": "…", "packageDigest": "…" }`；它不是授权。未知字段、重复项、未知 name、错误 digest、任意 root/body 均被拒绝。Contributor 身份绑定 catalog digest 和策略版本 `1`。这个 metadata 键属于示例应用，不是 Longo 新增的公共协议字段。
+This application connects existing `SkillLoader`, `SkillCatalog`, Harness and common Session API into a reproducible consumer trajectory. One `HarnessAgent` hosts two Sessions. Each original SUBMIT explicitly selects Skills for the current Run. Without selection, only catalog metadata is present; previous Turn's selection never becomes next Turn's default.
 
-Skills 正文始终是 CONTEXT。`allowed-tools`、正文和包内脚本不会创建工具或赋予权限。应用只有 Host 注册的 READ 工具 `read_policy`，返回固定发布来源的 policy。更换 Host 策略或 catalog 需要新的显式配置；本示例没有隐式 latest 查询、文件热更新或可变的共享激活名单。
+`SelectionContributor` is the application's own selection policy. Host pins allowed package root, name and digest at startup and holds an immutable catalog after loading. `example.skills.selection.v1` request metadata represents only bounded selection intent, with up to 8 entries `{ "name": "…", "packageDigest": "…" }`; it is not authorization. Unknown fields, duplicates, unknown name, incorrect digest, arbitrary root/body are rejected. Contributor identity binds catalog digest and policy version `1`. This metadata key belongs to the example application, not a new Longo public protocol field.
 
-## 一条完整验证命令
+Skill bodies are always CONTEXT. `allowed-tools`, body and package scripts neither create tools nor grant permissions. Application has only the Host-registered READ tool `read_policy`, returning policy from fixed published source. Changing Host policy or catalog requires new explicit configuration. No implicit latest lookup, file hot update or mutable shared activation list.
 
-先让普通 Maven repository 能解析 Longo `0.1.0-alpha.1` 的 API、Protocol、Core、Harness、Skills、DeepSeek 及 BOM/POM。应用 POM 没有 parent 或 reactor 依赖。验证器只构建独立示例，不安装 Longo，也不启动数据库：
+## One complete verification command
+
+First make ordinary Maven repository resolve Longo `0.1.0-alpha.1` API, Protocol, Core, Harness, Skills, DeepSeek and BOM/POM. Application POM has no parent or reactor dependency. Verifier builds only standalone example, without installing Longo or starting database:
 
 ```sh
 python3 scripts/verify_local_skills.py \
@@ -17,30 +19,29 @@ python3 scripts/verify_local_skills.py \
   --java java
 ```
 
-`--output` 必须是仓库外尚不存在的目录。可加 `--maven-repository /absolute/m2` 使用指定的已准备 Maven repository。Java 17 或以上；构建及执行命令、源副本、依赖 JAR 指纹和实际请求均保存在输出目录。随机模型凭据保存在该目录的 `0600` 文件中，不进入 `evidence/`。归档时只选结果和非敏感证据，不复制凭据或整个运行目录。
+`--output` must be a nonexistent directory outside repository. Add `--maven-repository /absolute/m2` to select a prepared Maven repository. Java 17 or later. Build/run commands, source copy, dependency JAR fingerprints and actual requests are retained in output. Random model credential is stored in a `0600` file there, outside `evidence/`. Archive only results and nonsensitive evidence, not credentials or entire run directory.
 
-验证器复制原示例到输出目录，用独立 POM 打包并枚举真实依赖。它拒绝 Durable、CF Core、数据库、Service、Product、testkit 和 conformance 进入运行 classpath。实际 `DeepSeekChatCompletionsModel` 连接本机受控 SSE provider；没有调用线上模型，也没有测量模型回答质量。
+Verifier copies original example to output directory, packages independent POM and enumerates real dependencies. It rejects Durable, CF Core, database, Service, Product, testkit and conformance from runtime classpath. Actual `DeepSeekChatCompletionsModel` connects to local controlled SSE provider. No live model call or measurement of model answer quality.
 
-## 具体通过条件
+## Exact pass criteria
 
-1. 同一个 owner 的两个原 Session 首先各提交 metadata-only Turn，然后同时分别激活 alpha/beta。受控 provider 在两个请求都进入后才返回，检查实际正文及准确原 package digest，不以顺序执行冒充并发隔离。
-2. 两个激活 Turn 各执行一次真实 READ，provider 检查真实 tool result 后才输出引用答案；随后同 Session 不带选择的 Turn 只披露 metadata。总计 8 次 provider 请求、2 次工具调用。
-3. 每个 SUBMIT 使用原 key 查回相同原回执；6 个成功 Turn 加 8 个非法选择 Turn 都保留原 Turn/Run 身份。非法选择是已接纳 Turn 在 REQUIRED contributor 处失败，模型和工具不被调用，不伪称 SUBMIT 未接纳。
-4. 验证器只修改自己的 Skill 副本：加载后改文件，原 catalog 的后续模型步骤仍使用原正文；新进程沿用旧 digest 启动时必须拒绝变更包和缺失包，额外 provider 请求为零。请求中选择新文件 digest 也不能冒用原 catalog。
-5. 系统指令、工具目录保持 Host 原定义；包内脚本没有执行痕迹。step manifest 记录贡献者身份、原 package/body digest、原 request/step digest；全部 context 必须原样保留。
+1. Two original Sessions under one owner first each submit metadata-only Turn, then activate alpha/beta simultaneously. Controlled provider responds only after both requests enter, checking actual body and exact original package digest rather than representing sequential execution as concurrent isolation.
+2. Each activated Turn executes one real READ; provider checks actual tool result before cited answer. A subsequent Turn in the same Session without selection exposes only metadata. Total: 8 provider requests, 2 tool calls.
+3. Every SUBMIT uses original key to retrieve the same original receipt; 6 successful Turns and 8 invalid-selection Turns retain original Turn/Run identities. Invalid selection fails an admitted Turn at REQUIRED contributor, with no model or tool call; do not pretend SUBMIT was not admitted.
+4. Verifier modifies only its own Skill copy: change file after loading; subsequent model steps of original catalog still use original body. New process started with old digest must reject changed/missing package with zero additional provider requests. Selecting new file digest in request cannot impersonate original catalog.
+5. System instructions and tool catalog remain original Host definition. No package-script execution evidence. Step manifest records contributor identity, original package/body digest and request/step digest; all context must be preserved exactly.
 
-`result.json` 的 `passed: true` 只表示该次精确运行闭环成立；`evidence/provider-oracle.json`、原 provider 请求、`consumer-result.json` 和依赖指纹提供支撑。工具调用对应的 assistant 消息可以是空文本，验证器保留并精确核对这一公开输出形态。失败运行会保留 `passed: false`；意外终止另存原 Turn 的终止原因和诊断 code。
+`passed: true` in `result.json` means only that this exact run closes the trajectory. `evidence/provider-oracle.json`, original provider requests, `consumer-result.json` and dependency fingerprints provide support. Assistant message corresponding to tool invocation may be empty text; verifier preserves and exactly checks this public output shape. Failed execution retains `passed: false`; unexpected termination separately retains original Turn termination reason and diagnostic code.
 
-## CLI 与责任范围
+## CLI and responsibility scope
 
-`SkillsMain inspect OUTPUT ROOT...` 用现有 loader 输出 catalog/package/body digest。`SkillsMain run CONFIG RESULT` 接受版本为 `example.skills-consumer/v1` 的应用配置；验证器生成完整、可检查的 `consumer.json`，其中 `packages` 固定 Host catalog，`waves` 表达测试请求及预期终止结果，凭据只通过本地文件传入。
+`SkillsMain inspect OUTPUT ROOT...` uses existing loader to output catalog/package/body digest. `SkillsMain run CONFIG RESULT` accepts application configuration version `example.skills-consumer/v1`. Verifier generates complete inspectable `consumer.json`, where `packages` pins Host catalog and `waves` expresses test requests and expected termination; credentials enter only through local files.
 
-此包验证 Local 显式按 Run 激活与材料消费，不授予 Managed Release 闭包、跨 JVM 恢复、持久 Session 默认 Skill、promotion/撤权、Memory authority 或安全沙箱资格。这些能力继续按主交付计划单独验收；该示例通过不代表完整 Skills 任务完成。
+This package verifies Local explicit per-Run activation and material consumption, not Managed Release closure, cross-JVM recovery, persistent Session default Skill, promotion/revocation, Memory authority or security sandbox qualification. Those capabilities require independent acceptance according to the main delivery plan; a passing example is not full Skills completion.
 
+## Pin complete package materials
 
-## 固定完整包材料
-
-`longo-skills` 提供 `SkillSnapshot` 和 `SkillReview`。快照保存整个包的原始字节。调用方可通过保存的清单和分块重建并校验包内容。
+`longo-skills` provides `SkillSnapshot` and `SkillReview`. Snapshot retains original bytes of entire package. Caller can reconstruct and validate package content using saved manifest and chunks.
 
 ```java
 var origin = new SkillSnapshot.Origin(
@@ -53,6 +54,6 @@ Map<String, byte[]> chunks = snapshot.content();
 var restored = SkillSnapshotCodec.read(manifest, chunks);
 ```
 
-类位于`io.github.ohyusu.longo.skill`；`CommandIntentInput`位于`io.github.ohyusu.longo.api.wire`。示例中的`research`应与包的实际name一致。总文件原文上限64MiB/512文件、每chunk≤16MiB、最多256包；manifest实际编码上限256KiB。缺块、多块、摘要错、路径冲突及不规范编码拒绝。manifest和chunks需一起保留；此API不自动保存文件，也不执行包中脚本。
+Classes are in `io.github.ohyusu.longo.skill`; `CommandIntentInput` is in `io.github.ohyusu.longo.api.wire`. Example `research` must match actual package name. Original file-content limit 64MiB/512 files, each chunk≤16MiB, at most 256 packages, actual manifest encoding limit 256KiB. Missing/extra chunks, incorrect digest, path conflict and noncanonical encoding reject. Keep manifest and chunks together; API neither automatically saves files nor executes package scripts.
 
-`SkillReview`/`SkillReviewCodec`固定审查subject、reviewer声明、policy、各检查结论和有效区间。结构合法或PASS不代表reviewer已认证、来源仍有效或当前有执行权限；Typed Session/Memory派生来源目前明确拒绝。Managed发布、回退、紧急撤销仍在实现，不能从材料读回推导这些能力。
+`SkillReview`/`SkillReviewCodec` pin review subject, reviewer declaration, policy, individual check conclusions and validity interval. Structurally valid or PASS does not establish reviewer authentication, current source validity or execution authority. Typed Session/Memory-derived sources currently explicitly reject. Managed publication, rollback and emergency revocation remain under implementation; do not infer them from material readback.

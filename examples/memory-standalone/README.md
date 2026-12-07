@@ -1,5 +1,7 @@
 # Explicit Local Memory from an independent application
 
+English | [简体中文](README.zh.md)
+
 This application consumes the public Session API directly and through the Local HTTP client. Its POM imports the Longo BOM and has no repository parent, testkit, CF Durable, database, or product desktop dependency. Source Memory is enabled by the Host; every Turn selects exact required claim versions. `withoutMemory()` adds no explicit recall and does not clear the provenance of selected conversation history.
 
 ```sh

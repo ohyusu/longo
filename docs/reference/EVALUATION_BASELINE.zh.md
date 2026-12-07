@@ -1,5 +1,7 @@
 # Coding + Cost + Causal + Chaos Evaluation Baseline
 
+[English](EVALUATION_BASELINE.md) | 简体中文
+
 > 状态：确定性离线门禁已实现；真实模型、远端 Provider、外部事务与多平台 Sandbox 仍按各自 EXTERNAL gate 晋级。
 
 ## 1. 一个入口，四条独立 Lane

@@ -1,5 +1,7 @@
 # 执行可靠性与恢复契约
 
+[English](EXECUTION_RELIABILITY.md) | 简体中文
+
 `longo-code` 管理命令执行、工作区快照、补丁恢复与 artifact 证据。公开工具和写入前置条件见 [Code 契约](CODE_AGENT.zh.md)。
 
 ## 1. 目标与事实链

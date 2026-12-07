@@ -1,5 +1,7 @@
 # Longo Durable 实现与证据
 
+[English](DURABLE_CONFORMANCE.md) | 简体中文
+
 > 状态：Developer Preview；使用真实 PostgreSQL 故障矩阵核验 Agent facade。产品入口受理、工作区逻辑占用与历史部署保留仍须分别闭合。
 
 ## 1. 执行协议

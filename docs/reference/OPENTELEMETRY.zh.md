@@ -1,5 +1,7 @@
 # OpenTelemetry 观察层运行契约
 
+[English](OPENTELEMETRY.md) | 简体中文
+
 > 状态：Developer Preview。真实 backend、采样策略和长期基数/SLO 需要独立部署验收。
 ## 1. 定位
 

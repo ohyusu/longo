@@ -1,8 +1,10 @@
 # Longo Kernel Contract
 
+English | [简体中文](KERNEL_CONTRACT.zh.md)
+
 > Status: Normative
 > Engineering law: [Architecture & Engineering Principles](ARCHITECTURE_PRINCIPLES.md)
-> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
+> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.md)
 
 ## Mission
 

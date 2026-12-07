@@ -1,7 +1,9 @@
 # Longo Harness Contract
 
+English | [简体中文](HARNESS_CONTRACT.zh.md)
+
 > Status: Normative
-> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
+> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.md)
 
 ## Mission
 

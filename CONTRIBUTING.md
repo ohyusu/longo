@@ -1,5 +1,7 @@
 # Contributing to Longo
 
+English | [简体中文](CONTRIBUTING.zh.md)
+
 Longo is still an experimental `0.1.0-alpha.1`. Contributions
 should make the runtime easier to understand or strengthen a demonstrated
 correctness boundary; feature count is not a goal by itself.
@@ -113,6 +115,8 @@ Keep documentation aligned with the current implementation. Use relative links,
 state prerequisites and limitations, and link examples to runnable code. Run
 `python3 scripts/verify-documentation.py` after adding, moving or deleting
 documentation.
+
+For the English and Simplified Chinese documentation workflow, terminology and review checks, see [Documentation and localization](docs/LOCALIZATION.md).
 
 ## Pull requests
 

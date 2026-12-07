@@ -1,5 +1,7 @@
 # Longo 架构
 
+[English](LONGO_ARCHITECTURE.md) | 简体中文
+
 > 本文定义 Kernel、Harness、Product 的职责、能力组合与执行边界。发布资格见 [发布标准](../reference/RELEASE_CRITERIA.zh.md)，实际能力组合见 [能力与事实边界](../reference/CAPABILITY_COMPOSITION.zh.md)。
 
 ## 0. 定位与职责
@@ -150,7 +152,7 @@ Host 负责 Runtime Generation 和部署身份。HarnessRuntimeIdentity 与 Step
 Durable Run 恢复时还必须核对原始部署制品及语义绑定。
 
 配置和 Skill 属于有界数据；Native 能力由 Host 显式装配；外部执行由独立进程或协议承担。
-具体约束见 [Harness 契约](HARNESS_CONTRACT.md)。
+具体约束见 [Harness 契约](HARNESS_CONTRACT.zh.md)。
 
 ## 3. Kernel Contract
 
@@ -165,7 +167,7 @@ Durable Run 恢复时还必须核对原始部署制品及语义绑定。
   complete Tool batch、steer/follow-up 消费时机、state phase、executor 和
   validation algorithm。
 
-0.1 提供一个 production interpreter。它在一次 process-local Run 内，将模型的终态转换为一组完整有序的 Tool observations，或一个通过最终准入的 final answer。其他 interpreter 也须满足下列因果约束，见 [Kernel 契约](KERNEL_CONTRACT.md)。
+0.1 提供一个 production interpreter。它在一次 process-local Run 内，将模型的终态转换为一组完整有序的 Tool observations，或一个通过最终准入的 final answer。其他 interpreter 也须满足下列因果约束，见 [Kernel 契约](KERNEL_CONTRACT.zh.md)。
 
 ### 3.2 所有 supported interpreter 必须保持
 

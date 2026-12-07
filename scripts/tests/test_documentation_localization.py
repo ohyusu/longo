@@ -1,0 +1,87 @@
+"""Regression checks for the bilingual documentation contract."""
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location(
+    "localization", Path(__file__).resolve().parents[1] / "verify-documentation-localization.py"
+)
+DOC = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(DOC)
+
+
+class LocalizationTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.data = {"schema": 1, "pairs": {}, "legacy": {}}
+        self.write("docs/README.md", "# English\n\nEnglish | [简体中文](README.zh.md)\n\nExample.\n")
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n示例。\n")
+
+    def write(self, path, value):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(value, encoding="utf-8")
+        return file
+
+    def register(self):
+        DOC.record(self.root, self.data, "docs/README.md")
+
+    def test_pair_and_manifest(self):
+        self.register()
+        self.assertEqual(self.data, DOC.load_manifest(self.root))
+        self.assertEqual([], DOC.verify(self.root, self.data, True))
+
+    def test_missing_translation_and_unregistered_pages(self):
+        self.register()
+        (self.root / "docs/README.zh.md").unlink()
+        self.write("docs/new.md", "# New\n")
+        errors = DOC.verify(self.root, self.data)
+        self.assertTrue(any("registered document is missing" in e for e in errors))
+        self.assertTrue(any("unregistered document" in e for e in errors))
+
+    def test_single_language_edit_is_not_reviewed(self):
+        self.register()
+        self.write("docs/README.md", "# English\n\nEnglish | [简体中文](README.zh.md)\n\nChanged.\n")
+        self.assertTrue(any("unreviewed content change (en)" in e for e in DOC.verify(self.root, self.data)))
+
+    def test_reciprocal_language_switch_is_required(self):
+        self.write("docs/README.zh.md", "# 中文\n\n错误入口\n\n示例。\n")
+        with self.assertRaisesRegex(ValueError, "language switch"):
+            self.register()
+
+    def test_fenced_examples_must_match(self):
+        self.write("docs/README.md", "# English\n\nEnglish | [简体中文](README.zh.md)\n\n```sh\nrun --exact\n```\n")
+        self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n```sh\nrun --wrong\n```\n")
+        with self.assertRaisesRegex(ValueError, "fenced examples differ"):
+            self.register()
+
+    def test_legacy_is_visible_and_complete_gate_rejects_it(self):
+        self.register()
+        self.write("docs/old.md", "# Older English page\n")
+        self.data["legacy"]["docs/old.md"] = "en"
+        self.assertEqual([], DOC.verify(self.root, self.data))
+        self.assertTrue(DOC.verify(self.root, self.data, True))
+
+    def test_record_promotes_existing_legacy_page(self):
+        self.data["legacy"]["docs/README.zh.md"] = "zh"
+        self.register()
+        self.assertEqual({}, self.data["legacy"])
+        self.assertEqual([], DOC.verify(self.root, self.data))
+
+    def test_shared_non_documentation_inputs_are_not_translated(self):
+        for path in ("packaging/licenses/vendor/LICENSE.md", "testing/fixtures/fixture/README.md",
+                     "module/src/test/fixtures/README.md", "evals/code/corpus/task.md",
+                     "examples/skills/one/SKILL.md", ".github/pull_request_template.md",
+                     "product/node-licenses/license.md"):
+            self.write(path, "# Shared input\n")
+            self.assertNotIn(path, DOC.inventory(self.root))
+        self.register()
+        self.assertEqual([], DOC.verify(self.root, self.data, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

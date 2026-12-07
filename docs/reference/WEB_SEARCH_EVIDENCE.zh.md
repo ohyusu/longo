@@ -1,5 +1,7 @@
 # Web Search and Evidence
 
+[English](WEB_SEARCH_EVIDENCE.md) | 简体中文
+
 ## 1. 当前交付
 
 以下两个实验性模块随源码交付，均纳入默认 Maven 构建与测试。当前版本未发布它们的 Maven 制品。

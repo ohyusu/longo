@@ -1,5 +1,7 @@
 # Model attempt accounting
 
+English | [简体中文](model-attempt-accounting.zh.md)
+
 The default model contract remains **reported usage**: `RunLimits.maxCost` compares usage reported by the adapter. It is not a pre-dispatch monetary guarantee. No Provider price or upper bound is inferred from characters or token estimates.
 
 `AccountedAgentModel` is an explicit Local/Durable profile. The Host supplies an immutable `ModelAttemptPolicy`, a cost estimate for the exact request, and a `ModelAttemptStore`. `STRICT` requires an attested upper bound in the Host-normalized billing unit. `ESTIMATED` permits actual overage and reports it. A Provider exceeding an attested strict bound produces `MODEL_COST_BOUND_VIOLATED`; the actual usage is still retained. A missing bound rejects before dispatch.

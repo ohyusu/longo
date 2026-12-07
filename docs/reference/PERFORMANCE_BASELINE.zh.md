@@ -1,5 +1,7 @@
 # Local Runtime 性能与资源基线
 
+[English](PERFORMANCE_BASELINE.md) | 简体中文
+
 > 本文说明 Local Runtime 的 synthetic regression gate 与报告 schema v1。
 > 通过结果仅适用于实际执行的源码、工具链与环境，不等于真实 Provider、数据库或业务端到端 SLO。
 

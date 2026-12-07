@@ -1,5 +1,7 @@
 # Managed Summary Host and controlled peer
 
+English | [简体中文](README.zh.md)
+
 The factory publishes an immutable managed-model declaration with `ManagedApplications.prepareSummary`. On opening, the exact final executor/model/reader/store binding is retained. The registered Host uses the original strict PostgreSQL model store and `SummarySettings`; no detached accounting reader or extra workflow is created.
 
 `ManagedSummaryHost` provides `install CONFIG`, `prepare CONFIG`, and `serve CONFIG`. The runner provisions its own peer and Host processes, while the caller supplies an explicitly dedicated PostgreSQL database. Create a loopback database named `longo_summary_<run>` and connect as its identically named owner. The read-only observer uses `psql` from `PATH`. It never starts/stops PostgreSQL or changes database credentials.

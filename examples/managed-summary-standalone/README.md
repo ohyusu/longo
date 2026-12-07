@@ -1,5 +1,7 @@
 # Managed Summary independent application
 
+English | [简体中文](README.zh.md)
+
 This standalone client uses the supported Client and Session entry points. Its Host is a separate Java application using the public service author, the original PostgreSQL Session authority, CF native workers, and the final accounted model binding. Both POMs are independent of the repository parent/reactor.
 
 The Host and verification drivers use same-version internal codecs for exact material and evidence checks. Those implementation types are not supported application APIs.

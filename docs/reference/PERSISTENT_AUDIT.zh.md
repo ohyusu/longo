@@ -1,5 +1,7 @@
 # 持久审计运行契约
 
+[English](PERSISTENT_AUDIT.md) | 简体中文
+
 `FileStepAttestor` 在每次 Provider 调用前，将 Harness 生成的 `HarnessStepSnapshot` 写入审计文件。恢复时使用同一份快照校验提交记录。
 
 ## 使用方式

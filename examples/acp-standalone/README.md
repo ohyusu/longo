@@ -1,5 +1,7 @@
 # Independent Local ACP application
 
+English | [简体中文](README.zh.md)
+
 This independent POM consumes the public Longo BOM, ACP edge, Harness and DeepSeek adapter. The official ACP 0.80.0 client starts a separate Host JVM and exchanges actual JSON-RPC over stdio. The provider is controlled local SSE served by the verifier; this measures protocol/runtime behavior, not online model quality.
 
 ```sh

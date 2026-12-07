@@ -1,5 +1,7 @@
 # 企业已有体系中的 Agent 接入
 
+[English](ENTERPRISE_ADOPTION.md) | 简体中文
+
 本文说明 Java 应用如何接入 Agent。各模块的发布范围与运行条件见[发布标准](RELEASE_CRITERIA.zh.md)。
 
 ## 1. 接入目标与已有体系的分工

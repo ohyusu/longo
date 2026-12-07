@@ -1,5 +1,7 @@
 # Longo Architecture & Engineering Principles
 
+English | [简体中文](ARCHITECTURE_PRINCIPLES.zh.md)
+
 > Status: Normative\
 > Scope: architecture ownership, semantic admission, implementation and release decisions
 

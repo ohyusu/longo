@@ -1,5 +1,7 @@
 # Changelog
 
+English | [简体中文](CHANGELOG.zh.md)
+
 ## 0.1.0-alpha.1
 
 First Developer Preview of Longo.
@@ -26,7 +28,7 @@ First Developer Preview of Longo.
 - The SDK targets Java 17+. Managed and product hosts have additional prerequisites.
 - This is a pre-release; APIs and implementation details may change. Optional
   integrations and platform distributions have independent qualification requirements.
-  See [release criteria](docs/reference/RELEASE_CRITERIA.zh.md) and the
+  See [release criteria](docs/reference/RELEASE_CRITERIA.md) and the
   [compatibility policy](docs/COMPATIBILITY_POLICY.md).
 - Source availability does not imply Maven Central, npm or signed installer availability.
   Use the [README](README.md) to build from the matching source version.

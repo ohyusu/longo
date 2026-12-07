@@ -1,5 +1,7 @@
 # Security Policy
 
+English | [简体中文](SECURITY.zh.md)
+
 Longo is a Developer Preview. Evaluate its boundaries in your deployment before
 using it with sensitive data or externally visible actions. It does not provide
 a general sandbox or an exactly-once execution guarantee.

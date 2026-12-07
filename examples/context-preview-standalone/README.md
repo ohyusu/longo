@@ -1,5 +1,7 @@
 # Explicit tool-text previews from an independent application
 
+English | [简体中文](README.zh.md)
+
 This example compares the same tasks, model, tool declarations, and run budget with the Host's `ToolTextPreviewProjector.of(1024, 0)` disabled and enabled. The default Harness does not install this strategy. Its independent POM imports the Longo BOM; it has no repository parent, testkit, Durable, database, or desktop dependency.
 
 ```sh

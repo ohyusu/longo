@@ -1,5 +1,7 @@
 # Longo Code Web
 
+English | [简体中文](README.zh.md)
+
 Local-first React workbench bundled into `longo-web`.
 
 The Product layer owns Session, Timeline, Composer and Review/Evidence. Third-party

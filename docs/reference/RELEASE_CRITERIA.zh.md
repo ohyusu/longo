@@ -1,5 +1,7 @@
 # Longo 0.1 发布标准与证据矩阵
 
+[English](RELEASE_CRITERIA.md) | 简体中文
+
 本页列出 Longo `0.1.0-alpha.1`（Developer Preview）的候选版本验收条件。各项能力的发行状态见对应版本的发布说明。
 
 ## 1. 0.1 承诺
