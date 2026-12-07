@@ -1,6 +1,9 @@
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 
+// Buffered build inputs are small metadata/source files, not arbitrary artifacts.
+export const MAX_BUFFERED_BUILD_FILE_BYTES = 16 * 1024 * 1024;
+
 const readFlags = constants.O_RDONLY | (process.platform === "win32" ? 0
   : (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 
@@ -33,10 +36,15 @@ export async function withBuildFile<T>(
   }
 }
 
-/** Read the approved bytes without allocating beyond the caller's limit. */
-export async function readBuildFile(path: string, maximumBytes?: number): Promise<Buffer> {
+/** Read a small build input. Larger artifacts must use the descriptor-owned streaming path. */
+export async function readBuildFile(
+  path: string, maximumBytes = MAX_BUFFERED_BUILD_FILE_BYTES,
+): Promise<Buffer> {
+  if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0 || maximumBytes > MAX_BUFFERED_BUILD_FILE_BYTES) {
+    throw new Error("Invalid buffered build byte limit");
+  }
   return withBuildFile(path, async (file, opened) => {
-    if (maximumBytes !== undefined && opened.size > BigInt(maximumBytes)) {
+    if (opened.size > BigInt(maximumBytes)) {
       throw new Error("Build input exceeds its byte limit: " + path);
     }
     const bytes = Buffer.alloc(Number(opened.size));
