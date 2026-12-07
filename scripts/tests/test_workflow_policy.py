@@ -79,6 +79,20 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn("default: false", provider)
         self.assertNotIn("secrets: inherit", provider)
 
+    def test_project_workflows_consume_the_checkout_upstream_revision(self):
+        for file in WORKFLOWS.glob("*.yml"):
+            with self.subTest(file=file.name):
+                self.assertNotIn("vars.COMPILEFLOW_UPSTREAM_REF", file.read_text())
+        for file in ("desktop-platform.yml", "security.yml", "provider-conformance.yml"):
+            with self.subTest(file=file):
+                workflow = (WORKFLOWS / file).read_text()
+                self.assertNotRegex(workflow, r"(?m)^ +compileflow_ref:")
+        for file in ("compileflow-upstream.yml", "evaluation-baseline.yml"):
+            with self.subTest(file=file):
+                workflow = (WORKFLOWS / file).read_text()
+                self.assertIn("scripts/verify-paired-sources.py upstream-ref", workflow)
+                self.assertIn("ref: ${{ steps.upstream.outputs.ref }}", workflow)
+
     def test_java_analysis_covers_routine_changes_and_preserves_full_release_scan(self):
         security = job_blocks((WORKFLOWS / "security.yml").read_text())
         sdk = security["codeql-sdk"]

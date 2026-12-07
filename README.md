@@ -129,7 +129,7 @@ try (AgentRunner runner = AgentRunners.create()) {
 
 ### 从源码启动桌面端
 
-准备 Bun 1.3.14、Node.js 22.12.0+、JDK 21+，以及配对 CompileFlow 制品。Node.js 用于 Electron 安装器与 CLI。当前 Desktop 源码启动器的 Local 和 Managed 模式都装配完整产品依赖图，需要 JDK 21+；Git resource worker 的独立 JDK 配置见[运行条件](docs/reference/CAPABILITY_COMPOSITION.zh.md#5-host-配置)。
+准备 Bun 1.3.14、Node.js 22.12.0+、JDK 21+，以及[配对的 CompileFlow 制品](integrations/compileflow/README.md)。Node.js 用于 Electron 安装器与 CLI。当前 Desktop 源码启动器的 Local 和 Managed 模式都装配完整产品依赖图，需要 JDK 21+；Git resource worker 的独立 JDK 配置见[运行条件](docs/reference/CAPABILITY_COMPOSITION.zh.md#5-host-配置)。
 
 在 macOS / Linux 的仓库根目录执行：
 
@@ -178,7 +178,7 @@ Web 和 Desktop 提供产品会话界面。Terminal 包提供启动、配置和�
 
 CompileFlow 集成需要从指定源码版本安装所需的 `2.0.0-SNAPSHOT` 制品。`managed-product` 与 `compileflow-durable` 选择其一；`compileflow-durable-conformance` 附加故障验证，`desktop-product-providers` 附加产品 Provider。
 
-产品 CI 通过 `COMPILEFLOW_UPSTREAM_REF` 指定公开 `alibaba/compileflow` 仓库中经审查的完整 40 位提交 SHA。[配对构建](.github/workflows/compileflow-upstream.yml)固定上游源码和制品摘要。发布步骤、独立消费者验证、平台验证和外部服务门禁见[发布流程](docs/RELEASING.md)。
+当前版本的 CompileFlow 提交固定在 [upstream.ref](integrations/compileflow/upstream.ref)。本地构建 Managed 或 Desktop 前，请按[配对构建说明](integrations/compileflow/README.md)安装该提交的制品。[配对构建](.github/workflows/compileflow-upstream.yml)固定上游源码和制品摘要。发布步骤、独立消费者验证、平台验证和外部服务门禁见[发布流程](docs/RELEASING.md)。
 
 ## 模块
 

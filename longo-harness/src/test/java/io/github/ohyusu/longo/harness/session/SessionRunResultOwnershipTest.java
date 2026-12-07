@@ -17,15 +17,48 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SessionRunResultOwnershipTest {
+    @Test
+    void closeCanReachTheRunWhileHostSubmissionIsStillInProgress() throws Exception {
+        var callers = Executors.newFixedThreadPool(2);
+        var entered = new CountDownLatch(1);
+        var release = new CompletableFuture<Void>();
+        var options = AgentRunnerOptions.builder().executor(task -> {
+            entered.countDown();
+            release.join();
+            task.run();
+        }).build();
+        var runner = new SessionAgentRunner(SessionId.of("closing"), new InMemorySessionStore(), options);
+        var calls = new AtomicInteger();
+        var agent = definition(calls);
+        try {
+            var start = callers.submit(() -> runner.start(agent, AgentRequest.text("first")));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var second = callers.submit(() -> org.assertj.core.api.Assertions.catchThrowable(
+                    () -> runner.start(agent, AgentRequest.text("second"))));
+            assertThat(second.get(5, TimeUnit.SECONDS)).isInstanceOf(IllegalStateException.class);
+            callers.submit(runner::close).get(5, TimeUnit.SECONDS);
+            release.complete(null);
+            start.get(5, TimeUnit.SECONDS).await();
+            assertThat(calls).hasValue(0);
+        } finally {
+            release.complete(null);
+            runner.close();
+            callers.shutdownNow();
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ObserverMutation.class)
     void changingAnObservationCannotFinishTheRunOrReleaseItsSession(ObserverMutation mutation) throws Exception {

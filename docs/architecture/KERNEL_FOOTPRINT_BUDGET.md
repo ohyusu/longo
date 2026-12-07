@@ -1,12 +1,15 @@
 # Kernel artifact footprint budget
 
-Build the API and Core JARs with JDK 17 and generate the project's CycloneDX SBOM. From the repository root, run `sh scripts/verify-kernel-footprint.sh`. The gate measures each complete JAR, including licenses, notices, Maven metadata and ZIP entries.
+Build the API, Core and Protocol JARs with JDK 17 and generate the project's CycloneDX SBOM. From the repository root, run `sh scripts/verify-kernel-footprint.sh`. The gate measures each complete JAR, including licenses, notices, Maven metadata and ZIP entries.
 
 | Input | JDK 17 baseline | Fixed allowance | Maximum bytes |
 | --- | ---: | ---: | ---: |
 | `longo-api` | 728,531 | 8,192 | 736,723 |
 | `longo-core` | 261,943 | 8,192 | 270,135 |
+| `longo-protocol` | 207,767 | 8,192 | 215,959 |
 | Core's five approved third-party runtime JARs combined | — | — | 4,194,304 |
+
+The gate reports the total runtime size as the sum of the three first-party JARs and their third-party dependencies. It checks that the SBOM identifies the same three first-party artifacts at the candidate version.
 
 The gate reads Core's transitive dependencies from the SBOM and counts the JARs in the Maven local repository. It requires the following five coordinates.
 

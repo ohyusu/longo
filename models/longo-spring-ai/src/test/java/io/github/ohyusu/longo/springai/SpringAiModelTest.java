@@ -609,6 +609,75 @@ class SpringAiModelTest {
     }
 
     @Test
+    void bothModesUseOneVisibleGenerationForTextToolsAndTerminalEvidence() {
+        var thinking = response(AssistantMessage.builder().content("private thought")
+                .properties(Map.of("thinking", true))
+                .toolCalls(List.of(new AssistantMessage.ToolCall("hidden", "function", "hiddenTool", "{}")))
+                .build(), "length", 0, 0);
+        var answer = response(AssistantMessage.builder().content("private draft and public answer")
+                .properties(Map.of("outputWithoutThoughts", "public answer"))
+                .toolCalls(List.of(new AssistantMessage.ToolCall("original", "function", "lookup", "{}")))
+                .build(), "tool_calls", 0, 0);
+        var alternate = textResponse("other candidate", "content_filter", 0, 0);
+        var combined = new ChatResponse(List.of(thinking.getResult(), answer.getResult(), alternate.getResult()),
+                answer.getMetadata());
+
+        for (var mode : SpringAiInvocationMode.values()) {
+            var events = new ArrayList<ModelStreamEvent>();
+            var result = SpringAiModel.builder(new CapturingChatModel(combined)).invocationMode(mode)
+                    .executor(Runnable::run).build().generate(simpleRequest(), context(), events::add)
+                    .toCompletableFuture().join();
+            assertThat(result.message().requireTextOnly()).isEqualTo("public answer");
+            assertThat(result.finishReason()).isEqualTo("tool_calls");
+            assertThat(result.message().toolCalls()).extracting(ToolCall::toolName).containsExactly("lookup");
+            if (mode == SpringAiInvocationMode.STREAMING) {
+                assertThat(events).filteredOn(ModelStreamEvent.OutputTextDelta.class::isInstance)
+                        .extracting(event -> ((ModelStreamEvent.OutputTextDelta) event).text())
+                        .containsExactly("public answer");
+                assertThat(events.toString()).doesNotContain("private thought", "private draft", "hiddenTool",
+                        "other candidate");
+            }
+        }
+    }
+
+    @Test
+    void separateSecondaryChoiceAndThoughtChunksCannotFinishThePrimaryAnswer() {
+        var thought = response(AssistantMessage.builder().content("thought").properties(Map.of("isThought", true))
+                .build(), "length", 0, 0);
+        var alternate = response(AssistantMessage.builder().content("alternative").properties(Map.of("index", 1L, "finishReason", "stop"))
+                .build(), "stop", 0, 0);
+        var answer = response(AssistantMessage.builder().content("answer").properties(Map.of("index", 0L, "finishReason", "end_turn"))
+                .build(), "end_turn", 0, 0);
+        var provider = new CapturingChatModel(answer);
+        provider.stream = Flux.just(thought, alternate, answer);
+        var events = new ArrayList<ModelStreamEvent>();
+        var result = SpringAiModel.builder(provider).invocationMode(SpringAiInvocationMode.STREAMING).build()
+                .generate(simpleRequest(), context(), events::add).toCompletableFuture().join();
+        assertThat(result.message().requireTextOnly()).isEqualTo("answer");
+        assertThat(result.finishReason()).isEqualTo("end_turn");
+        assertThat(events).filteredOn(ModelStreamEvent.OutputTextDelta.class::isInstance)
+                .extracting(event -> ((ModelStreamEvent.OutputTextDelta) event).text()).containsExactly("answer");
+    }
+
+    @Test
+    void redactedAnthropicBlockAndEmptyPublicProjectionDoNotExposeRawText() {
+        var redacted = response(AssistantMessage.builder().properties(Map.of("data", "redacted-data")).build(),
+                "length", 0, 0);
+        var projected = response(AssistantMessage.builder().content("private draft")
+                .properties(Map.of("outputWithoutThoughts", "")).build(), "stop", 0, 0);
+        var combined = new ChatResponse(List.of(redacted.getResult(), projected.getResult()), projected.getMetadata());
+        for (var mode : SpringAiInvocationMode.values()) {
+            var events = new ArrayList<ModelStreamEvent>();
+            var result = SpringAiModel.builder(new CapturingChatModel(combined)).invocationMode(mode)
+                    .executor(Runnable::run).build().generate(simpleRequest(), context(), events::add)
+                    .toCompletableFuture().join();
+            assertThat(result.message().requireTextOnly()).isEmpty();
+            assertThat(result.finishReason()).isEqualTo("stop");
+            assertThat(events).noneMatch(ModelStreamEvent.OutputTextDelta.class::isInstance);
+        }
+    }
+
+    @Test
     void doesNotTreatArbitraryDataMetadataAsReasoning() {
         AssistantMessage visible = AssistantMessage
             .builder()

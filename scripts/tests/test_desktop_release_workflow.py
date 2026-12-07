@@ -78,7 +78,7 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
             for selected, changed in (
                 ("needs: paired-product", "needs: other"),
                 ("needs.paired-product.outputs.upstream_artifact", "needs.other.outputs.artifact"),
-                ('--compileflow-ref "$COMPILEFLOW_UPSTREAM_REF"', '--compileflow-ref unverified'),
+                ('--compileflow-ref "$(cat integrations/compileflow/upstream.ref)"', '--compileflow-ref unverified'),
                 ("python3 scripts/verify-paired-sources.py verify-upstream-transfer", "echo unverified"),
             ):
                 with self.subTest(job=name, contract=selected):

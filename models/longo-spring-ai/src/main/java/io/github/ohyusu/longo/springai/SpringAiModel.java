@@ -393,11 +393,11 @@ public final class SpringAiModel implements AgentModel {
             .map(ChatResponse::getMetadata)
             .map(metadata -> metadata.getId())
             .filter(value -> !value.isBlank());
-        ModelResponseStatus status = response == null || response.getResult() == null
-                || response.getResult().getMetadata() == null
-                ? ModelResponseStatus.UNKNOWN
-                : ModelResponseStatus.fromFinishReason(
-                        normalizeFinishReason(response.getResult().getMetadata().getFinishReason()));
+        ModelResponseStatus status = Optional.ofNullable(response)
+            .flatMap(SpringAiModel::primaryGeneration)
+            .map(Generation::getMetadata)
+            .map(metadata -> ModelResponseStatus.fromFinishReason(normalizeFinishReason(metadata.getFinishReason())))
+            .orElse(ModelResponseStatus.UNKNOWN);
         ModelFailureKind kind = !(failure instanceof InvalidProviderToolCallId)
                 && (status == ModelResponseStatus.INCOMPLETE || status == ModelResponseStatus.REJECTED)
                 ? ModelFailureKind.KNOWN_FAILURE
@@ -453,12 +453,7 @@ public final class SpringAiModel implements AgentModel {
         if (response == null) {
             throw new IllegalArgumentException("Spring AI returned no primary generation");
         }
-        Generation generation = response
-            .getResults()
-            .stream()
-            .filter(candidate -> candidate != null && candidate.getOutput() != null)
-            .filter(candidate -> !isReasoningOnly(candidate.getOutput()))
-            .findFirst()
+        Generation generation = primaryGeneration(response)
             .orElseThrow(() -> new IllegalArgumentException("Spring AI returned no visible primary generation"));
         AssistantMessage output = generation.getOutput();
         List<ToolCall> calls = new ArrayList<>();
@@ -506,20 +501,38 @@ public final class SpringAiModel implements AgentModel {
         return value;
     }
 
-    private static String visibleText(AssistantMessage output) {
+    // Spring AI 2.0.x can put reasoning blocks before the answer in one response.
+    // Other generations may be independent choices, with their own tools and finish reason.
+    static Optional<Generation> primaryGeneration(ChatResponse response) {
+        return response.getResults().stream()
+            .filter(generation -> generation != null && generation.getOutput() != null)
+            .filter(generation -> isPrimaryChoice(generation.getOutput()) && !isReasoningOnly(generation.getOutput()))
+            .findFirst();
+    }
+
+    static boolean isPrimaryChoice(AssistantMessage output) {
+        Map<String, Object> metadata = output.getMetadata();
+        // OpenAI supplies a Long index and Google GenAI supplies an Integer candidateIndex.
+        if (!metadata.containsKey("finishReason")) return true;
+        Object index = metadata.containsKey("candidateIndex") ? metadata.get("candidateIndex")
+                : metadata.get("index");
+        return !(index instanceof Integer || index instanceof Long) || ((Number) index).longValue() == 0;
+    }
+
+    static String visibleText(AssistantMessage output) {
         Object withoutThoughts = output.getMetadata().get("outputWithoutThoughts");
         if (withoutThoughts instanceof String value) {
             return value;
-        }
-        if (isReasoningOnly(output)) {
-            return "";
         }
         return output.getText() == null ? "" : output.getText();
     }
 
     static boolean isReasoningOnly(AssistantMessage message) {
         Map<String, Object> metadata = message.getMetadata();
-        return isSpringAiGoogleGenAiThought(metadata) || isSpringAiAnthropicThinkingBlock(metadata);
+        return isSpringAiGoogleGenAiThought(metadata) || isSpringAiAnthropicThinkingBlock(metadata)
+                // Anthropic 2.0.x represents a redacted block as data with no assistant output.
+                || (metadata.get("data") instanceof String && (message.getText() == null || message.getText().isEmpty())
+                    && message.getToolCalls().isEmpty() && !metadata.containsKey("outputWithoutThoughts"));
     }
 
     private static boolean isSpringAiGoogleGenAiThought(Map<String, Object> metadata) {
