@@ -904,10 +904,12 @@ class SpringAiModelTest {
     }
 
     @Test
-    void cancellingAStreamingCallDisposesTheProviderSubscription() {
+    void cancellingAStreamingCallDisposesTheProviderSubscription() throws Exception {
         AtomicBoolean providerCancelled = new AtomicBoolean();
+        CountDownLatch subscribed = new CountDownLatch(1);
         CapturingChatModel chatModel = new CapturingChatModel(textResponse("unused", "stop", 0, 0));
-        chatModel.stream = Flux.<ChatResponse>never().doOnCancel(() -> providerCancelled.set(true));
+        chatModel.stream = Flux.<ChatResponse>never().doOnRequest(ignored -> subscribed.countDown())
+                .doOnCancel(() -> providerCancelled.set(true));
         SpringAiModel model = SpringAiModel
             .builder(chatModel)
             .invocationMode(SpringAiInvocationMode.STREAMING)
@@ -917,6 +919,7 @@ class SpringAiModelTest {
             .generate(simpleRequest(), context(), ignored -> {})
             .toCompletableFuture();
 
+        assertThat(subscribed.await(3, TimeUnit.SECONDS)).isTrue();
         assertThat(response.cancel(true)).isTrue();
         assertThat(providerCancelled).isTrue();
     }

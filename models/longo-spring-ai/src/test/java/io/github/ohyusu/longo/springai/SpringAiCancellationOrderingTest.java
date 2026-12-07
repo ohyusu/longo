@@ -64,7 +64,8 @@ class SpringAiCancellationOrderingTest {
                 });
             }
         };
-        SpringAiModel model = SpringAiModel.builder(provider).invocationMode(SpringAiInvocationMode.STREAMING).build();
+        SpringAiModel model = SpringAiModel.builder(provider).invocationMode(SpringAiInvocationMode.STREAMING)
+                .executor(Runnable::run).build();
         assertCancellationBeforeCallback(model, () -> assertThat(upstreamCancelled)
                 .as("the original subscription received cancellation while the consumer remains blocked").isTrue());
         assertThat(cancellations).hasValue(1);
@@ -86,7 +87,7 @@ class SpringAiCancellationOrderingTest {
             }
         };
         CompletableFuture<ModelResponse> result = SpringAiModel.builder(provider)
-                .invocationMode(SpringAiInvocationMode.STREAMING).build()
+                .invocationMode(SpringAiInvocationMode.STREAMING).executor(Runnable::run).build()
                 .generate(request(), context(), ignored -> {}).toCompletableFuture();
         assertThat(result).isCompletedExceptionally();
         assertThat(result.cancel(true)).isFalse();
