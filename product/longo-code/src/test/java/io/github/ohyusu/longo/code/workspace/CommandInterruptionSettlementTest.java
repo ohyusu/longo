@@ -139,6 +139,53 @@ class CommandInterruptionSettlementTest {
     }
 
     @Test
+    void blockedArtifactPublicationCannotPreventUnknownCommandSettlement() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        try (CodeWorkspace workspace = CodeWorkspace.builder(root).faultInjector((point, index) -> {
+            if (point == FaultPoint.ARTIFACT_BEFORE_FORCE && first.compareAndSet(true, false)) {
+                entered.countDown();
+                // Model a storage operation that does not respond to interruption.
+                while (release.getCount() != 0) {
+                    try {
+                        release.await();
+                    } catch (InterruptedException ignored) {
+                        // Deliberately remain blocked until the test releases the operation.
+                    }
+                }
+            }
+        }).build()) {
+            Invocation call = new Invocation(workspace, "output");
+            call.thread.start();
+            try {
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                call.thread.join(5_000);
+                assertThat(call.thread.isAlive()).as("blocked artifact must not hold command settlement indefinitely").isFalse();
+                assertThat(call.failure.get()).isNull();
+                assertThat(call.result.get().outcome()).isEqualTo(ToolResult.Outcome.UNKNOWN);
+                var command = CodeJson.object(workspace.evidenceJson()).get("commands").get(0);
+                var output = command.get("stdout");
+                assertThat(output.get("captureComplete").booleanValue()).isFalse();
+                assertThat(output.get("artifact").stringValue()).isEmpty();
+                assertThat(output.get("bytes").longValue()).isEqualTo("settled-output".length());
+                assertThat(call.result.get().requireTextOnly()).contains("ARTIFACT_PUBLICATION_UNCONFIRMED");
+                assertThat(command.get("verification").get("accepted").booleanValue()).isFalse();
+                assertThatThrownBy(workspace::requireMutationOpen)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("settlement is unconfirmed");
+                workspace.stopMutationAdmission();
+                assertThatThrownBy(workspace::awaitMutationSettlement)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("settlement is unconfirmed");
+            } finally {
+                release.countDown();
+                call.thread.join(5_000);
+            }
+        }
+    }
+
+    @Test
     void anotherInterruptDuringTerminationDoesNotAbandonProcessSettlement() throws Exception {
         try (CodeWorkspace workspace = CodeWorkspace.builder(root).build()) {
             Invocation call = new Invocation(workspace, "slow-shutdown");

@@ -1,7 +1,6 @@
 package io.github.ohyusu.longo.code.execution;
 
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -21,14 +20,6 @@ final class CommandSettlementInterruptions implements AutoCloseable {
 
     boolean wasInterrupted() {
         return interrupted;
-    }
-
-    <T> T join(CompletableFuture<T> publication) {
-        try {
-            return publication.join();
-        } finally {
-            interrupted |= Thread.interrupted();
-        }
     }
 
     boolean waitForTree(Process process, Set<ProcessHandle> descendants, long timeout, TimeUnit unit) {
@@ -67,16 +58,21 @@ final class CommandSettlementInterruptions implements AutoCloseable {
     <T> T get(Future<T> future, long timeout, TimeUnit unit)
             throws ExecutionException, TimeoutException {
         long deadline = System.nanoTime() + unit.toNanos(timeout);
-        while (true) {
-            long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) {
-                throw new TimeoutException("Command settlement wait expired");
+        try {
+            while (true) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) {
+                    throw new TimeoutException("Command settlement wait expired");
+                }
+                try {
+                    return future.get(remaining, TimeUnit.NANOSECONDS);
+                } catch (InterruptedException interruption) {
+                    interrupted = true;
+                }
             }
-            try {
-                return future.get(remaining, TimeUnit.NANOSECONDS);
-            } catch (InterruptedException interruption) {
-                interrupted = true;
-            }
+        } finally {
+            // A completed Future may return without consuming an existing interrupt.
+            interrupted |= Thread.interrupted();
         }
     }
 
