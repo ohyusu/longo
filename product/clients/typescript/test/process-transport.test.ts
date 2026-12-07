@@ -74,6 +74,36 @@ describe("Node process transport ownership", () => {
     expect(result.stderr).toBe("");
   });
 
+  test("keeps draining stderr while async diagnostics are pending or rejecting", () => {
+    const result = runConsumer(
+      `process.stderr.write("first");
+       process.stdin.once("data", () => {
+         process.stderr.write("second", () => {
+           process.stdout.write("ready", () => process.exit(0));
+         });
+       });`,
+      `let output = "";
+       for await (const chunk of transport.readable) output += new TextDecoder().decode(chunk);
+       assert.equal(output, "ready");
+       assert.deepEqual(await transport.exit, { code: 0, signal: null });`,
+      { diagnostic: `async chunk => {
+          if (chunk === "first") {
+            await transport.write(new Uint8Array([1]));
+            await new Promise(() => {});
+          } else {
+            assert.equal(chunk, "second");
+            await Promise.resolve();
+            process.stdout.write("second-diagnostic-observed");
+            throw new Error("asynchronous diagnostic unavailable");
+          }
+        }` },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("second-diagnostic-observed");
+  });
+
   test("retains a startup failure for callers that await exit or close later", () => {
     const result = runConsumer(
       "",

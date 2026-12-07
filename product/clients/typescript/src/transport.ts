@@ -78,7 +78,9 @@ export class AppServerProcessTransport implements AppByteTransport {
     this.child.stderr.setEncoding("utf8");
     this.child.stderr.on("data", (chunk: string) => {
       try {
-        diagnostic(chunk);
+        // A void callback may return a promise. Observe it without holding the stderr reader.
+        const result: unknown = diagnostic(chunk);
+        if (result !== undefined) void Promise.resolve(result).catch(() => undefined);
       } catch {
         // Diagnostics must not interrupt the consumer or the remaining pipe drain.
       }
