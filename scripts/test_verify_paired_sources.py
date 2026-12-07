@@ -161,6 +161,40 @@ class PairedSourcesTest(unittest.TestCase):
         self.assertEqual(PAIR.git(self.upstream, "status", "--porcelain"), b"")
         self.assertFalse(self.capture()["upstream"]["matchesCommitTree"])
 
+    def test_committed_crlf_checkout_rule_preserves_pin_without_admitting_other_changes(self):
+        self.clean_upstream()
+        attributes = self.upstream / ".gitattributes"
+        command = self.upstream / "launch.cmd"
+        attributes.write_text("*.cmd text eol=crlf\n")
+        raw = b"x" * (1024 * 1024 - 1) + b"\nnext\n"
+        command.write_bytes(raw)
+        self.git(self.upstream, "add", ".gitattributes", "launch.cmd")
+        self.git(self.upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "explicit checkout conversion")
+        original = PAIR.git(self.upstream, "show", "HEAD:launch.cmd")
+        checkout = original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        command.write_bytes(checkout)
+        def matches():
+            return PAIR.snapshot(self.upstream, self.manifest, compare_commit=True)["matchesCommitTree"]
+        self.assertTrue(matches())
+        command.write_bytes(checkout.replace(b"next", b"evil"))
+        self.assertFalse(matches())
+        command.write_bytes(checkout)
+        (self.upstream / "source.java").write_bytes(b"committed source\r\n")
+        self.assertFalse(matches())
+
+    def test_local_attributes_cannot_authorize_uncommitted_crlf_conversion(self):
+        self.clean_upstream()
+        command = self.upstream / "launch.cmd"
+        command.write_bytes(b"echo original\n")
+        self.git(self.upstream, "add", "launch.cmd")
+        self.git(self.upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", "raw script")
+        info = self.upstream / ".git/info/attributes"
+        info.write_text("*.cmd text eol=crlf\n")
+        command.write_bytes(b"echo original\r\n")
+        self.assertFalse(self.capture()["upstream"]["matchesCommitTree"])
+
     def test_commit_tree_does_not_follow_local_git_replacement_refs(self):
         self.clean_upstream()
         original = PAIR.git(self.upstream, "rev-parse", "HEAD").decode().strip()
