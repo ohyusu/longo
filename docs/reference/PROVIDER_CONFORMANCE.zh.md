@@ -86,8 +86,8 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
 - OpenAI 超过 1 MiB 的 streaming Tool arguments：真实经过 SDK 与 Spring buffer 后仍被
   adapter 拒绝，不生成可提交响应；adapter unit 另证明重复 argument fragment 不被启发式
   去重、同 ID 异名 fail closed；
-- OpenAI 429、Anthropic 503 和 OpenAI 请求发送后断连：SDK retry 明确为 0，均只产生
-  1 个 HTTP 请求，并保持 `MODEL_OUTCOME_UNKNOWN`；
+- Spring AI 桥接：OpenAI 429、Anthropic 503 及 OpenAI 请求发送后断连，关闭 SDK 重试时各发出一次 HTTP 请求，保留 `MODEL_OUTCOME_UNKNOWN`；
+- 原生 OpenAI Responses：阻塞与流式 HTTP 429 返回 `KNOWN_FAILURE` 和 `OPENAI_HTTP_429`，HTTP 503 返回 `UNKNOWN` 和 `OPENAI_HTTP_503`。两者均保留服务端要求的最短等待时间。测试还验证：即使借用的客户端启用了 SDK 重试，适配器也只发出一次请求，不改变该客户端的原配置；
 - OpenAI/Anthropic SSE 在终止事件前 EOF：即使 SDK 把 EOF 当作正常 Flux completion，
   adapter 也要求真实 finish reason，不能把部分正文合成为成功；
 - OpenAI streaming 缺少 usage：Spring AI 合成的 `DefaultUsage(0,0)` 不算 Provider
@@ -115,16 +115,17 @@ OpenAI Responses adapter 由独立模块提供；
 Spring OpenAI corpus 继续作为差分兼容证据，而不是产品必选路径。Runtime 的本地 Tool 执行并发仍由
 Effect policy 独立决定。
 
-官方 SDK 的默认重试被设置为 0；请求已经离开 adapter 后，Runtime 不猜测 Provider 是否开始计费或生成。
-通用 Spring adapter 保守地把请求后故障保持为 UNKNOWN。第一方 DeepSeek adapter 只按官方、可证明的
-HTTP 边界收紧分类：429 为 RETRYABLE，400/401/402/403/404/422 为 TERMINAL，其余 HTTP、断流或非法
-SSE 为 UNKNOWN；分类为 retryable 也不等于 adapter 自动重试。
+原生 OpenAI 适配器在自己的 Responses 服务视图中关闭 SDK 重试，不修改或关闭借用的客户端。Spring AI 宿主需要配置底层 SDK 和传输层，避免隐藏的重试。是否允许发出另一次实际请求，由 Longo 的重试策略决定。
 
-Provider 失败的两个维度不得混成一个枚举：`ModelFailureKind` 只回答 occurrence 的结果是否已知；
-完整终态因 output/context limit 截断由 `ModelResponseStatus.INCOMPLETE` 表达，异常原因先保留为稳定的
-adapter `errorCode`。Harness 不得匹配异常 message 来触发 compaction、retry 或降级。只有至少两个
-异构 adapter 证明 `CONTEXT_LIMIT` 等原因会触发同一种 Provider-neutral Runtime decision 后，才将该
-原因提升为新的 typed public fact；不能预先扩张成通用 Provider error hierarchy。
+| 适配器 | 分类为 `KNOWN_FAILURE` 的 HTTP 响应 | 其他失败 |
+|---|---|---|
+| 原生 OpenAI Responses | 400、401、403、404、422、429 | 其他 HTTP 失败为 `UNKNOWN` |
+| DeepSeek | 400、401、402、403、404、422、429 | 其他 HTTP 失败为 `UNKNOWN` |
+| 通用 Spring AI 桥接 | 使用已配置的失败分类器 | 默认将派发后未经分类的失败视为 `UNKNOWN` |
+
+原生适配器保留稳定的 HTTP 错误码。OpenAI 读取 `Retry-After`（秒数或 HTTP 日期）和 `Retry-After-Ms`；存在多个有效值时，采用最长的等待时间。DeepSeek 即使读取错误响应体失败，也保留已经收到的 HTTP 状态码及 `Retry-After`。等待时间只是服务端提供的记录，并不授予重试权限。例如，OpenAI 503 即使带有等待时间，结果仍是未知。两者的公共诊断消息均不暴露原始错误响应体。
+
+`ModelFailureKind` 表示失败调用的结果能否确认；`ModelResponseStatus.INCOMPLETE` 则表示已收到终态响应，但输出或上下文达到上限。宿主应根据稳定的适配器 `errorCode` 决定是否重试、压缩上下文等，而不是匹配异常文本。只有至少两个不同适配器需要相同运行时决策时，才增加与具体模型服务无关的类型化错误原因。预算预留、重试与恢复见[模型调用计量](../guides/model-attempt-accounting.zh.md)。
 
 ### Live provider gate
 

@@ -13,7 +13,7 @@
 | WRITE effect uncertainty | WRITE 越过执行边界后的意外失败被记录为 exact `UNKNOWN + STOP` | 自动化 |
 | parallel WRITE partial failure | WRITE 串行；前序 WRITE 失败阻止后续 WRITE，但允许明确安全的只读诊断 | 自动化 |
 | process-tree settlement | 已观察的 live descendant、capture 丢失或 interrupt 为 UNKNOWN；可信 Host 的 root-scoped 成功仍保留 unconfined / cleanupProven=false，不能满足 execution-domain 恢复要求 | 自动化 |
-| Session reopen unresolved effect | Session reopen 不自动 replay 未决 WRITE；先闭合为 UNKNOWN，再允许新 Provider work | 自动化 |
+| Session reopen unresolved effect | 重新打开会话时按已保存的执行计划修复未完成的批次并停止。可能已派发的调用标记为未知，确定未开始的调用标记为未开始。后续模型调用需要显式提交新请求。 | 自动化 |
 | Session route isolation | Agent definition 可复用，但 mutable Session facts 必须按显式 identity 路由且不能跨 Session 注入 | 自动化 |
 | Session pre-dispatch cancellation | append 前已观察到的取消保持 `CANCELLED`，零 dispatch、零 Session 变化 | 自动化 |
 | Session input atomic reconciliation | 批量失败保持原状；异步 journal 读取释放 inbox 锁；原快照相等才合并，删除与并发编辑不被覆盖；不可读新状态不能替换旧快照 | 自动化 |

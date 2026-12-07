@@ -32,7 +32,7 @@ Harness **必须**拥有：
 9. 有序 settlement 持久化和中断尾部结构修复；
 10. Session append 不确定及组合冲突的 fail-closed 处理。
 
-中断的 invocation **不得**自动 replay。Reopen 可 append 合成的 `UNKNOWN` settlement 并停止。已知远端操作身份可以通过其协议 adapter 查询或重新订阅；初次发送结果未知时不得盲目重发。
+中断的调用**不得**自动重放。重新打开会话时，Harness 按持久化的 `ToolDispatchPlan` 修复未完成的批次。如果首个未结算调用允许派发，则其所在组内未结算的调用记录为 `TOOL_OUTCOME_UNKNOWN`，后续调用记录为 `TOOL_NOT_STARTED`。如果该调用不允许派发，则剩余调用均记录为 `TOOL_NOT_STARTED`。执行计划缺失或无效时拒绝恢复。修复后停止，不调用模型或工具。已知的远端操作可以通过协议适配器查询或重新订阅；初次发送结果未知时不得盲目重发。
 
 ## Typed Extension Fabric 原则
 
@@ -147,7 +147,7 @@ Skills、MCP 和 A2A 通过 capability adapter 投影各自独特原语，不与
 
 ## Profile 原则
 
-`AgentProfile` 是 Product 拥有的组合 manifest。可以选择原生 artifact、协议 source、provider 选择及配置引用。它不是 Kernel/domain 对象，不包含可执行代码。
+Product 管理已解析的配置，包括原生制品、协议来源、模型服务及配置引用。配置不属于内核领域对象，也不是可执行插件；不要求存在名为 `AgentProfile` 的公共类型。
 
 0.1 Host 消费已解析 Profile。通用依赖求解器、bundle patch language、marketplace、自动 package 安装与 JVM 内热加载器推迟到独立 Product 证据证明必要之后。
 

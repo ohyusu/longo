@@ -51,10 +51,7 @@ The Harness MUST own:
 10. fail-closed handling of Session append uncertainty and composition
     conflicts.
 
-An interrupted invocation MUST NOT be replayed automatically. Reopen may
-append a synthetic `UNKNOWN` settlement and stop. A known remote operation
-identity may be queried or resubscribed through its protocol adapter; an
-unknown initial send outcome may not be blindly resent.
+An interrupted invocation MUST NOT be replayed automatically. On reopen, Harness uses the persisted `ToolDispatchPlan` to repair the unfinished batch. If the first unresolved call is dispatchable, unresolved calls in its group receive `TOOL_OUTCOME_UNKNOWN`; later calls receive `TOOL_NOT_STARTED`. If that call is not dispatchable, all remaining calls receive `TOOL_NOT_STARTED`. Missing or invalid plans are rejected. Reopen stops after repair, without calling the model or tools. A known remote operation identity may be queried or resubscribed through its protocol adapter; an unknown initial send outcome may not be blindly resent.
 
 ## Typed Extension Fabric law
 
@@ -273,9 +270,7 @@ Native Agent execution path `Product -> Harness -> Core`.
 
 ## Profile law
 
-`AgentProfile` is a Product-owned composition manifest. It may select native
-artifacts, protocol sources, provider choices, and configuration references.
-It is not a Kernel/domain object and contains no executable code.
+Product owns its resolved configuration, including native artifacts, protocol sources, model providers and configuration references. This configuration is not a Kernel domain object or an executable plugin, and no public `AgentProfile` type is required.
 
 The 0.1 Host consumes an already-resolved profile. A generic dependency solver,
 bundle patch language, marketplace, automatic package installation, and

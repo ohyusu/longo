@@ -1,10 +1,15 @@
-# 模型尝试计量
+# 模型调用计费与预算控制
 
 [English](model-attempt-accounting.md) | 简体中文
 
-默认模型契约仍是**报告的用量**：`RunLimits.maxCost` 比较 adapter 报告的用量，不提供派发前金额保证。不从字符数或 token 估算推断 Provider 价格或费用上限。
+## 选择费用策略
 
-`AccountedAgentModel` 是显式 Local/Durable profile。Host 提供不可变 `ModelAttemptPolicy`、针对精确请求的费用估计以及 `ModelAttemptStore`。`STRICT` 要求以 Host 归一化计费单位证明上限；`ESTIMATED` 允许实际超额并报告。Provider 超出已证明的严格上限时产生 `MODEL_COST_BOUND_VIOLATED`，实际用量仍保留。缺失上限时在派发前拒绝。
+默认情况下，`RunLimits.maxCost` 检查模型适配器报告的用量，并不保证请求发出前就能确定费用上限。Longo 也不会根据字符数或 token 估算值自行推断模型价格和费用上限。
+
+如果需要为每次真实的模型请求单独预留费用、记录用量，请使用 `AccountedAgentModel`。宿主提供不可变的 `ModelAttemptPolicy`、针对具体请求的费用估算，以及 `ModelAttemptStore`。
+
+- `STRICT` 要求宿主使用统一的计费单位提供可信的费用上限。无法确定上限时不发送请求；报告的费用超出上限时，以 `MODEL_COST_BOUND_VIOLATED` 结束执行，同时保留实际用量。即使本次是原本允许重试的已知失败，也不再重试。
+- `ESTIMATED` 允许实际报告的费用超过估算，并记录超额情况。
 
 ```java
 var policy = new ModelAttemptPolicy("provider-contract-v1", ModelAttemptPolicy.CostMode.STRICT,
@@ -15,24 +20,46 @@ var agent = Agent.builder().id("assistant").version("1").instructions("Answer")
         .model(accounted).build();
 ```
 
-布尔值 `generationOnly` 是可信 Host attestation，不是模型提供的标志。它表示远端操作只生成数据：没有 hosted tool、业务写入或共享远端 conversation 修改。允许 Tool-call 建议；Runtime 只执行已提交 response。不要将此例外用于 hosted agent 或未知副作用。
+仅当宿主能确认远端操作只生成数据，不执行托管工具、不写入业务数据、不修改共享的远端会话时，才将 `generationOnly` 设为 true。模型可以建议调用工具，但 Longo 只执行已接纳响应中的工具调用。不要将这一恢复策略用于托管 Agent 或副作用不明确的操作。
 
-每次物理尝试在调用 delegate 前预留费用，获得独立的 Provider 可见 occurrence，并保留精确请求绑定。超时仅关闭 response 接受窗口。`NO_USABLE_RESPONSE` 不表示 Provider 未执行或未计费。在新尝试预留前，旧 reservation 仍占用决策预算。已知失败重试需要显式 failure-code 允许列表。现有 Product retry decorator 遵守 `singlePhysicalAttempt`，不能在一次 accounted attempt 内隐藏另一调用。其他 adapter 必须关闭 SDK 内部 retry；此契约不能检查任意第三方代码。
+## 每次请求如何执行
 
-预留额度并发出预留事件后，运行时在真正请求模型前再次检查取消标记和调用截止时间。此时若负责派发的调用方停止，`cancelBeforeDispatch` 记录零用量。尚未结算的预留项转为不可重试的终态失败；若并发观察者已关闭响应接收窗口，则保留原决定。调用方可以停止等待返回的异步结果，但若要取消原调用，应使用取消标记。
+调用底层模型前，Longo 先预留费用，为本次真实请求分配独立标识，并绑定具体请求内容。发出预留事件后、进入模型服务前，再次检查取消标记和调用截止时间。如果负责发送请求的一方此时停止，`cancelBeforeDispatch` 会记录零用量，将尚未结算的预留关闭为不可重试的失败。如果其他观察者已提交决定，则保留原决定。取消返回的 CompletionStage 只是停止等待；若要请求取消原调用，应使用取消标记。
 
-Response 与窗口关闭在 attempt store 的同一原子写入点竞争。迟到文本不能执行 Tool 或替换选定 response。迟到用量按原 attempt 和 charge identity 追加。相同证据幂等；冲突 charge 可见且永不重复相加。`respond` 使用 Provider response ID 作为 charge identity，Provider 无 ID 时使用 `response`。同一计费项后续证据必须复用该身份；随机新 ID 会错误描述为另一笔费用。只有真实不同计费项才能使用不同 ID。同一项报告冲突时，view 使用最大报告金额并标记冲突；这是保守的未结算视图，不是精确账单。`usage(runId)` 是派生计费视图，永不将未知 reservation 返还给活跃决策预算或改写不可变 completion。Completion 在其接受的 assistant message 中保留 unknown usage flag 和 `runtime.accounting.*` attempt 引用；原 Provider response 在 attempt store 中保持不可变。此为每个 Run 的计量，不是跨 Run 或租户配额服务。
+超时会关闭接收响应的时间窗口。`NO_USABLE_RESPONSE` 并不意味着模型服务未执行或未计费。尚未确定费用的预留，在评估是否允许下一次请求时仍占用预算。
 
-Local 执行使用 Host 拥有、保留有界的 `InMemoryModelAttemptStore`。对于需要跨崩溃保存计费证据的已保存 Local 产品，应使用持久 Store；内存 profile 不保证重启恢复。Durable 执行安装 `db/longo/durable` migration location；其 `V1__evidence.sql` 初始 schema 已包含 model-attempt accounting。使用 `PostgresModelAttemptStore` 并通过 `DurableModelBinding.accountedGeneration` 绑定。Worker 丢失恢复使用普通 CF 有界重试策略，没有额外 Agent recovery worker。重试先检查原 attempt，不能重新派发已预留的身份。CF 仍是逻辑 Provider Effect 的调度与租约权威；独立物理尝试及费用事实由 Longo 拥有。
+已知失败只有在错误码位于策略明确允许的范围内时才能重试。Product 的重试装饰器遵守 `singlePhysicalAttempt`。原生 OpenAI 适配器在自己的服务视图上禁用 SDK 重试，不修改借用的客户端。其他适配器也必须防止 SDK 暗中重试；Longo 无法检查任意第三方实现。
 
-PostgreSQL 实现按 tenant 和 Run 串行化短 accounting transaction，在锁内不做外部 I/O，并以数据库时钟检查 response deadline。构造 Store 时固定租户 scope。Usage evidence 只追加，response decision 只写一次，未知 reservation 不可清除。必须按 Run 的计量义务保留这些事实；不能根据执行完成自动推断计量保留期。
+## 接纳响应与记录费用
 
-Product Host 通过已有 model supplier 或返回 accounted `ProductModelHandle` 的 `ProductProviderFactory` 接受该 profile。Host telemetry 和 retry instrumentation 留在 accounting 内部，使每次真实调用都先预留费用。Product Durable 仅为显式 accounted generation-only model 选择有界恢复绑定；普通 model 保留原 manual recovery contract。所提供 accounting store 必须跨 task/deployment 重建保持稳定，应用固定 artifact identity 必须覆盖 policy/cost contract。这是应用配置点；不会静默为内置 Provider 指定可信金额上限。
+响应到达和时间窗口关闭在存储中的同一个原子写入点竞争。迟到的响应不能替换已接纳的响应，也不能触发工具调用；迟到的用量仍可以追加到原请求记录中。
 
-Ledger 持久化原 response acceptance time。若 worker 在该提交后、Longo observation receipt 前死亡，恢复使用原 timestamp 导入已接受 response，即使已过 Run deadline，并走普通 reducer/receipt 路径。OPEN generation-only attempt 等待原窗口后才考虑另一 attempt，永不重复派发已派发身份。已知失败持久化原 error code，以及根据预留 policy 和 Provider delay hint 得出的 retry decision/not-before time。Worker 替换使用冻结 decision，包括失败提交后、预留下次 attempt 前的间隙。不可重试失败和 strict-bound rejection 也跨 pre-receipt crash gap 保留原 observed time 与分类。Accounting metadata 使用已有有界 message/response envelope；耗尽时明确拒绝为 `MODEL_ACCOUNTING_EVIDENCE_LIMIT`，保留原 Provider 证据。
+`respond` 使用模型服务的响应 ID 作为计费项标识；没有 ID 时使用 `response`。同一笔费用的后续报告必须复用该标识。相同证据重复提交不会产生重复费用；报告冲突时，计费视图取其中最大的报告金额并标记冲突，而不是把它们相加。这是保守的待结算记录，不是最终账单。
 
-Accounting 和 Harness evidence 共享显式 `ModelRequestProjection`：每条 message、ToolCall、resource、continuation、Tool-result admission fact、tool contract、option 与 final schema 均参与。List 保持顺序，map 按 key 排序，collection length 和 optional presence 均有边界编码。Tool 原始输入和 schema 字符串保持精确 UTF-16 code unit；option 数值保持精确十进制值语义，不转换为 double。Accounting 在 Harness evidence domain 外独立绑定 model/policy。修正后的域为 `cfa-model-binding-v2` 和 `compileflow-provider-request-evidence/v3`；旧域记录必须保留于原部署，不能静默视为匹配修正后的证据。部署兼容性仍由 Host 负责。
+`usage(runId)` 根据已记录的用量生成计费视图，不会把未知费用的预留释放回正在执行的预算，也不会改写已完成的结果。已接纳的助手消息保留用量未知标记及 `runtime.accounting.*` 调用引用；原始模型响应在存储中保持不变。这里提供的是单次 Run 的计量，不是租户级配额服务。
 
-经 decorator 包装的 model 通过 `ResolvedModel` 显式绑定 generation entry 与授权 `ModelAttemptEvidence` reader，两者保留相同 model identity 和捕获的不可变 accounting policy。Generation 总是调用声明 entry，accepted-outcome import 调用声明 reader。两条路径都不会解包 tracing、authorization 或 routing decorator。兼容构造器仍在装配时识别直接 accounted adapter。对于 Product 组合，`ProductModelHandle.owned` 接受返回 `Invocation(model, attemptEvidence)` 的装配 callback：先对物理 Provider 应用提供的 Host instrumentation，再加入 accounting 和逻辑 decorator。Handle 仍是 Provider 关闭的唯一 owner；evidence 角色不会获得第二个生命周期。
+## 存储计费记录
 
-身份编码同时保留包含孤立 UTF-16 surrogate 的 Java 字符串。正常 Unicode 文本保留原 UTF-8 digest；孤立 surrogate 路径使用不相交标记及精确 code unit。Agent 定义数字使用 `decimal-v2`（归一化带符号系数与 long scale），保留精确数值相等性，无 scale 溢出或指数展开。这一必要修正会改变含数字值的 definition digest。应用为历史 binding 保留原部署制品；CF 和 Longo 不增加自动版本兼容或迁移路由。
+Local 执行使用宿主管理、保留量有上限的 `InMemoryModelAttemptStore`。如果需要在重启后保留计费记录，应选择持久化实现。
+
+Durable 执行需要安装 `db/longo/durable` 下的数据库迁移（`V1__evidence.sql` 已包含初始计费表结构），使用 `PostgresModelAttemptStore`，并通过 `DurableModelBinding.accountedGeneration` 绑定模型。Worker 丢失后的恢复沿用 CompileFlow 的有界重试策略，先检查原调用记录，不会再次发送已预留标识的请求。CompileFlow 负责逻辑模型 Effect 的调度与租约；Longo 记录每次真实请求及费用。
+
+PostgreSQL 存储在构造时固定租户范围，按租户和 Run 串行执行短事务，使用数据库时钟检查响应截止时间。计费锁内不做外部 I/O。用量只追加，响应决定只写一次，未知费用的预留不能清除。记录的保留期限取决于 Run 的计费义务，而不只是执行是否结束。
+
+## Worker 崩溃后如何恢复
+
+如果 Worker 已接纳响应，但在写入 Longo 的观察回执前崩溃，恢复时通过正常的状态归约和回执流程导入原响应，保留原接纳时间，即使 Run 已超过截止时间也是如此。
+
+如果一个仅生成数据的调用仍处于 OPEN 状态，必须等原接收窗口结束，才能考虑是否发送新请求；不能再次发送原先已派发的标识。对于已知失败，恢复使用已经保存的错误码、重试决定和最早重试时间（包括模型服务建议的等待时间）。即使崩溃发生在失败提交之后、下一次预留之前，也不会在 Worker 更换后重新计算决定。不可重试的失败和严格费用上限违规同样保留原时间和分类。如果有大小限制的消息或响应元数据无法容纳计费证据，以 `MODEL_ACCOUNTING_EVIDENCE_LIMIT` 拒绝，并保留模型服务的原始证据。
+
+## 接入 Product 和模型装饰器
+
+Product Host 通过模型供应接口，或返回已启用计费的 `ProductModelHandle` 的 `ProductProviderFactory` 接入模型。真实请求的遥测和重试逻辑放在计费层内部，确保每次实际请求都有费用预留。Product Durable 仅为明确启用计费且只生成数据的模型选择有界恢复方式；普通模型保留人工恢复契约。任务和部署重新构造后仍须使用同一计费存储，固定的应用制品标识应涵盖策略和费用契约。内置模型服务不会被默认为具备可信费用上限。
+
+`ResolvedModel` 明确绑定装饰后的模型生成入口和获准读取 `ModelAttemptEvidence` 的接口，两者使用相同的模型标识和不可变策略。生成走声明的入口，恢复走声明的读取接口，不绕过追踪、授权或路由装饰器。兼容构造器在装配时识别直接启用计费的适配器。使用 `ProductModelHandle.owned` 时，装配回调返回 `Invocation(model, attemptEvidence)`，先将宿主的观测逻辑应用于底层模型服务，再加上计费及逻辑装饰器。只有 Handle 负责关闭模型服务；证据读取接口没有独立的生命周期。
+
+## 请求标识与部署兼容性
+
+计费和 Harness 共用 `ModelRequestProjection`，覆盖消息、工具调用、资源、续接内容、工具结果接纳事实、工具契约、选项及最终输出 schema。列表顺序、排序后的 Map 键、集合长度、可选字段是否存在均参与标识计算。工具原始输入和 schema 保留精确 UTF-16 码元；数值使用精确的十进制值，不转换为 double。
+
+计费独立于 Harness 证据绑定模型和策略。标识域为 `cfa-model-binding-v2` 和 `compileflow-provider-request-evidence/v3`。正常 Unicode 文本保留原 UTF-8 摘要；包含孤立代理码元的字符串使用不同的标记和精确码元。Agent 定义中的数值使用 `decimal-v2`，即归一化的带符号系数和 long 类型的 scale，避免 scale 溢出或展开指数。修正后的编码会改变包含数值的定义摘要。旧证据必须随原部署制品保留，不能视为与新标识域匹配。部署兼容性由宿主负责；CompileFlow 和 Longo 都不会自动迁移历史绑定。

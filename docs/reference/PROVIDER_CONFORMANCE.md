@@ -54,7 +54,8 @@ Current corpus covers:
 - Anthropic streaming thinking + text: isolate `thinking`/`signature`, visible text delta, merged message start/delta usage.
 - Anthropic streaming multiple `tool_use` blocks: both content-block IDs, arguments and order retained.
 - OpenAI streaming Tool arguments exceeding 1 MiB: rejected by adapter after actual SDK and Spring buffer; no committable response. Adapter unit tests separately prove repeated argument fragments are not heuristically deduplicated and same ID with different name fails closed.
-- OpenAI 429, Anthropic 503 and OpenAI disconnect after request: SDK retry explicitly 0; each makes only 1 HTTP request and retains `MODEL_OUTCOME_UNKNOWN`.
+- Spring AI bridge: OpenAI 429, Anthropic 503 and OpenAI disconnect after dispatch each make one HTTP request with SDK retry disabled and retain `MODEL_OUTCOME_UNKNOWN`.
+- Native OpenAI Responses: blocking and streaming HTTP 429 return `KNOWN_FAILURE` with `OPENAI_HTTP_429`; HTTP 503 returns `UNKNOWN` with `OPENAI_HTTP_503`. Both preserve the server's minimum retry delay. Tests also verify that a borrowed client with retries enabled retains its configuration while the adapter dispatches only one request.
 - OpenAI/Anthropic SSE EOF before termination event: even if SDK treats EOF as normal Flux completion, adapter requires actual finish reason, not successful synthesis from partial content.
 - OpenAI streaming missing usage: Spring AI synthesized `DefaultUsage(0,0)` is not Provider evidence; `inputTokensReported/outputTokensReported` remain false.
 - Predispatch cancellation produces zero Provider calls; STREAMING cancellation disposes upstream subscription; BLOCKING cancellation interrupts actual executor task.
@@ -64,9 +65,17 @@ Current corpus covers:
 
 Spring AI 2.0 portable `AssistantMessage.ToolCall` has only ID/name/arguments, no OpenAI raw-delta index/sequence, and does not specify whether arguments are additive fragments or cumulative snapshots. OpenAI `ChunkMerger` in source handles per-call ordered fragmentation in this corpus, but has no complete routing evidence for multiple deltas in a single chunk or interleaved calls. OpenAI streaming configurations needing an absolute guarantee should explicitly set `parallelToolCalls(false)`; for parallel proposals, use current BLOCKING mode with positive corpus. On Spring AI upgrade rerun recorded corpus and live tests to check routing of multicall fragments. OpenAI Responses adapter is provided by independent module; Spring OpenAI corpus remains differential compatibility evidence rather than a required product path. Runtime local Tool concurrency remains independently determined by Effect policy.
 
-Official SDK default retries are set to 0. Once request leaves adapter, Runtime does not guess whether Provider began billing or generation. Generic Spring adapter conservatively retains postrequest failure as UNKNOWN. First-party DeepSeek adapter narrows classification only at official provable HTTP boundary: 429 RETRYABLE, 400/401/402/403/404/422 TERMINAL, other HTTP, stream disconnect or invalid SSE UNKNOWN. Retryable classification does not mean adapter automatically retries.
+The native OpenAI adapter disables SDK retries in its own Responses service view. It does not mutate or close the borrowed client. A Spring AI host must configure its SDK and transport to avoid hidden retries. Longo's retry policy decides whether another physical request may start.
 
-Provider failure's two dimensions must not collapse into one enum. `ModelFailureKind` answers only whether occurrence outcome is known; a complete terminal response truncated by output/context limit uses `ModelResponseStatus.INCOMPLETE`. Exception cause initially remains stable adapter `errorCode`. Harness must not match exception message to trigger compaction, retry or downgrade. Promote a cause such as `CONTEXT_LIMIT` to new typed public fact only when at least two heterogeneous adapters prove it triggers the same Provider-neutral Runtime decision, rather than preemptively expanding to a generic Provider error hierarchy.
+| Adapter | HTTP responses classified as `KNOWN_FAILURE` | Other failures |
+|---|---|---|
+| Native OpenAI Responses | 400, 401, 403, 404, 422, 429 | Other HTTP failures are `UNKNOWN` |
+| DeepSeek | 400, 401, 402, 403, 404, 422, 429 | Other HTTP failures are `UNKNOWN` |
+| Generic Spring AI bridge | Uses the configured failure classifier | By default, unclassified failures after dispatch are `UNKNOWN` |
+
+The native adapters retain stable HTTP error codes. OpenAI reads `Retry-After` (seconds or HTTP date) and `Retry-After-Ms`, selecting the longest valid minimum when several values are present. DeepSeek retains the received HTTP status and `Retry-After` even if reading the error body fails. A delay is evidence, not retry permission: OpenAI HTTP 503 remains unknown even when it includes a delay. Neither adapter exposes the raw error body in its public diagnostic message.
+
+`ModelFailureKind` describes whether a failed call's outcome is known. `ModelResponseStatus.INCOMPLETE` describes a returned terminal response limited by the output or context budget. Use the stable adapter `errorCode`, not exception-message matching, for host decisions such as retry or compaction. Add a provider-neutral typed cause only when at least two different adapters need the same runtime decision. See [model attempt accounting](../guides/model-attempt-accounting.md) for budgeted retry and recovery.
 
 ### Live provider gate
 

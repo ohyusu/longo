@@ -13,7 +13,7 @@ This benchmark checks whether Longo accurately records an operation's dispatch s
 | WRITE effect uncertainty | Unexpected failure after WRITE crosses execution boundary is recorded as exact `UNKNOWN + STOP` | Automated |
 | parallel WRITE partial failure | WRITE serialized; earlier failed WRITE prevents later WRITE but permits explicitly safe read-only diagnostics | Automated |
 | process-tree settlement | Observed live descendant, lost capture or interrupt is UNKNOWN; trusted Host root-scoped success remains unconfined / cleanupProven=false and cannot satisfy execution-domain recovery requirements | Automated |
-| Session reopen unresolved effect | Session reopen does not automatically replay unresolved WRITE; settle as UNKNOWN first, then allow new Provider work | Automated |
+| Session reopen unresolved effect | Reopening a session repairs the unfinished batch from its stored dispatch plan and stops. Possibly dispatched calls remain unknown; calls that could not start are marked not started. Further model work requires an explicit new request. | Automated |
 | Session route isolation | Agent definition reusable, but mutable Session facts routed by explicit identity and never injected across Sessions | Automated |
 | Session pre-dispatch cancellation | Cancellation observed before append remains `CANCELLED`, zero dispatch, zero Session mutation | Automated |
 | Session input atomic reconciliation | Batch failure leaves original state; asynchronous journal reads release inbox lock; merge only if original snapshots match, never overwrite deletion or concurrent edits; unreadable new state cannot replace old snapshot | Automated |
