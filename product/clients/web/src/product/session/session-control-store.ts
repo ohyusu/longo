@@ -7,14 +7,13 @@ import {
   type SessionWorkspaceReviewResult, type SessionDeliveryPreviewResult, type SessionDeliveryCommitParams, type SessionDeliveryCommitResult,
 } from "@ohyusu/longo-app-client/client";
 
-import { withSessionJournalLock } from "./session-journal-storage";
+import { withSessionJournalLock, type SessionIntentStorage } from "./session-journal-storage";
 import { parseDeliveries, parseTaskReference, mergeDeliveries, taskReference } from "./session-task-reference";
+export type { SessionIntentStorage } from "./session-journal-storage";
 
 /** Per-browser outstanding offer bound; it does not replace authority command admission. */
 export const SESSION_CONTROL_OFFER_LIMIT = 8;
 
-export type { SessionIntentStorage } from "./session-journal-storage";
-import type { SessionIntentStorage } from "./session-journal-storage";
 export interface SessionCommandCard {
   readonly original: OriginalSessionCommand;
   readonly result?: SessionCommandResult;
@@ -166,12 +165,20 @@ export class SessionControlStore {
         const { pauseDiagnostic: _diagnostic, ...rest } = this.state; this.state = rest;
         this.publish({ pauseState });
         // Observing this original cause proves its pause control applied; it does not prove source settlement.
-        const commands = this.state.commands.map(card => {
-          if (card.retired || card.original.method !== "turn/pause" || card.accepted === undefined) return card;
+        const paused = (card: SessionCommandCard) => {
+          if (card.retired || card.original.method !== "turn/pause" || card.accepted === undefined) return false;
           const result = sessionObject(sessionObject(card.accepted.declaration.receipt).result);
-          return pauseState.activeCauses.some(cause => stable(cause) === stable(result.causeRef)) ? { ...card, retired: true } : card;
-        });
-        if (commands.some((card, index) => card !== this.state.commands[index])) this.saveCommands(commands);
+          return pauseState.activeCauses.some(cause => stable(cause) === stable(result.causeRef));
+        };
+        if (this.state.commands.some(paused)) {
+          try {
+            await this.editCommandJournal(() => {
+              if (current()) this.saveCommands(this.state.commands.map(card => paused(card) ? { ...card, retired: true } : card));
+            });
+          } catch (storageFailure) {
+            if (current()) this.publish({ pauseDiagnostic: message(storageFailure) });
+          }
+        }
       } catch (cause) {
         if (current()) { this.clearPauseObservation(); this.publish({ pauseDiagnostic: message(cause) }); }
       }
@@ -209,7 +216,7 @@ export class SessionControlStore {
         const readiness = await this.client.workspaceReadiness({ scope: selected.scope, sessionId: selected.sessionId });
         if (!current()) return;
         const failure = readiness.preparationFailure[0];
-        const diagnostic = failure === undefined ? undefined : failure.reasonCode === "VOLUME_SPACE_BUDGET_EXCEEDED"
+        let diagnostic = failure === undefined ? undefined : failure.reasonCode === "VOLUME_SPACE_BUDGET_EXCEEDED"
           ? "Workspace preparation failed because available disk space is below the required reserve. No submission was sent."
           : "Workspace preparation failed. Review the recorded preparation failure before continuing. No submission was sent.";
         let observed: SessionDocument | undefined;
@@ -230,7 +237,11 @@ export class SessionControlStore {
             ? new Map(this.state.outputs.map(view => [JSON.stringify(view.reference), view])) : new Map<string, SessionOutputView>();
           outputs = references.map(reference => previous.get(JSON.stringify(reference)) ?? { reference });
           if (!current()) return;
-          if (progress.state === "TERMINAL") this.retireTurn(selected);
+          if (progress.state === "TERMINAL") {
+            // Local history maintenance cannot invalidate the authority's readable terminal observation.
+            try { await this.retireTurn(selected); }
+            catch (storageFailure) { diagnostic ??= message(storageFailure); }
+          }
         }
         if (!current()) return;
         const { diagnostic: _diagnostic, turn: _turn, ...rest } = this.state;
@@ -456,10 +467,7 @@ export class SessionControlStore {
     const ref = this.state.selection;
     if (ref === undefined || text.length === 0) throw new Error("Select a task and enter input first");
     const request = { input: { content: [{ type: "text", text }] } };
-    const unresolved = this.state.commands.find(card => card.original.method === "session/submit" && card.accepted === undefined
-      && card.original.params.scope === ref.scope && card.original.params.sessionId === ref.sessionId
-      && JSON.stringify(card.original.params.request) === JSON.stringify(request));
-    if (unresolved !== undefined) {
+    if (this.unresolvedSubmission(ref, request)) {
       this.publish({ diagnostic: "This original submission is already retained; look up its admission before sending again" }); return;
     }
     const commandKey = secureRandomUuid();
@@ -467,6 +475,11 @@ export class SessionControlStore {
     if (draft?.text === text) draft.commandKey = commandKey;
     await this.send({ method: "session/submit", params: { scope: ref.scope, sessionId: ref.sessionId,
       commandKey, intentVersion: "cfa.command-intent/1", retryOriginal: false, request } });
+  }
+  private unresolvedSubmission(ref: SessionTargetParams, request: SessionDocument): boolean {
+    return this.state.commands.some(card => card.original.method === "session/submit" && card.accepted === undefined
+      && card.original.params.scope === ref.scope && card.original.params.sessionId === ref.sessionId
+      && JSON.stringify(card.original.params.request) === JSON.stringify(request));
   }
   async pause(): Promise<void> {
     const selected = this.state.selection;
@@ -552,35 +565,38 @@ export class SessionControlStore {
     this.card(original, { lookup });
     const prior = this.state.commands.find(card => card.original === original)?.accepted;
     if (prior === undefined) return; // FOUND alone cannot bind the original actor/request body.
-    const accepted = acceptedSessionLookup(original, lookup, prior);
+    const accepted = await this.editCommandJournal(() => {
+      const current = this.state.commands.find(card => card.original === original);
+      if (current?.accepted === undefined) return undefined;
+      const receipt = acceptedSessionLookup(original, lookup, current.accepted);
+      if (receipt === undefined) return undefined;
+      const navigate = navigation !== undefined && navigation.generation === this.observationGeneration;
+      this.adopt(original, receipt, navigate, current);
+      if (navigate) navigation.generation = this.observationGeneration;
+      if (isControl(original)) {
+        const control = sessionObject(lookup.commandView).control;
+        const state = control === undefined ? undefined : sessionObject(sessionObject(control).application).state;
+        if (state === "APPLIED" || state === "NOT_APPLIED") this.card(original, { retired: true });
+      }
+      return receipt;
+    });
     if (accepted === undefined) return;
-    // A delayed receipt may update its original command, but only the current user intent may navigate.
-    const navigate = navigation !== undefined && navigation.generation === this.observationGeneration;
-    this.adopt(original, accepted, navigate);
-    if (navigate) navigation.generation = this.observationGeneration;
     await this.confirmCreation(original);
-    if (isControl(original)) {
-      const control = sessionObject(lookup.commandView).control;
-      const state = control === undefined ? undefined : sessionObject(sessionObject(control).application).state;
-      if (state === "APPLIED" || state === "NOT_APPLIED") this.card(original, { retired: true });
-    }
     const target = commandTarget(accepted);
     if (target !== undefined && "turnId" in target && original.method === "session/submit") {
       const turn = requireSessionObservation(await this.client.turn(target));
-      if (sessionObject(sessionObject(turn.turn).progress).state === "TERMINAL") this.retireTurn(target);
+      if (sessionObject(sessionObject(turn.turn).progress).state === "TERMINAL") await this.retireTurn(target);
     }
   }
-  private adopt(original: OriginalSessionCommand, accepted: SessionCommandResult, navigate: boolean, offered = false): void {
-    const concurrent = offered ? this.reloadJournalForReceipt(original) : undefined;
-    const prior = this.state.commands.find(card => card.original === original)?.accepted;
-    if (prior !== undefined && stable(prior.declaration.receipt) !== stable(accepted.declaration.receipt))
+  /** Runs under the command journal lock. A late receipt must not undo a newer repair or retirement. */
+  private adopt(original: OriginalSessionCommand, accepted: SessionCommandResult, navigate: boolean,
+    preserve?: SessionCommandCard): void {
+    const current = this.state.commands.find(card => card.original === original);
+    if (current === undefined) throw new Error("This original is no longer retained. Reopen the task to observe it.");
+    if (current.accepted !== undefined && stable(current.accepted.declaration.receipt) !== stable(accepted.declaration.receipt))
       throw new Error("The original immutable command receipt changed");
-    // The active renderer may have already repaired or retired this exact command.
-    if (concurrent?.accepted !== undefined) accepted = concurrent.accepted;
-    // FOUND proves authority admission only; it cannot clear a failed local projection write.
-    if (!offered && prior?.projectionFailure && !accepted.projectionFailure)
-      accepted = { ...accepted, projectionFailure: prior.projectionFailure };
-    this.card(original, { accepted, ...(original.method === "session/create" && concurrent?.accepted === undefined ? { retired: false } : {}) });
+    if (preserve?.accepted !== undefined) accepted = preserve.accepted;
+    this.card(original, { accepted, ...(original.method === "session/create" && preserve?.accepted === undefined ? { retired: false } : {}) });
     if (original.method === "session/submit") {
       const slot = instructionSlot(original.params);
       if (this.instructionDrafts.get(slot)?.commandKey === original.params.commandKey) {
@@ -595,10 +611,12 @@ export class SessionControlStore {
       this.publish({ selection: target }); this.navigate(target);
     }
   }
-  /** Rebase a genuine receipt on the latest journal before storing it. Never recreate a pruned original. */
-  private reloadJournalForReceipt(original: OriginalSessionCommand): SessionCommandCard | undefined {
+  private editCommandJournal<T>(update: () => T): Promise<T> {
+    return withSessionJournalLock(this.storage, this.storageKey, () => { this.reloadCommandJournal(); return update(); });
+  }
+  private reloadCommandJournal(): void {
     const raw = this.storage.getItem(this.storageKey);
-    if (raw === this.storedCommandJournal) return undefined;
+    if (raw === this.storedCommandJournal) return;
     const latest = raw === null ? [] : parseJournal(raw);
     const local = new Map(this.state.commands.map(card => [card.original.params.commandKey, card]));
     const commands = latest.map(saved => {
@@ -607,13 +625,12 @@ export class SessionControlStore {
       if (stable(existing.original) !== stable(saved.original)) throw new Error("The retained original command changed");
       // Outstanding reads and controls still hold these exact object references.
       const { accepted: _accepted, retired: _retired, ...observations } = existing;
-      return { ...observations, ...saved, original: existing.original };
+      const accepted = saved.accepted !== undefined && stable(saved.accepted) === stable(existing.accepted)
+        ? existing.accepted : saved.accepted;
+      return { ...observations, ...saved, ...(accepted === undefined ? {} : { accepted }), original: existing.original };
     });
-    const current = commands.find(card => card.original === original);
-    if (current === undefined) throw new Error("This original is no longer retained. Reopen the task to observe it.");
     this.storedCommandJournal = raw;
     this.publish({ commands });
-    return current;
   }
   private async confirmCreation(original: OriginalSessionCommand): Promise<void> {
     const accepted = this.state.commands.find(card => card.original === original)?.accepted;
@@ -631,46 +648,67 @@ export class SessionControlStore {
         return;
       }
       if (current()) {
-        try { this.card(original, { retired: true }); }
+        try { await this.editCommandJournal(() => { if (current()) this.card(original, { retired: true }); }); }
         catch (storageFailure) { this.publish({ diagnostic: message(storageFailure) }); }
       }
     }
   }
-  private retireTurn(target: TurnTargetParams): void {
-    const commands = this.state.commands.map(card => {
+  private async retireTurn(target: TurnTargetParams): Promise<void> {
+    const matches = (card: SessionCommandCard) => {
       const ref = card.accepted === undefined ? undefined : commandTarget(card.accepted);
-      return card.original.method === "session/submit" && ref !== undefined && "turnId" in ref && ref.scope === target.scope && ref.sessionId === target.sessionId && ref.turnId === target.turnId
-        ? { ...card, retired: true } : card;
+      return !card.retired && card.original.method === "session/submit" && ref !== undefined && "turnId" in ref
+        && ref.scope === target.scope && ref.sessionId === target.sessionId && ref.turnId === target.turnId;
+    };
+    if (this.state.commands.some(matches)) await this.editCommandJournal(() => {
+      this.saveCommands(this.state.commands.map(card => matches(card) ? { ...card, retired: true } : card));
     });
-    this.saveCommands(commands);
   }
   private async send(command: OriginalSessionCommand, retryOriginal = false): Promise<void> {
     let acceptedOriginal: OriginalSessionCommand | undefined;
     const generation = this.observationGeneration;
     let original = command;
-    if (!retryOriginal && isControl(command)) {
-      const retained = this.state.commands.find(card => sameControl(card.original, command)
-        && (command.method !== "turn/pause" || !card.retired));
-      if (retained !== undefined) { original = retained.original; retryOriginal = true; }
-    }
+    const retainedControl = () => this.state.commands.find(card => sameControl(card.original, command)
+      && (command.method !== "turn/pause" || !card.retired));
+    const previous = !retryOriginal && isControl(command) ? retainedControl() : undefined;
+    if (previous !== undefined) { original = previous.original; retryOriginal = true; }
     const work = async () => {
-      if (!retryOriginal) {
+      // Work already queued from a current snapshot may append after another renderer releases the lock.
+      if (!retryOriginal && this.storage.getItem(this.storageKey) !== this.storedCommandJournal) {
+        throw new Error("Another workbench changed the retained commands. Reopen this task before sending new work.");
+      }
+      const offeredCard = await this.editCommandJournal(() => {
+        if (!retryOriginal && isControl(command)) {
+          const retained = retainedControl();
+          if (retained !== undefined) { original = retained.original; retryOriginal = true; }
+        }
+        if (retryOriginal) {
+          const retained = this.state.commands.find(card => card.original === original);
+          if (retained === undefined) throw new Error("This original is no longer retained. Reopen the task to observe it.");
+          return retained;
+        }
+        if (command.method === "session/submit" && this.unresolvedSubmission(command.params, command.params.request))
+          throw new Error("This original submission is already retained; look up its admission before sending again");
         const control = isControl(command);
         const active = this.state.commands.filter(card => !card.retired && isControl(card.original) === control);
         if (active.length >= 128) throw new Error(control
           ? "Unconfirmed control capacity reached; look up or retry the original control"
           : "Unconfirmed or active work capacity reached; control commands remain available");
         original = parseRetained(JSON.stringify([command]))[0]!;
-        const commands = [...this.state.commands, { original }];
-        // Storage must succeed before bytes are offered. Failure leaves the original authority untouched.
-        this.saveCommands(commands);
-      }
+        const card: SessionCommandCard = { original };
+        this.saveCommands([...this.state.commands, card]);
+        return card;
+      });
       try {
         if (isPauseControl(original)) { this.pauseObservationEpoch++; this.clearPauseObservation(); }
         const result = await this.client.offer(original, retryOriginal);
         this.card(original, { result });
         if (result.disposition === "ACCEPTED") {
-          this.adopt(original, result, generation === this.observationGeneration, true); acceptedOriginal = original;
+          await this.editCommandJournal(() => {
+            const current = this.state.commands.find(card => card.original === original);
+            const newer = current?.accepted !== offeredCard.accepted || current?.retired !== offeredCard.retired;
+            this.adopt(original, result, generation === this.observationGeneration, newer ? current : undefined);
+          });
+          acceptedOriginal = original;
         }
       } catch (cause) {
         this.card(original, { diagnostic: `Acceptance was not confirmed: ${message(cause)}` });
@@ -684,14 +722,19 @@ export class SessionControlStore {
     if (acceptedOriginal !== undefined) await this.confirmCreation(acceptedOriginal);
   }
   private card(original: OriginalSessionCommand, update: Partial<SessionCommandCard>): void {
-    this.saveCommands(this.state.commands.map(card => {
+    const commands = this.state.commands.map(card => {
       if (card.original !== original) return card;
       const { diagnostic: _diagnostic, diagnosticObservation: _diagnosticObservation, ...confirmed } = card;
       const clearDiagnostic = (update.accepted !== undefined && !update.accepted.projectionFailure)
         || (update.lookup !== undefined && card.diagnosticObservation?.source === "BROWSER_LOOKUP")
         || update.diagnostic !== undefined;
       return { ...(clearDiagnostic ? confirmed : card), ...update };
-    }));
+    });
+    if (update.accepted !== undefined || update.retired !== undefined) this.saveCommands(commands);
+    else {
+      checkActiveWorkBudget(commands);
+      this.publish({ commands });
+    }
   }
   private saveCommands(commands: readonly SessionCommandCard[]): void {
     const previousRetired = new Set(this.state.commands.filter(card => card.retired).map(card => card.original));
@@ -703,9 +746,7 @@ export class SessionControlStore {
     const retained = commands.filter(card => !card.retired || history.includes(card));
     const serialized = JSON.stringify(retained.map(({ original, accepted, retired }) => ({ original,
       ...(accepted === undefined ? {} : { accepted }), ...(retired ? { retired: true } : {}) })));
-    const activeWork = retained.filter(card => !card.retired && !isControl(card.original));
-    if (new TextEncoder().encode(JSON.stringify(activeWork)).length > 3_145_728)
-      throw new Error("Retained work size exceeded; control capacity remains available");
+    checkActiveWorkBudget(retained);
     if (new TextEncoder().encode(serialized).length > 4_194_304) throw new Error("Retained command size exceeded; original intents were preserved");
     const previous = this.state.commands;
     const changed = retained.length !== previous.length || retained.some((card, i) => !sameJournalEntry(card, previous[i]!));
@@ -760,6 +801,11 @@ export class SessionControlStore {
     } finally { this.publish({ busy: false }); }
   }
 }
+function checkActiveWorkBudget(commands: readonly SessionCommandCard[]): void {
+  const activeWork = commands.filter(card => !card.retired && !isControl(card.original));
+  if (new TextEncoder().encode(JSON.stringify(activeWork)).length > 3_145_728)
+    throw new Error("Retained work size exceeded; control capacity remains available");
+}
 function instructionSlot(ref: SessionTargetParams): string {
   return JSON.stringify([ref.scope, ref.sessionId]);
 }
@@ -771,7 +817,9 @@ function sameOutputPrefix(previous: SessionDocument | undefined, observed: Sessi
   const left = sessionObject(previous.readCut), right = sessionObject(observed.readCut);
   return ["scope", "revision", "viewRef"].every(key => typeof left[key] === "string" && left[key] === right[key]);
 }
-function message(cause: unknown): string { return (cause instanceof Error ? cause.message : "Session request unavailable").slice(0, 512); }
+function message(cause: unknown): string {
+  return (cause instanceof Error || cause instanceof DOMException ? cause.message : "Session request unavailable").slice(0, 512);
+}
 function parseRetained(text: string): OriginalSessionCommand[] {
   if (text.length > 4_194_304) throw new Error("Retained command size exceeded");
   const value: unknown = JSON.parse(text);
