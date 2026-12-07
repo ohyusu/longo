@@ -1,24 +1,19 @@
 package io.github.ohyusu.longo.producthost.delivery;
 
-import io.github.ohyusu.longo.code.execution.GitProcessBoundary;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /** Executes Product-owned Git commands with bounded I/O, timeouts and process cleanup. */
 final class GitDeliveryProcess {
@@ -28,12 +23,7 @@ final class GitDeliveryProcess {
 
     private GitDeliveryProcess() {}
 
-    static GitResult run(Path directory, Map<String, String> environment, byte[] input, String... arguments) {
-        List<String> command = new ArrayList<>(arguments.length + 3);
-        command.add("git");
-        command.add("-C");
-        command.add(directory.toString());
-        command.addAll(Arrays.asList(arguments));
+    static GitResult run(Supplier<ProcessBuilder> command, byte[] input) {
         Process process = null;
         Set<ProcessHandle> owned = new LinkedHashSet<>();
         GitResult result = GitResult.notStarted("Git command could not start");
@@ -44,15 +34,7 @@ final class GitDeliveryProcess {
             return thread;
         });
         try {
-            ProcessBuilder builder = new ProcessBuilder(command);
-            GitProcessBoundary.isolate(builder);
-            GitProcessBoundary.applyInternalOverrides(builder, environment);
-            if ("merge-base".equals(arguments[0])) {
-                // Prove parentage from actual commits, including in checkouts with local history overlays.
-                builder.environment().put("GIT_NO_REPLACE_OBJECTS", "1");
-                builder.environment().put("GIT_GRAFT_FILE", File.separatorChar == '\\' ? "NUL" : "/dev/null");
-            }
-            process = builder.start();
+            process = command.get().start();
             owned.add(process.toHandle());
             Process running = process;
             Future<Captured> stderr = readers.submit(() -> drain(running.getErrorStream(), MAX_COMMAND_OUTPUT));

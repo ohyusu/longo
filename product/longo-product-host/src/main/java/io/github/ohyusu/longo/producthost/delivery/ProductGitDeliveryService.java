@@ -94,7 +94,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         this.workspace = realDirectory(Objects.requireNonNull(workspace, "workspace"));
         this.evidenceSource = Objects.requireNonNull(evidenceSource, "evidenceSource");
         this.taskBriefStore = Objects.requireNonNull(taskBriefStore, "taskBriefStore");
-        GitResult root = GitDeliveryProcess.run(this.workspace, Map.of(), null, "rev-parse", "--show-toplevel");
+        GitResult root = rawGit(this.workspace, Map.of(), null, "rev-parse", "--show-toplevel");
         if (!root.success() || root.text().isBlank()) {
             throw new IllegalStateException("Git delivery requires one readable repository");
         }
@@ -115,7 +115,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     public static boolean supported(Path workspace) {
         try {
             Path exact = realDirectory(Objects.requireNonNull(workspace, "workspace"));
-            GitResult result = GitDeliveryProcess.run(exact, Map.of(), null, "rev-parse", "--show-toplevel");
+            GitResult result = rawGit(exact, Map.of(), null, "rev-parse", "--show-toplevel");
             if (!result.success() || result.text().isBlank()) {
                 return false;
             }
@@ -1240,7 +1240,26 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     }
 
     private GitResult git(Map<String, String> environment, byte[] input, String... arguments) {
-        return GitDeliveryProcess.run(repository, environment, input, arguments);
+        return rawGit(repository, environment, input, arguments);
+    }
+
+    private static GitResult rawGit(Path directory, Map<String, String> environment, byte[] input, String... arguments) {
+        List<String> command = new ArrayList<>(arguments.length + 3);
+        command.add("git");
+        command.add("-C");
+        command.add(directory.toString());
+        command.addAll(Arrays.asList(arguments));
+        return GitDeliveryProcess.run(() -> {
+            ProcessBuilder builder = new ProcessBuilder(command);
+            GitProcessBoundary.isolate(builder);
+            GitProcessBoundary.applyInternalOverrides(builder, environment);
+            if ("merge-base".equals(arguments[0])) {
+                // Prove parentage from actual commits, including in checkouts with local history overlays.
+                builder.environment().put("GIT_NO_REPLACE_OBJECTS", "1");
+                builder.environment().put("GIT_GRAFT_FILE", File.separatorChar == '\\' ? "NUL" : "/dev/null");
+            }
+            return builder;
+        }, input);
     }
 
     private static List<String> nulStrings(byte[] bytes) {
