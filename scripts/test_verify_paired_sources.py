@@ -253,6 +253,12 @@ class PairedSourcesTest(unittest.TestCase):
         self.assertEqual(result["runtimeFiles"], 8)
         self.assertEqual(result["testFiles"], 1)
         self.assertEqual(PAIR.verify_upstream_transfer(transfer, ref)["phase"], "transfer-verified")
+        relative_check = subprocess.run(
+            [sys.executable, str(Path(PAIR.__file__).resolve()), "verify-upstream-transfer",
+             "--directory", transfer.name, "--compileflow-ref", ref],
+            cwd=self.base, capture_output=True, text=True)
+        self.assertEqual(relative_check.returncode, 0, relative_check.stderr)
+        self.assertEqual(json.loads(relative_check.stdout)["phase"], "transfer-verified")
         for value in ("", "main", "f" * 40):
             with self.subTest(ref=value), self.assertRaises(ValueError):
                 PAIR.verify_upstream_transfer(transfer, value)
