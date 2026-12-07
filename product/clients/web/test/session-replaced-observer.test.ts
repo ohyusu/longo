@@ -57,6 +57,7 @@ test.each([false, true])("late admission preserves both commands and prior retir
   const oldPage = new SessionControlStore(replaced.client, sessionAuthority, "parent", storage, () => {});
   await oldPage.select({ scope: "scope", sessionId: "old-task" });
   const first = oldPage.submit("still awaiting admission");
+  await vi.waitFor(() => expect(oldOffer).toHaveBeenCalledTimes(1));
   const original = oldOffer.mock.calls[0]![0];
   const currentPage = new SessionControlStore(active.client, sessionAuthority, "parent", storage, () => {});
   if (retired) {

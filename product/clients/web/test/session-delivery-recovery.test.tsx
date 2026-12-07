@@ -20,12 +20,12 @@ function unconfirmed(params: SessionDeliveryCommitParams) {
     explanation: "The original delivery could not be confirmed", deliveryComplete: false,
     targetHandoff: { status: "UNKNOWN" }, targetVerification: { status: "NOT_STARTED" } };
 }
-function fixture(storage = intentStorage()) {
+function fixture(storage = intentStorage(), review = reviewRef) {
   const deliveryCommit = vi.fn(async (params: SessionDeliveryCommitParams) => unconfirmed(params));
   const deliveryReconcile = vi.fn(async (params: SessionDeliveryCommitParams) => unconfirmed(params));
   const client = sessionClient({ deliveryCommit, deliveryReconcile,
-    workspaceReview: async () => ({ ...session, reviewRef }),
-    deliveryPreview: async () => ({ ...session, reviewRef, outcome: "READY",
+    workspaceReview: async () => ({ ...session, reviewRef: review }),
+    deliveryPreview: async () => ({ ...session, reviewRef: review, outcome: "READY",
       headOid: "a".repeat(40), treeOid: "b".repeat(40), previewDigest: "c".repeat(64),
       suggestedMessage: "Deliver the reviewed original result" }),
   });
@@ -118,4 +118,108 @@ test("pending original delivery retry blocks duplicate dispatch and selection ch
   expect(f.store.getSnapshot().busy).toBe(false);
   expect(f.store.getSnapshot().selection).toEqual(session);
   expect(f.store.getSnapshot().deliveryIntents[0]).toBe(original);
+});
+
+async function prepareDelivery(store: SessionControlStore): Promise<void> {
+  await store.select(session);
+  await store.reviewWorkspace();
+  await store.previewDelivery();
+}
+
+test("opening an old portable reference preserves another tab's unconfirmed delivery for recovery", async () => {
+  const storage = intentStorage();
+  const first = fixture(storage); const reopened = fixture(storage);
+  await prepareDelivery(first.store);
+  await first.store.commitDelivery("First review");
+  const original = first.deliveryCommit.mock.calls[0]![0];
+
+  await reopened.store.openReference(JSON.stringify({ version: 1, ref: session, deliveryIntents: [] }));
+  expect(fixture(storage).store.getSnapshot().deliveryIntents).toEqual([original]);
+  const recovered = reopened.store.getSnapshot().deliveryIntents[0]!;
+  expect(recovered).toEqual(original);
+  expect(JSON.parse(reopened.store.exportReference()!).deliveryIntents).toEqual([original]);
+  expect(reopened.deliveryCommit).not.toHaveBeenCalled();
+
+  await reopened.store.reconcileDelivery(recovered);
+  expect(reopened.deliveryReconcile).toHaveBeenCalledExactlyOnceWith(original);
+  await reopened.store.retryDelivery(recovered);
+  expect(reopened.deliveryCommit).toHaveBeenCalledExactlyOnceWith(original);
+});
+
+test("two tabs offering the same review retain and dispatch just one original operation", async () => {
+  const storage = intentStorage(); const first = fixture(storage); const second = fixture(storage);
+  await Promise.all([prepareDelivery(first.store), prepareDelivery(second.store)]);
+  await Promise.all([first.store.commitDelivery("First review"), second.store.commitDelivery("Another message")]);
+
+  const offers = [...first.deliveryCommit.mock.calls, ...second.deliveryCommit.mock.calls];
+  expect(offers).toHaveLength(1);
+  const other = first.deliveryCommit.mock.calls.length ? second : first;
+  expect(other.store.getSnapshot().diagnostic).toContain("already has an original delivery");
+  const original = other.store.getSnapshot().deliveryIntents[0]!;
+  expect(original).toEqual(offers[0]![0]);
+  expect(fixture(storage).store.getSnapshot().deliveryIntents).toEqual([original]);
+  await other.store.reconcileDelivery(original);
+  expect(other.deliveryReconcile).toHaveBeenCalledExactlyOnceWith(original);
+});
+
+test("concurrent deliveries of different reviews both survive a fresh workbench", async () => {
+  const storage = intentStorage(); const first = fixture(storage); const second = fixture(storage, `sha256:${"e".repeat(64)}`);
+  await Promise.all([prepareDelivery(first.store), prepareDelivery(second.store)]);
+  await Promise.all([first.store.commitDelivery("First review"), second.store.commitDelivery("Second review")]);
+
+  expect(first.deliveryCommit).toHaveBeenCalledTimes(1);
+  expect(second.deliveryCommit).toHaveBeenCalledTimes(1);
+  const originals = fixture(storage).store.getSnapshot().deliveryIntents;
+  expect(originals).toHaveLength(2);
+  expect(originals).toEqual(expect.arrayContaining([first.deliveryCommit.mock.calls[0]![0], second.deliveryCommit.mock.calls[0]![0]]));
+});
+
+test("a stale tab refuses a conflicting portable delivery without replacing the acquired original", async () => {
+  const storage = intentStorage(); const first = fixture(storage); const second = fixture(storage);
+  await prepareDelivery(first.store);
+  await first.store.commitDelivery("First review");
+  const original = first.deliveryCommit.mock.calls[0]![0];
+  const conflict = { ...original, message: "Altered message" };
+  await second.store.openReference(JSON.stringify({ version: 1, ref: session, deliveryIntents: [conflict] }));
+
+  expect(second.store.getSnapshot().diagnostic).toContain("Conflicting original delivery reference");
+  expect(second.store.getSnapshot().selection).toBeUndefined();
+  expect(fixture(storage).store.getSnapshot().deliveryIntents).toEqual([original]);
+  expect(second.deliveryCommit).not.toHaveBeenCalled();
+});
+
+test("an import waiting for another tab's lock leaves a newly selected task alone", async () => {
+  const storage = intentStorage();
+  let unlock!: () => void;
+  const waiting = new Promise<void>(resolve => { unlock = resolve; });
+  const lockedStorage = { ...storage, async withLock<T>(key: string, update: () => T): Promise<T> {
+    expect(key).toBe(deliveryStorageKey);
+    await waiting;
+    return update();
+  } };
+  const tab = fixture(lockedStorage);
+  const pending = tab.store.openReference(JSON.stringify({ version: 1, ref: session, deliveryIntents: [originalDelivery()] }));
+  const other = { ...session, sessionId: "selected-while-waiting" };
+  await tab.store.select(other);
+  unlock();
+  await pending;
+
+  expect(tab.store.getSnapshot().selection).toEqual(other);
+  expect(tab.store.getSnapshot().deliveryIntents).toEqual([]);
+  expect(storage.getItem(deliveryStorageKey)).toBeNull();
+  expect(tab.deliveryCommit).not.toHaveBeenCalled();
+});
+
+test("a failed delivery journal write preserves the other tab's original and offers no new commit", async () => {
+  const storage = intentStorage();
+  const first = fixture(storage); const second = fixture(storage, `sha256:${"e".repeat(64)}`);
+  await Promise.all([prepareDelivery(first.store), prepareDelivery(second.store)]);
+  await first.store.commitDelivery("First review");
+  const original = first.deliveryCommit.mock.calls[0]![0];
+  vi.spyOn(storage, "setItem").mockImplementation(() => { throw new Error("storage quota exhausted"); });
+
+  await second.store.commitDelivery("Second review");
+  expect(second.store.getSnapshot().diagnostic).toContain("storage quota exhausted");
+  expect(second.deliveryCommit).not.toHaveBeenCalled();
+  expect(fixture(storage).store.getSnapshot().deliveryIntents).toEqual([original]);
 });

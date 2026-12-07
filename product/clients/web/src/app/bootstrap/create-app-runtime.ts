@@ -1,4 +1,5 @@
 import type { SessionControlStore } from "@/product/session/session-control-store";
+import { browserSessionIntentStorage } from "@/product/session/session-journal-storage";
 import type { ArtifactDecodeState, ArtifactPageReadOptions } from "@ohyusu/longo-app-client/artifact-viewer";
 import {
   AppRequestNotSent,
@@ -241,7 +242,8 @@ async function initializeConnectedRuntime(
   if (authority.available) {
     const parent = requireSessionObservation(await originalSessions.creationScope());
     const { SessionControlStore } = await import("@/product/session/session-control-store");
-    const sessions = new SessionControlStore(originalSessions, authority, sessionText(parent.scope), window.localStorage, ref => {
+    const journals = browserSessionIntentStorage(window.localStorage, navigator.locks);
+    const sessions = new SessionControlStore(originalSessions, authority, sessionText(parent.scope), journals, ref => {
       const url = new URL(window.location.href);
       url.searchParams.set("sessionScope", ref.scope); url.searchParams.set("session", ref.sessionId);
       if ("turnId" in ref) url.searchParams.set("turn", ref.turnId); else url.searchParams.delete("turn");
@@ -601,7 +603,9 @@ async function initializeConnectedRuntime(
       target.taskBrief(opened.brief);
       target.taskCriterionEvidence(opened.criterionEvidence);
     }
-    const preserveProjection = preserveCurrentState || opened === undefined;
+    // A committed start can be retried while its Run is still waiting for input.
+    // Check the target when applying history, including events received during session/open.
+    const preserveProjection = preserveCurrentState || opened === undefined || target.activeRunId().length > 0;
     if (!transcriptPage.found) {
       transcriptWindow = undefined;
       runEvidenceWindow = undefined;
@@ -629,7 +633,7 @@ async function initializeConnectedRuntime(
       sessionId,
       evidence,
       evidenceWindow?.hasMore ?? false,
-      preserveCurrentState,
+      preserveProjection,
     );
     const latestEvidence = evidence.at(-1);
     const latestDelivery = latestEvidence === undefined

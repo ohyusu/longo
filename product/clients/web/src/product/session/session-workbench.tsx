@@ -1,6 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { useSessionI18n } from "@/product/i18n/session-authority-i18n";
 import { sessionObject, sessionText } from "@ohyusu/longo-app-client/client";
+import { taskReference } from "./session-task-reference";
 import { SessionResults } from "./session-results";
 import { SessionPauseControls } from "./session-pause-controls";
 import { PreparedOperationReview } from "./prepared-operation-review";
@@ -13,7 +14,15 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
   useEffect(() => store.observe(), [store]);
   const [copiedReference, setCopiedReference] = useState<string>();
   const [referenceInput, setReferenceInput] = useState("");
-  const reference = store.exportReference();
+  const reference = taskReference(state.selection, state.deliveryIntents);
+  function updateDownload(event: SyntheticEvent<HTMLAnchorElement>) {
+    const current = store.exportReference();
+    if (current === undefined) {
+      event.preventDefault();
+    } else {
+      event.currentTarget.href = referenceUrl(current);
+    }
+  }
   const [commitMessage, setCommitMessage] = useState("");
   const [scope, setScope] = useState(""); const [session, setSession] = useState(""); const [turn, setTurn] = useState("");
   const progress = state.turn === undefined ? undefined : sessionObject(sessionObject(state.turn.turn).progress);
@@ -34,9 +43,13 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
         <summary>{t("session.control.reference")}</summary>
         <p>{t("session.control.referenceDetail")}</p>
         <pre className="overflow-auto whitespace-pre-wrap">{reference === undefined ? "" : JSON.stringify(JSON.parse(reference), null, 2)}</pre>
-        <button type="button" onClick={() => { void navigator.clipboard.writeText(reference!).then(() => setCopiedReference(reference), () => setCopiedReference(undefined)); }}>
+        <button type="button" onClick={() => {
+          const current = store.exportReference();
+          if (current === undefined) { setCopiedReference(undefined); return; }
+          void navigator.clipboard.writeText(current).then(() => setCopiedReference(current), () => setCopiedReference(undefined));
+        }}>
           {t("session.control.copyReference")}</button>
-        <a download="longo-session.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(reference!)}`}>
+        <a download="longo-session.json" href={referenceUrl(reference!)} onClick={updateDownload} onAuxClick={updateDownload} onContextMenu={updateDownload}>
           {t("session.control.saveReference")}</a>
         {copiedReference === reference && <p role="status">{t("session.control.referenceCopied")}</p>}
       </details>}
@@ -173,4 +186,8 @@ function CommandObservation({ card }: { readonly card: SessionCommandCard }) {
         <time dateTime={serverObservedAt}>{serverObservedAt}</time></>}
     </p>}
   </>;
+}
+
+function referenceUrl(reference: string): string {
+  return `data:application/json;charset=utf-8,${encodeURIComponent(reference)}`;
 }
