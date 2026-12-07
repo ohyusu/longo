@@ -68,6 +68,12 @@ class ProductGitDeliveryProcessTest {
         runScenario("push-race-advance");
     }
 
+    @Test
+    @Timeout(20)
+    void aCheckoutAtPublicationCannotReceiveTheReviewedCommitOrLoseItsStagedEdit() throws Exception {
+        runScenario("commit-switch-branch");
+    }
+
     private void runScenario(String mode) throws Exception {
         Path root = Files.createDirectory(temporary.resolve(mode));
         Path realGit = Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
@@ -112,7 +118,9 @@ class ProductGitDeliveryProcessTest {
             fixtureOwner.temporary = root;
             var fixture = fixtureOwner.fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
             try {
-                if (mode.startsWith("commit-")) {
+                if (mode.equals("commit-switch-branch")) {
+                    runCheckoutRace(root, fixture);
+                } else if (mode.startsWith("commit-")) {
                     runCommit(root, mode, fixture);
                 } else if (mode.startsWith("push-race-")) {
                     runPushRace(root, mode, fixtureOwner, fixture);
@@ -122,6 +130,25 @@ class ProductGitDeliveryProcessTest {
             } finally {
                 cleanup(root);
             }
+        }
+
+        private static void runCheckoutRace(Path root, ProductGitDeliveryServiceTest.Fixture fixture) throws Exception {
+            var preview = fixture.service().preview(fixture.previewParams());
+            var params = new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(),
+                    fixture.sessionId().value(), fixture.runId().value(), preview.headOid(), preview.treeOid(),
+                    preview.previewDigest(), "Publish on the reviewed branch");
+            Path repo = fixture.repository();
+            ProductGitDeliveryServiceTest.git(repo, "branch", "other", preview.headOid());
+            Files.writeString(root.resolve("arm"), "ready");
+            var published = fixture.service().commit(params);
+            assertThat(published.outcome()).isEqualTo(AppProtocol.GitDeliveryCommitOutcome.COMMITTED);
+            var receipt = published.receipt().get(0);
+            assertThat(receipt.branch()).isEqualTo("main");
+            assertThat(ProductGitDeliveryServiceTest.git(repo, "rev-parse", "refs/heads/main").strip()).isEqualTo(receipt.commitOid());
+            assertThat(ProductGitDeliveryServiceTest.git(repo, "rev-parse", "HEAD").strip()).isEqualTo(preview.headOid());
+            assertThat(ProductGitDeliveryServiceTest.git(repo, "show", ":src/OrderService.java")).isEqualTo("separately staged\n");
+            assertThat(fixture.service().reconcile(params).receipt()).containsExactly(receipt);
+            assertThat(fixture.service().commit(params).receipt()).containsExactly(receipt);
         }
 
         private static void runCommit(Path root, String mode, ProductGitDeliveryServiceTest.Fixture fixture)
@@ -260,6 +287,14 @@ class ProductGitDeliveryProcessTest {
             List<String> command = new ArrayList<>();
             command.add(args[1]);
             command.addAll(Arrays.asList(args).subList(3, args.length));
+            if (mode.equals("commit-switch-branch")) {
+                Files.delete(root.resolve("arm"));
+                Path repo = Path.of(args[4]);
+                ProductGitDeliveryServiceTest.git(repo, "switch", "-q", "other");
+                Files.writeString(repo.resolve("src/OrderService.java"), "separately staged\n");
+                ProductGitDeliveryServiceTest.git(repo, "add", "--", "src/OrderService.java");
+                System.exit(new ProcessBuilder(command).inheritIO().start().waitFor());
+            }
             if (mode.startsWith("push-race-")) {
                 // A second Git client publishes a common ancestor after Longo's last ls-remote.
                 String competing = Files.readString(root.resolve("competing-ref"));

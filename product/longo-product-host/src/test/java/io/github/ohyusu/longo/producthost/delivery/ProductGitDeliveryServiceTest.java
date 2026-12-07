@@ -93,6 +93,42 @@ class ProductGitDeliveryServiceTest {
     }
 
     @Test
+    void publishingPreservesIndependentStagingAndTheBranchNameWhenATagHasTheSameName() throws Exception {
+        Fixture fixture = fixture("before\n", "reviewed\n", true);
+        Path repository = fixture.repository();
+        git(repository, "tag", "main", "HEAD");
+        Files.writeString(repository.resolve("src/OrderService.java"), "independent staging\n");
+        git(repository, "add", "--", "src/OrderService.java");
+        Files.writeString(repository.resolve("src/OrderService.java"), "reviewed\n");
+
+        var receipt = commit(fixture, "Reviewed change");
+
+        assertThat(receipt.branch()).isEqualTo("main");
+        assertThat(git(repository, "rev-parse", "refs/heads/main").strip()).isEqualTo(receipt.commitOid());
+        assertThat(git(repository, "show", ":src/OrderService.java")).isEqualTo("independent staging\n");
+        assertThat(Files.readString(repository.resolve("src/OrderService.java"))).isEqualTo("reviewed\n");
+    }
+
+    @Test
+    void aTagOrRemoteTrackingRefAloneCannotConfirmAnOriginalAfterCheckout() throws Exception {
+        Fixture fixture = fixture("before\n", "reviewed\n", true);
+        var preview = fixture.service.preview(fixture.previewParams());
+        var original = new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(), fixture.sessionId.value(),
+                fixture.runId.value(), preview.headOid(), preview.treeOid(), preview.previewDigest(), "Reviewed change");
+        var receipt = fixture.service.commit(original).receipt().get(0);
+        Path repository = fixture.repository();
+        git(repository, "switch", "-c", "other", preview.headOid());
+        assertThat(fixture.service.reconcile(original).receipt()).containsExactly(receipt);
+
+        git(repository, "tag", "archived-review", receipt.commitOid());
+        git(repository, "update-ref", "refs/remotes/origin/archived-review", receipt.commitOid());
+        git(repository, "branch", "-D", "main");
+        var absent = fixture.service.reconcile(original);
+        assertThat(absent.outcome()).isEqualTo(AppProtocol.GitDeliveryCommitOutcome.UNKNOWN);
+        assertThat(absent.receipt()).isEmpty();
+    }
+
+    @Test
     void emptyPreviewDigestCannotDispatchAFreshCommit() throws Exception {
         Fixture fixture = fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
         AppProtocol.GitDeliveryPreviewResult preview = fixture.service.preview(fixture.previewParams());
