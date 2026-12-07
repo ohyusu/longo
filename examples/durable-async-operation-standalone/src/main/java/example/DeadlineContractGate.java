@@ -25,7 +25,7 @@ import org.postgresql.ds.PGSimpleDataSource;
 import static example.AsyncOperationMain.*;
 import static example.EffectCrashEvidence.require;
 
-/** Narrow deadline regression gate. Existing 53-check verification is deliberately unchanged. */
+/** Checks the public deadline contract and the native PostgreSQL admission boundary. */
 public final class DeadlineContractGate {
     private static final Duration BOUND = Duration.ofSeconds(45);
 
@@ -120,16 +120,12 @@ public final class DeadlineContractGate {
             } catch (DurableScheduleTime.InvalidValueException expected) {
                 rejected = true;
             }
-            if (rejected) {
-                require(engine.getRun(new ProcessRunId(invalidRun)).isEmpty() && ledger.snapshotByRun(invalidRun).isEmpty(),
-                        "Invalid deadline was rejected only after native admission or a business-ledger write");
-                emit(Map.of("phase", "native", "batch", batch, "passed", true, "positive", positive,
-                        "invalid_upper_rejected_before_admission", true, "invalid_run_id", invalidRun,
-                        "invalid_native_run_absent", true, "invalid_ledger_absent", true));
-                return;
-            }
-
-            throw new AssertionError("Invalid deadline was admitted");
+            require(rejected, "Invalid deadline passed the public validator");
+            require(engine.getRun(new ProcessRunId(invalidRun)).isEmpty() && ledger.snapshotByRun(invalidRun).isEmpty(),
+                    "Invalid deadline was rejected only after native admission or a business-ledger write");
+            emit(Map.of("phase", "native", "batch", batch, "passed", true, "positive", positive,
+                    "invalid_upper_rejected_before_admission", true, "invalid_run_id", invalidRun,
+                    "invalid_native_run_absent", true, "invalid_ledger_absent", true));
         }
     }
 

@@ -47,7 +47,7 @@ Reader 严格校验完整字段、已知能力、集合唯一性与顺序，以�
 
 能力独立组合时，原运行预算的读取不应要求额外的 Session Updates 配置快照存在。
 
-Managed Child 的工具 / Provider 溯源查询，以及 Summary 的共享模型账本绑定，读取同一原执行帧的 `runLimits`。该帧已在 `origin → PostgresSessionConfigurations.verifyRun` 中与原 SUBMIT 的完整限额核实；原 deadline 保持。旧 `original.configuration` 也是原 Run 的冻结配置，本次修复消除的是其必须存在的额外前提。不能用当前 Session 配置或当前默认值替代它，也不能在重试时给已发生执行重新分配更大预算。
+Managed Child 的工具 / Provider 溯源查询，以及 Summary 的共享模型账本绑定，读取同一原执行帧的 `runLimits`。该帧已在 `origin → PostgresSessionConfigurations.verifyRun` 中与原 SUBMIT 的完整限额核实；原 deadline 保持。不能用当前 Session 配置或当前默认值替代它，也不能在重试时给已发生执行重新分配更大预算。
 
 每个 Profile 均精确校验 Session 命令容量：
 

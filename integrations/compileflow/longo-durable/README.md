@@ -1,7 +1,6 @@
 # Durable Agent
 
-全新项目的 Process-native Durable Agent 集成。当前实现使用新版
-`DurableProcessEngine`，不提供旧 API、attempt number 或完整 Frame-in-Process 兼容层。
+Longo 通过 CompileFlow 的 `DurableProcessEngine` 执行持久化 Agent 流程。
 
 ## 权威边界
 

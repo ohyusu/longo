@@ -31,17 +31,11 @@ Java Product Host 负责真实的 Agent 执行、工作区权限和交付状态�
 - 归档任务不等于永久删除；工作树清理只针对确认属于该任务的资源。
 - 变更审查使用原始工作区与有界证据。终端输出由 Host 管理，关闭面板不代表结束进程。
 
-## 从已有开发版本切换
+## 工作区与数据目录
 
-如果旧任务有未完成的文件变更，先在原版本中完成恢复并备份工作区。结束运行中的任务，
-退出旧版 Desktop 和 Product Host，再用新版本打开同一工作区。
-不同开发版本可能使用不同的工作区锁目录，同时运行会让两个进程分别取得同一工作区的写权限。
+切换使用同一工作区的 Desktop 或 Product Host 实例前，先完成未结束任务的恢复、备份工作区并退出原实例。使用不同锁目录的进程可能分别取得同一工作区的写权限。
 
-需要继续使用已有数据时，先备份私有配置和会话目录。Desktop 默认使用 Longo 的用户数据目录，
-也可通过 `--user-data-dir` 指定原来的绝对路径。单独运行 Product Host 时，可显式设置
-`LONGO_CONFIG_DIRECTORY`、`LONGO_SESSION_DIRECTORY` 和 `LONGO_PRODUCT_STATE_FILE`。
-首次公开预览使用本版的数据格式。显式路径只选择数据位置。请使用备份副本核对项目、会话、
-模型配置和工作区归属，确认可以读取后再继续任务。目录位置与权限要求见[Product Host 文档](../reference/PRODUCT_HOST.zh.md)。
+Desktop 默认使用 Longo 用户数据目录，也可通过 `--user-data-dir` 指定绝对路径。单独运行 Product Host 时可设置 `LONGO_CONFIG_DIRECTORY`、`LONGO_SESSION_DIRECTORY` 和 `LONGO_PRODUCT_STATE_FILE`。更换数据位置前备份私有配置与会话，并在副本上核对项目、会话、模型配置和工作区归属。目录位置与权限要求见[Product Host 文档](../reference/PRODUCT_HOST.zh.md)。
 
 ## 安装与安全
 

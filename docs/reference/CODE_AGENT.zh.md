@@ -151,8 +151,7 @@ CLI 继续复用 `longo-cli` 的 `AgentApplication` 组合面，不引入 Code �
 ### 3.3 `search_files`
 
 - 固定字符串是默认，regex 必须显式请求；query 不能跨行；
-- 固定字符串只走确定性的 Java `indexOf`，regex 只走 RE2/J 1.8；删除 `rg -l` 候选捷径，
-  因为它只能返回命中文件，无法证明未命中文件、不可读文件和超限文件的覆盖事实；
+- 固定字符串用 Java `indexOf` 搜索，正则用 RE2/J 1.8。覆盖范围包括未命中、不可读和超过上限的候选文件；
 - RE2/J 保证对输入长度的线性时间；不支持 backreference/look-around 等回溯特性的表达式会作为
   已知失败反馈，不会静默换回 Java regex；
 - 固定忽略 `.git/.hg/.svn/.gradle/.idea/target/build/out/node_modules`、artifact、symlink；另与

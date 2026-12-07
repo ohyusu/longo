@@ -41,7 +41,7 @@ python3 verify.py
 
 ### Effect 提交与 ACK 的真实进程崩溃矩阵
 
-在基础 30 项检查之外，migrate 增加一项真实 PostgreSQL 双线程准备竞争：同 Run 的两个不同 Prepared 同时进入账本，唯一约束选出一个赢家；另一个必须得到领域身份拒绝，原请求、派发计数与采用事实保持不变。数据库连接、超时等失败仍使验收失败。这是账本身份合同验证，不计为 native Action invocation。
+migrate 验证真实 PostgreSQL 双线程准备竞争：同 Run 的两个不同 Prepared 同时进入账本，唯一约束选出一个赢家；另一个必须得到领域身份拒绝，原请求、派发计数与采用事实保持不变。数据库连接、超时等失败仍使验收失败。这是账本身份合同验证，不计为 native Action invocation。
 
 随后 `EffectCrashProbe` 为下列每一行启动一个故障 JVM，再启动一个全新恢复 JVM：
 
@@ -58,25 +58,27 @@ python3 verify.py
 
 故障用例保持原 Worker 30 秒租约和图中 retry(3,100ms,30s) 策略；业务 deadline 在新 Run 创建前按数据库时间冻结为 180 秒预算，恢复不延长它。`maxRecoveryDuration` 从 CF 首次不确定事实起算；这里重放的是按原身份幂等的账本短 Effect，正常业务 pending 仍然是 Wait。验收不调用 operator 的 NOT_EXECUTED 决议、不伪造当前 invocation scope，也不建立恢复调度器。如果原策略预算耗尽而进入 review，测试失败，不擅自重派。
 
-报告字段 `wait_before_restart` 为兼容保留的名称，其实际采样点是**新的恢复 JVM 已启动、CF workers 尚未启动**。该时刻 Wait 可能已由旧 Turn 创建，也可能尚未首次创建；它不是退出前瞬间的快照。已有 Wait 时严格比对其 Wait/event/token digest 身份，尚无 Wait 时只允许由原 canonical Prepared 首次创建唯一 Wait。不能将尚未存在的 Wait 写成已恢复。
+报告字段 `wait_before_restart` 在恢复 JVM 启动 CF workers 之前采样。已有 Wait 时比对 Wait、event 和 token digest 的身份。尚无 Wait 时只允许根据原 canonical Prepared 创建一个 Wait。
 
-`ledger_adoption_replay_identity_verified` 仍只代表旧的直接账本重放检查。新增四对 JVM 的原生故障证据独立列在 `effect_crash_phases`，不把两类证据混算。
+`ledger_adoption_replay_identity_verified` 检查直接重放业务账本时的采用身份。`effect_crash_phases` 单独记录原生 Effect 崩溃与恢复结果。
 
 期限判断检查真实 CF `resolved_at / due_at`，不把 `Thread.sleep` 结束当作按时或超时证据。轮询只等待数据库事实出现，全部等待有上界。默认冻结 60 秒窗口；慢机器可设置 `ASYNC_EXAMPLE_DEADLINE_SECONDS` 为 20–180，重启仍复用原值。
 
-机器可读 `summary.json` 与每阶段原始日志保存在 `target/async-evidence/<batch>/`。脚本只在四个基础进程、四个指定退出码的故障进程、四个恢复进程均符合预期，且原 30 项基础检查、1 项账本并发检查、22 项原生故障检查全部出现且无重复时报告通过。原业务账本和 CF Run 保留在专用数据库中，便于检查；示例不会自动清空数据库。
+机器可读 `summary.json` 与每阶段原始日志保存在 `target/async-evidence/<batch>/`。脚本只在四个基础进程、四个指定退出码的故障进程、四个恢复进程均符合预期，且 30 项基础检查、1 项账本并发检查、22 项原生故障检查全部出现且无重复时报告通过。原业务账本和 CF Run 保留在专用数据库中，便于检查；示例不会自动清空数据库。
 
 ### 独立 deadline 合同门禁
 
 `Request.deadline` 在构造时调用公开的 `DurableScheduleTime.requireWaitDeadlineAt`：只接受闭区间 `1000-01-01T00:00:00Z` 至 `9999-12-31T23:59:59.499Z` 内的整毫秒 Instant。这个范围是 CF 的公共调度合同，不是 PostgreSQL 物理存储上限。拒绝发生在原生 Run 受理和 prepare 账本提交之前；合法 Instant 不替换、不归一化，v1 请求字段和摘要输入字节保持不变。
 
-`DeadlineContractGate` 提供 `contract` 和 `native` 两个入口。纯合同检查 MINIMUM、MAXIMUM、EPOCH 的原值与原 v1 编码，以及下界减 1ms、上界加 1ms、亚毫秒、null、Instant.MIN/MAX 的拒绝。真实 PostgreSQL 路径使用原始 MINIMUM 完成超时且业务受理为 0；MAXIMUM 必须真实进入 WAITING、首次受理一次并由原 callback 完成。SQL `extract(epoch from ...)` 与 JDBC 4.2 typed UTC 读取共同校验业务 deadline 和原生 Wait due_at，避免错误写入与错误读取互相抵消。
+完成上面的独立构建并配置专用 PostgreSQL 数据库后，运行：
 
-### JDBC 历史日期与既有记录
+```sh
+python3 verify-deadline.py
+```
 
-业务 deadline 的写入使用 `Instant.atOffset(UTC)` + JDBC 4.2 `setObject`，读取使用 `getObject(..., OffsetDateTime.class).toInstant()`；原生事实证据的时间 getter 同样使用 typed 路径。这与 CF PostgreSQL provider 的 ISO 日历路径一致。
+脚本分别启动两个 JVM。合同检查覆盖两端边界值、Epoch，以及越界、亚毫秒精度和空值输入。原生检查验证最早的合法请求超时且业务受理为零，最晚的合法请求进入 WAITING 并由原回调完成一次。非法请求在创建 Run 或写入业务账本前被拒绝。
 
-本修复不修改迁移 history，也不自动改写旧行。影响范围是实际 SQL 时间与原冻结 Request 不一致的历史记录，尤其经旧混合日历路径处理的历史日期；正常现代日期不因此改变协议编码。新 reader 仍核对原 Request / Prepared 的摘要与身份，不一致时明确失败。升级前应审计此类历史数据；仅在原 native prepare canonical result、原 requestDigest 和 operation 身份均可核实时，才可在暂停受理、备份并锁定原记录后设计精确修复。无法核实的记录保持隔离，不能统一加 5 天、重算摘要或创建替代业务身份。
+针对两个边界值，测试同时使用 SQL epoch 和 JDBC 4.2 的 UTC 读取核对业务 deadline 与原生 Wait 的 due_at。合同与数据库阶段还会比对请求身份、编码和摘要。原始日志和 `summary.json` 位于 `target/deadline-evidence/<batch>/`。
 
 ### Callback 提交前后响应失败的受控门禁
 

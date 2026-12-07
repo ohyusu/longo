@@ -5,7 +5,7 @@
 > 适用范围：第一方 Coding Agent 客户端与宿主之间的 App Protocol 边界，由 stdio 或 WebSocket transport 承载。\
 > 非目标：通用 RPC 框架、MCP/A2A 替代品、多租户服务、Durable Session Server 或 OS sandbox。
 
-当前 AppProtocol 2 在 `session/workspaceReadiness` 返回必填的 `preparationFailure` 空或单元素数组；仅 `NOT_READY` 可携带已核实的当前准备尝试失败。元素绑定原 `operationId`、`attemptId`，原因仅为 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。这不新增 Session 终态，不授权重试，也不证明所有准备阶段的失败均可观察。V1/V2 在 `initialize` 精确版本不匹配时返回 `VERSION_MISMATCH`；旧 V1 schema/corpus 保留用于历史对照。command-intent、WebSocket transport 与 Desktop 启动帧的独立版本不随之修改。
+当前 AppProtocol 2 在 `session/workspaceReadiness` 返回必填的 `preparationFailure` 空或单元素数组；仅 `NOT_READY` 可携带已核实的当前准备尝试失败。元素绑定原 `operationId`、`attemptId`，原因仅为 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。这不新增 Session 终态，不授权重试，也不证明所有准备阶段的失败均可观察。`initialize` 提交的版本与服务端不匹配时返回 `VERSION_MISMATCH`。command-intent、WebSocket transport 与 Desktop 启动帧独立版本化。
 
 ## 1. 产品边界
 

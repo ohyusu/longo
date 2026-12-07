@@ -903,7 +903,7 @@ Runtime feedback 后回到下一次 Step materialization。
 `longo-durable` 的资格需要同一候选的 PostgreSQL Kernel crash/race matrix、跨版本 CI、
 Agent facade 端到端数据库 crash matrix、approval token 的 Product 保护映射/crash-reconnect、历史
 deployment/definition/binding retention fixtures 与实际业务事务验证。在所声明范围的门禁完成前保持
-**Preview/非 release reactor**。不能为了保留旧 API 而在 Agent 项目复制被 CompileFlow 删除的 registry。验证范围与入口见
+**Preview/非 release reactor**。验证范围与入口见
 [Durable 原生降级验证](../reference/DURABLE_CONFORMANCE.zh.md)。
 
 ## 11. Harness Capability、正交语义与 Product

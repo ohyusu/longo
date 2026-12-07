@@ -24,7 +24,7 @@ destination.mkdir(parents=True)
 
 
 def source_hashes():
-    paths = [root / name for name in ("pom.xml", "README.md", "verify.py", "verify-callback-ack.py")]
+    paths = [root / name for name in ("pom.xml", "README.md", "verify.py", "verify-deadline.py", "verify-callback-ack.py")]
     paths += sorted(path for path in (root / "src").rglob("*") if path.is_file())
     return {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
