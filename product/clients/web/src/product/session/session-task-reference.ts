@@ -32,6 +32,12 @@ export function parseDeliveries(text: string): readonly SessionDeliveryCommitPar
   });
 }
 
+export function taskReference(ref: SessionTargetParams | TurnTargetParams | undefined,
+  deliveries: readonly SessionDeliveryCommitParams[]): string | undefined {
+  return ref === undefined ? undefined : JSON.stringify({ version: 1, ref,
+    deliveryIntents: deliveries.filter(p => p.scope === ref.scope && p.sessionId === ref.sessionId) });
+}
+
 export function parseTaskReference(text: string): {
   ref: SessionTargetParams | TurnTargetParams; deliveryIntents: readonly SessionDeliveryCommitParams[];
 } {

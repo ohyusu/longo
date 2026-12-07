@@ -8,12 +8,13 @@ import {
 } from "@ohyusu/longo-app-client/client";
 
 import { withSessionJournalLock } from "./session-journal-storage";
-import { parseDeliveries, parseTaskReference, mergeDeliveries } from "./session-task-reference";
+import { parseDeliveries, parseTaskReference, mergeDeliveries, taskReference } from "./session-task-reference";
 
 /** Per-browser outstanding offer bound; it does not replace authority command admission. */
 export const SESSION_CONTROL_OFFER_LIMIT = 8;
 
-export interface SessionIntentStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; }
+export type { SessionIntentStorage } from "./session-journal-storage";
+import type { SessionIntentStorage } from "./session-journal-storage";
 export interface SessionCommandCard {
   readonly original: OriginalSessionCommand;
   readonly result?: SessionCommandResult;
@@ -108,10 +109,20 @@ export class SessionControlStore {
     } catch (cause) { this.publish({ diagnostic: message(cause) }); }
   }
   exportReference(): string | undefined {
-    const ref = this.state.selection;
-    return ref === undefined ? undefined : JSON.stringify({ version: 1, ref,
-      deliveryIntents: this.state.deliveryIntents.filter(p => p.scope === ref.scope && p.sessionId === ref.sessionId) });
+    if (!this.state.selection || !this.refreshDeliveryJournal()) return undefined;
+    return taskReference(this.state.selection, this.state.deliveryIntents);
   }
+  private refreshDeliveryJournal = (): boolean => {
+    try {
+      const deliveryIntents = this.readOriginalDeliveries();
+      // Deliveries are append-only. The reader checks existing identities for conflicts.
+      if (deliveryIntents.length !== this.state.deliveryIntents.length) this.publish({ deliveryIntents });
+      return true;
+    } catch (cause) {
+      this.publish({ diagnostic: message(cause) });
+      return false;
+    }
+  };
   async openReference(text: string): Promise<void> {
     try {
       if (this.state.busy) throw new Error("Wait for the current Session operation");
@@ -338,6 +349,8 @@ export class SessionControlStore {
   }
   /** Unsubscribing stops observation only; it never closes the owner or cancels work. */
   observe(intervalMs = 1500): () => void {
+    const unwatch = this.storage.watch?.(this.deliveryStorageKey, this.refreshDeliveryJournal);
+    if (unwatch) this.refreshDeliveryJournal();
     let stopped = false; let timer: ReturnType<typeof setTimeout> | undefined;
     let cycles = 0; let recovering = false;
     const tick = async () => {
@@ -349,7 +362,7 @@ export class SessionControlStore {
       if (!stopped) timer = setTimeout(() => void tick(), intervalMs);
     };
     void tick();
-    return () => { stopped = true; if (timer !== undefined) clearTimeout(timer); this.observationGeneration++; this.clearModelProgress(); };
+    return () => { stopped = true; unwatch?.(); if (timer !== undefined) clearTimeout(timer); this.observationGeneration++; this.clearModelProgress(); };
   }
   async reviewWorkspace(): Promise<void> {
     await this.action(async () => {
