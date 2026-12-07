@@ -278,6 +278,36 @@ class ProductSessionInputInboxTest {
     }
 
     @Test
+    void replayUsesOnlySubmittedPromptsBoundToRetainedCanonicalItems() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace-binding"));
+        Path state = temporary.resolve("state-binding");
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var inbox = new ProductSessionInputInbox(state, workspace, clock);
+        MessageId id = MessageId.of("review");
+        var submitted = prompt("Fix ", "workspace-ref:" + "a".repeat(64), "OrderService.java");
+        var original = AgentMessage.user(id, "Fix @file:src/OrderService.java");
+        inbox.preparePrompt(SESSION, id, submitted);
+        assertThat(inbox.binding(SESSION, id)).isEmpty();
+        inbox.offer(SESSION, RUN, SessionInputPlacement.FOLLOW_UP, original);
+        var replacement = AgentMessage.user(id, "New text");
+        assertThat(inbox.replace(SESSION, id, 2, replacement).outcome())
+            .isEqualTo(SessionInputMutationOutcome.REVISION_CONFLICT);
+        assertThat(inbox.binding(SESSION, id).orElseThrow().prompt()).contains(submitted);
+        assertThat(inbox.replace(SESSION, id, 1, replacement).outcome()).isEqualTo(SessionInputMutationOutcome.APPLIED);
+        assertThat(inbox.binding(SESSION, id).orElseThrow().prompt()).isEmpty();
+        assertThat(inbox.prompt(SESSION, id)).contains(CodeSessionInputPrompt.canonicalText(replacement));
+
+        assertThat(inbox.replacePrompt(SESSION, id, 2, submitted, original).outcome())
+            .isEqualTo(SessionInputMutationOutcome.APPLIED);
+        assertThat(inbox.discard(SESSION, id, 3).outcome()).isEqualTo(SessionInputMutationOutcome.APPLIED);
+        var restarted = new ProductSessionInputInbox(state, workspace, clock);
+        assertThat(restarted.prompt(SESSION, id)).isEmpty();
+        var binding = restarted.binding(SESSION, id).orElseThrow();
+        assertThat(binding.prompt()).contains(submitted);
+        assertThat(binding.item().status()).isEqualTo(SessionInputStatus.DISCARDED);
+    }
+
+    @Test
     void repositoryControlledInboxStateIsRejected() throws Exception {
         Path workspace = Files.createDirectory(temporary.resolve("workspace-controlled"));
 

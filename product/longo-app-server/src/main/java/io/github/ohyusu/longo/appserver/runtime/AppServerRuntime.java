@@ -29,6 +29,7 @@ import io.github.ohyusu.longo.appserver.session.CodeSessionLineage;
 import io.github.ohyusu.longo.appserver.session.CodeSessionListPage;
 import io.github.ohyusu.longo.appserver.session.CodeSessionListQuery;
 import io.github.ohyusu.longo.appserver.session.CodeProjectTaskSearchQuery;
+import io.github.ohyusu.longo.appserver.session.CodeSessionInputBinding;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputPrompt;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputOccurrence;
 import io.github.ohyusu.longo.appserver.session.CodeSessionForkModelProfile;
@@ -1397,30 +1398,29 @@ public final class AppServerRuntime {
         AppProtocol.RunTextControlParams params = ProtocolJson.params(request, AppProtocol.RunTextControlParams.class);
         AppServerRunContext context = requireActiveRun(request, params.runId());
         String sessionId = context.sessionId();
-        AgentMessage message = userMessage(Objects.requireNonNull(host.resolvePrompt(params.prompt(), sessionId,
-                                context.intent()), "CodeProductHost returned no prompt resolution"),
-                MessageId.of(params.inputId()), params.prompt());
+        MessageId inputId = MessageId.of(params.inputId());
         Optional<SessionInputInbox> sessionInputs = sessionId.isEmpty() ? Optional.empty() : sessionInputInbox;
         if (sessionInputs.isPresent()) {
-            Optional<SessionInputItem> existing = sessionInputs
-                .orElseThrow()
-                .snapshot(SessionId.of(sessionId))
-                .stream()
-                .filter(item -> item.message().id().equals(message.id()))
-                .findFirst();
+            Optional<CodeSessionInputBinding> existing = host.sessionInputBinding(SessionId.of(sessionId), inputId);
             if (existing.isPresent()) {
-                SessionInputItem retained = existing.orElseThrow();
-                if (!retained.targetRunId().equals(RunId.of(params.runId())) || !retained.message().equals(message)) {
+                CodeSessionInputBinding binding = existing.orElseThrow();
+                SessionInputItem retained = binding.item();
+                if (!retained.message().id().equals(inputId) || !retained.sessionId().value().equals(sessionId)) {
+                    throw new IllegalStateException("CodeProductHost returned a mismatched Session input");
+                }
+                if (!retained.targetRunId().equals(RunId.of(params.runId()))
+                        || !matchesControlPrompt(binding, context, inputId, params.prompt())) {
                     throw failure(request, -32602, AppProtocol.AppErrorReason.SESSION_INPUT_ID_REUSED,
                             "The input identity is already bound to different content or Run");
                 }
                 return new Dispatch(ProtocolJson.result(request.id(),
-                        new AppProtocol.RunInputReceipt(true, "Input was already accepted", message.id().value(),
+                        new AppProtocol.RunInputReceipt(true, "Input was already accepted", inputId.value(),
                                 retained.placement() == SessionInputPlacement.FOLLOW_UP
                                 ? AppProtocol.RunInputPlacement.FOLLOW_UP
                                 : AppProtocol.RunInputPlacement.STEERING)), () -> {});
             }
         }
+        AgentMessage message = resolveControlMessage(context, inputId, params.prompt());
         boolean prepared = false;
         if (sessionInputs.isPresent()) {
             host.prepareSessionInputPrompt(SessionId.of(sessionId), RunId.of(params.runId()), message.id(),
@@ -1442,6 +1442,19 @@ public final class AppServerRuntime {
         return new Dispatch(ProtocolJson.result(request.id(),
                 new AppProtocol.RunInputReceipt(result.accepted(), result.reason(), message.id().value(),
                         followUp ? AppProtocol.RunInputPlacement.FOLLOW_UP : AppProtocol.RunInputPlacement.STEERING)), () -> {});
+    }
+
+    private boolean matchesControlPrompt(CodeSessionInputBinding binding, AppServerRunContext context,
+            MessageId inputId, AppProtocol.ProductPromptSubmission prompt) {
+        return binding.prompt().map(prompt::equals)
+            .orElseGet(() -> binding.item().message().equals(resolveControlMessage(context, inputId, prompt)));
+    }
+
+    private AgentMessage resolveControlMessage(AppServerRunContext context, MessageId inputId,
+            AppProtocol.ProductPromptSubmission prompt) {
+        CodePromptResolution resolution = Objects.requireNonNull(host.resolvePrompt(prompt, context.sessionId(),
+                context.intent()), "CodeProductHost returned no prompt resolution");
+        return userMessage(resolution, inputId, prompt);
     }
 
     private static AgentMessage userMessage(CodePromptResolution prompt, MessageId messageId,
