@@ -134,6 +134,7 @@ REQUIRED.update({
     "ModelAttemptAccountingConformanceTest": {
         "concurrentReservationsCannotOverspendAndScopeDoesNotLeak": 1,
         "responseWindowAndResultRaceHaveOnePersistentWinner": 1,
+        "terminalModelEvidenceCommitsWhilePreviewDeliveryIsBlocked": 2,
         "lateUsageRefinesBillingWithoutReturningUnknownReservationOrReplacingConflictingCharge": 1,
         "rejectedUsageChargeDoesNotChangeThePersistentBillingView": 1,
         "committedModelResponseRecoversAcrossMissingCfaReceiptAfterRunDeadline": 1,

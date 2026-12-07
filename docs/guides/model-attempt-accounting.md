@@ -34,6 +34,8 @@ Known failures can be retried only when their error code is explicitly allowed b
 
 The response and window closure compete at one atomic write point in the attempt store. A late response cannot replace an accepted response or trigger tools. Late usage may still be recorded for the original attempt.
 
+When the model reports a terminal response or failure, the accounting wrapper closes admission of new preview events and commits the original response, failure or usage without holding the preview delivery monitor. An already running preview callback may delay completion of the returned stage, but cannot postpone that original evidence write or turn a timely committed response into a late one. Keep custom preview callbacks bounded and nonblocking; read the retained attempt to recover the original result.
+
 `respond` uses the provider response ID as the charge identity, or `response` when no ID is available. Subsequent reports of the same billing item must reuse that identity. Identical evidence is idempotent. If reports conflict, the billing view uses the largest reported amount and marks the conflict instead of summing the reports. This is a conservative unsettled view, not a final invoice.
 
 `usage(runId)` derives the billing view without releasing unknown reservations back into the active decision budget or rewriting the completed result. Accepted assistant messages retain unknown-usage flags and `runtime.accounting.*` attempt references; the original provider response remains immutable in the store. Accounting is per Run, not a tenant-wide quota service.

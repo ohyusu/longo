@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -279,19 +280,18 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
                 call = Objects.requireNonNull(delegate.generate(request, physical, events),
                         "Provider returned no completion stage");
             } catch (RuntimeException failure) {
-                events.finish();
-                failed(request, context, sink, binding, estimate, number, result, id, failure);
+                failed(request, context, sink, binding, estimate, number, result, id, failure, events);
                 return;
             }
             call.whenComplete((value, failure) -> {
                 try {
                     if (failure != null) {
-                        events.finish();
-                        failed(request, context, sink, binding, estimate, number, result, id, failure);
+                        failed(request, context, sink, binding, estimate, number, result, id, failure, events);
                         return;
                     }
                     ModelResponse original = Objects.requireNonNull(value, "Provider response");
-                    Attempt accepted = events.respond(original, () -> store.respond(id, original));
+                    Attempt accepted = events.settle(() -> store.respond(id, original),
+                            retained -> retained.response().filter(original::equals).isPresent());
                     if (accepted.outcome() == Outcome.KNOWN_RESPONSE) {
                         result.complete(response(accepted));
                     }
@@ -316,6 +316,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         private boolean first = true;
         private boolean scheduled;
         private boolean finished;
+        private volatile boolean terminalObserved;
 
         AttemptStreamEvents(BooleanSupplier resultDone, BooleanSupplier open, Consumer<ModelStreamEvent> sink) {
             this(resultDone, open, sink, TIMER);
@@ -331,7 +332,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
 
         @Override
         public synchronized void accept(ModelStreamEvent event) {
-            if (finished || resultDone.getAsBoolean()) return;
+            if (finished || terminalObserved || resultDone.getAsBoolean()) return;
             pending.addLast(event);
             if (first || pending.size() == MAX_EVENTS) {
                 first = false;
@@ -344,25 +345,48 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
 
         private synchronized void flushScheduled() {
             scheduled = false;
-            flush(open);
+            if (!terminalObserved) flush(open);
         }
 
-        synchronized void finish() {
-            finished = true;
-            flush(open);
+        void finish() {
+            terminalObserved = true;
+            finish(open);
         }
 
-        synchronized Attempt respond(ModelResponse original, Supplier<Attempt> settle) {
+        private synchronized void finish(BooleanSupplier eligible) {
             finished = true;
             try {
-                // Settle first so a preview failure cannot replace the original response or give
-                // a concurrent response-window closer an extra store round-trip to win the race.
-                Attempt accepted = settle.get();
-                flush(() -> accepted.response().filter(original::equals).isPresent());
-                return accepted;
+                flush(eligible);
             } finally {
                 pending.clear();
             }
+        }
+
+        Attempt settle(Supplier<Attempt> commit, Predicate<Attempt> eligible) {
+            // Preview callbacks may block or perform arbitrary host I/O. Close new
+            // preview admission and write the original fact without their monitor.
+            // Only public preview delivery waits for any already admitted callback.
+            terminalObserved = true;
+            Attempt accepted;
+            try {
+                accepted = commit.get();
+            } catch (RuntimeException | Error unavailable) {
+                finish(() -> false);
+                throw unavailable;
+            }
+            finish(() -> eligible.test(accepted));
+            return accepted;
+        }
+
+        void retainUnknown(Runnable retainUsage) {
+            terminalObserved = true;
+            try {
+                retainUsage.run();
+            } catch (RuntimeException | Error unavailable) {
+                finish(() -> false);
+                throw unavailable;
+            }
+            finish();
         }
 
         private void flush(BooleanSupplier eligible) {
@@ -434,26 +458,30 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
 
     private void failed(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink, String binding,
             ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result, Identity id,
-            Throwable problem) {
+            Throwable problem, AttemptStreamEvents events) {
         Throwable failure = problem;
         while (failure instanceof CompletionException && failure.getCause() != null) {
             failure = failure.getCause();
         }
-        boolean known = failure instanceof ModelExecutionException model && model.kind() == ModelFailureKind.KNOWN_FAILURE;
+        ModelExecutionException model = failure instanceof ModelExecutionException reported ? reported : null;
+        boolean known = model != null && model.kind() == ModelFailureKind.KNOWN_FAILURE;
         if (!known && policy.generationOnly()) {
-            if (failure instanceof ModelExecutionException model
-                    && (model.providerResponseId().isPresent() || !model.usage().equals(ModelUsage.unreported()))) {
-                store.recordUsage(id, model.providerResponseId().orElse("response"), model.usage());
-            }
+            events.retainUnknown(() -> {
+                if (model != null
+                        && (model.providerResponseId().isPresent() || !model.usage().equals(ModelUsage.unreported()))) {
+                    store.recordUsage(id, model.providerResponseId().orElse("response"), model.usage());
+                }
+            });
             // Unknown transport completion is not proof of non-execution or zero cost.
             // The separately scheduled durable acceptance window decides whether retry is legal.
             return;
         }
-        Attempt settled = store.fail(id,
-                known ? Optional.of(((ModelExecutionException) failure).errorCode()) : Optional.empty(),
-                known ? ((ModelExecutionException) failure).retryAfter().orElse(Duration.ZERO) : Duration.ZERO,
-                failure instanceof ModelExecutionException model ? model.providerResponseId() : Optional.empty(),
-                failure instanceof ModelExecutionException model ? model.usage() : ModelUsage.unreported());
+        Attempt settled = events.settle(() -> store.fail(id,
+                known ? Optional.of(model.errorCode()) : Optional.empty(),
+                known ? model.retryAfter().orElse(Duration.ZERO) : Duration.ZERO,
+                model == null ? Optional.empty() : model.providerResponseId(),
+                model == null ? ModelUsage.unreported() : model.usage()),
+                retained -> retained.outcome() == Outcome.KNOWN_FAILURE || retained.outcome() == Outcome.UNKNOWN);
         if (settled.outcome() == Outcome.KNOWN_RESPONSE) {
             result.complete(response(settled));
             return;
