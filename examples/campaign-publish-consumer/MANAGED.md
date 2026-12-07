@@ -1,8 +1,8 @@
-# Managed business WRITE consumer
+# Managed business writes: campaign publication
 
 English | [简体中文](MANAGED.zh.md)
 
-This entry point uses the same public application author, original Release, Managed Session HTTP API, approval adoption, and Operations proof resolver as the installed product. The independent business target is a conditional campaign publication in PostgreSQL.
+This application demonstrates conditional campaign publication in PostgreSQL through the same public application interface, Release, Managed Session HTTP API, approval and Operations recovery entry points used by the installed product. It recovers an already executed operation using its original receipt, rather than publishing again.
 
 This same-version verification consumer uses internal material codecs for qualification and evidence checks. They are not part of the supported application author contract.
 
@@ -39,7 +39,7 @@ The public approval view preserves the exact business key and final input string
 
 Tool execution outcome, runtime result admission, and target effect knowledge are independent. A target's business rejection is not runtime `ResultAdmission.REJECTED`. A successful Tool handler alone cannot prove a business effect. The public `TARGET_RECEIPT` evidence must reference the exact retained receipt and join the original operation, original target, and original Tool result.
 
-The transaction provides the guarantee for this same-database example. A remote HTTP service or another database must supply its own original-operation receipt contract; this interface cannot manufacture distributed atomicity.
+The target transaction provides the guarantee in this example. A remote HTTP service or another database needs its own original-operation receipt contract; implementing this interface does not make distributed writes atomic.
 
 ## Verification driver
 

@@ -1,10 +1,10 @@
-# User-owned Research application: Local and Managed
+# Research application: from Local to Managed
 
 English | [简体中文](README.zh.md)
 
-This independent Maven project defines its own Agent, two READ tools and a DeepSeek model. It consumes public Longo artifacts and has no repository parent POM. `ResearchAgent` contains all business behavior. `ResearchManagedFactory` is a thin adapter to the public `ManagedApplicationFactory` contract; no Service source change or read/orders switch is needed.
+This independent Maven application defines an Agent, two read-only tools and a DeepSeek model. `ResearchAgent` implements the business logic; `ResearchManagedFactory` connects it to Managed through the public `ManagedApplicationFactory` interface. The application uses public Longo artifacts without inheriting the repository POM or modifying the service.
 
-The example searches a bounded immutable source catalog and reads its original contents and citation URI. Source URLs are never fetched. `search_sources` returns at most five matches; `read_source` returns one original source. It is intentionally a second ordinary application and provider, distinct from the packaged document lookup/OpenAI example.
+The example searches a bounded immutable source catalog and reads its original contents and citation URI. Source URLs are never fetched. `search_sources` returns at most five matches; `read_source` returns one original source. Unlike the packaged document lookup example, it uses a different application definition and model provider.
 
 The Local business example uses supported application entry points. The optional Managed deployment and verification drivers also use same-version internal codecs for exact material and evidence checks. These are first-party verification helpers, not application extension APIs.
 
@@ -29,7 +29,7 @@ Longo is a Developer Preview snapshot; these instructions do not assume Maven Ce
 ./mvnw -B -ntp -pl :longo-bom,:longo-harness,:longo-deepseek -am install -DskipTests
 ```
 
-This prepares artifacts; it is not test evidence. The following command builds a copy of this independent project outside the checkout and consumes its packaged JARs. It needs Python 3.10+, no database and no cloud credentials:
+After installation, run the standalone consumer check. It builds an external copy of the application and runs the packaged JARs. It needs Python 3.10+, no database and no cloud credentials:
 
 ```sh
 python3 scripts/verify_managed_application.py --local-only \
@@ -56,7 +56,7 @@ Run `example.research.ResearchLocalMain <definition-file> <model-credential-file
 
 For another conversational Turn, keep the same owner and Session alive, wait for the previous Turn's terminal observation, and submit the new input with a new command key, as the embedded quickstart does. Do not construct a new Harness for every input and expect it to recover the prior authority. `SessionHandle.close()` detaches an observer; it neither closes the Session nor replenishes capacity. A Local owner admits at most 64 Sessions over its lifetime; the shared Session API defaults to 128 cumulative accepted Turns per Session and permits lower CREATE limits. Per-Turn execution budgets remain separate and are fixed at admission. See [Local lifetime budgets and ownership](../local-session-standalone/README.md#local-lifetime-budgets-and-ownership) for exact bounds and cleanup responsibilities.
 
-The packaged Local check proves dependency isolation and the controlled protocol path. It does not measure a new user's time to first successful integration, live task quality or total model cost.
+This check does not measure integration time, live task quality or actual model cost.
 
 ## Add Managed when recovery is required
 
@@ -142,7 +142,7 @@ python3 scripts/verify_managed_application.py --output /absolute/new/external-di
 
 The script owns its output directory, provider fixture and application processes; PostgreSQL lifecycle belongs to the caller. It builds the independent POM outside the checkout, checks exact JAR sources, proves preparation/invalid closure do not contact the provider, and runs the same Research business code through Local and Managed. The actual DeepSeek adapter receives three SSE responses in each mode; the fixture checks original tool-call IDs and both original catalog results in subsequent requests. Managed then restarts in a fresh JVM and recovers the original CREATE/SUBMIT receipts and exact output material without another provider call or native Run. An undeclared credential fails before Session admission.
 
-This is a controlled protocol and application-consumption oracle. It does not measure live model task quality, grant production qualification, claim WRITE authority or prove binary-upgrade compatibility. PREVIEW remains explicit.
+These controlled application tests do not establish model quality, production qualification, business WRITE authorization or binary-upgrade compatibility.
 
 ## Managed pause and restart verification
 

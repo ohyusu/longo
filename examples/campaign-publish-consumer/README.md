@@ -1,12 +1,12 @@
-# Independent campaign publication consumer
+# Embedded campaign publication example
 
 English | [简体中文](README.zh.md)
 
-For the current public `ManagedApplicationFactory` READ + WRITE entry point, original Managed approval, typed permanent receipt, and installed-package verification driver, see [Managed business WRITE consumer](MANAGED.md). The sections below document the separate embedded `CampaignConsumer` entry point and its bounded evidence.
+For READ, approval, business WRITE and typed permanent receipts through the Managed application interface, see [Managed campaign publication](MANAGED.md). This guide describes the separate embedded `CampaignConsumer` entry point.
 
 This standalone application consumes the documented low-level Durable APIs. It publishes one exact campaign draft using a conditional version and a permanent business receipt. Its package is `example.campaign`; its Maven POM has no repository parent and is not a reactor module.
 
-The `CampaignConsumer` entry point's supported scope is **embedded Durable / PREVIEW, publication contract NONE**. The controlled model produces one fixed Tool call. The example exercises actual PostgreSQL transactions, native approval Waits and fresh JVM recovery. It makes no provider request and does not establish model quality, a Managed route, production qualification or a full FINAL profile.
+The `CampaignConsumer` entry point's supported scope is **embedded Durable / PREVIEW, `DurableAgentPublication.NONE`**. The controlled model produces one fixed Tool call. The example exercises actual PostgreSQL transactions, native approval Waits and fresh JVM recovery. It makes no provider request and does not establish model quality, a Managed route, production qualification or a full FINAL profile.
 
 ## Business contract
 
@@ -30,8 +30,8 @@ Business intent uses the existing exact, length-framed identity. JSON property o
 
 ## Prerequisites
 
-- JDK 17 and Maven.
-- The Longo Durable and CompileFlow artifacts declared in the example POM, available in the Maven repository used for the build.
+- JDK 17 and Maven. The separate Managed example requires a JDK 21+ runtime.
+- The Longo Durable and CompileFlow artifacts declared in the example POM, available in the Maven repository used for the build. Follow the [paired dependency build guide](../../integrations/compileflow/README.md).
 - A dedicated, empty PostgreSQL database owned by this test/application run. `init` installs the existing CF, Longo evidence and business receipt migrations, then creates this example's two business tables and one draft. Do not run `init` against a shared application database.
 - A local file containing exactly 32 random bytes for the native Inbox AES key. Keep the original key and the original consumer JAR for every phase of a Run.
 
@@ -178,7 +178,7 @@ For a cancelled Run, public observations cover the retained cancellation/termina
 
 ## Acceptance evidence
 
-### Execute the real JUnit carrier
+### Execute the JUnit tests against the packaged application
 
 Set `CAMPAIGN_TEST_DB_URL` to the plain JDBC URL of the admin database in a dedicated PostgreSQL cluster. The test user must be able to create databases. Each scenario creates a fresh UUID-named database, exports its SQL observations and drops that database.
 

@@ -40,13 +40,19 @@ HTTP entry-point authentication does not replace `ToolAdmissionGate` or target b
 
 ## Control lane and transport resources
 
-Constructor parameters `workerThreads` / `queueCapacity` bound ordinary execution and queueing; controls have a separate 2 workers and 8 queue slots.
-Cancellation, pause/resume, Interaction responses, Child settlement, Memory source revocation, closing new work, sealing commands, and policy update and Release execution revocation through the independent management entry point use the control lane. Both lanes still call the same original handler. Body decoding, current identity verification, permission rechecks, command keys and admission results have no bypass. Blocked ordinary authority calls, incomplete ordinary bodies and slow observation responses do not occupy control workers. Controls themselves remain bounded; admission does not establish completed cancellation.
+HTTP uses three independent worker pools and queues:
 
-The JDK ingress has another 2–4 fixed workers and at most 128 queue slots solely for header parsing and exchange handoff. Once routed, request body, authentication, authority calls and response writes belong to the selected lane. On full queue or closure, exchanges not yet handed to a handler are closed directly. The ingress thread does not write error bodies or drain incomplete input, preventing rejection from occupying ingress. A client without a command receipt retains original scope/key for lookup; disconnect cannot be interpreted as business nonadmission, especially to justify generating a new key for an earlier uncertain request.
+| Lane | Workers / queued requests | Operations |
+|---|---|---|
+| Ordinary | `workerThreads` / `queueCapacity` | Create, submit, configuration updates, snapshots, events, outputs, effects, materials and model progress |
+| Control | 2 / 8 | Cancel Turn or Context work, pause/resume, interaction responses, child settlement, Memory source revocation, close new work, seal commands, management policy updates and Release execution revocation |
+| Recovery observation | 2 / 8 | Creation and Session command lookup, pause state, Turn, Interaction, Context and Child work observations, management policy/command/Release execution eligibility reads |
 
-Headers are read before the JDK invokes the application handler; incomplete headers cannot be routed to business control capacity.
-Public deployment must configure connection count, header size/reception deadline and body/response transport deadlines at the original HTTP ingress. This class does not change global JDK properties in-process or claim standalone isolation against raw slow-header connection floods. HTTP close stops ingress and both lanes, discards queued exchanges not yet executing, and confirms actual handler exit within one shared five-second window. A noninterruptible authority still reports unconfirmed closure; the caller retains resource ownership until cleanup completes.
+Recovery observations can read original operations during ordinary request congestion. A blocked recovery read cannot occupy cancellation or approval workers. All lanes still use the original authenticated handler for request decoding, permission checks and command admission. Classification grants no authority; separate capacity is not a guaranteed response time or proof that a control has finished.
+
+The JDK ingress uses 2–4 fixed workers and a queue of min(128, queueCapacity + 16) for header parsing and handoff. The selected lane reads the body, authenticates, calls the authority and writes the response. On exhaustion or closure, exchanges not yet delivered to a handler are closed directly; ingress does not write an error body or drain incomplete input. Without a receipt, retain the original scope/key for lookup rather than interpreting disconnect as nonadmission.
+
+The JDK reads headers before invoking the application handler, so incomplete headers cannot be routed to business control capacity. Public deployments must bound connections, header size/reception time and body/response transport at ingress. This class does not change global JDK properties or provide standalone protection against slow-header floods. Closing HTTP retires ingress and all three lanes, discards queued exchanges, and confirms handler exit within one shared five-second window. If shutdown is unconfirmed, keep borrowed resources alive until cleanup completes.
 
 ## Observations and current capabilities
 
@@ -72,12 +78,12 @@ Optional management routes require a separate management authenticator and do no
 
 ```sh
 ./mvnw -B -ntp -pl services/longo-http -am test \
-  -Dtest=SessionHttpServerTest,LocalSessionHttpV1Test,SessionHttpShutdownTest \
+  -Dtest=SessionHttpServerTest,LocalSessionHttpV1Test,SessionHttpShutdownTest,SessionHttpRecoveryObservationIsolationTest \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 Targeted tests use real loopback HTTP and deterministic models, covering original receipts after disconnection, queued/active cancellation, successor isolation, actual local Tools, fixed pages and materials, credential rotation/revocation, cross-domain isolation, original owner capacity and HTTP handler closure.
-They do not qualify remote providers, durable recovery or every Managed profile.
+`SessionHttpRecoveryObservationIsolationTest` separately verifies the three-lane capacity. These tests do not replace actual remote-provider, durable-recovery or Managed deployment verification.
 
 ## Model progress preview
 

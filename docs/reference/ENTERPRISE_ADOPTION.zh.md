@@ -6,7 +6,7 @@
 
 ## 1. 接入目标与已有体系的分工
 
-目标是让已有 Java 业务、登录、网关、审批、发布和监控体系的团队，为一个有明确资源范围的 Agent 业务增加少量适配代码，并使业务人员、运维人员能从正式入口处理异常。接入完成以完整业务链路和异常处置能闭合为准，不能只验证一次模型返回。
+如果企业已有 Java 业务、登录、网关、审批、发布及监控系统，可以复用它们接入 Agent，而不另建一套平台。以一个资源范围明确的业务为起点，实际跑通正常任务和异常处理，再决定是否扩展到其他业务。
 
 | 已有体系 | 应用需要提供 | Longo / CF 负责 |
 | --- | --- | --- |
@@ -18,13 +18,13 @@
 | 运维与工单 | 原 Run 对应业务记录、原凭证只读查询、当前资源策略、审计出口 | 原 Run / Effect 查询、原调用检查与原结果核验；不重复派发业务动作 |
 | 监控 | 已有 OTel / 指标 / 日志 / 告警接收端 | 沿用现有事件与指标合同；业务成功仍由目标业务凭证证明 |
 
-CF 保留通用执行、租约、Effect resolution 和终止事实。Longo 保留模型循环、Tool 意图、Session、结果采用和上下文事实。Host 把企业身份、资源、版本、传输与生命周期装配到这两层。
+CompileFlow 负责持久执行、租约、Effect 恢复及终止。Longo 负责模型与工具循环、会话、结果接纳及上下文。企业宿主将身份、权限、实际资源、部署版本、传输和生命周期接入两者。
 
 ## 2. 从一个实际 Java READ 业务开始
 
-完整独立消费者位于 [Enterprise READ](../../examples/enterprise-read-standalone/README.zh.md)，无仓库父 POM。源码中的工厂、HTTP 业务接口、验证入口和 Reviewed 装配类共同给出可编译路径。
+从[企业在线读取示例](../../examples/enterprise-read-standalone/README.zh.md)开始。该独立 Maven 应用包含实际工厂、HTTP 业务接口、验证程序及 Reviewed 装配类，不依赖 Longo 仓库的父 POM。
 
-运行时要求按具体入口核对：平台 JAR 的 Java 17 编译目标不代表所有应用发布入口可在 Java 17 执行。当前 `ApplicationPublication` 的平台合同要求 Java feature 至少 21。准备并记录实际 measured runtime，保留原资格检查；其他独立入口仍遵循各自最低版本与配对要求。
+运行时要求按具体入口核对：平台 JAR 以 Java 17 为编译目标，但 `ApplicationPublication` 要求实际发布运行时至少为 Java 21。记录实测运行时并检查对应资格，其他入口按各自的最低版本和配套依赖运行。
 
 业务作者主要完成四件事：
 
@@ -51,15 +51,15 @@ HTTP callback 使用覆盖凭据解析、请求发送和完整正文接收的同
 | 采用结果 | 当前运行能否把结果交给后续模型或步骤 | 原选择记录 STOP；后来恢复权限不改写该选择 |
 | 披露正文 | 当前查看者能否看到原输出及其派生内容 | 历史正文、缓存页和模型预览按当前资源权限拒绝披露 |
 
-在线 READ 复用原 Step-source adoption proof 和原 receipt 选择事务。历史披露从原 Session 保留的资源合同核对目标，不能根据当前新工厂重建旧结果的资源身份。订单与其他业务资源各自保持明确的原合同。
+在线读取使用原步骤的来源接纳证明及原回执选择事务。查看历史数据时，按原会话保留的资源契约核对目标，不能用当前工厂重建旧结果的资源身份。订单及其他业务资源各自保留原契约。
 
 对于原版代码或材料缺失，恢复应定位到原版本。部署新版本时保留需要继续服务的原制品与运行容量；原 JAR 闭包改变后，不得修改旧 bundle 的摘要来制造“恢复成功”。新制品的受控回归和旧制品的真实运行是不同证据。
 
 ## 4. 业务页面中的进度与控制
 
-默认 Managed 装配提供有界的模型输出预览，Java Client、TypeScript SDK 和 Web 使用同一公开 Session 路由：
+默认 Managed 装配提供有大小上限的模型预览。Java 客户端通过 `SessionHandle.modelProgress(turn)` 或下面的 HTTP 路由读取；TypeScript App 客户端和 Web 界面通过 App Protocol 的 `turn/modelProgress` 获取同一种类型化观察：
 
-`GET /v1/sessions/{sessionRef}/turns/{turnRef}/model-progress`
+`GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress`
 
 预览只有输出正文、原 observation 标识、序号、截断与关闭标记。它不包含 Provider 属性、凭据、Tool 参数草稿或可继续执行的游标。预览关闭不等于 Turn 完成；最终结果和终止仍由原 Turn、receipt 与历史输出确定。
 
@@ -112,9 +112,9 @@ Timeline 和 ActiveWork 的 opaque cursor 绑定产生它的原 Run。将一个 
 
 ## 6.1 通过统一工厂接入有回执的业务写
 
-`ManagedApplicationFactory` / `ManagedApplications` 统一承接 `ReadTool` 与 `BusinessWrite` 描述。业务作者提供固定资源、精确业务操作及 `ManagedBusinessAdapter`；当前 `execute` 返回 `BusinessProof`。查询和执行沿同一原操作身份，但查询没有重新执行写入的权力。[Managed Campaign 示例](../../examples/campaign-publish-consumer/README.zh.md)展示现有 Java 业务、正式 Session HTTP、审批和原回执核验的连接方式。
+`ManagedApplicationFactory` / `ManagedApplications` 统一承接 `ReadTool` 与 `BusinessWrite` 描述。业务作者提供固定资源、精确业务操作及 `ManagedBusinessAdapter`；当前 `execute` 返回 `BusinessProof`。查询和执行沿同一原操作身份，但查询没有重新执行写入的权力。[Managed 活动发布示例](../../examples/campaign-publish-consumer/MANAGED.zh.md)展示现有 Java 业务、正式 Session HTTP、审批和原回执核验的连接方式。
 
-可信的已知结果使用 `BusinessReceipt`（`cfa.business-receipt/1`）绑定目标资源、精确业务操作、业务知识与完整 ToolResult。`APPLIED`、`NOT_APPLIED`、`UNKNOWN` 与 handler 是否成功分别表达；不能从 ToolResult 的成功状态推导业务已经生效。业务回执身份不包含 Run、attempt、当前 actor 或观察时间，原 Run / Effect 的接纳与终止仍由 CF 保留。
+已知结果的 `BusinessReceipt`（`cfa.business-receipt/1`）绑定目标资源、原业务操作、实际业务影响及完整 ToolResult。`APPLIED`、`NOT_APPLIED`、`UNKNOWN` 与处理函数是否成功是不同信息，工具返回成功不能证明业务已经生效。业务回执标识不包含 Run、尝试次数、当前操作者或观察时间；原 Run 和 Effect 的接纳与终止由 CompileFlow 保留。
 
 参考 SQL 实现的 `executeReceipt` 在目标业务拥有的同一事务和资源锁内执行 mutation 并保存原回执；相同操作命中原回执后不重复 mutation。`queryReceipt` 只查原件：缺失保持 UNKNOWN，无 typed 原件保持 UNVERIFIABLE，矛盾为 OPERATION_CONFLICT。材料结构和摘要校验不证明来源，适配器必须通过原目标的可信查询合同取得事实。新运行时先持久保留可核验的原回执，再将引用加入原 CF 结果，不增加第二个 Effect authority。
 
@@ -126,12 +126,12 @@ Timeline 和 ActiveWork 的 opaque cursor 绑定产生它的原 Run。将一个 
 
 统一工厂和业务写适配合同不自动授予第三方 WRITE 的 Managed 发布资格。WRITE 仍须通过其实际目标的批准、原业务键、幂等/查询及恢复合同接入；[Campaign 独立消费者](../../examples/campaign-publish-consumer/README.zh.md)提供真实 PostgreSQL 条件发布和原回执恢复的有限例子。第一方 Refund / Workspace 保持各自材料合同。
 
-生产评审应引用同一份制品、配置、源记录和场景结果。已有发布审批、监控与工单系统继续拥有其职责，不另建一个能自授资格的 Agent 管理台。发布资格按[发布门禁](RELEASE_CRITERIA.zh.md)及实际候选制品的验证证据认定，不另建评分或资格账本。
+生产评审需要使用同一候选版本的制品、配置、原始记录及验证结果。继续沿用企业已有发布审批、监控和工单系统，按[发布标准](RELEASE_CRITERIA.zh.md)检查实际部署资格。
 
 ## 8. 维护成本与长期取舍
 
-接入成本的主要节省来自复用现有身份、业务接口、原执行、公开客户端和正式操作入口。新增适配应集中在业务事实真正不同的地方：固定资源、真实权限、原版本、可查询的原业务凭证。它们无法由通用 SDK 安全推断。
+接入时尽量复用现有认证、业务接口、运行时、客户端和运维入口。需要应用明确提供的是实际资源范围、权限、部署版本及可查询的业务回执；通用 SDK 无法替业务系统决定这些内容。
 
-实现上保留可替换的模型和业务 callback、可重用的 typed 合同，以及跨版本可定位的原事实；没有把某个模型、框架内部事件、企业账号库或临时网页状态提升成执行 authority。这样可以分别更新模型、前端和企业平台，同时明确哪些改变需要新 Release 与重新资格验证。
+模型适配器和业务回调通过明确接口接入，历史执行保留原版本引用。升级模型、前端或企业平台时，检查是否改变原发布契约；需要新 Release 或重新验证资格的变更，不能通过替换旧实现直接生效。
 
 评估接入效果时，先记录首次接入工时，再按业务场景持续跟踪任务完成率、故障平均处置时间、误拒率、同一任务的模型总成本和尾延迟。

@@ -2,9 +2,9 @@
 
 English | [简体中文](DURABLE_OPERATIONS.zh.md)
 
-This entry point is currently a Developer Preview. An application can mount original Run lookup, original Tool inspection and outcome reconciliation in its own service. The existing CF Run/Effect, Longo original invocation and target business receipt retain ownership of their respective facts. The entry point reuses an assembled `DurableAgentHost`; it creates no new execution domain, worker or recovery ledger.
+An application can mount Run lookup, original tool inspection and outcome reconciliation in its existing service. Use this developer-preview API when an external operation may have completed but its result is unknown. It borrows the original `DurableAgentHost`, reads the retained invocation and queries the target receipt; it does not run another worker or maintain another recovery ledger.
 
-The question it answers is whether the outcome of the original operation can now be established. It does not accept a client-supplied success result, perform a new business WRITE, treat cancellation as undoing an already committed effect, or qualify arbitrary WRITE tools for Managed execution. Ordinary Managed READ applications and the first-party Refund/Workspace release contracts retain their own scopes; see the [capability matrix](CAPABILITY_COMPOSITION.md#5-host-configuration).
+Reconciliation checks what happened to the original operation. It does not accept a client-supplied success result, execute a new business write, undo a committed operation after cancellation or qualify arbitrary WRITE tools for Managed execution. Ordinary Managed READ applications and the first-party Refund/Workspace release contracts retain their own scopes; see the [capability matrix](CAPABILITY_COMPOSITION.md#5-host-configuration).
 
 ## 1. Original facts to prepare before integration
 
@@ -199,7 +199,7 @@ While open, the page retains the same retry command and marks its original Run a
 
 ## 6. Adoption and verification boundaries
 
-This path requires five existing application capabilities: original Host, current identity, original resource authorization, versioned read-only proof resolver and existing audit sink. The mounting class only assembles those capabilities; it introduces no general-purpose business WRITE type and duplicates no original execution state. Whether it lowers initial integration cost still requires actual application authors who did not develop the kernel and real business measurements. Successful controlled examples do not substitute for human adoption data.
+The mounting class needs the original Host, current identity, resource authorization, historical read-only receipt query and existing audit sink. Measure integration time and operational handling in the actual application rather than treating a controlled example as evidence of lower adoption cost.
 
 Long-term regression coverage:
 

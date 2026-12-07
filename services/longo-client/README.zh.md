@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-`AgentClient` 提供对已配置可信 HTTP Session authority 的异步类型化访问。其 runtime 依赖是 API、Protocol 及 Protocol 声明的 `jackson-core` library。不加载 Core、Harness、CF、JDBC 或 service 实现。
+`AgentClient` 提供访问可信 HTTP Session 服务的异步类型化接口。运行时只需要 API、Protocol 及 Protocol 声明的 jackson-core，不加载 Core、Harness、CompileFlow、JDBC 或服务端实现。
 
 ```java
 try (AgentClient client = AgentClient.open(ClientOptions.of(
@@ -13,34 +13,44 @@ try (AgentClient client = AgentClient.open(ClientOptions.of(
     ParentScopeRef scope = ParentScopeRef.of(parent.scope());
     CommandKey createKey = CommandKey.of(UUID.randomUUID().toString());
     CommandLookupRef original = client.creationLookup(scope, createKey);
-    // Persist original before sending; reuse it for lookup if the reply is lost.
+    CreateSessionRequest createRequest = CreateSessionRequest.defaults();
+    // Persist authority, actor, original and createRequest before sending.
     CommandReply<CommandReceipt.SessionCreated> reply = client.createSession(
-        scope, CreateSessionRequest.defaults(), createKey).toCompletableFuture().join();
+        scope, createRequest, createKey).toCompletableFuture().join();
     if (reply instanceof CommandReply.Accepted<CommandReceipt.SessionCreated> accepted) {
         try (SessionHandle session = client.session(accepted.result().sessionRef())) {
             CommandKey submitKey = CommandKey.of(UUID.randomUUID().toString());
-            // Retain session.ref() and submitKey before sending this command as well.
-            CommandReply<CommandReceipt.TurnAccepted> submitted = session.submit(
-                SubmitRequest.text("Look up my order"), submitKey).toCompletableFuture().join();
+            SubmitRequest input = SubmitRequest.text("Look up my order");
+            // Persist authority, actor, session.ref(), submitKey and input.
+            CommandReply<CommandReceipt.TurnAccepted> submitted =
+                session.submit(input, submitKey).toCompletableFuture().join();
             // Accepted means a stored receipt, not completed execution or effects.
         }
     }
 }
 ```
 
-验证 receipt 与原 fingerprint、scope、kind 和 target 匹配后返回 `Accepted`。`Rejected` 要求已知 error matrix，以及来自所配置 authority 的匹配 HTTP status。`AcceptanceUnconfirmed` 保留原 lookup identity；绝不意味着可以安全地换新 key 重试。公开 value factory 验证结构，不能自行认证声明。
+发送前保存原服务地址、认证主体、请求内容、范围和命令键。示例省略应用自身的持久化实现；实际应用需要在网络请求前完成保存。
 
-handle 借用 Session 访问。关闭 handle/client 或取消返回 future 只解除本地消费者连接，不取消业务工作、不关闭新工作、不封存命令。这些控制是独立显式命令。已发出的命令继续执行。请求使用当前提供的 credential、有界响应 body、无自动 redirect 和无自动命令 retry。
+客户端将命令响应分为三类：
 
-观察方法返回严格不可变值。未知必需 state 或 variant 使读取失败，不改变先前 receipt。`SnapshotPageRef.first(snapshot, collection)` 保留 manifest 完整固定 cut。`OutputCursor.first(turn)` 与 `EffectCursor.first(turn)` 保留 scope/revision/view identity；后来 `observedAt` 不改变此前缀。只通过 `next(page)` 推进 cursor，不解码 opaque token。`EventCursor.after(snapshot)` 从 server 签发的 tail 开始，后续 page 保留 coverage，不假定 event sequence 等于 revision。
+- `Accepted`：原回执已通过指纹、范围、类型及目标检查，表示命令已受理，不代表执行结束或业务操作成功。
+- `Rejected`：配置的可信服务返回匹配错误类型和 HTTP 状态的明确拒绝。
+- `AcceptanceUnconfirmed`：无法确认是否受理。保留原查询标识，不换新键重试。
 
-`PageReadLimits` 指定本地接收上限，不请求服务端 page truncation：server page 较大时本地失败，不推进 cursor。Content 要求显式 `ContentReadOptions` 字节上限和 `PublicMaterialRef`；client 检查精确 schema、kind、digest 及存在时的声明长度。不隐式获取 resource locator。
+CREATE 响应丢失时使用 `client.creationCommand(original)`，SUBMIT 响应丢失时使用 `session.command(submitKey)`。找到回执后与保存的原请求核对；ABSENT_AT_READ 只表示本次查询未发现回执，不证明原请求永远不会被受理。需要重试时保持原请求及键不变。构造公开类型只能验证结构，不会自行认证声明。
+
+会话句柄借用原 Session 的访问权限。关闭句柄或客户端、取消等待的 Future 只解除本地连接，不会取消已受理的任务、关闭新任务入口或封存命令。这些操作都有独立命令。已发送但未确认的请求仍须查询原回执。每次请求使用当前凭据，限制响应体大小，不自动重定向或重试命令。
+
+观察方法返回不可变的类型化结果，未知必需状态或变体会使读取失败，不改变原命令回执。`SnapshotPageRef.first(snapshot, collection)` 保留快照中的完整固定读取位置。`OutputCursor.first(turn)`、`EffectCursor.first(turn)` 保留范围、版本及视图标识；后来 observedAt 不会改变原前缀。只使用 `next(page)` 推进游标，不解析不透明 token。`EventCursor.after(snapshot)` 从服务签发的末尾位置开始，后续分页保留覆盖信息，事件序号不等于版本号。
+
+`PageReadLimits` 是本地接收限制，不会要求服务端截短分页。如果响应超限，客户端读取失败，游标保持原位置。读取材料必须提供 `PublicMaterialRef` 和 `ContentReadOptions` 字节上限；客户端检查 schema、类型、摘要及声明长度（如有），不自动访问资源地址。
 
 ### Client 重启后继续读取事件
 
-从 `EventCursor.after(snapshot)` 开始。将其 Session scope 和 ID、view reference、opaque token 和可选 through-sequence 一起持久化，关联原 authority。处理一页后，保存 `cursor.next(page)` 的字段。若存储支持事务，将已处理 event 和新位置一起提交。若 crash 可能使旧位置保留，消费者必须容忍 replay。
+从 `EventCursor.after(snapshot)` 开始，将会话范围和 ID、视图引用、不透明 token、可选 through-sequence 与原服务身份一同保存。处理完一页后保存 `cursor.next(page)`。如果应用存储支持事务，将事件处理和位置更新在同一事务提交；否则处理逻辑须容忍崩溃后重复读取。
 
-重新连接该 authority 打开 client，直接使用保存字段。保留 snapshot tail 的空 through-sequence 和已观察 page 的存在值零。
+重启后连接原服务，使用保存的字段恢复游标。注意保留快照末尾 through-sequence 缺失的状态，不将它与已观察到的零混淆。
 
 ```java
 SessionRef sessionRef = SessionRef.of(savedScope, savedSessionId);
@@ -53,13 +63,13 @@ try (SessionHandle session = client.session(sessionRef)) {
 }
 ```
 
-server 在每次读取时检查当前 read permission 与 token 有效性。`CURSOR_EXPIRED`、`CURSOR_GAP` 或 `VIEW_CHANGED` 错误允许消费者显式从新 snapshot 重建，并处理缺失 coverage。
+服务端每次读取均检查当前权限及 token 有效性。遇到 CURSOR_EXPIRED、CURSOR_GAP 或 VIEW_CHANGED 时，客户端可以明确从新快照建立游标，并处理缺失覆盖，不应假装原分页可以继续。
 
 ## 更新 Session 限制
 
-新建 Session 必须声明 `Capability.SESSION_UPDATES` 和正数 `limits.session.maxSessionUpdates` 额度。检查 creation scope 的 offered `capabilities` 及已接纳 CREATE receipt 的不可变 effective profile；`profile.value().supports(Capability.SESSION_UPDATES)` 读取该经验证声明。其 action、guarantee 和 material format 组成一个精确派生闭包。当前 `cfa.effective-profile/1` schema 描述编码；可选 feature 是显式 typed capability。offer 不授予当前权限或 capacity reservation。Session 保留原 CREATE 声明，包括没有 update support 的事实。
+新建会话必须明确声明 `Capability.SESSION_UPDATES` 且 `limits.session.maxSessionUpdates` 大于零。先检查创建范围提供的能力，再核对已接纳 CREATE 回执中的固定 Profile。`profile.value().supports(Capability.SESSION_UPDATES)` 读取已验证的声明；相关动作、保证及材料格式由能力派生。当前 `cfa.effective-profile/1` 是编码版本，可选功能用类型化能力表示。Offer 不授予权限或预留容量，已有会话保留创建时的声明，包括不支持更新的状态。
 
-Local Host 通过具名 builder 选择 update 额度。省略 `maxSessionUpdates` 则保持禁用：
+Local Host 使用 builder 配置会话更新次数，省略 maxSessionUpdates 表示禁用：
 
 ```java
 HarnessAgent agent = HarnessAgent.builder(definition, harness)
@@ -70,20 +80,20 @@ SessionAccess access = agent.sessionAccess();
 // CREATE through access; its newly admitted typed Sessions have an allowance of 16 updates.
 ```
 
-Managed assembly 中，可信 Host 显式提供 `EffectiveProfile.withSessionUpdates(baseProfile, 16)` 作为 `SessionContractSettings` 的新 Session Profile。这不授予生产资格，不修改现有 Session，也不改变其 Release/binding。HTTP authentication 必须另行授予 `SessionPrincipal.Permission.UPDATE_SESSION`；GET configuration 使用 `READ`。单有 `SUBMIT` 权限不授权 UPDATE。
+Managed 宿主将 `EffectiveProfile.withSessionUpdates(baseProfile, 16)` 作为 `SessionContractSettings` 的新会话 Profile。它不修改已有会话、Release 或绑定，也不授予生产资格。HTTP 认证还须授予 UPDATE_SESSION，GET configuration 需要 READ，只有 SUBMIT 权限不能更新配置。
 
-四个受支持字段是实际逐 Turn 限制：
+可修改的四项是实际执行限制：
 
 | 字段 | 含义 |
-| --- | --- |
-| `maxProviderTurns` | 已接纳 Turn 中最大 provider turn 数。 |
-| `maxToolCalls` | 该 Turn 最大 tool call 数，允许零。 |
-| `maxOutputCharacters` | 该 Turn 输出字符预算。 |
-| `maxInputMessages` | 每个实际 provider request 最大消息数，包括 system、选定 history、当前输入及后继 assistant/tool/steer 消息。 |
+|---|---|
+| `maxProviderTurns` | 单个 Turn 的最大模型调用轮次 |
+| `maxToolCalls` | 单个 Turn 的工具调用次数，允许零 |
+| `maxOutputCharacters` | 单个 Turn 的输出字符预算 |
+| `maxInputMessages` | 每次实际模型请求的最大消息数，包括 system、历史、输入和后续 assistant/tool/steer 消息 |
 
-CREATE 冻结完整原 limits，既作为初始 configuration，也作为上限。update 可以降低受支持字段，或恢复至原上限。省略字段保留当前值；JSON `null` 非法。`resetFields` 显式将具名字段恢复为 CREATE 值，不得包含重复项、未知名称或同时设置的字段。空 change 非法。duration、deadline、instruction、model/tool 选择及 Release 修改不在该 update 合同内。
+CREATE 固定完整初始限制，同时作为最高可恢复额度。UPDATE 可以降低这些字段，或恢复到原上限。省略字段保持当前值；JSON null 非法。`resetFields` 显式恢复指定字段至 CREATE 值，不能重复、包含未知名称或与正在设置的字段重叠。空修改非法。运行时长、截止时间、指令、模型、工具及 Release 不在此更新契约内。
 
-使用已创建的 `SessionHandle session` 时，相同 Java 调用可通过 Local Direct 或 `AgentClient` 工作。代码片段省略应用存储。发送每个命令前将其 authority、已认证 actor、Session reference、key 和精确请求一起持久化，便于进程重启后恢复该命令。
+以下使用已创建的 `SessionHandle session`。Direct 与 AgentClient 使用相同 Java 接口，省略应用存储代码。每次发送命令前保存服务、认证主体、会话引用、键和原请求。
 
 ```java
 SessionConfiguration before = session.configuration().toCompletableFuture().join().configuration();
@@ -107,9 +117,9 @@ if (reply instanceof CommandReply.Accepted<CommandReceipt.SessionUpdated> accept
 }
 ```
 
-示例使用 `io.github.ohyusu.longo.api.session.*`、`io.github.ohyusu.longo.api.content.MessageContent` 及对应 `java.util` 类型。Host setup 另用 Harness 和 profile 类型；remote client 不需要这些 runtime module。按上述方式处理 `Rejected` 与 `AcceptanceUnconfirmed`。UPDATE reply 丢失后，通过 `session.command(updateKey)` 恢复，或 replay **相同请求和 key**；当前 configuration GET 无法确定哪个命令产生它。已知 CAS conflict 要求修订请求时，为新 intent 使用新 key。
+示例导入 `io.github.ohyusu.longo.api.session.*`、`io.github.ohyusu.longo.api.content.MessageContent` 及相应 java.util 类型。宿主装配另需 Harness 和 Profile 类型，远程客户端不依赖这些运行时模块。按前述规则处理 Rejected 和 AcceptanceUnconfirmed。UPDATE 响应丢失时查询 `session.command(updateKey)`，或使用**同一请求及键**重试；读取当前 configuration 不能证明是哪个命令修改了它。明确 CAS 冲突后若需修改请求，使用新键标识新意图。
 
-读取当前 revision 后重置 tool call：
+读取当前版本后恢复工具调用次数：
 
 ```java
 SessionConfiguration current = session.configuration().toCompletableFuture().join().configuration();
@@ -122,9 +132,9 @@ CommandReply<CommandReceipt.SessionUpdated> resetReply =
         session.updateSession(reset, resetKey).toCompletableFuture().join();
 ```
 
-`expectedRevision` 指 **configuration** revision（初始为零），而非 Session read-cut revision。每个新接纳 UPDATE key 推进 configuration revision，即使请求值已是当前值。相同 expected revision 的并发 update 不能同时接纳。Replay 已接纳 key 返回原 receipt，不推进 revision 或消耗另一 update 额度；仍检查当前授权。
+expectedRevision 是 configuration 版本（初始为零），不是会话读取位置版本。每个新受理 UPDATE 键推进配置版本，即使设置值与当前相同。相同 expected revision 的并发更新不能同时受理。重放已受理键返回原回执，不推进版本或消耗额外更新额度，仍检查当前权限。
 
-HTTP 等价方式使用其 `SessionRef` 的精确 Session scope、当前 business token 和原 command key。替换 `BASE`、`SESSION_ID`、`SESSION_SCOPE`、`TOKEN`、`UPDATE_KEY`；示例 PATCH 假定 configuration revision 为零：
+HTTP 等价调用使用 SessionRef 中的范围、当前业务 token 和原命令键。替换 BASE、SESSION_ID、SESSION_SCOPE、TOKEN、UPDATE_KEY；示例 PATCH 假定配置版本为零：
 
 ```sh
 curl --fail-with-body "$BASE/v1/sessions/$SESSION_ID/configuration" \
@@ -141,27 +151,27 @@ curl --fail-with-body "$BASE/v1/sessions/$SESSION_ID/commands" \
   -H "Idempotency-Key: $UPDATE_KEY"
 ```
 
-数值 wire field 是十进制**字符串**。例如 reset body 为 `{"expectedRevision":"1","resetFields":["maxToolCalls"]}`，在确认 revision 为一后使用新 key 发送。GET 返回 `apiVersion`、`readCut`、完整 `configuration` 及其 `configurationRef`。UPDATE acceptance 返回普通不可变 command receipt，kind 为 `UPDATE_SESSION`，result type 为 `SESSION_UPDATED`；result 含 configuration 及其 digest。
+数值协议字段使用十进制字符串。例如确认版本为一后，以新键提交 `{"expectedRevision":"1","resetFields":["maxToolCalls"]}`。GET 返回 apiVersion、readCut、完整 configuration 及 configurationRef。UPDATE 回执的 kind 为 UPDATE_SESSION，结果类型为 SESSION_UPDATED，包含配置及摘要。
 
-adoption 边界是 **UPDATE 接纳后的 SUBMIT 接纳**。Turn B 若在 update 前排队，即使随后才开始也保留其原 limits。此后接纳的 Turn C 采用新 configuration，包括其原 digest 和完整 limits。UPDATE 本身不启动 Turn/Run，不调用 model 或 tool。不改写既有执行及历史观察。GET configuration 不分配显式 Session snapshot。
+新配置只对 UPDATE 受理之后接纳的 SUBMIT 生效。Turn B 已在更新前排队，即使稍后执行，仍使用原限制；更新后受理的 Turn C 使用新配置、摘要及完整限制。UPDATE 本身不创建 Turn/Run 或调用模型、工具，不改写已有执行和历史观察。GET configuration 不占用显式快照名额。
 
-`closeNewWork` 阻止新 SUBMIT，但仍允许满足正常 CAS 与额度检查的 UPDATE。`sealCommands` 拒绝新 UPDATE key。两个边界都在当前授权下保留已接纳 key 的恢复。独立 update 额度耗尽不消耗预留 cancel/close/seal command slot。关闭借用 handle 仅本地 detach。
+closeNewWork 拒绝新 SUBMIT，但仍允许满足 CAS 和额度要求的 UPDATE。sealCommands 拒绝新 UPDATE 键。两者均在当前权限下允许恢复原已受理键。更新次数耗尽不消耗预留取消、关闭及封存名额。关闭借用句柄只解除本地连接。
 
-configuration 行为必须针对当前 Client 与 authority 验证，包括 queued-Turn adoption、原 key replay、limits 及保留 Run material。部署及跨进程恢复有独立门禁。
-
-独立编译消费者和真实 PG/service restart 测试记录于 [MANAGED_SERVICE.zh.md](../../testing/conformance/longo-durable-conformance/MANAGED_SERVICE.zh.md)。较旧 `SessionClient` 仍为内部 Preview compatibility surface；typed consumption 使用 `AgentClient`。Managed approval/response、原 key response lookup 和已采纳 READ/WRITE effect projection 已实现，并由记录的 consumer 验证。Effects coverage 仍为 PARTIAL：空 page 永不证明没有业务 effect。完整生产/Profile 资格独立于此已实现的 client 路径。
+实际验证需覆盖排队 Turn 的配置选择、原键重放、上限及保留的 Run 材料。独立客户端及 PostgreSQL/服务重启测试见[Managed 消费者测试](../../testing/conformance/longo-durable-conformance/MANAGED_SERVICE.zh.md)。使用 AgentClient 接入类型化接口，旧 SessionClient 是内部预览兼容接口。Managed 支持审批及原响应键查询，以及已接纳 READ/WRITE Effect 投影；覆盖仍为 PARTIAL，空页不能证明业务没有发生。生产部署及跨进程恢复需要各自验证。
 
 ## 必需 Child work
 
-原 profile 必须显式声明 `Capability.CHILD_SESSIONS`，具有正数生命周期 `maxChildSessions` 及 `maxChildGoals` 限制。其经验证 action closure 包含 `SUBMIT_CHILD` 与 `SETTLE_CHILD_WORK`。parent capability 独立于 Session update、Turn pause control 与 publication。具体 child binding 及 target configuration/budget 合同仍为必需；target configuration 不可用不授权 child submission，也不改写已接纳 parent command。`SessionHandle.submitChild(parentTurn, request, key)`、`childWork(originalWorkCommand)` 和 `settleChildWork(parentTurn, request, key)` 通过 Direct 与 `AgentClient` 使用相同 typed API。child target 是 Host-approved `ChildTargetRef`；其 descriptor 不构成 permission grant。新 child command 使用 `ChildDestination.NewSession`；follow-up 提供原 link command 与精确 expected goal revision。
+父会话的原 Profile 必须声明 `Capability.CHILD_SESSIONS`，且生命周期 maxChildSessions、maxChildGoals 为正数；动作集合包含 SUBMIT_CHILD、SETTLE_CHILD_WORK。该能力独立于会话更新、暂停及发布。子任务绑定、目标配置和预算必须存在；目标配置不可用时不能提交，也不改写已有父命令。
 
-发送前保留 parent scope、原 command key 和完整 intent。parent admission 不建立远端 creation、submission、completion 或 source adoption：单独检查返回的原 child-work command。`childWork` 使用已分配 command ID，而非 idempotency key。settlement 显式处置未结算 work，不证明物理 cancellation 或成功 adoption。命令发送一次；response loss 保留原 lookup。陈旧或无关 receipt/read 不通过 association 检查。
+Direct 和 AgentClient 共用 `SessionHandle.submitChild(parentTurn, request, key)`、`childWork(originalWorkCommand)`、`settleChildWork(parentTurn, request, key)`。目标使用 Host 批准的 ChildTargetRef，但描述本身不是权限。新建子任务使用 ChildDestination.NewSession；追加目标使用原关联命令及准确的 expected goal revision。
 
-未声明 child work 的 profile 不能从另一 Session、已公告 offer 或变化的 Host configuration 获得它。不支持命令返回已知 `REQUIRED_GUARANTEE_UNSUPPORTED` rejection；不支持 observation 使用 read-error semantics。remote client 仍只需 API、Protocol、Jackson Core。
+发送前保留父范围、原命令键及完整意图。父命令受理不代表远端创建、提交、完成或结果被采纳；应独立查询原子任务命令。childWork 使用已分配命令 ID，不是幂等键。settlement 明确处置未结算任务，不证明物理取消或结果成功接纳。响应丢失时查询原键，过时或不相关回执和读取不能通过关联检查。
+
+未声明子任务能力的会话不能通过其他会话、Offer 或宿主配置变化取得它。不支持的命令返回已知 REQUIRED_GUARANTEE_UNSUPPORTED；不支持的观察返回读取错误。远程客户端仍只需要 API、Protocol 及 Jackson Core。
 
 ## Management authority
 
-`ManagementClient` 是独立 management 入口。提供显式 management credential 与预期 management domain/actor；业务 Session credential 不授予该 authority。它与 `AgentClient` 具有相同 API/Protocol/Jackson Core 依赖边界。
+ManagementClient 是独立管理入口，需提供明确管理凭据、预期管理域及操作者。业务 Session 凭据不能授权管理操作。依赖范围与 AgentClient 相同。
 
 ```java
 IntentActor actor = new IntentActor("company-issuer", "operator", ActorKind.HUMAN);
@@ -185,12 +195,12 @@ try (ManagementClient management = ManagementClient.open(new ManagementClient.Op
 }
 ```
 
-示例另导入 `api.management.*` 及 `api.wire.CommandIntentInput.{IntentActor,ActorKind}`。`policy()` 和 `replacePolicy(update, key)` 保留原 publication policy v1 合同。`executionEligibility(releaseRef)` 读取独立域级 execution revision；`NOT_REVOKED` 不代表 qualification、permission 或 review grant。撤销对精确 Release 永久有效，不撤销先前 result adoption，也不证明外部工作已物理停止。Publication rollback 不能恢复已撤销 Release 的 execution eligibility。
+示例另导入 api.management.*、api.wire.CommandIntentInput.IntentActor 和 ActorKind。`policy()` 及 `replacePolicy(update, key)` 使用原 publication policy v1 契约。`executionEligibility(releaseRef)` 读取独立域级执行版本。NOT_REVOKED 不授予资格、权限或审查结论。对确切 Release 的撤销永久有效，不撤回先前已接纳结果，也不证明外部操作停止；回滚发布策略不能恢复已撤销 Release。
 
-`dependencies(releaseRef)` 执行有界 GET `/v1/management/releases/{digest}/dependencies`，返回既有 typed `ReleaseDependencies` observation。验证精确配置 domain 与请求 Release，不发送 body 或 command key，每次读取获取新 management credential。identity mismatch 或 malformed reply 以 `ReadFailure.Reason.INVALID_REPLY` 失败；有界 transport failure 和有效 authority error 保留既有 read failure semantics。失败读取绝不变成零计数。
+`dependencies(releaseRef)` 通过有上限的 GET /v1/management/releases/{digest}/dependencies 返回类型化 ReleaseDependencies。检查配置域及请求的 Release，不发送正文或命令键，每次读取使用当前管理凭据。标识不匹配或响应格式非法时返回 ReadFailure.Reason.INVALID_REPLY；传输错误和服务端明确读取错误保留各自分类，读取失败不返回零计数。
 
-source database snapshot 与 local service sample 有独立 observation time，非原子。`SOURCE_DATABASE_ONLY`、零计数和 `NOT_EVALUATED` 不建立全局不存在、recovery support、retirement/deletion permission 或 deployment qualification。此读取既不重试 work，也不改变 admission 或 execution eligibility。
+源数据库快照和本地服务采样各自有观察时间，并非原子读取。SOURCE_DATABASE_ONLY、零计数、NOT_EVALUATED 不证明全局不存在依赖、支持恢复、允许退役删除或获得部署资格。该读取不重试工作，也不改变受理或执行资格。
 
-`command(String originalKey)` 只需保留的 key 和已配置原 domain/actor。`command(LookupRef)` 还检查已知 intent 与 operation kind。两者返回原 receipt union，永不以当前 policy 替代。旧 policy receipt record 与字节仍为 v1；execution revocation 使用封闭 v2 receipt。`ManagementCodec.readReceipt` 有意拒绝 v2 receipt；union consumer 使用 `readCommandReceipt`。全部 management error code 使用唯一当前 `compileflow-agent.management-error/v1` schema；各 error code 保留不同 admission-knowledge 约束。未知必需版本、code、身份不匹配、media 或 status 均不能建立 acceptance 或 rejection。
+`command(String originalKey)` 需要保存的原键及原管理域、操作者。`command(LookupRef)` 另检查已知意图和操作类型。两者返回原命令回执，不用当前策略代替。旧策略回执及原字节保持 v1，执行撤销使用封闭的 v2 回执。ManagementCodec.readReceipt 拒绝 v2；读取多种回执使用 readCommandReceipt。管理错误共用 `compileflow-agent.management-error/v1`，各错误码的受理含义不同。未知必需版本、错误码、身份不符、媒体或状态不匹配均不能确立受理或拒绝。
 
-命令发送一次。command reply 可为 `Accepted`、本次 attempt 经验证的 `Rejected` 或 `Unconfirmed`；不要替换不确定原 key。lookup 失败抛出 `ReadFailure`，不编造 `NotObserved`。每次请求获取当前 credential。关闭此 client 或取消其返回 future 仅 detach caller，不取消已接纳 work。`/v1/management` route family 独立于每个 body schema version。
+每次命令调用只发送一次，响应分为 Accepted、本次已明确拒绝的 Rejected 或 Unconfirmed。不要给未知结果换新键。查询失败抛出 ReadFailure，不伪造 NotObserved。每次请求使用当前凭据；关闭客户端或取消 Future 只解除本地连接，不取消已接纳工作。/v1/management 路由版本独立于各正文 schema 版本。

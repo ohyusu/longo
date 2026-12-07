@@ -57,9 +57,9 @@ If original code or materials are missing, recovery must locate the original ver
 
 ## 4. Progress and controls in business pages
 
-The default Managed assembly provides bounded model output preview. Java Client, TypeScript SDK and Web use the same public Session route:
+The default Managed assembly provides a bounded model preview. Java clients read it through `SessionHandle.modelProgress(turn)` or the HTTP route below. The TypeScript App client and Web interface use the `turn/modelProgress` App Protocol method for the same typed observation:
 
-`GET /v1/sessions/{sessionRef}/turns/{turnRef}/model-progress`
+`GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress`
 
 Preview contains only output text, original observation identity, sequence, truncation and closure markers. It contains no Provider attributes, credentials, Tool argument drafts or continuation cursor. Preview closure does not mean Turn completion. The original Turn, receipt and historical output determine final result and termination.
 
@@ -112,7 +112,7 @@ If the target business lacks a verifiable original-operation lookup contract, in
 
 ## 6.1 Integrate receipt-bearing business writes through the unified factory
 
-`ManagedApplicationFactory` / `ManagedApplications` support both `ReadTool` and `BusinessWrite` descriptions. The business author supplies fixed resource, exact business operation and `ManagedBusinessAdapter`. Current `execute` returns `BusinessProof`. Query and execution use the same original operation identity, but query has no power to re-execute writes. The [Managed Campaign example](../../examples/campaign-publish-consumer/README.md) demonstrates connecting existing Java business logic, formal Session HTTP, approval and original receipt reconciliation.
+`ManagedApplicationFactory` / `ManagedApplications` support both `ReadTool` and `BusinessWrite` descriptions. The business author supplies fixed resource, exact business operation and `ManagedBusinessAdapter`. Current `execute` returns `BusinessProof`. Query and execution use the same original operation identity, but query has no power to re-execute writes. The [Managed Campaign example](../../examples/campaign-publish-consumer/MANAGED.md) demonstrates connecting existing Java business logic, formal Session HTTP, approval and original receipt reconciliation.
 
 A trusted known result uses `BusinessReceipt` (`cfa.business-receipt/1`) to bind target resource, exact business operation, business knowledge and complete ToolResult. `APPLIED`, `NOT_APPLIED`, `UNKNOWN` and handler success are distinct; successful ToolResult does not establish that business mutation took effect. Business receipt identity excludes Run, attempt, current actor and observation time. CF retains admission and termination of the original Run / Effect.
 

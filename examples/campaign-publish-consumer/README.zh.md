@@ -1,43 +1,43 @@
-# 独立活动发布消费者
+# 独立活动发布示例
 
 [English](README.md) | 简体中文
 
-当前公开 `ManagedApplicationFactory` READ + WRITE 入口、原 Managed 审批、类型化永久 receipt 及已安装 package 验证 driver，见 [Managed 业务 WRITE 消费者](MANAGED.zh.md)。以下各节描述独立 embedded `CampaignConsumer` 入口及其有界证据。
+如果需要通过 Managed 应用接口使用 READ、审批、业务 WRITE 和类型化永久回执，请参阅 [Managed 活动发布](MANAGED.zh.md)。本文介绍直接嵌入 Durable 的 `CampaignConsumer` 入口。
 
-此独立应用消费文档中定义的低层 Durable API。它使用条件版本和永久业务 receipt 发布一份精确活动 draft。其 package 为 `example.campaign`；Maven POM 无仓库 parent，不是 reactor module。
+这是独立 Maven 应用，使用公开底层 Durable API，通过条件版本和永久业务回执发布一份确定的活动草稿。Java 包为 `example.campaign`，不继承仓库 POM，也不属于 Longo 多模块构建。
 
-`CampaignConsumer` 入口支持范围为 **embedded Durable / PREVIEW，publication contract NONE**。受控模型生成一个固定工具调用。示例执行实际 PostgreSQL 事务、native approval Wait 和全新 JVM 恢复。不发出 provider 请求，不证明模型质量、Managed 路由、生产资格或完整 FINAL Profile。
+该入口是 **embedded Durable / PREVIEW**，发布方式为 `DurableAgentPublication.NONE`。测试模型生成一个固定工具调用；示例使用真实 PostgreSQL 事务、原生审批 Wait 和新 JVM 恢复，不访问模型服务，也不验证 Managed 路由或生产资格。
 
 ## 业务合同
 
-可信应用提供 scope、活动资源及业务请求 key。模型仅提供最终 `campaignId`、`expectedRevision` 和 `contentDigest` Tool 输入。业务 key 独立于 Run、Turn、Effect 和 attempt 身份。
+可信应用提供业务范围、活动资源和业务请求键。模型只负责最终工具参数 `campaignId`、`expectedRevision`、`contentDigest`。业务键独立于 Run、Turn、Effect 及尝试标识。
 
-`CampaignTarget` 使用从 `PostgresBusinessReceipts.execute` 借用的 JDBC connection。在同一事务中锁定原 draft，检查 revision/state/digest，有条件地将 `DRAFT(r)` 变为 `PUBLISHED(r + 1)`，插入一条 publication 并保留原结果 receipt。它不 commit、rollback 或 close 借用连接，也不在 mutation callback 内调用远程服务。
+`CampaignTarget` 通过 `PostgresBusinessReceipts.execute` 借用 JDBC 事务连接，在同一个事务中锁定原草稿，检查版本、状态和内容摘要，有条件地将 DRAFT(r) 改为 PUBLISHED(r+1)，插入一条发布记录并保存原结果回执。回调不自行提交、回滚或关闭连接，也不调用远程服务。
 
-schema 允许每 scope/campaign 一条 publication，每 scope/business key 一条 publication。本例实现一次发布，不是完整的编辑再发布 workflow。
+表结构要求同一业务范围内每个活动只发布一次，每个业务键也只对应一次发布。这里不实现完整的编辑和再次发布流程。
 
-| 观察 | 要求行为 |
-| --- | --- |
-| 另一 Run 中相同可信业务 key 和精确 Tool intent | 返回保留的原结果；保留原 publication、digest 与 revision |
-| 同 key 不同精确 intent | 拒绝冲突；保留原目标和 canonical receipt |
-| 新 key 使用过时 expected revision | 返回显式业务拒绝；不创建 publication |
-| 业务 commit 成功但 JDBC acknowledgement 丢失 | 在原 Effect 保留不确定性；确认该原 Effect 前核验原 receipt |
-| 原 Run 在迟到事实提交前被取消 | 保留原取消及终态时间；结算原事实，不再次 publication 或调用后继模型 |
-| 原 material 通过应用 evidence port 不可读 | 拒绝恢复，不编造替代 invocation；恢复未变的原字节访问后再重试原确认 |
-| 原审批到期 | 拒绝迟到审批并保持业务目标不变 |
+| 情况 | 预期处理 |
+|---|---|
+| 另一 Run 使用相同可信业务键及相同工具输入 | 返回原结果，不修改原发布、摘要和版本 |
+| 同一键对应不同输入 | 拒绝冲突，保留原目标及回执 |
+| 新键使用过期的 expected revision | 返回明确业务拒绝，不新增发布 |
+| 业务提交成功但 JDBC 确认丢失 | 原 Effect 保持未知；核对原回执后才确认原 Effect |
+| 迟到结果提交前 Run 已取消 | 保留原取消及终态时间，仅核验原事实，不再次发布或调用模型 |
+| 原材料无法通过证据存储读取 | 停止恢复，不构造替代调用；恢复原字节访问后重试原确认 |
+| 原审批已到期 | 拒绝迟到审批，不改变业务目标 |
 
-业务 intent 使用现有精确、带长度分帧的身份。JSON 属性顺序及其他原始输入字节变化，即使应用认为两个 JSON 文档等价，也可能冲突。保留原输入字符串。任何规范化策略属于接纳之前，且必须固定。
+业务意图使用包含长度前缀的精确标识。即使应用认为两份 JSON 等价，属性顺序或其他原字节变化仍可能造成冲突。请保留原输入字符串；需要规范化时，在受理前固定规则。
 
 ## 前置条件
 
-- JDK 17 和 Maven。
-- 示例 POM 声明的 Longo Durable 和 CompileFlow artifacts，在用于构建的 Maven 仓库可用。
-- 本次测试/应用运行拥有的独立空 PostgreSQL 数据库。`init` 安装已有 CF、Longo evidence 和业务 receipt migrations，再创建示例的两张业务表及一份 draft。不要针对共享应用数据库运行 `init`。
-- 包含精确 32 随机字节的本地文件，作为 native Inbox AES key。每个 Run 的所有 phase 保留原 key 和原 consumer JAR。
+- JDK 17 和 Maven。Managed 版本另有 JDK 21+ 运行要求。
+- 示例 POM 声明的 Longo Durable 和 CompileFlow 制品已经安装到构建使用的 Maven 仓库。先按[配套依赖构建指南](../../integrations/compileflow/README.zh.md)准备正确版本。
+- 独立空 PostgreSQL 数据库。`init` 安装 CompileFlow、Longo 证据及业务回执迁移，再创建本例两张业务表和一份草稿。不要对共享业务数据库执行 init。
+- 一个包含精确 32 个随机字节的本地文件，作为 Inbox AES 密钥。一个 Run 的所有阶段必须保留原密钥和应用 JAR。
 
-设置 `JAVA_HOME` 为实际 JDK 目录，将其 `bin` 前置至 `PATH`。设置 `CAMPAIGN_M2` 为已准备 Maven repository。此 POM 不要求仓库 `.mvn` 配置或 `-Dcompileflow.version` override。
+设置 JAVA_HOME、PATH 和 CAMPAIGN_M2，后者指向已准备的 Maven 仓库。示例不依赖 Longo 仓库的 .mvn 配置或 compileflow.version 参数覆盖。
 
-构建可执行应用 JAR 和 runtime 依赖 classpath：
+构建可执行 JAR，并生成运行时依赖 classpath：
 
 ```bash
 mvn -Dmaven.repo.local="$CAMPAIGN_M2" -DskipTests package
@@ -45,38 +45,38 @@ mvn -Dmaven.repo.local="$CAMPAIGN_M2" dependency:build-classpath \
   -DincludeScope=runtime -Dmdep.outputFile=target/runtime-classpath.txt
 ```
 
-仅当该 repository 已具备所需依赖和插件时使用 Maven 离线模式。跳过测试的 compile/package 步骤不是验收结果。
+只有本地仓库已包含所需依赖及插件时才使用离线模式。这一步跳过测试，随后需要实际运行验证。
 
-Main 有意要求 packaged JAR 作为 code source。不得替换为仓库 `target/classes`、conformance fixture 或无关安装。其 JAR SHA 与公开 deployment binding identity 是不同身份，必须各自保留原含义。
+Main 要求代码来源为打包后的 JAR，不接受仓库 target/classes、测试类或无关安装。JAR SHA 和部署绑定标识含义不同，应分别保留。
 
 ## 显式配置
 
-Main 仅读取下列数据库环境变量；凭据不保存在 case 或 phase result 中：
+Main 从环境读取数据库连接，不把凭据保存到场景配置或阶段结果：
 
 | 变量 | 含义 |
-| --- | --- |
-| `CAMPAIGN_TEST_DB_URL` | 自有数据库 JDBC URL |
+|---|---|
+| `CAMPAIGN_TEST_DB_URL` | 专用数据库 JDBC URL |
 | `CAMPAIGN_TEST_DB_USER` | 数据库用户 |
 | `CAMPAIGN_TEST_DB_PASSWORD` | 已配置的非空数据库密码 |
 
-case 文件提供以下字段：
+场景配置包括：
 
 | 字段 | 含义 |
-| --- | --- |
-| `scope` | 匹配 `campaign_[a-z0-9_]+` 的可信自有 namespace |
+|---|---|
+| `scope` | 可信业务范围，匹配 campaign_[a-z0-9_]+ |
 | `campaignId` | 可信活动资源 |
-| `businessKey` | 原应用发布请求 key |
-| `input` | 包含 `campaignId`、`expectedRevision` 和 `contentDigest` 的精确 JSON 字符串 |
-| `mode` | `INTERPRETED` 或 `COMPILED` |
-| `initialRevision` | seed draft 的正版本号 |
-| `content` | 原内容，其 UTF-8 SHA-256 必须匹配已接纳 digest |
-| `inboxKeyFile` | 自有且保留的 32 字节 Inbox key 路径 |
-| `manualRecovery` | 显式人工恢复/故障场景为 `true`，否则为永久 receipt 恢复 |
-| `approvalSeconds` | 原审批生命周期 |
+| `businessKey` | 原发布请求业务键 |
+| `input` | 精确 JSON 字符串，含 campaignId、expectedRevision、contentDigest |
+| `mode` | INTERPRETED 或 COMPILED |
+| `initialRevision` | 初始草稿正版本号 |
+| `content` | 原正文，UTF-8 SHA-256 须匹配已接纳摘要 |
+| `inboxKeyFile` | 原 32 字节 Inbox 密钥文件 |
+| `manualRecovery` | true 使用显式人工恢复或故障场景，否则使用永久回执恢复 |
+| `approvalSeconds` | 原审批有效期 |
 
-跨 Run replay 场景还使用 `existingPublication` 和 `priorStateFile` 观察已有 publication 并比较原 receipt。这些不会将 Run ID 转为业务幂等 key。
+跨 Run 重放还使用 `existingPublication`、`priorStateFile` 核对既有发布和原回执，不将 Run ID 当作业务幂等键。
 
-将 `CAMPAIGN_CASE_DIR` 设置为目标绝对 case 目录后，生成新的本地示例：
+将 CAMPAIGN_CASE_DIR 设置为场景目录的绝对路径，再生成本地示例：
 
 ```python
 import hashlib
@@ -116,24 +116,24 @@ with (case_dir / "case.json").open("x", encoding="utf-8") as stream:
     stream.write("\n")
 ```
 
-对已接纳 Run 保留 case、state、Inbox key 和 packaged consumer。消费者记录原语义配置 digest 和精确 deployment binding，并在后继 phase 前复查。当前新 WRITE 权限单独检查，不从旧审批恢复。变化的业务 key 或 deployment 为新 intent，不得复用旧审批。另一 Run 使用新 state 文件。state 文件为应用 fixture 记录；原 PostgreSQL Run/Effect/Wait 及业务 receipt 仍为各自 authority。
+原 Run 受理后保留 case、state、Inbox 密钥和打包 JAR。程序保存语义配置摘要及部署绑定，并在各阶段重新检查。新写入必须单独检查当前权限，不复用旧审批权限。业务键或部署变化属于新意图，不得复用旧审批；另一 Run 使用新 state 文件。state 只是应用测试记录，原 PostgreSQL Run/Effect/Wait 与业务回执仍各自保存实际结果。
 
 ## 运行 Main
 
-可执行接口为：
+命令行入口：
 
 ```text
 java -cp <consumer.jar:runtime-classpath> example.campaign.CampaignConsumer \
   <phase> <case.json> <state.json> <phase-result.json>
 ```
 
-例如，在类 Unix Host 上构造 classpath：
+例如在 Unix 类系统上构造 classpath：
 
 ```bash
 CAMPAIGN_CP="target/campaign-publish-consumer-1.0.0.jar:$(cat target/runtime-classpath.txt)"
 ```
 
-正常运行依次使用独立 JVM 调用：
+正常发布使用三个独立 JVM，依次执行：
 
 ```bash
 java -cp "$CAMPAIGN_CP" example.campaign.CampaignConsumer init \
@@ -144,45 +144,45 @@ java -cp "$CAMPAIGN_CP" example.campaign.CampaignConsumer approve \
   "$CAMPAIGN_CASE_DIR/case.json" "$CAMPAIGN_CASE_DIR/state.json" "$CAMPAIGN_CASE_DIR/approve.json"
 ```
 
-`prepare` 启动一次受控模型调用并保留真实 native approval pending。`approve` 重开原审批并完成原 event。CLI 代表可信本地测试 actor，并非网络认证服务或人类审批 UI。暴露 API 的 Host 必须在调用前认证 actor 并授权原 Run 及业务资源。
+`prepare` 执行一次受控模型调用，进入原生待审批状态。`approve` 重新打开原审批并完成原事件。CLI 代表可信本地测试操作者，不是网络身份服务或人工审批界面。通过网络暴露 API 时，宿主必须先认证操作者并授权原 Run 和资源。
 
-每个 phase 需要独立 result 路径。失败时保留进程日志，包括在写出 phase result 前发生的验证失败。结果不明确时不得盲目重复 WRITE。
+每个阶段使用不同结果路径。失败时保留进程日志，包括还未写出结果就发生的错误；结果未知时不要盲目重发业务写入。
 
 ## 恢复与故障场景
 
-单独故障场景使用全新自有 case/database。在 `prepare` 前设置 `manualRecovery`；不得在 Run 中途切换已接纳合同。
+每个独立故障场景使用新的配置和专用数据库。在 prepare 前固定 manualRecovery，不在 Run 中途切换恢复契约。
 
-提交确认场景使用：
+模拟提交确认丢失：
 
 ```text
 init → prepare → approve-loss → inspect-unknown → recover
 ```
 
-每个箭头都是一个已完成的进程边界。`approve-loss` 执行实际目标 commit 后注入 JDBC SQLState `08006`。这是 acknowledgement-loss fixture，不是 SIGKILL 实验。首个进程退出时原 Effect 必须仍需 review。新进程在读取原 invocation 和原业务 proof、确认原 Effect revision 前检查该条件。
+每个箭头表示前一个进程已经退出。`approve-loss` 在目标真实提交后注入 JDBC SQLState 08006，模拟确认丢失而不是强制杀进程。首个进程退出时原 Effect 仍需核验。新进程先检查这一状态，再读取原调用及业务证明，并以原 Effect 版本确认结果。
 
-恢复没有新目标 WRITE 权限及模型权限。`CampaignOperations` 在原 Host 和业务 receipt 查询上挂载公开 `DurableOperationsHttpHandler`；gate 使用 `host.recovery()` 和原 CF operator 协议，无第二 scheduler 或 receipt authority。其 loopback token、可变 proof mode 及自有 response-loss 控制是显式验证 fixture，并非企业 SSO。正式挂载及授权合同见[运维接入指南](../../docs/reference/DURABLE_OPERATIONS.zh.md)。
+恢复阶段没有新写入或模型调用权限。`CampaignOperations` 基于原 Host 与业务回执查询挂载公开 `DurableOperationsHttpHandler`，通过 `host.recovery()` 和原 CompileFlow 运维接口恢复，不另建调度器或回执账本。示例的本地 token、可变证明模式和响应丢失控制仅用于测试，并非企业认证。正式接入见[运维接入指南](../../docs/reference/DURABLE_OPERATIONS.zh.md)。
 
-恢复 phase 验证独立 inspection/result 权限、当前 identity 轮换和撤销、精确原 binding、unknown/conflicting proof、严格封闭请求 body 和同源强制。原结果提交后丢弃实际 HTTP response，再在 Effect 已离开 ActiveWork 后重试精确原命令。重试不得进入目标 executor。已知业务拒绝时，Tool success 必须保留 rejected 业务 receipt，不创建 publication。
+恢复测试覆盖查看权限和结果权限分离、身份轮换与撤权、原绑定、未知或冲突证明、严格请求字段及同源限制。原结果提交后丢弃实际 HTTP 响应，再在 Effect 已离开 ActiveWork 时重试同一恢复命令；不得进入目标执行器。明确业务拒绝时，工具成功结果仍须保留原拒绝回执，不生成发布记录。
 
-其他 phase 支持有界回归矩阵：
+其他测试阶段：
 
-| Phase | 用途 |
-| --- | --- |
-| `cancel → recover-cancel → inspect-cancelled` | 观察原取消、提供迟到原业务事实，再从另一全新 JVM 检查保留终态 |
-| `material-cut → material-missing → material-restore → recover` | 使精确原 digest 通过应用 evidence port 不可读，观察 fail-closed 恢复，恢复未变原字节访问并确认原身份 |
-| `expire` | 等待原 native approval deadline 并验证拒绝 |
+| 阶段 | 用途 |
+|---|---|
+| `cancel → recover-cancel → inspect-cancelled` | 检查原取消，提供迟到业务回执，再从新 JVM 核对保留终态 |
+| `material-cut → material-missing → material-restore → recover` | 阻止读取确切原材料摘要，验证恢复失败，恢复原字节访问后确认原标识 |
+| `expire` | 等待原审批截止时间，验证拒绝迟到审批 |
 
-material phase 仅使原 digest 通过 `DurableEvidenceStore.get` 不可读。verifier 比较故障前和恢复访问后的原 PostgreSQL 字节与引用。
+材料故障只阻止 `DurableEvidenceStore.get` 读取原摘要。验证器比较故障前和访问恢复后的 PostgreSQL 原字节及引用。
 
-对已取消 Run，公开观察覆盖保留取消/终态时间、原 Effect 结算、无后续调用和一次业务 publication。辅助 `tool:result` SQL 计数不证明完整 Managed Session transcript 或来源选择与取消之间的全局原子性。
+取消场景检查原取消和终态时间不变、原 Effect 结算、无后续调用及一次业务发布。辅助 tool:result SQL 计数不能证明完整 Managed 会话记录，也不意味着来源选择与取消具有全局原子性。
 
 ## 验收证据
 
 ### 执行真实 JUnit carrier
 
-设置 `CAMPAIGN_TEST_DB_URL` 为专用 PostgreSQL cluster 管理数据库的普通 JDBC URL。测试用户必须能创建数据库。每个场景创建新的 UUID 命名数据库，导出 SQL 观察并删除该库。
+将 CAMPAIGN_TEST_DB_URL 指向专用 PostgreSQL 实例的管理数据库，测试用户需有创建数据库权限。每个场景创建独立 UUID 库，导出 SQL 检查结果，最后删除自己创建的库。
 
-完成上述 package 及 runtime-classpath 步骤后，将 `CAMPAIGN_EVIDENCE_DIR` 设置为源码树之外的全新绝对目录，将 `CAMPAIGN_PG_BIN` 设置为 PostgreSQL 二进制目录，再运行：
+完成上述 package 和 classpath 步骤后，设置 CAMPAIGN_EVIDENCE_DIR 为源码树外新绝对目录，CAMPAIGN_PG_BIN 为 PostgreSQL 工具目录，再运行：
 
 ```bash
 CAMPAIGN_PROJECT_DIR="$(pwd)"
@@ -197,8 +197,8 @@ mvn -Dmaven.repo.local="$CAMPAIGN_M2" \
   surefire:test
 ```
 
-首个 package 步骤编译 test carrier 但跳过执行；第二条命令针对 packaged application JAR 执行已编译 carrier。原 Surefire XML 写至 `target/surefire-reports`。子进程日志、精确 phase result 和 SQL 观察保留于证据目录。不要将私有 Inbox key、凭据及原始数据库导出放入公开证据包。
+package 已编译测试类但未执行测试；此命令运行这些测试，实际使用打包后的应用 JAR。Surefire XML 位于 target/surefire-reports；子进程日志、阶段结果和 SQL 检查保存在证据目录。不要公开 Inbox 密钥、凭据或原始数据库导出。
 
-八个数据库场景均在 INTERPRETED 与 COMPILED 模式运行。独立测试覆盖进程清理及 SQL 环境。
+八个数据库场景分别在 INTERPRETED 和 COMPILED 模式执行，另有进程清理和 SQL 环境测试。
 
-独立 oracle 比较实际 draft content/digest/revision/state、publication ID/key/count 以及保留 receipt 字段与字节。内存 callback 及 insertion 计数是 commit 前取得的诊断观察，不能替代 SQL oracle。
+独立 SQL 检查实际草稿正文、摘要、版本、状态、发布 ID/键/数量及原回执字段与字节。内存中的回调及插入计数发生在事务提交前，只用于诊断，不能替代已提交 SQL 检查。
