@@ -16,14 +16,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require an immutable CompileFlow revision
-        env:
-          COMPILEFLOW_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
-        run: '[[ "$COMPILEFLOW_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Select the paired CompileFlow commit
+        id: upstream
+        run: |
+          ref=$(python3 scripts/verify-paired-sources.py upstream-ref)
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: alibaba/compileflow
-          ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+          ref: ${{ steps.upstream.outputs.ref }}
           path: target/compileflow-upstream
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -33,7 +34,7 @@ jobs:
       - name: Build the Managed evaluation dependencies
         working-directory: target/compileflow-upstream
         env:
-          COMPILEFLOW_REF: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
+          COMPILEFLOW_REF: ${{ steps.upstream.outputs.ref }}
         run: |
           test "$(git rev-parse HEAD)" = "$COMPILEFLOW_REF"
           ./mvnw -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/evaluation-m2" \

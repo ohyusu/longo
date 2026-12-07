@@ -29,29 +29,98 @@ afterAll(async () => {
   if (directory !== undefined) await rm(directory, { recursive: true, force: true });
 });
 
-function runConsumer(childSource: string, body: string) {
+function runConsumer(childSource: string, body: string, options: {
+  command?: string;
+  diagnostic?: string;
+  expectedCloseError?: string;
+} = {}) {
   const script = `
     import assert from "node:assert/strict";
     import { spawnAppServer } from ${JSON.stringify(clientUrl)};
     const transport = spawnAppServer({
-      command: process.execPath,
+      command: ${options.command ?? "process.execPath"},
       args: ["-e", ${JSON.stringify(childSource)}],
       gracefulExitMilliseconds: 100,
-      onDiagnostic: chunk => process.stderr.write(chunk),
+      onDiagnostic: ${options.diagnostic ?? "chunk => process.stderr.write(chunk)"},
     });
     try {
       ${body}
     } finally {
-      await transport.close();
+      if (${options.expectedCloseError !== undefined}) {
+        await assert.rejects(transport.close(), { code: ${JSON.stringify(options.expectedCloseError)} });
+      } else {
+        await transport.close();
+      }
     }
   `;
-  return spawnSync(node, ["--input-type=module", "-e", script], {
+  return spawnSync(node, ["--unhandled-rejections=strict", "--input-type=module", "-e", script], {
     encoding: "utf8",
     timeout: 8_000,
   });
 }
 
 describe("Node process transport ownership", () => {
+  test("continues draining diagnostics when a consumer callback throws", () => {
+    const result = runConsumer(
+      "process.stderr.write('starting'); process.stdout.write('ready');",
+      `let output = "";
+       for await (const chunk of transport.readable) output += new TextDecoder().decode(chunk);
+       assert.equal(output, "ready");
+       assert.deepEqual(await transport.exit, { code: 0, signal: null });`,
+      { diagnostic: "() => { throw new Error('diagnostic unavailable'); }" },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+  });
+
+  test("keeps draining stderr while async diagnostics are pending or rejecting", () => {
+    const result = runConsumer(
+      `process.stderr.write("first");
+       process.stdin.once("data", () => {
+         process.stderr.write("second", () => {
+           process.stdout.write("ready", () => process.exit(0));
+         });
+       });`,
+      `let output = "";
+       for await (const chunk of transport.readable) output += new TextDecoder().decode(chunk);
+       assert.equal(output, "ready");
+       assert.deepEqual(await transport.exit, { code: 0, signal: null });`,
+      { diagnostic: `async chunk => {
+          if (chunk === "first") {
+            await transport.write(new Uint8Array([1]));
+            await new Promise(() => {});
+          } else {
+            assert.equal(chunk, "second");
+            await Promise.resolve();
+            process.stdout.write("second-diagnostic-observed");
+            throw new Error("asynchronous diagnostic unavailable");
+          }
+        }` },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("second-diagnostic-observed");
+  });
+
+  test("retains a startup failure for callers that await exit or close later", () => {
+    const result = runConsumer(
+      "",
+      `await new Promise(resolve => setTimeout(resolve, 25));
+       let original;
+       await assert.rejects(transport.exit, error => {
+         original = error;
+         return error.code === "ENOENT";
+       });
+       await assert.rejects(transport.close(), error => error === original);`,
+      { command: JSON.stringify(join(directory, "missing-runtime")), expectedCloseError: "ENOENT" },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+  });
+
   test("returns the original stdin error without terminating the consumer", () => {
     const result = runConsumer(
       String.raw`

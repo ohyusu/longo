@@ -76,11 +76,22 @@ export class AppServerProcessTransport implements AppByteTransport {
     this.readable = this.copyStdout(this.child);
     const diagnostic = options.onDiagnostic ?? (() => undefined);
     this.child.stderr.setEncoding("utf8");
-    this.child.stderr.on("data", (chunk: string) => diagnostic(chunk));
+    this.child.stderr.on("data", (chunk: string) => {
+      try {
+        // A void callback may return a promise. Observe it without holding the stderr reader.
+        const result: unknown = diagnostic(chunk);
+        if (result !== undefined) void Promise.resolve(result).catch(() => undefined);
+      } catch {
+        // Diagnostics must not interrupt the consumer or the remaining pipe drain.
+      }
+    });
     this.exit = new Promise<TransportExit>((resolve, reject) => {
       this.child.once("error", reject);
       this.child.once("exit", (code, signal) => resolve({ code, signal }));
     });
+    // Spawn may fail before the consumer has installed its own exit handler.
+    // Observe the rejection now and keep the original rejected promise for exit and close.
+    void this.exit.catch(() => undefined);
   }
 
   async write(bytes: Uint8Array): Promise<void> {

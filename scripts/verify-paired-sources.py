@@ -322,9 +322,14 @@ def verify(manifest, evidence_paths, output):
     return result
 
 
+def checked_ref(value):
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise ValueError("expected a full lowercase CompileFlow commit SHA")
+    return value
+
+
 def require_transfer_ref(value, compileflow_ref):
-    if not re.fullmatch(r"[0-9a-f]{40}", compileflow_ref):
-        raise ValueError("COMPILEFLOW_UPSTREAM_REF must be an explicitly configured 40-character commit SHA")
+    checked_ref(compileflow_ref)
     if value.get("schema") != SCHEMA or value.get("phase") != "verified":
         raise ValueError("upstream transfer requires a verified paired source manifest")
     if value["upstream"]["head"] != compileflow_ref:
@@ -380,6 +385,8 @@ def verify_upstream_transfer(directory, compileflow_ref):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    ref_args = commands.add_parser("upstream-ref", help="print this checkout's paired CompileFlow commit")
+    ref_args.add_argument("--candidate", help="a different commit for an explicit conformance check")
     capture_args = commands.add_parser("capture", help="before clean upstream build/install")
     for name in ("root", "upstream", "repository"):
         capture_args.add_argument("--" + name, type=Path, required=True)
@@ -397,6 +404,10 @@ def main():
         command.add_argument("--compileflow-ref", required=True)
     args = parser.parse_args()
     try:
+        if args.command == "upstream-ref":
+            pin = Path(__file__).resolve().parents[1] / "integrations/compileflow/upstream.ref"
+            print(checked_ref(args.candidate or pin.read_text(encoding="ascii").removesuffix("\n")))
+            return 0
         if args.command == "capture":
             result = capture(args.root, args.upstream, args.repository, args.manifest)
         elif args.command == "bind":

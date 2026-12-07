@@ -12,6 +12,7 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,36 +49,42 @@ final class SpringAiStreamAccumulator {
         if (response == null) {
             throw new Failure("Spring AI stream emitted no primary generation");
         }
-        if (response.getResult() == null) {
+        if (response.getResults().isEmpty()) {
             Usage candidate = response.getMetadata() == null ? null : response.getMetadata().getUsage();
-            if (!response.getResults().isEmpty() || candidate == null || candidate instanceof EmptyUsage) {
+            if (candidate == null || candidate instanceof EmptyUsage) {
                 throw new Failure("Spring AI stream emitted no primary generation");
             }
-            // Chat-compatible providers can send accounting after the finish
-            // chunk. It updates usage, never supplies terminal authority.
+            // Accounting trailers never supply terminal authority.
             captureResponseMetadata(response);
             return;
         }
-        if (response.getResult().getOutput() == null) {
-            throw new Failure("Spring AI stream emitted no primary generation");
-        }
-        boolean terminated = finishReason != null;
         captureResponseMetadata(response);
-        AssistantMessage output = response.getResult().getOutput();
-        String chunk = output.getText();
-        if (terminated && ((chunk != null && !chunk.isEmpty()) || !output.getToolCalls().isEmpty())) {
-            conflictingEvidence = true;
-            throw new Failure("Spring AI emitted output after terminal provider evidence");
-        }
-        if (chunk != null && !chunk.isEmpty()) {
-            if (isReasoning(output)) {
-                events.accept(
-                        new ModelStreamEvent.ProviderEvent("spring-ai.reasoning-progress",
-                                Map.of("characters", Integer.toString(chunk.length()))));
-            } else {
-                appendVisibleText(chunk);
+        boolean terminated = finishReason != null;
+        for (Generation candidate : response.getResults()) {
+            if (candidate == null || candidate.getOutput() == null) {
+                throw new Failure("Spring AI stream emitted no primary generation");
+            }
+            AssistantMessage output = candidate.getOutput();
+            if (SpringAiModel.isPrimaryChoice(output) && SpringAiModel.isReasoningOnly(output)
+                    && output.getText() != null && !output.getText().isEmpty()) {
+                requireOpenForOutput(terminated);
+                events.accept(new ModelStreamEvent.ProviderEvent("spring-ai.reasoning-progress",
+                        Map.of("characters", Integer.toString(output.getText().length()))));
             }
         }
+        Generation generation = SpringAiModel.primaryGeneration(response).orElse(null);
+        if (generation == null) return;
+        if (generation.getMetadata() != null) {
+            String candidate = generation.getMetadata().getFinishReason();
+            if (candidate != null && !candidate.isBlank() && !"_UNKNOWN".equalsIgnoreCase(candidate.trim())) {
+                finishReason = consistentMetadata(finishReason, SpringAiModel.normalizeFinishReason(candidate),
+                        "finish reason");
+            }
+        }
+        AssistantMessage output = generation.getOutput();
+        String chunk = SpringAiModel.visibleText(output);
+        if (!chunk.isEmpty() || !output.getToolCalls().isEmpty()) requireOpenForOutput(terminated);
+        if (!chunk.isEmpty()) appendVisibleText(chunk);
         for (AssistantMessage.ToolCall call : output.getToolCalls()) {
             acceptToolCall(call);
         }
@@ -128,13 +135,6 @@ final class SpringAiStreamAccumulator {
     }
 
     private void captureResponseMetadata(ChatResponse response) {
-        if (response.getResult() != null && response.getResult().getMetadata() != null) {
-            String candidate = response.getResult().getMetadata().getFinishReason();
-            if (candidate != null && !candidate.isBlank() && !"_UNKNOWN".equalsIgnoreCase(candidate.trim())) {
-                finishReason = consistentMetadata(finishReason, SpringAiModel.normalizeFinishReason(candidate),
-                        "finish reason");
-            }
-        }
         if (response.getMetadata() == null) {
             return;
         }
@@ -243,8 +243,11 @@ final class SpringAiStreamAccumulator {
         }
     }
 
-    private static boolean isReasoning(AssistantMessage message) {
-        return SpringAiModel.isReasoningOnly(message);
+    private void requireOpenForOutput(boolean terminated) {
+        if (terminated) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI emitted output after terminal provider evidence");
+        }
     }
 
     static final class Failure extends RuntimeException {

@@ -100,20 +100,21 @@ Run/Turn/ToolCall ID、agent/model/tool name、error/reason code 都不会成为
 显式传入 parent context。因为观察层消费的是已经产生的事件，它不能倒流时间，把
 已经调度的 Provider/Tool 自动埋点改成派生 Run span 的子节点。
 
-若应用希望 Runtime worker 中的其他自动埋点继承同一个上游请求上下文，应显式提供
-OTel 包装的 executor：
+在处理请求的线程上捕获父上下文，然后将它传给观察器。这样即使在另一个线程订阅，
+`longo.run` 仍归属于原请求。
 
 ```java
-Executor propagated = Context.taskWrapping(applicationExecutor);
-var options = AgentRunnerOptions.builder()
-        .executor(propagated)
-        .toolExecutor(propagated)
-        .build();
+Context requestContext = Context.current();
+var handle = runner.start(agent, request);
+var telemetry = observer.observe(handle, requestContext);
 ```
 
-此时自动埋点与派生 Run span 共享上游 trace，但不能据此宣称观察 adapter 拥有或改变
-Runtime 内部上下文。需要更强父子关系时，应先形成独立的 public instrumentation hook
-和跨 Runner conformance，不应在 Core 中硬编码某个 OTel SDK。
+模型适配器和工具调用使用独立的边界线程池。应用可以在为本次请求装配的模型或工具回调中，
+用 `try (var scope = requestContext.makeCurrent()) { ... }` 包住实际调用。
+如果适配器还要提交异步工作，应将上下文传给实际执行该工作的线程，并在线程内关闭 scope。
+复用 Agent 时应为每次运行解析对应的上下文，避免共享回调捕获某个请求的父 span。
+[可执行示例](../../integrations/longo-opentelemetry/src/test/java/io/github/ohyusu/longo/opentelemetry/OpenTelemetryAgentObserverTest.java)
+使用真实 Runner，同时检验模型调用、工具调用与观察器导出的 span 各自的父节点。
 
 ## 6. 版本与故障策略
 
