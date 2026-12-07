@@ -11,7 +11,9 @@ import io.github.ohyusu.longo.code.evidence.CodeUnifiedPatch;
 import io.github.ohyusu.longo.code.execution.GitProcessBoundary;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
+import io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFiles;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -942,15 +944,44 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         return result.success() ? result.text().strip() : "";
     }
 
-    /** The commit is already published. Only synchronize the index of its original checkout. */
+    /** The native transaction holds HEAD until the index writer has exited, including after Host termination. */
     private void synchronizeIndex(String branchRef, String parent, String commit) {
-        byte[] verify = ("start\nverify HEAD " + commit + "\nprepare\n").getBytes(StandardCharsets.US_ASCII);
-        runGit(repository, Map.of(), verify, () -> {
-            if (branchRef.equals(currentBranchRef())) {
-                // A two-tree merge preserves unrelated entries and refuses to overwrite independent staging.
-                git("read-tree", "-i", "-m", parent, commit);
-            }
-        }, "update-ref", "--stdin");
+        Path directory;
+        try {
+            directory = Files.createTempDirectory("longo-git-index-").toAbsolutePath();
+        } catch (IOException unavailable) {
+            return; // The source commit is already published.
+        }
+        Path hook = directory.resolve("reference-transaction");
+        Path binding = directory.resolve("original");
+        try {
+            OwnerPrivateStateFiles.ownerOnlyDirectory(directory);
+            String disabledHooks = File.separatorChar == '\\' ? "NUL" : "/dev/null";
+            Files.writeString(binding, String.join("\n", branchRef, parent, commit, disabledHooks) + "\n",
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+            // A fixed Product callback in a private directory, scoped to this verify-only Git process.
+            Files.writeString(hook, """
+                    #!/bin/sh
+                    test "$1" = prepared || exit 0
+                    {
+                        IFS= read -r branch && IFS= read -r parent && IFS= read -r commit && IFS= read -r disabled
+                    } < "${0%/*}/original" || exit 1
+                    active=$(git -c "core.hooksPath=$disabled" symbolic-ref --quiet HEAD) || exit 1
+                    test "$active" = "$branch" || exit 1
+                    exec git -c "core.hooksPath=$disabled" read-tree -i -m "$parent" "$commit"
+                    """, StandardCharsets.US_ASCII, StandardOpenOption.CREATE_NEW);
+            if (!hook.toFile().setExecutable(true, true)) return;
+            byte[] verify = ("start\nverify HEAD " + commit + "\nprepare\nabort\n").getBytes(StandardCharsets.US_ASCII);
+            git(Map.of(), verify, "-c", "core.hooksPath=" + directory, "update-ref", "--stdin");
+        } catch (IOException unavailable) {
+            // Index synchronization is best effort after successful ref publication.
+        } finally {
+            try {
+                Files.deleteIfExists(hook);
+                Files.deleteIfExists(binding);
+                Files.deleteIfExists(directory);
+            } catch (IOException ignored) { }
+        }
     }
 
     private Optional<AppProtocol.GitCommitReceipt> findOperationReceipt(String operationId, String sessionId,
@@ -1220,12 +1251,6 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     }
 
     private static GitResult rawGit(Path directory, Map<String, String> environment, byte[] input, String... arguments) {
-        return runGit(directory, environment, input, null, arguments);
-    }
-
-    /** A prepared HEAD verification holds Git's reference locks until stdin closes and the transaction aborts. */
-    private static GitResult runGit(Path directory, Map<String, String> environment, byte[] input,
-            Runnable whileHeadLocked, String... arguments) {
         List<String> command = new ArrayList<>(arguments.length + 3);
         command.add("git");
         command.add("-C");
@@ -1253,25 +1278,10 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             owned.add(process.toHandle());
             Process running = process;
             Future<Captured> stderr = readers.submit(() -> drain(running.getErrorStream(), MAX_COMMAND_OUTPUT));
-            if (whileHeadLocked != null) {
-                byte[] acknowledgements = "start: ok\nprepare: ok\n".getBytes(StandardCharsets.US_ASCII);
-                try (OutputStream transaction = running.getOutputStream()) {
-                    transaction.write(input);
-                    transaction.flush();
-                    var prepared = readers.submit(() -> running.getInputStream().readNBytes(acknowledgements.length));
-                    if (Arrays.equals(prepared.get(GIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS), acknowledgements)) {
-                        whileHeadLocked.run();
-                    }
-                }
-            }
             Future<Captured> stdout = readers.submit(() -> drain(running.getInputStream(), MAX_HASH_BYTES));
             Future<?> stdin = readers.submit(() -> {
-                if (whileHeadLocked == null) {
-                    try (OutputStream output = running.getOutputStream()) {
-                        if (input != null) {
-                            output.write(input);
-                        }
-                    }
+                try (OutputStream output = running.getOutputStream()) {
+                    if (input != null) output.write(input);
                 }
                 return null;
             });

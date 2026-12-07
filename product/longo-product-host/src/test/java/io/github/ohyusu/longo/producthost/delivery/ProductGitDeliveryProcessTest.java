@@ -74,6 +74,12 @@ class ProductGitDeliveryProcessTest {
         runScenario("commit-switch-branch");
     }
 
+    @Test
+    @Timeout(25)
+    void killingOnlyTheHostCannotLeaveAnIndexWriterForAnotherCheckout() throws Exception {
+        runScenario("index-host-exit");
+    }
+
     private void runScenario(String mode) throws Exception {
         Path root = Files.createDirectory(temporary.resolve(mode));
         Path realGit = Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
@@ -84,18 +90,29 @@ class ProductGitDeliveryProcessTest {
         Path bin = Files.createDirectory(root.resolve("bin"));
         Path shim = bin.resolve("git");
         String operation = mode.startsWith("commit-") ? "update-ref" : "push";
-        Files.writeString(shim, "#!/bin/sh\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\n"
-                + "if [ -f " + shell(root.resolve("arm").toString()) + " ] && [ \"$3\" = " + shell(operation)
-                + " ]; then\nexec " + shell(java) + " -cp " + shell(classpath) + " "
-                + shell(BlockedGit.class.getName()) + " " + shell(root.toString()) + " "
-                + shell(realGit.toString()) + " " + shell(mode) + " \"$@\"\nfi\nexec "
-                + shell(realGit.toString()) + " \"$@\"\n");
+        if (mode.equals("index-host-exit")) {
+            Files.writeString(shim, "#!/bin/sh\ncase \" $* \" in *' read-tree -i -m '*)\n"
+                    + ": > " + shell(root.resolve("writer-started").toString()) + "\n"
+                    + "while [ ! -f " + shell(root.resolve("resume-writer").toString()) + " ]; do sleep 0.05; done\n"
+                    + ";; esac\nexec " + shell(realGit.toString()) + " --exec-path=" + shell(bin.toString()) + " \"$@\"\n");
+        } else {
+            Files.writeString(shim, "#!/bin/sh\nexport GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1\n"
+                    + "if [ -f " + shell(root.resolve("arm").toString()) + " ] && [ \"$3\" = " + shell(operation)
+                    + " ]; then\nexec " + shell(java) + " -cp " + shell(classpath) + " "
+                    + shell(BlockedGit.class.getName()) + " " + shell(root.toString()) + " "
+                    + shell(realGit.toString()) + " " + shell(mode) + " \"$@\"\nfi\nexec "
+                    + shell(realGit.toString()) + " \"$@\"\n");
+        }
         assertThat(shim.toFile().setExecutable(true, true)).isTrue();
         ProcessBuilder builder = new ProcessBuilder(java, "-cp", classpath, Scenario.class.getName(), root.toString(),
                 mode).redirectErrorStream(true).redirectOutput(root.resolve("scenario.log").toFile());
         builder.environment().put("PATH", bin + File.pathSeparator + System.getenv("PATH"));
         Process process = builder.start();
         try {
+            if (mode.equals("index-host-exit")) {
+                checkIndexAfterHostExit(root, process, realGit);
+                return;
+            }
             assertThat(process.waitFor(mode.endsWith("timeout") ? 32 : 15, TimeUnit.SECONDS))
                 .as("Owned scenario hard deadline: %s", root).isTrue();
             assertThat(process.exitValue()).as(Files.readString(root.resolve("scenario.log"))).isZero();
@@ -110,6 +127,37 @@ class ProductGitDeliveryProcessTest {
         }
     }
 
+    private void checkIndexAfterHostExit(Path root, Process host, Path git) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        while (!Files.exists(root.resolve("writer-started")) && host.isAlive() && System.nanoTime() < deadline)
+            Thread.sleep(10);
+        assertThat(root.resolve("writer-started")).exists();
+        Path repo = Path.of(Files.readString(root.resolve("repository")));
+        var children = host.descendants().toList();
+        try {
+            host.destroyForcibly();
+            assertThat(host.waitFor(2, TimeUnit.SECONDS)).isTrue();
+            // The paused writer must keep the ref lock after Git has noticed the dead Host's closed pipes.
+            Path headLock = repo.resolve(".git/HEAD.lock");
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+            while (Files.exists(headLock) && System.nanoTime() < deadline) Thread.sleep(10);
+            var checkout = new ProcessBuilder(git.toString(), "-C", repo.toString(), "-c", "core.filesRefLockTimeout=0",
+                    "-c", "core.hooksPath=/dev/null", "switch", "other").redirectErrorStream(true).redirectOutput(root.resolve("switch.log").toFile()).start();
+            assertThat(checkout.waitFor(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(checkout.exitValue()).as("a pending native index writer still owns HEAD").isNotZero();
+            assertThat(ProductGitDeliveryServiceTest.git(repo, "branch", "--show-current").strip()).isEqualTo("main");
+            Files.createFile(root.resolve("resume-writer"));
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (Files.exists(headLock) && System.nanoTime() < deadline) Thread.sleep(10);
+            assertThat(root.resolve("repository-hook-ran")).doesNotExist();
+            ProductGitDeliveryServiceTest.git(repo, "switch", "other");
+            assertThat(ProductGitDeliveryServiceTest.git(repo, "status", "--porcelain")).isBlank();
+        } finally {
+            Files.writeString(root.resolve("resume-writer"), "");
+            children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+        }
+    }
+
     public static final class Scenario {
         public static void main(String[] args) throws Exception {
             Path root = Path.of(args[0]);
@@ -118,7 +166,16 @@ class ProductGitDeliveryProcessTest {
             fixtureOwner.temporary = root;
             var fixture = fixtureOwner.fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
             try {
-                if (mode.equals("commit-switch-branch")) {
+                if (mode.equals("index-host-exit")) {
+                    Files.writeString(root.resolve("repository"), fixture.repository().toString());
+                    ProductGitDeliveryServiceTest.git(fixture.repository(), "branch", "other");
+                    for (String name : List.of("reference-transaction", "post-index-change")) {
+                        Path hook = fixture.repository().resolve(".git/hooks").resolve(name);
+                        Files.writeString(hook, "#!/bin/sh\n: > " + shell(root.resolve("repository-hook-ran").toString()) + "\n");
+                        assertThat(hook.toFile().setExecutable(true, true)).isTrue();
+                    }
+                    fixtureOwner.commit(fixture, "Original reviewed change");
+                } else if (mode.equals("commit-switch-branch")) {
                     runCheckoutRace(root, fixture);
                 } else if (mode.startsWith("commit-")) {
                     runCommit(root, mode, fixture);
