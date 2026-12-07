@@ -209,6 +209,14 @@ receipt 为依据；请求中的 HEAD、tree 和 message 不构成再次提交�
 `delivery/git/reconcile` 只核对原操作，不发起提交或 Worktree fast-forward。“应用到本地”是用户
 显式调用 `delivery/git/commit` 的交付动作，不能接到只读核对入口。响应丢失不能证明 Git 未发生变化。
 
+Push 回执关联原预览的远端、端点、分支引用和提交。重投已经成功的请求时，
+`previousRemoteOid` 仍取原预览值；`observedAt` 记录本次观察时间。只读核对可以在本地
+切换分支后确认原远端引用。另一个远端即使含有相同提交，也不能确认原操作。
+
+Pull Request 预览会展示同一分支已有的开放 PR。原创建请求的确认还需匹配原仓库、基础分支、
+源分支、提交及预览时已见的最大 PR 编号。若有多条更新的 PR 同时匹配，原成功创建命令
+返回的 URL 可以指明其中一条；只读恢复缺少该证据时返回 `UNKNOWN`。
+
 ## 5. 最终输出与 Coding task truth
 
 Runtime 的 `AgentResult.COMPLETED` 只表示 loop 接受了最终模型响应。App Server 的 task-final 来自

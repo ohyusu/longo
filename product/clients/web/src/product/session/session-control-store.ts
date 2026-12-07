@@ -29,6 +29,7 @@ export interface SessionControlState {
   readonly parentScope: string;
   readonly submissionReadiness: "UNAVAILABLE" | "READY" | "NOT_READY" | "UNKNOWN";
   readonly commands: readonly SessionCommandCard[];
+  readonly instructionDraft: string;
   readonly selection?: TurnTargetParams | SessionTargetParams;
   readonly snapshot?: SessionDocument;
   readonly turn?: SessionDocument;
@@ -64,7 +65,10 @@ interface SessionContentRead {
 export class SessionControlStore {
   private state: SessionControlState;
   private readonly listeners = new Set<() => void>();
+  // Unsent edits live only in this workbench. The command journal retains offered originals.
+  private readonly instructionDrafts = new Map<string, { text: string; commandKey?: string }>();
   private readonly storageKey: string;
+  private storedCommandJournal: string | null;
   private readonly deliveryStorageKey: string;
   private readonly controlOffers = new Map<string, { readonly original: OriginalSessionCommand; readonly pending: Promise<void> }>();
   private refreshInFlight: Promise<void> | undefined;
@@ -81,14 +85,18 @@ export class SessionControlStore {
     this.deliveryStorageKey = `compileflow.original-session-deliveries.v1.${sessionOpaque(parentScope)}`;
     const deliveries = storage.getItem(this.deliveryStorageKey);
     const deliveryIntents = deliveries === null ? [] : parseDeliveries(deliveries);
-    const retained = storage.getItem(this.storageKey);
-    const commands = retained === null ? [] : parseJournal(retained);
-    this.state = { authority, parentScope, submissionReadiness: "UNAVAILABLE", commands, outputs: [], refreshing: false, pauseRefreshing: false, pauseSupport: "UNKNOWN", interactions: [], reviews: [], deliveryIntents, busy: false, controlsInFlight: [] };
+    this.storedCommandJournal = storage.getItem(this.storageKey);
+    const commands = this.storedCommandJournal === null ? [] : parseJournal(this.storedCommandJournal);
+    this.state = { authority, parentScope, submissionReadiness: "UNAVAILABLE", commands, instructionDraft: "", outputs: [], refreshing: false, pauseRefreshing: false, pauseSupport: "UNKNOWN", interactions: [], reviews: [], deliveryIntents, busy: false, controlsInFlight: [] };
   }
   getSnapshot = (): SessionControlState => this.state;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   private publish(change: Partial<SessionControlState>): void {
-    this.state = { ...this.state, ...change }; this.listeners.forEach(listener => listener());
+    const selection = change.selection;
+    this.state = { ...this.state, ...change, ...(selection === undefined ? {} : {
+      instructionDraft: this.instructionDrafts.get(instructionSlot(selection))?.text ?? "",
+    }) };
+    this.listeners.forEach(listener => listener());
   }
   async select(ref: TurnTargetParams | SessionTargetParams): Promise<void> {
     try {
@@ -401,6 +409,14 @@ export class SessionControlStore {
     await this.send({ method: "session/create", params: { parentScope: this.state.parentScope, commandKey: secureRandomUuid(),
       intentVersion: "cfa.command-intent/1", request: this.state.authority.defaultCreateRequest, retryOriginal: false } });
   }
+  editInstruction(text: string): void {
+    const selection = this.state.selection;
+    if (selection === undefined) return;
+    const slot = instructionSlot(selection);
+    if (text.length === 0) this.instructionDrafts.delete(slot);
+    else this.instructionDrafts.set(slot, { text });
+    this.publish({ instructionDraft: text });
+  }
   async submit(text: string): Promise<void> {
     if (this.state.submissionReadiness !== "READY") {
       this.publish({ diagnostic: "Workspace readiness has not been confirmed; no submission was sent" }); return;
@@ -414,8 +430,11 @@ export class SessionControlStore {
     if (unresolved !== undefined) {
       this.publish({ diagnostic: "This original submission is already retained; look up its admission before sending again" }); return;
     }
+    const commandKey = secureRandomUuid();
+    const draft = this.instructionDrafts.get(instructionSlot(ref));
+    if (draft?.text === text) draft.commandKey = commandKey;
     await this.send({ method: "session/submit", params: { scope: ref.scope, sessionId: ref.sessionId,
-      commandKey: secureRandomUuid(), intentVersion: "cfa.command-intent/1", retryOriginal: false, request } });
+      commandKey, intentVersion: "cfa.command-intent/1", retryOriginal: false, request } });
   }
   async pause(): Promise<void> {
     const selected = this.state.selection;
@@ -520,18 +539,49 @@ export class SessionControlStore {
     }
   }
   private adopt(original: OriginalSessionCommand, accepted: SessionCommandResult, navigate: boolean, offered = false): void {
+    const concurrent = offered ? this.reloadJournalForReceipt(original) : undefined;
     const prior = this.state.commands.find(card => card.original === original)?.accepted;
     if (prior !== undefined && stable(prior.declaration.receipt) !== stable(accepted.declaration.receipt))
       throw new Error("The original immutable command receipt changed");
+    // The active renderer may have already repaired or retired this exact command.
+    if (concurrent?.accepted !== undefined) accepted = concurrent.accepted;
     // FOUND proves authority admission only; it cannot clear a failed local projection write.
     if (!offered && prior?.projectionFailure && !accepted.projectionFailure)
       accepted = { ...accepted, projectionFailure: prior.projectionFailure };
-    this.card(original, { accepted, ...(original.method === "session/create" ? { retired: false } : {}) });
+    this.card(original, { accepted, ...(original.method === "session/create" && concurrent?.accepted === undefined ? { retired: false } : {}) });
+    if (original.method === "session/submit") {
+      const slot = instructionSlot(original.params);
+      if (this.instructionDrafts.get(slot)?.commandKey === original.params.commandKey) {
+        this.instructionDrafts.delete(slot);
+        if (this.state.selection !== undefined && instructionSlot(this.state.selection) === slot)
+          this.publish({ instructionDraft: "" });
+      }
+    }
     const target = commandTarget(accepted);
     if (navigate && target !== undefined) {
       this.clearObservations();
       this.publish({ selection: target }); this.navigate(target);
     }
+  }
+  /** Rebase a genuine receipt on the latest journal before storing it. Never recreate a pruned original. */
+  private reloadJournalForReceipt(original: OriginalSessionCommand): SessionCommandCard | undefined {
+    const raw = this.storage.getItem(this.storageKey);
+    if (raw === this.storedCommandJournal) return undefined;
+    const latest = raw === null ? [] : parseJournal(raw);
+    const local = new Map(this.state.commands.map(card => [card.original.params.commandKey, card]));
+    const commands = latest.map(saved => {
+      const existing = local.get(saved.original.params.commandKey);
+      if (existing === undefined) return saved;
+      if (stable(existing.original) !== stable(saved.original)) throw new Error("The retained original command changed");
+      // Outstanding reads and controls still hold these exact object references.
+      const { accepted: _accepted, retired: _retired, ...observations } = existing;
+      return { ...observations, ...saved, original: existing.original };
+    });
+    const current = commands.find(card => card.original === original);
+    if (current === undefined) throw new Error("This original is no longer retained. Reopen the task to observe it.");
+    this.storedCommandJournal = raw;
+    this.publish({ commands });
+    return current;
   }
   private async confirmCreation(original: OriginalSessionCommand): Promise<void> {
     const accepted = this.state.commands.find(card => card.original === original)?.accepted;
@@ -541,12 +591,16 @@ export class SessionControlStore {
       try {
         // A receipt (including lookup after a lost ACK) is insufficient while the Host projection is unreadable.
         requireSessionObservation(await this.client.snapshot({ scope: target.scope, sessionId: target.sessionId }));
-        if (current()) this.card(original, { retired: true });
       } catch (cause) {
         if (current()) {
           try { this.card(original, { diagnostic: `Creation was accepted, but its projection could not be confirmed: ${message(cause)}` }); }
           catch (storageFailure) { this.publish({ diagnostic: message(storageFailure) }); }
         }
+        return;
+      }
+      if (current()) {
+        try { this.card(original, { retired: true }); }
+        catch (storageFailure) { this.publish({ diagnostic: message(storageFailure) }); }
       }
     }
   }
@@ -621,7 +675,16 @@ export class SessionControlStore {
     if (new TextEncoder().encode(JSON.stringify(activeWork)).length > 3_145_728)
       throw new Error("Retained work size exceeded; control capacity remains available");
     if (new TextEncoder().encode(serialized).length > 4_194_304) throw new Error("Retained command size exceeded; original intents were preserved");
-    this.storage.setItem(this.storageKey, serialized);
+    const previous = this.state.commands;
+    const changed = retained.length !== previous.length || retained.some((card, i) => !sameJournalEntry(card, previous[i]!));
+    if (changed) {
+      // A disconnected renderer can still receive late reads after a new renderer takes control.
+      // Its local observations remain displayable, but its older journal cannot replace newer work.
+      if (this.storage.getItem(this.storageKey) !== this.storedCommandJournal)
+        throw new Error("Another workbench changed the retained commands. Reopen this task before sending new work.");
+      this.storage.setItem(this.storageKey, serialized);
+      this.storedCommandJournal = serialized;
+    }
     this.publish({ commands: retained });
   }
   private clearObservations(): void {
@@ -665,6 +728,10 @@ export class SessionControlStore {
     } finally { this.publish({ busy: false }); }
   }
 }
+function instructionSlot(ref: SessionTargetParams): string {
+  return JSON.stringify([ref.scope, ref.sessionId]);
+}
+
 /** Same ReadCut.samePrefix projection, never permission to skip a current content read. */
 function sameOutputPrefix(previous: SessionDocument | undefined, observed: SessionDocument): boolean {
   if (previous === undefined || observed.apiVersion === undefined || previous.apiVersion !== observed.apiVersion
@@ -715,6 +782,11 @@ function commandTarget(accepted: SessionCommandResult): SessionTargetParams | Tu
   const session = result.sessionRef === undefined ? (turn === undefined ? undefined : sessionObject(turn.sessionRef)) : sessionObject(result.sessionRef);
   return session === undefined ? undefined : { scope: sessionText(session.scope), sessionId: sessionText(session.sessionId),
     ...(turn === undefined ? {} : { turnId: sessionText(turn.turnId) }) };
+}
+/** Only these fields are durable. Lookup diagnostics and new reads of the same receipt are observations. */
+function sameJournalEntry(card: SessionCommandCard, previous: SessionCommandCard): boolean {
+  return card.original === previous.original && Boolean(card.retired) === Boolean(previous.retired)
+    && (card.accepted === previous.accepted || stable(card.accepted) === stable(previous.accepted));
 }
 function parseJournal(text: string): SessionCommandCard[] {
   if (text.length > 4_194_304) throw new Error("Retained command size exceeded");

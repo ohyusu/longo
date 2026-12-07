@@ -113,7 +113,7 @@ import io.github.ohyusu.longo.appserver.store.TaskBriefStore;
 import io.github.ohyusu.longo.appserver.store.GitDeliveryService;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.appserver.task.CodePromptResolution;
-import io.github.ohyusu.longo.appserver.session.CodeSessionInputPrompt;
+import io.github.ohyusu.longo.appserver.session.CodeSessionInputBinding;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputOccurrence;
 import io.github.ohyusu.longo.code.CodeAgentService;
 import io.github.ohyusu.longo.code.CodeVerificationFinalizationGate;
@@ -817,8 +817,8 @@ public class LongoCodeProductHost implements CodeProductHost {
     }
 
     @Override
-    public Optional<CodeSessionInputPrompt> sessionInputPrompt(SessionId sessionId, MessageId inputId) {
-        return sessionInputInboxIfSafe(Clock.systemUTC()).flatMap(inbox -> inbox.prompt(sessionId, inputId));
+    public Optional<CodeSessionInputBinding> sessionInputBinding(SessionId sessionId, MessageId inputId) {
+        return sessionInputInboxIfSafe(Clock.systemUTC()).flatMap(inbox -> inbox.binding(sessionId, inputId));
     }
 
     @Override

@@ -158,6 +158,10 @@ Empty digest permits lookup only of that exact retained operation receipt. Both 
 
 `delivery/git/reconcile` only reconciles original operation, never commits or performs Worktree fast-forward. Applying locally is a user-explicit `delivery/git/commit` action, not attached to read-only reconciliation. Response loss does not prove Git remained unchanged.
 
+A push receipt binds the remote, endpoint, branch ref and commit from the original preview. When replaying an already successful request, `previousRemoteOid` still comes from that preview; `observedAt` records the time of this observation. Read-only reconciliation can confirm the original remote ref even after a local branch switch. Finding the same commit on another remote does not confirm the original operation.
+
+A pull request preview lists existing open PRs for the same branch. Confirming the original creation request also requires matching its repository, base branch, head branch, commit and the maximum PR number observed at preview time. If several newer PRs match, the URL returned by the original successful creation command can identify one of them. Read-only recovery without that evidence returns `UNKNOWN`.
+
 ## 5. Final output and Coding task truth
 
 Runtime `AgentResult.COMPLETED` means only that the loop accepted the final model response. App Server task-final comes from `CodeRunOutcome`, which can be `COMPLETED`, `ANSWERED`, `PARTIAL`, `UNKNOWN` or `FAILED`, carrying:

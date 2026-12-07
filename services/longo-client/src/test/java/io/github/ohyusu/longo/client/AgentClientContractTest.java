@@ -1,6 +1,8 @@
 package io.github.ohyusu.longo.client;
 
+import io.github.ohyusu.longo.api.RunLimits;
 import io.github.ohyusu.longo.api.error.ErrorInfo;
+import io.github.ohyusu.longo.api.profile.EffectiveProfile;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.util.function.Supplier;
@@ -24,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -42,6 +45,95 @@ class AgentClientContractTest {
     private static final String CUT =
             "{\"scope\":\"child-scope\",\"revision\":\"8\",\"viewRef\":\"view-1\","
             + "\"observedAt\":\"2026-10-25T00:00:00.000000Z\"}";
+
+    @Test
+    void updateReceiptMustMatchTheRequestedRevisionOverridesAndResets() throws Exception {
+        var key = CommandKey.of("update-original");
+        var request = new UpdateSessionRequest(1, OptionalLong.of(2), OptionalLong.empty(),
+                OptionalLong.empty(), OptionalLong.empty(), Set.of(UpdateSessionRequest.Field.MAX_TOOL_CALLS));
+        var intent = new CommandIntentInput.UpdateSession(SESSION, ACTOR, request, Optional.empty());
+        var fingerprint = IntentFingerprint.of(CommandIntentCodec.INTENT_VERSION, CommandIntentCodec.encode(intent).digest());
+        var template = CommandReceiptReader.readAccepted(accepted());
+        var profile = EffectiveProfile.withSessionUpdates(template.effectiveProfile(), 4);
+        var command = template.commandRef();
+        var ceiling = RunLimits.builder().maxProviderTurns(8).maxToolCalls(6).maxInputMessages(12).build();
+        var applied = ceiling.toBuilder().maxProviderTurns(2).maxInputMessages(4).build();
+        var body = new AtomicReference<byte[]>();
+        var attempts = new AtomicInteger();
+        HttpServer server = server(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 202, body.get());
+        });
+        try (AgentClient client = client(server, () -> "credential"); SessionHandle handle = client.session(SESSION)) {
+            for (var candidate : List.of(
+                    new UpdateResult(2, applied, true),
+                    new UpdateResult(3, applied, false),
+                    new UpdateResult(2, applied.toBuilder().maxProviderTurns(3).build(), false),
+                    new UpdateResult(2, applied.toBuilder().maxToolCalls(1).build(), false))) {
+                var configuration = SessionConfiguration.of(SESSION, candidate.revision(), Optional.of(command),
+                        Optional.of("sha256:" + "b".repeat(64)), 9, candidate.limits(), ceiling);
+                var receipt = CommandReceipt.of(command, CommandReceipt.Kind.UPDATE_SESSION, fingerprint, 9,
+                        template.acceptedAt(), profile, CommandReceipt.SessionUpdated.of(configuration));
+                body.set(CommandReceiptCodec.encodeAccepted(receipt).bytes());
+
+                var reply = await(handle.updateSession(request, key));
+                if (candidate.matches()) {
+                    assertThat(reply).isInstanceOf(CommandReply.Accepted.class);
+                } else {
+                    assertThat(reply).isInstanceOfSatisfying(CommandReply.AcceptanceUnconfirmed.class,
+                            unknown -> assertThat(unknown.reason()).isEqualTo(CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY));
+                }
+                assertThat(reply.lookupRef()).isEqualTo(CommandLookupRef.of(SESSION.scope(), key));
+            }
+            assertThat(attempts).hasValue(4);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private record UpdateResult(long revision, RunLimits limits, boolean matches) {}
+
+    @ParameterizedTest
+    @CsvSource({
+            "12, true, true",
+            "12, false, false",
+            "4, true, false"
+    })
+    void firstUpdateReceiptMustDeriveFromTheInitialConfiguration(
+            int returnedInputMessages, boolean initialPredecessor, boolean matches) throws Exception {
+        var key = CommandKey.of("first-update");
+        var request = new UpdateSessionRequest(0, OptionalLong.of(2), OptionalLong.empty(),
+                OptionalLong.empty(), OptionalLong.empty(), Set.of());
+        var intent = new CommandIntentInput.UpdateSession(SESSION, ACTOR, request, Optional.empty());
+        var fingerprint = IntentFingerprint.of(CommandIntentCodec.INTENT_VERSION, CommandIntentCodec.encode(intent).digest());
+        var template = CommandReceiptReader.readAccepted(accepted());
+        var ceiling = RunLimits.builder().maxProviderTurns(8).maxInputMessages(12).build();
+        var initial = SessionConfiguration.initial(SESSION, ceiling);
+        var limits = ceiling.toBuilder().maxProviderTurns(2).maxInputMessages(returnedInputMessages).build();
+        var configuration = SessionConfiguration.of(SESSION, 1, Optional.of(template.commandRef()),
+                Optional.of(initialPredecessor ? initial.digest() : "sha256:" + "b".repeat(64)), 9, limits, ceiling);
+        var receipt = CommandReceipt.of(template.commandRef(), CommandReceipt.Kind.UPDATE_SESSION, fingerprint, 9,
+                template.acceptedAt(), EffectiveProfile.withSessionUpdates(template.effectiveProfile(), 4),
+                CommandReceipt.SessionUpdated.of(configuration));
+        var attempts = new AtomicInteger();
+        HttpServer server = server(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 202, CommandReceiptCodec.encodeAccepted(receipt).bytes());
+        });
+        try (AgentClient client = client(server, () -> "credential"); SessionHandle handle = client.session(SESSION)) {
+            var reply = await(handle.updateSession(request, key));
+            if (matches) {
+                assertThat(reply).isInstanceOf(CommandReply.Accepted.class);
+            } else {
+                assertThat(reply).isInstanceOfSatisfying(CommandReply.AcceptanceUnconfirmed.class,
+                        unknown -> assertThat(unknown.reason()).isEqualTo(CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY));
+            }
+            assertThat(reply.lookupRef()).isEqualTo(CommandLookupRef.of(SESSION.scope(), key));
+            assertThat(attempts).hasValue(1);
+        } finally {
+            server.stop(0);
+        }
+    }
 
     @ParameterizedTest
     @CsvSource({"410, CURSOR_EXPIRED", "409, CURSOR_GAP", "409, VIEW_CHANGED"})

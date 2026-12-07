@@ -25,6 +25,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import reactor.core.publisher.Flux;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
@@ -41,12 +44,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SpringAiDispatchDeadlineTest {
     private static final Instant START = Instant.parse("2026-11-17T00:00:00Z");
 
-    @Test
-    void queuedCallMustStillBeBeforeItsDeadline() {
+    @ParameterizedTest
+    @EnumSource(SpringAiInvocationMode.class)
+    void queuedCallMustStillBeBeforeItsDeadline(SpringAiInvocationMode mode) {
         MutableClock clock = new MutableClock(START);
         AtomicReference<Runnable> queued = new AtomicReference<>();
         CountingProvider provider = new CountingProvider();
-        SpringAiModel model = queuedModel(provider, queued, clock);
+        SpringAiModel model = queuedModel(provider, queued, clock, mode);
         var result = model.generate(request(), context(START.plusSeconds(10)), ignored -> {}).toCompletableFuture();
 
         clock.set(START.plusSeconds(10));
@@ -56,12 +60,13 @@ class SpringAiDispatchDeadlineTest {
         assertThat(provider.calls).hasValue(0);
     }
 
-    @Test
-    void resourceReferenceMustStillBeActiveWhenQueuedCallStarts() {
+    @ParameterizedTest
+    @EnumSource(SpringAiInvocationMode.class)
+    void resourceReferenceMustStillBeActiveWhenQueuedCallStarts(SpringAiInvocationMode mode) {
         MutableClock clock = new MutableClock(START);
         AtomicReference<Runnable> queued = new AtomicReference<>();
         CountingProvider provider = new CountingProvider();
-        SpringAiModel model = queuedModel(provider, queued, clock);
+        SpringAiModel model = queuedModel(provider, queued, clock, mode);
         ResourceDescriptor.Reference reference = new ResourceDescriptor.Reference(
                 URI.create("https://assets.example.test/input.png"), "image/png",
                 Optional.of(START.plusSeconds(10)), Optional.empty());
@@ -121,9 +126,9 @@ class SpringAiDispatchDeadlineTest {
     }
 
     private static SpringAiModel queuedModel(CountingProvider provider, AtomicReference<Runnable> queued,
-            MutableClock clock) {
+            MutableClock clock, SpringAiInvocationMode mode) {
         return new SpringAiModel(SpringAiModel.builder(provider)
-                .invocationMode(SpringAiInvocationMode.BLOCKING).executor(queued::set), clock);
+                .invocationMode(mode).executor(queued::set), clock);
     }
 
     private static ModelRequest request() {
@@ -137,6 +142,11 @@ class SpringAiDispatchDeadlineTest {
     private static final class CountingProvider implements ChatModel {
         private final AtomicInteger calls = new AtomicInteger();
         private Runnable onCall = () -> {};
+
+        @Override
+        public Flux<ChatResponse> stream(Prompt prompt) {
+            return Flux.just(call(prompt));
+        }
 
         @Override
         public ChatResponse call(Prompt prompt) {

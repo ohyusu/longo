@@ -41,7 +41,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.util.MimeTypeUtils;
-import reactor.core.Disposable;
+import reactor.core.publisher.BaseSubscriber;
 import java.time.Clock;
 import java.time.Instant;
 import java.security.MessageDigest;
@@ -66,7 +66,6 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -78,9 +77,9 @@ import java.util.function.Consumer;
  */
 public final class SpringAiModel implements AgentModel {
     private static final int MAX_DELTA_CHARACTERS = 8_192;
-    private static final int MAX_DEFAULT_BLOCKING_CALLS = 64;
+    private static final int MAX_DEFAULT_DISPATCH_CALLS = 64;
     private static final AtomicInteger THREAD_SEQUENCE = new AtomicInteger();
-    private static final Executor DEFAULT_BLOCKING_EXECUTOR = defaultBlockingExecutor();
+    private static final Executor DEFAULT_DISPATCH_EXECUTOR = defaultDispatchExecutor();
     private final String id;
     private final ChatModel chatModel;
     private final ModelCapabilities capabilities;
@@ -243,35 +242,92 @@ public final class SpringAiModel implements AgentModel {
 
     private CompletionStage<ModelResponse> stream(ModelRequest request, Prompt prompt, ModelCallContext context,
             Consumer<ModelStreamEvent> eventSink) {
-        // Options preparation may have consumed the remaining time or observed cancellation.
-        requireDispatchable(request, context);
         CompletableFuture<ModelResponse> result = new CompletableFuture<>();
-        AtomicReference<Disposable> subscription = new AtomicReference<>();
         SpringAiStreamAccumulator accumulator = new SpringAiStreamAccumulator(context, eventSink);
-        try {
-            var chunks = chatModel.stream(prompt).doOnNext(accumulator::accept);
-            subscription.set(chunks.subscribe(ignored -> {},
-                    failure -> result.completeExceptionally(
-                            failure instanceof SpringAiStreamAccumulator.Failure
-                            ? invalidStreamResponse(accumulator, failure)
-                            : classifyDispatchedFailure(failure, accumulator)),
-                    () -> {
-                        try {
-                            result.complete(accumulator.finish());
-                        } catch (RuntimeException invalid) {
-                            result.completeExceptionally(
-                                    invalid instanceof SpringAiStreamAccumulator.Incomplete
-                                    ? incompleteStreamResponse(accumulator, invalid)
-                                    : invalidStreamResponse(accumulator, invalid));
-                        }
-                    }));
-        } catch (RuntimeException failure) {
-            result.completeExceptionally(classifyDispatchedFailure(failure, accumulator));
-        }
-        return cancellationView(result, () -> {
-            Disposable disposable = subscription.get();
-            if (disposable != null) disposable.dispose();
+        // Acquire subscription ownership before invoking Provider code. Reactor may
+        // synchronously emit or block inside subscribe, before subscribe returns.
+        BaseSubscriber<ChatResponse> subscriber = new BaseSubscriber<>() {
+            @Override
+            protected void hookOnError(Throwable failure) {
+                result.completeExceptionally(failure instanceof SpringAiStreamAccumulator.Failure
+                        ? invalidStreamResponse(accumulator, failure)
+                        : classifyDispatchedFailure(failure, accumulator));
+            }
+
+            @Override
+            protected void hookOnComplete() {
+                try {
+                    result.complete(accumulator.finish());
+                } catch (RuntimeException invalid) {
+                    result.completeExceptionally(invalid instanceof SpringAiStreamAccumulator.Incomplete
+                            ? incompleteStreamResponse(accumulator, invalid)
+                            : invalidStreamResponse(accumulator, invalid));
+                }
+            }
+        };
+        FutureTask<Void> dispatched = new FutureTask<>(() -> {
+            try {
+                if (result.isDone()) return null;
+                // A host executor can retain the launch after options preparation.
+                try {
+                    requireDispatchable(request, context);
+                } catch (AgentCancellationException cancelled) {
+                    result.completeExceptionally(cancelled);
+                    return null;
+                } catch (RuntimeException invalid) {
+                    result.completeExceptionally(invalidRequest(invalid));
+                    return null;
+                }
+                try {
+                    var chunks = chatModel.stream(prompt).doOnNext(chunk -> {
+                        if (!result.isDone()) accumulator.accept(chunk);
+                    });
+                    // Publisher construction may have performed Provider work.
+                    // Recheck admission before a separate subscription, without
+                    // inventing proof that the earlier Provider entry did no work.
+                    if (result.isDone()) return null;
+                    try {
+                        requireDispatchable(request, context);
+                    } catch (RuntimeException retired) {
+                        result.completeExceptionally(new ModelExecutionException(ModelFailureKind.UNKNOWN,
+                                "SPRING_AI_CALL_OUTCOME_UNKNOWN",
+                                "Spring AI publisher preparation exhausted local admission; Provider outcome is unknown: "
+                                        + boundedMessage(retired), retired, Optional.empty()));
+                        return null;
+                    }
+                    if (!result.isDone()) {
+                        chunks.subscribe(subscriber);
+                    }
+                } catch (RuntimeException failure) {
+                    try {
+                        subscriber.dispose();
+                    } finally {
+                        result.completeExceptionally(classifyDispatchedFailure(failure, accumulator));
+                    }
+                }
+            } catch (Error fatal) {
+                result.completeExceptionally(fatal);
+                throw fatal;
+            }
+            return null;
         });
+        CompletableFuture<ModelResponse> delivered = cancellationView(result, () -> {
+            try {
+                dispatched.cancel(true);
+            } finally {
+                subscriber.dispose();
+            }
+        });
+        try {
+            executor.execute(dispatched);
+        } catch (RuntimeException rejected) {
+            dispatched.cancel(false);
+            result.completeExceptionally(
+                    new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "SPRING_AI_DISPATCH_REJECTED",
+                            "Spring AI executor rejected the call before dispatch: " + boundedMessage(rejected),
+                            rejected, Optional.empty()));
+        }
+        return delivered;
     }
 
     private static CompletableFuture<ModelResponse> cancellationView(CompletableFuture<ModelResponse> outcome,
@@ -313,14 +369,14 @@ public final class SpringAiModel implements AgentModel {
         return end;
     }
 
-    private static Executor defaultBlockingExecutor() {
+    private static Executor defaultDispatchExecutor() {
         ThreadFactory threads =
                 runnable -> {
             Thread thread = new Thread(runnable, "longo-spring-ai-" + THREAD_SEQUENCE.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         };
-        return new ThreadPoolExecutor(0, MAX_DEFAULT_BLOCKING_CALLS, 60L, TimeUnit.SECONDS, new SynchronousQueue<>(),
+        return new ThreadPoolExecutor(0, MAX_DEFAULT_DISPATCH_CALLS, 60L, TimeUnit.SECONDS, new SynchronousQueue<>(),
                 threads, new ThreadPoolExecutor.AbortPolicy());
     }
 
@@ -731,7 +787,7 @@ public final class SpringAiModel implements AgentModel {
         private SpringAiInvocationMode invocationMode = SpringAiInvocationMode.STREAMING;
         private SpringAiChatOptionsFactory optionsFactory;
         private SpringAiFailureClassifier failureClassifier = SpringAiFailureClassifier.conservative();
-        private Executor executor = DEFAULT_BLOCKING_EXECUTOR;
+        private Executor executor = DEFAULT_DISPATCH_EXECUTOR;
 
         private Builder(ChatModel chatModel) {
             this.chatModel = Objects.requireNonNull(chatModel, "chatModel");
@@ -789,7 +845,9 @@ public final class SpringAiModel implements AgentModel {
         }
 
         /**
-         * Sets the host-owned executor for blocking calls and cancellation.
+         * Sets the host-owned executor for blocking calls and streaming subscription setup.
+         * It must admit work promptly; a direct executor is useful only for controlled tests
+         * or Providers whose launch is known not to block.
          *
          * @param value host-managed executor
          * @return this builder
