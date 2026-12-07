@@ -17,7 +17,7 @@
     <properties>
         <longo.module.name>io.github.ohyusu.longo.openai</longo.module.name>
         <longo.javadoc.doclint>all</longo.javadoc.doclint>
-        <openai.adapter.kotlin.version>1.9.10</openai.adapter.kotlin.version>
+        <openai.adapter.kotlin.version>2.4.21</openai.adapter.kotlin.version>
     </properties>
 
     <!-- Converge the official SDK's generated runtime graph inside this edge. -->
