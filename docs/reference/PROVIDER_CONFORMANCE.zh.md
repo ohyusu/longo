@@ -113,7 +113,13 @@ OpenAI Responses adapter 由独立模块提供；
 Spring OpenAI corpus 继续作为差分兼容证据，而不是产品必选路径。Runtime 的本地 Tool 执行并发仍由
 Effect policy 独立决定。
 
-官方 SDK 的默认重试被设置为 0；请求已经离开 adapter 后，Runtime 不猜测 Provider 是否开始计费或生成。
+第一方 OpenAI、Zhipu、Anthropic pack 将 SDK retry 设为 0、禁止重定向，并限制请求体只能写入一次，
+避免 OkHttp 在 503 + Retry-After: 0 等场景透明重放模型请求。Anthropic 使用受控官方 SDK transport
+而非 Spring AI 自带的连接恢复 HTTP client；Spring AI 仍只负责模型协议映射。真实本地 HTTP 回放核对
+302/307/503 的请求次数，不能据此推断远端没有执行。任意借用的 OpenAI SDK client 或 ChatModel
+默认不允许进入严格 physical-attempt 计量；只有宿主验证整个调用链并显式调用
+`singlePhysicalAttemptGuaranteed()` 才可准入。请求已经离开 adapter 后，Runtime 不猜测 Provider
+是否开始计费或生成。
 通用 Spring adapter 保守地把请求后故障保持为 UNKNOWN。第一方 DeepSeek adapter 只按官方、可证明的
 HTTP 边界收紧分类：429 为 RETRYABLE，400/401/402/403/404/422 为 TERMINAL，其余 HTTP、断流或非法
 SSE 为 UNKNOWN；分类为 retryable 也不等于 adapter 自动重试。

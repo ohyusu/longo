@@ -786,10 +786,11 @@ Runtime。Provider 支持分为：
    Advisor、ToolCallingAdvisor、Memory 或 Spring-owned Tool loop；
 3. Tier C Bring Your Own：应用直接实现 `AgentModel`，不依赖上述任一框架。
 
-官方 SDK 和 Spring AI 都只拥有 transport/mapping mechanics。Spring AI adapter 自身不重试；要声明 exact
-single-dispatch causality，注入的 `ChatModel` 及底层 provider client 也必须显式关闭 retry。Tool execution、
-Session、Context、Governance、Durable、terminal authority 与 post-dispatch `UNKNOWN` 永远由 CompileFlow
-拥有。删除 Spring AI 只能减少 Provider coverage，不能改变 Runtime semantics。Dynamic Tool Search 属于
+官方 SDK 和 Spring AI 都只负责 transport/mapping mechanics。严格物理调用计量要求宿主验证整个
+调用链，禁止隐式 retry、redirect、请求重放及嵌套模型调用；借用的 SDK client 和 ChatModel 默认
+拒绝严格计量派发，需显式声明 `singlePhysicalAttemptGuaranteed()`。第一方 Provider pack 通过受控
+transport 和真实 HTTP 回放建立该合同。Tool execution、Session、Context、Governance、Durable、
+terminal authority 与 post-dispatch `UNKNOWN` 永远由 Longo 拥有。删除 Spring AI 只能减少 Provider coverage，不能改变 Runtime semantics。Dynamic Tool Search 属于
 Harness `ToolProvider` 在 Step materialization 前的 bounded retrieval，不能借 Advisor 建立第二 registry。
 
 ## 9. Governance：围绕 exact invocation
