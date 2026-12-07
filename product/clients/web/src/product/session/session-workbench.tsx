@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { useSessionI18n } from "@/product/i18n/session-authority-i18n";
-import { sessionObject, sessionText } from "@ohyusu/longo-app-client/client";
+import { sessionObject, sessionText, type SessionDeliveryCommitResult, type SessionDeliveryPreviewResult } from "@ohyusu/longo-app-client/client";
 import { taskReference } from "./session-task-reference";
 import { SessionResults } from "./session-results";
 import { SessionPauseControls } from "./session-pause-controls";
@@ -26,6 +26,9 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
   const [commitMessage, setCommitMessage] = useState("");
   const [scope, setScope] = useState(""); const [session, setSession] = useState(""); const [turn, setTurn] = useState("");
   const progress = state.turn === undefined ? undefined : sessionObject(sessionObject(state.turn.turn).progress);
+  const originals = state.deliveryIntents.filter(p => p.scope === state.selection?.scope && p.sessionId === state.selection.sessionId);
+  const committedPreview = state.deliveryPreview?.outcome === "ALREADY_COMMITTED" ? state.deliveryPreview : undefined;
+  const previewReceipt = committedPreview?.receipt[0];
   const controlCapacityReached = state.controlsInFlight.length >= SESSION_CONTROL_OFFER_LIMIT;
   const cancelPending = state.controlsInFlight.some(original => original.method === "turn/cancel"
     && original.params.scope === state.selection?.scope && original.params.sessionId === state.selection.sessionId
@@ -94,7 +97,9 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
           onClick={() => void store.previewDelivery()}>{t("session.delivery.preview")}</button>
       </>}
       {state.deliveryPreview !== undefined && <div>
-        <p>{t("session.delivery.previewOutcome", { outcome: state.deliveryPreview.outcome })}</p>
+        {previewReceipt === undefined && <p>{t("session.delivery.previewOutcome", { outcome: state.deliveryPreview.outcome })}</p>}
+        {committedPreview && previewReceipt && !sameDelivery(previewReceipt, state.deliveryResult) &&
+          <SessionDeliveryStatus result={committedPreview} previewOperationId={previewReceipt.operationId} />}
         {state.deliveryPreview.explanation && <p>{state.deliveryPreview.explanation}</p>}
         {state.deliveryPreview.outcome === "READY" && <form className="flex flex-col gap-3" onSubmit={event => {
           event.preventDefault(); void store.commitDelivery(commitMessage || state.deliveryPreview!.suggestedMessage);
@@ -104,15 +109,15 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
           <button type="submit" disabled={state.busy || state.deliveryIntents.some(p => p.scope === state.selection?.scope && p.sessionId === state.selection.sessionId && p.reviewRef === state.workspaceReview?.reviewRef)}>{t("session.delivery.commit")}</button>
         </form>}
       </div>}
-      {state.deliveryIntents.filter(p => p.scope === state.selection?.scope && p.sessionId === state.selection.sessionId).map(original =>
-        <div key={original.operationId}><p>{t("session.delivery.original", { operationId: original.operationId })}</p>
+      {originals.map(original => {
+        const label = t("session.delivery.original", { operationId: original.operationId });
+        return <div key={original.operationId} role="group" aria-label={label}>
+          <p>{label}</p><p>{original.message}</p>
           <button type="button" disabled={state.busy} onClick={() => void store.reconcileDelivery(original)}>{t("session.delivery.observe")}</button>
-          <button type="button" disabled={state.busy} onClick={() => void store.retryDelivery(original)}>{t("session.delivery.retry")}</button></div>)}
-      {state.deliveryResult !== undefined && <div role="status">
-        <p>{t("session.delivery.outcome", { outcome: state.deliveryResult.outcome, target: state.deliveryResult.targetHandoff.status, verification: state.deliveryResult.targetVerification.status })}</p>
-        <p>{state.deliveryResult.deliveryComplete ? t("session.delivery.complete") : t("session.delivery.unconfirmed")}</p>
-        {state.deliveryResult.explanation && <p>{state.deliveryResult.explanation}</p>}
-      </div>}
+          <button type="button" disabled={state.busy} onClick={() => void store.retryDelivery(original)}>{t("session.delivery.retry")}</button>
+          {state.deliveryResult && sameDelivery(original, state.deliveryResult) && <SessionDeliveryStatus result={state.deliveryResult} />}
+        </div>;
+      })}
     </section>}
     {state.interactions.map(observed => {
       const interaction = sessionObject(observed.interaction); const ref = sessionObject(interaction.interactionRef);
@@ -166,6 +171,27 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
       </form>
     </details>
   </main>;
+}
+
+type DeliveryIdentity = Pick<SessionDeliveryCommitResult, "scope" | "sessionId" | "reviewRef" | "operationId">;
+function sameDelivery(a: DeliveryIdentity, b: DeliveryIdentity | undefined): boolean {
+  return b !== undefined && a.scope === b.scope && a.sessionId === b.sessionId && a.reviewRef === b.reviewRef && a.operationId === b.operationId;
+}
+
+function SessionDeliveryStatus({ result, previewOperationId }: {
+  readonly result: SessionDeliveryCommitResult | SessionDeliveryPreviewResult;
+  readonly previewOperationId?: string;
+}) {
+  const { t } = useSessionI18n();
+  const { targetHandoff, targetVerification } = result;
+  return <div role="status">
+    {previewOperationId && <p>{t("session.delivery.previewOriginal", { operationId: previewOperationId })}</p>}
+    <p>{t("session.delivery.outcome", { outcome: result.outcome, target: targetHandoff.status, verification: targetVerification.status })}</p>
+    <p>{t(result.deliveryComplete ? "session.delivery.complete" : "session.delivery.unconfirmed")}</p>
+    {result.explanation && <p>{t("session.delivery.sourceDetail", { code: result.reasonCode, detail: result.explanation })}</p>}
+    {targetHandoff.explanation && <p>{t("session.delivery.handoffDetail", { code: targetHandoff.reasonCode, detail: targetHandoff.explanation })}</p>}
+    {targetVerification.explanation && <p>{t("session.delivery.verificationDetail", { code: targetVerification.reasonCode, detail: targetVerification.explanation })}</p>}
+  </div>;
 }
 
 /** Lookup cuts come from the authority; failed reads are timed only by this browser. */

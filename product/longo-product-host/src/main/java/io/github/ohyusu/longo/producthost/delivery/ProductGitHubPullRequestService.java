@@ -188,6 +188,11 @@ final class ProductGitHubPullRequestService {
             return TargetDiscovery.unavailable("git.pull-request-commit-missing",
                     "The exact Longo commit receipt is no longer available");
         }
+        String head = pushed.remoteRef().substring("refs/heads/".length());
+        if (head.length() > 512) {
+            return TargetDiscovery.unavailable("git.pull-request-head-branch-unavailable",
+                    "The pushed branch name exceeds the pull-request protocol limit");
+        }
         GitHubRepository hosted = parsed.orElseThrow();
         CommandResult defaultBranch =
                 commands.run(repository, List.of("gh", "repo", "view", hosted.selector(), "--json", "defaultBranchRef"));
@@ -200,12 +205,12 @@ final class ProductGitHubPullRequestService {
             return TargetDiscovery.unavailable("git.pull-request-default-branch-unavailable",
                     "GitHub did not report one default branch for this repository");
         }
-        if (base.equals(pushed.branch())) {
+        if (base.equals(head)) {
             return TargetDiscovery.unavailable("git.pull-request-default-branch",
                     "The pushed branch is the repository default branch and cannot open a pull request against itself");
         }
         return TargetDiscovery.available(
-                new PullRequestTarget(hosted, base, pushed.branch(), pushed.commitOid(), commit.orElseThrow()));
+                new PullRequestTarget(hosted, base, head, pushed.commitOid(), commit.orElseThrow()));
     }
 
     private Observation observe(PullRequestTarget target) {
