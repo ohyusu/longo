@@ -151,6 +151,7 @@ class OpenAiCancellationOrderingTest {
         ResponseServiceAsync service = (ResponseServiceAsync) Proxy.newProxyInstance(
                 ResponseServiceAsync.class.getClassLoader(), new Class<?>[] {ResponseServiceAsync.class},
                 (proxy, method, arguments) -> switch (method.getName()) {
+                    case "withOptions" -> proxy;
                     case "create" -> response;
                     case "createStreaming" -> stream;
                     default -> throw new AssertionError("Unexpected SDK method: " + method.getName());

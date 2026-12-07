@@ -13,6 +13,7 @@ import com.openai.core.http.AsyncStreamResponse;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.ResponseStreamEvent;
+import com.openai.services.async.ResponseServiceAsync;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -41,7 +42,7 @@ public final class OpenAiResponsesModel implements AgentModel {
      */
     public static final String CONTINUATION_PROTOCOL = "openai.responses.stateless-output-items.v1";
     static final int MAX_CONTINUATION_ITEMS = 4_097;
-    private final OpenAIClientAsync client;
+    private final ResponseServiceAsync responses;
     private final String model;
     private final String id;
     private final Clock clock;
@@ -49,7 +50,9 @@ public final class OpenAiResponsesModel implements AgentModel {
     private final boolean promptCacheKeyEnabled;
 
     private OpenAiResponsesModel(Builder builder) {
-        client = builder.client;
+        // The SDK creates a service view with new options over the original borrowed transport.
+        // Every additional physical call must be admitted by Longo, not by SDK retry policy.
+        responses = builder.client.responses().withOptions(options -> options.maxRetries(0));
         model = requireText(builder.model, "model", 256);
         id = builder.id == null ? PROVIDER_ID + ':' + model : requireText(builder.id, "id", 256);
         clock = builder.clock;
@@ -59,7 +62,8 @@ public final class OpenAiResponsesModel implements AgentModel {
 
     /**
      * Starts a builder around a borrowed official SDK client. The caller owns
-     * and closes the client; hosts must disable SDK retries when constructing it.
+     * and closes the client. This adapter disables SDK retries in its own
+     * Responses service view without changing the caller's client configuration.
      *
      * @param client borrowed official OpenAI asynchronous client
      * @param model default exact Responses model ID
@@ -117,15 +121,15 @@ public final class OpenAiResponsesModel implements AgentModel {
 
         CompletableFuture<Response> dispatched;
         try {
-            dispatched = client.responses().create(parameters, requestOptions);
+            dispatched = responses.create(parameters, requestOptions);
         } catch (RuntimeException uncertain) {
-            return CompletableFuture.failedFuture(OpenAiFailures.dispatched(uncertain));
+            return CompletableFuture.failedFuture(OpenAiFailures.dispatched(uncertain, clock.instant()));
         }
 
         CompletableFuture<ModelResponse> result = new CompletableFuture<>();
         dispatched.whenComplete((response, failure) -> {
             if (failure != null) {
-                result.completeExceptionally(OpenAiFailures.dispatched(failure));
+                result.completeExceptionally(OpenAiFailures.dispatched(failure, clock.instant()));
                 return;
             }
             try {
@@ -141,9 +145,9 @@ public final class OpenAiResponsesModel implements AgentModel {
             RequestOptions requestOptions, ModelCallContext context, Consumer<ModelStreamEvent> eventSink) {
         AsyncStreamResponse<ResponseStreamEvent> stream;
         try {
-            stream = client.responses().createStreaming(parameters, requestOptions);
+            stream = responses.createStreaming(parameters, requestOptions);
         } catch (RuntimeException uncertain) {
-            return CompletableFuture.failedFuture(OpenAiFailures.dispatched(uncertain));
+            return CompletableFuture.failedFuture(OpenAiFailures.dispatched(uncertain, clock.instant()));
         }
 
         OpenAiStreamProjector projector = new OpenAiStreamProjector(eventSink);
@@ -198,7 +202,7 @@ public final class OpenAiResponsesModel implements AgentModel {
             });
         } catch (RuntimeException uncertain) {
             stream.close();
-            return CompletableFuture.failedFuture(OpenAiFailures.dispatched(uncertain));
+            return CompletableFuture.failedFuture(OpenAiFailures.dispatched(uncertain, clock.instant()));
         }
         stream
             .onCompleteFuture()
@@ -209,7 +213,7 @@ public final class OpenAiResponsesModel implements AgentModel {
                 if (failure != null && terminalResponse[0] == null) {
                     result.completeExceptionally(
                             observedResponse[0] == null
-                            ? OpenAiFailures.dispatched(failure)
+                            ? OpenAiFailures.dispatched(failure, clock.instant())
                             : OpenAiFailures.invalidResponse(observedResponse[0], failure));
                     return;
                 }

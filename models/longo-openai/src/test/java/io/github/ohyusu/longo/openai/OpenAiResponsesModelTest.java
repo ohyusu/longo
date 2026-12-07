@@ -81,7 +81,7 @@ class OpenAiResponsesModelTest {
 
     @Test
     void classifiesCancellationAfterDispatchAsUnknown() {
-        RuntimeException failure = OpenAiFailures.dispatched(new AgentCancellationException("cancelled"));
+        RuntimeException failure = OpenAiFailures.dispatched(new AgentCancellationException("cancelled"), Instant.EPOCH);
 
         assertThat(failure).isInstanceOf(ModelExecutionException.class);
         assertThat(((ModelExecutionException) failure).kind()).isEqualTo(ModelFailureKind.UNKNOWN);
@@ -846,6 +846,71 @@ class OpenAiResponsesModelTest {
                 assertThat(cause.errorCode()).isEqualTo("OPENAI_INVALID_RESPONSE");
                 assertThat(cause.providerResponseId()).contains("resp_1");
             });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void borrowedSdkRetryConfigurationCannotCreateUnaccountedPhysicalAttempts(boolean streaming) throws Exception {
+        OpenAIClientAsync defaultRetryClient = OpenAIOkHttpClientAsync.builder()
+                .apiKey("test-key").baseUrl(server.url("/v1").toString())
+                .maxRetries(2).timeout(Duration.ofSeconds(5)).build();
+        try {
+            for (int index = 0; index < 3; index++) {
+                server.enqueue(new MockResponse().setResponseCode(429)
+                        .setHeader("Content-Type", "application/json")
+                        .setHeader("Retry-After", "0")
+                        .setBody("{\"error\":{\"message\":\"limited\",\"type\":\"rate_limit_error\"}}"));
+            }
+            var adapter = OpenAiResponsesModel.builder(defaultRetryClient, "gpt-native").streaming(streaming).build();
+            assertThatThrownBy(() -> adapter.generate(simpleRequest(), context(), ignored -> {})
+                    .toCompletableFuture().get(8, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(ModelExecutionException.class)
+                    .satisfies(failure -> {
+                        var cause = (ModelExecutionException) failure.getCause();
+                        assertThat(cause.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+                        assertThat(cause.errorCode()).isEqualTo("OPENAI_HTTP_429");
+                    });
+            assertThat(server.getRequestCount()).as("one logical adapter call owns one physical SDK dispatch")
+                    .isEqualTo(1);
+            // The original borrowed client retains its own explicit configuration.
+            // Two remaining 429s plus a third response are consumed only by its direct call.
+            server.enqueue(new MockResponse().setResponseCode(429)
+                    .setHeader("Content-Type", "application/json").setHeader("Retry-After", "0")
+                    .setBody("{\"error\":{\"message\":\"limited\",\"type\":\"rate_limit_error\"}}"));
+            var originalCall = defaultRetryClient.responses().create(
+                    OpenAiRequestMapper.map(simpleRequest(), "gpt-native", Instant.now()));
+            assertThatThrownBy(() -> originalCall.get(5, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(com.openai.errors.RateLimitException.class);
+            assertThat(server.getRequestCount()).as("adapter options must not mutate the borrowed client").isEqualTo(4);
+        } finally {
+            defaultRetryClient.close();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void retainsServerRetryMinimumAndStatusWithoutExposingErrorBody(boolean streaming) throws Exception {
+        for (int status : new int[] {429, 503}) {
+            server.enqueue(new MockResponse().setResponseCode(status)
+                    .setHeader("Content-Type", "application/json")
+                    .setHeader("Retry-After", "30")
+                    .setHeader("Retry-After-Ms", "500")
+                    .setBody("{\"error\":{\"message\":\"private-canary-request-body\",\"type\":\"server_error\"}}"));
+            var adapter = OpenAiResponsesModel.builder(client, "gpt-native").streaming(streaming).build();
+            assertThatThrownBy(() -> adapter.generate(simpleRequest(), context(), ignored -> {})
+                    .toCompletableFuture().get(5, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(ModelExecutionException.class)
+                    .satisfies(failure -> {
+                        var cause = (ModelExecutionException) failure.getCause();
+                        assertThat(cause.kind()).isEqualTo(status == 429
+                                ? ModelFailureKind.KNOWN_FAILURE : ModelFailureKind.UNKNOWN);
+                        assertThat(cause.errorCode()).isEqualTo("OPENAI_HTTP_" + status);
+                        assertThat(cause.retryAfter()).contains(Duration.ofSeconds(30));
+                        assertThat(cause.providerResponseId()).isEmpty();
+                        assertThat(cause.getMessage()).doesNotContain("private-canary-request-body");
+                    });
+        }
+        assertThat(server.getRequestCount()).isEqualTo(2);
     }
 
     @Test
