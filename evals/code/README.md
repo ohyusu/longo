@@ -270,7 +270,7 @@ the independent minimal-shell baseline and the first-party App Protocol Candidat
 preparations of the same materialized task, OCI command envelope and fresh-container verifier. Before
 pairing it removes exactly the six arm identities (`harness`, `harnessRevision`, `variant`,
 `adapterCommandTemplateSha256`, `adapterProgramSha256`, and `adapterInputsSha256`) from each trial
-comparison input and requires every remaining mechanical fact to hash identically. Both trials must settle, bind the exact DeepSeek profile, report nonzero input and
+comparison input, normalizes the declared experiment arm and (for reasoning-effort experiments) the arm-specific provider fingerprint, and requires every remaining mechanical fact to hash identically. Both trials must settle, bind the exact DeepSeek profile, report nonzero input and
 output usage and retain `modelResults=1`; per-task trial digests are retained in the aggregate result.
 The public PolyBench lock remains development-only and explicitly benchmark-ineligible, so it cannot
 substitute for a reviewed private held-out corpus.

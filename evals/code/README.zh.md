@@ -2,21 +2,21 @@
 
 [English](README.md) | 简体中文
 
-HarnessBench 在冻结的 workspace 上运行编码任务，捕获 adapter 的 trajectory 与变更，再执行独立 verifier。仓库中的 `smoke-v1` 使用确定性 adapter 测试此流程。使用 Python 3.10+ 和 JDK，从仓库根目录运行：
+HarnessBench 在固定工作区中运行编码任务，记录适配器的执行轨迹和提交改动，再通过独立验证器检查结果。第一次使用时，无须模型 API 密钥：在仓库根目录使用 Python 3.10+ 和 JDK 运行 `smoke-v1` 的确定性测试：
 
 ```bash
 scripts/verify-harnessbench.sh
 ```
 
-development 和 held-out 任务使用不可变 revision 或已审查的源码归档。验证行为并记录来源和污染风险。配对报告绑定任务、精确 UTF-8 prompt、模型、provider、seed、预算、执行 profile、网络策略及工具链。每份结果还记录其 harness revision，两臂可以不同。
+开发集和留出集任务必须使用不可变源码版本或经过审查的源码归档。记录任务来源及训练污染风险。比较报告固定任务、精确 UTF-8 提示词、模型、服务、随机种子、预算、执行及网络策略和工具链；两组可以使用不同 Harness 版本。
 
-runner 原样传递 prompt bytes，不做 trim 或归一化。任务成功要求 `run.completed` 终态事件和独立 verifier 通过。
+提示词按原字节传入，不裁剪空白或转换换行。产品正常完成（`run.completed`）和独立验证通过都是任务成功的必要条件。
 
-普通 `run` 的 `workspace/` 保留 adapter 提交。runner 在 adapter 退出时捕获 diff 和 trajectory。验证命令在 `verification/workspace/` 中运行，使用 trajectory 的副本。comparison fingerprint 绑定快照阶段。
+通用 `run` 在适配器退出时捕获提交改动和轨迹，保留在 `workspace/` 中；验证在独立的 `verification/workspace/` 副本中运行，使用复制后的轨迹。比较指纹记录这一快照阶段。
 
 ## 比较轨道与任务验收
 
-生成报告时选择 comparison track。
+生成比较报告时选择轨道：
 
 ```bash
 python3 evals/code/harnessbench.py compare \
@@ -28,30 +28,30 @@ python3 evals/code/harnessbench.py compare \
   --track recommended-config --output /absolute/new-system-report.json
 ```
 
-| 轨道 | 允许的配置差异 | 含义 |
-| --- | --- | --- |
-| `same-model`（默认） | Harness implementation/revision/variant | 在任务、精确 prompt、model/Provider fingerprint 和资源条件相同的情况下比较 Harness 行为。 |
-| `recommended-config` | Harness 配置加 `modelId` 和 `providerFingerprint` | 在相同任务与资源条件下比较两套完整系统配置；模型/Provider 的贡献不能归因于 Harness。 |
+| 轨道 | 允许变化的条件 | 适用场景 |
+|---|---|---|
+| `same-model`（默认） | Harness 实现、版本及变体 | 固定任务、提示词、模型服务及资源，只比较 Harness 改动 |
+| `recommended-config` | 上述条件加 `modelId`、`providerFingerprint` | 比较两套完整系统；不能把模型差异归因于 Harness |
 
-`recommended-config` 轨道记录两套配置及其原始 fingerprint。其余所有 comparison input 均须匹配，包括任务、fixture、prompt、seed、预算、执行 profile、网络策略、工具链和 host。每臂须为每个 task 和 trial 提供一套配置。运行前冻结配置来源及 revision、adapter argv、试验日程与 verifier。该轨道拒绝单变量实验 metadata。
+系统配置比较保留双方原始指纹，其余任务材料、提示词、种子、预算、执行策略、网络、工具链及宿主信息必须匹配。每组每个任务及试验只允许一套配置。运行前固定源码、版本、适配器命令、日程及验证器。该轨道不接受单变量实验元数据。
 
-`unverifiedCompletions` 明确区分 Runtime 完成与独立验收的任务成功。它将已完成但未验证的 Run 分为：
+`unverifiedCompletions` 将产品正常完成但未被独立验证为成功的结果分为：
 
-- `verificationFailed`：每条独立验证命令均有明确的正常进程结算事实，至少一条退出码非零，且保留的验证结论与之相符。这是已观察到的验证失败；单个非零退出码不能确定业务缺陷或原因。
-- `verificationUnknown`：缺失验证、没有命令、启动失败、超时、信号终止、进程事实无效/不一致，或无法取得验证结论。证据缺失不等于任务已被证伪。
-- `verificationPassed`：独立命令通过，但另一准入条件（例如 adapter、trajectory 或 path policy）阻止任务成功。
+- `verificationFailed`：所有验证命令均正常结束，至少一条退出码非零，保留的验证结论与之相符。退出码不能单独说明缺陷的具体原因。
+- `verificationUnknown`：没有验证命令、启动失败、超时、信号终止、结果记录无效或无法获得结论。证据不足不等于验证已经失败。
+- `verificationPassed`：独立命令通过，但其他条件未满足，例如适配器失败、轨迹无效或路径越界。
 
-所有保留的尝试都计入 token、调用、时间及费用总量。缺少价格使每解决任务成本未知。比较拒绝任一臂缺失的 trial。保留冻结日程及全部原始结果，以便检测两臂同时漏掉的试验。
+所有尝试（包括失败）均计入用量、耗时及费用。缺少价格时，每解决任务费用未知。比较拒绝任何一组缺少的试验；保留完整预定日程及原始结果，才能发现两组同时遗漏的试验。
 
-`scripts/verify-harnessbench.sh` 覆盖完成分类、配对比较和作用域检查。其 `harnessbench_input_guard_test.py` suite 运行两个 synthetic adapter，并对照锁定输入及捕获文件检查结果。Durable WRITE 和 Session recovery 另有 `scripts/verify-adversarial-reliability.sh` 门禁。
+`scripts/verify-harnessbench.sh` 覆盖结果分类、配对及路径规则，`harnessbench_input_guard_test.py` 使用两个模拟适配器检查锁定输入和实际捕获文件。Durable WRITE 与 Session 恢复由 `scripts/verify-adversarial-reliability.sh` 单独验证。
 
-对实现型 trial，在 App Protocol adapter argv 中添加 `--require-workspace-change`，要求该 Run 产生 workspace 变更。adapter 将选择记录到起始 trajectory event 并随 `run/start` 发送。与其他 comparison input 一同冻结此选项。只读及通用任务可以使用现有调用。是否解决问题仍由任务的独立 verifier 决定。
+对于需要修改代码的任务，将 `--require-workspace-change` 加入 App Protocol 适配器参数。该选项写入起始轨迹，并随 `run/start` 发送；将它和其他试验条件一同固定。只读或通用任务不必使用此选项。独立测试仍是判断问题是否解决的依据。
 
 ## Provider 配对控制器
 
-`deepseek_pair.py` 规划、运行和评估 DeepSeek 配对试验。默认 `deepseek-flash`，使用 `--model` 选择 `deepseek-v4-flash` 或 `deepseek-v4-pro`。固定请求上限的 metered trial 要求 `deepseek-flash`。每个 Candidate 都须绑定 Product Host 的实际 provider、model 和 reasoning profile。任务 ID 必须是单个路径组成部分。
+`deepseek_pair.py` 规划、执行和比较 DeepSeek 试验。默认 `deepseek-flash`，`--model` 还可以选择 `deepseek-v4-flash`、`deepseek-v4-pro`。固定请求预算的计量试验要求 `deepseek-flash`。候选使用 Product Host 的实际服务、模型及推理配置。任务 ID 只能是单个路径组成部分。
 
-规划、执行和裁决使用 Python 3.10+。设置 `PYTHON` 选择 shell gate 的解释器。
+规划、执行和裁决使用 Python 3.10+。通过 `PYTHON` 指定检查脚本使用的解释器：
 
 ```bash
 PYTHON=python3.12 scripts/verify-deepseek-pair.sh
@@ -62,9 +62,9 @@ python3.12 evals/code/deepseek_pair.py adjudicate --help
 python3.12 evals/code/deepseek_pair.py adjudicate-ablation --help
 ```
 
-held-out 运行要求 `--development-evidence` 指向摘要有效的 development `pair-result.json`，以及位于本仓库外的 `--held-out-attestation`。development 证据至少覆盖五个任务，通过适用的质量和效率门禁，并绑定相同 model 及两侧 harness identity。adjudicator 重新核验候选 identity。
+留出集执行前，必须提供摘要有效的开发集 `pair-result.json`（`--development-evidence`）及位于仓库外的 `--held-out-attestation`。开发结果至少覆盖五个满足相应质量和效率条件的任务，模型与双方 Harness 标识必须一致；最终裁决再次核对候选标识。
 
-独立 corpus owner 在执行前封存选中的 manifest、精确 prompt 和 repository/verifier fixture。manifest 和 attestation 都必须留在本仓库外。对 shard 重复传入 `--task`，或省略它以封存全部任务。
+由独立语料维护者在执行前封存清单、准确提示词、仓库及验证材料。清单和证明文件均留在仓库外。通过重复 `--task` 指定子集，或省略该选项封存全部任务：
 
 ```bash
 python3 evals/code/deepseek_pair.py seal-held-out \
@@ -77,39 +77,39 @@ python3 evals/code/deepseek_pair.py seal-held-out \
   --confirm-verifier-sealed-before-execution
 ```
 
-签发者确认私有来源、候选未见过该 corpus，以及 verifier 已在执行前封存。命令通过 digest 绑定选中 artifacts，新建 mode-`0600` 的 attestation 并拒绝覆盖。在选定输出目录保留完整 trial 日程、trajectory 和 verifier 结果。
+签发者确认任务来源独立且私有、候选在封存前未接触语料、验证器在执行前已固定。脚本按摘要绑定所选材料，创建权限为 0600 的新证明文件，不覆盖已有文件。输出目录保留完整试验日程、轨迹及验证结果。
 
-对 PolyBench，minimal-shell 与 Product adapter 使用相同冻结 OCI image、platform、workspace、资源上限和清理要求。
+PolyBench 的最小 shell 基线与 Product 使用相同镜像、平台、工作区、资源和清理条件。
 
-可选 interface 实验声明稳定的 experiment id、恰好一个枚举变量及一个 arm。比较拒绝混合 experiment id/variable 或相同 arm，同时严格配对任务、模型、预算和环境。DeepSeek Product ablation controller 当前支持 context projection、request shape、READ batch scheduling、verification guidance 和 reasoning effort。通用 HarnessBench manifest 还保留 edit dialect、read/search representation、tool disclosure 和 compaction identity。
+工具接口实验需要稳定实验 ID、一个枚举变量及实验组，比较要求同实验 ID/变量、不同组，并保持其他条件一致。DeepSeek Product 支持上下文投影、请求结构、只读批次调度、验证引导及推理强度的单变量对照。通用 HarnessBench 还记录编辑方式、读取/搜索表示、工具披露和压缩实验。
 
-adapter 是独立进程。runner 通过 `HARNESSBENCH_*` 传递任务事实，提供独立 HOME，转发最小环境及 `--allow-env` 允许的变量名。每个 adapter 写入 v1 JSONL trajectory，sequence 连续。通用 smoke verifier 在 host 上运行。PolyBench 任务命令与验证在任务 digest-pinned OCI image 的 `/testbed` 中执行。
+适配器作为独立进程运行。评测器通过 `HARNESSBENCH_*` 传入任务信息，使用独立 HOME，只继承基本环境和 `--allow-env` 允许的变量。适配器写入连续序号的 v1 JSONL 轨迹。通用冒烟验证在宿主运行，PolyBench 命令及验证在固定摘要镜像的 `/testbed` 中执行。
 
 ## 用量与耗时
 
-每个 `provider/usage` event 描述一次原始逻辑调用，包括辅助调用与失败调用。input、cached-input、output、reasoning token 和十进制费用具有独立上报标记。App Protocol adapter 消费累计终态 usage，事件投影完整时拒绝重复调用或不一致的总量。费用来自 terminal usage 与独立 provider meter。
+每个 `provider/usage` 事件描述一次逻辑模型调用，包括辅助调用及失败调用。输入、缓存输入、输出、推理 token 和十进制费用分别有上报标记。App Protocol 适配器读取终态累计用量；事件投影完整时拒绝重复调用及总量不一致。费用来自终态用量及独立模型服务计量器。
 
-`logicalModelCalls` 统计进入 `model.generate` 的次数，包括失败和 summary 调用。逻辑调用内部的物理 retry 不增加逻辑调用次数。没有权威计数时指标保持未上报，不产生 per-solve 比率。HarnessBench `usageComplete` 要求五个维度全部上报；`runtimeUsageComplete` 保留 Runtime 较窄的 input/output/cost 声明。
+`logicalModelCalls` 统计进入 `model.generate` 的次数，包含失败和摘要调用；内部实际重试不增加逻辑调用数。无法取得准确计数时不生成每解决任务的比率。`usageComplete` 要求五个用量维度完整，`runtimeUsageComplete` 保留运行时对输入/输出/费用的较窄声明。
 
-`efficiency_metrics.py` 计算缓存命中率、每解决任务的 input/output/total token、费用、tool 和模型调用次数、agent 毫秒数，以及每小时解决任务数。失败尝试仍计入分子。缺少必需输入或 verified solve 数为零时，相应比率为 `null`。`toolCallsByName` 之和必须等于总工具调用数。
+`efficiency_metrics.py` 统一计算缓存命中率、每解决任务的输入/输出/总 token、费用、工具及模型调用次数、Agent 耗时，以及每小时解决任务数。失败尝试也计入分子；缺少必需值或成功数为零时，受影响的比率为 `null`。`toolCallsByName` 的总和必须等于工具调用总数。
 
-第一方 adapter 的 agent time 在 Runtime 终态停止计时，早于 teardown、restart/resume 检查与 hidden grading。没有计时的 adapter 报告明确标记的进程耗时 fallback。端到端耗时单独记录。
+项目自带适配器的 Agent 耗时截至运行时终态，不包含拆除、重启恢复检查或独立评分。没有内部时钟的适配器标明使用进程耗时；另记录端到端耗时。
 
-`contentFreeToolInputReuse` 统计一个 Run 内重复的精确 tool input，包括成功后重复的输入。每个 adapter 用新生成且不记录的 HMAC key 保护输入摘要，记录 Run 内 fingerprint、输入种类及字符数。字段缺失使此诊断标记为不完整。
+`contentFreeToolInputReuse` 统计同一 Run 内精确工具输入的重复，包括成功后重复调用。适配器使用每次新建、不保存的 HMAC 密钥保护输入摘要，只记录本次运行内可比较的指纹、输入类型和字符数。字段缺失时该诊断不完整。
 
-minimal/Product development 门禁检查每 verified solve 的 wall time 和 token。两臂价格都完整时，还要求 cost-per-solve 不回退。部分或不对称定价不通过准入。Product ablation 另检查模型调用、agent time 和实验特定改善条件。
+最小基线与 Product 的开发准入检查每解决任务的耗时及 token；双方价格完整时还要求费用不变差。价格部分缺失或不对称则不能通过。Product 单变量实验另查模型调用数、Agent 耗时及该变量的改善条件。
 
-usage attribution 报告首次成功 workspace edit 前、该 edit 与 Java 准入验证之间、以及验证后的 response/input/output 总量。Product adapter 将 opaque `toolCallId` 与当前 terminal verification evidence 关联。边界缺失时对应 phase 不可用。指标保存计数与身份，不保存 prompt、command text 或 tool 内容。
+用量归因分为首次成功修改工作区之前、修改之后至 Java 接纳验证之前、验证之后。Product 适配器以不透明 `toolCallId` 关联终态中的验证记录。缺少相应边界时该阶段不可计算。这里只保存计数和标识，不保存提示词、命令及工具内容。
 
-第一方 trajectory 记录相对单调时钟。streaming baseline 拼接 SSE text、reasoning 和 indexed tool-call delta，请求最终 usage，并拒绝未闭合的 stream。DeepSeek cache usage 要求报告 hit/miss 数量，且两者之和等于 prompt token。
+自带轨迹记录相对单调时钟。流式基线重组 SSE 文本、推理及按索引关联的工具调用增量，请求最终用量，并拒绝未正常结束的流。DeepSeek 缓存命中与未命中 token 都必须上报，且相加等于提示词 token。
 
-milestone 覆盖首次投影 model output、response completion、首次成功 mutation、已准入验证和 Runtime terminal。`firstModelOutputMs` 捕获 product surface 首次观察到的 assistant text delta、tool-call delta 或 reasoning-progress event。`firstModelResponseMs` 记录响应完成。付费第一方 trial 要求两臂均有首次输出和真实终态。验证耗时要求匹配 Java 已准入的 tool call。
+里程碑包括首次模型输出、响应完成、首次成功改动、已接纳验证和运行时终态。`firstModelOutputMs` 从产品观察首个助手文本、工具调用增量或推理进度事件；`firstModelResponseMs` 记录响应完成。付费自带适配器两组均需要首个输出及实际终态。验证耗时必须与 Java 接纳的工具调用对应。
 
-匹配的 `toolCallId` 对产生任意 tool 活跃总时长、最大并发度、首 tool 时间及其余 non-tool 时间。重叠区间只计一次。ID 缺失或不匹配使 tool timing 不可用。minimal adapter 将外部 call ID 哈希后才记录到 trajectory。
+按 `toolCallId` 匹配工具开始和结束事件，得到工具活动总时长、最大并发数、首个工具时间及其余非工具时间；重叠区间只计一次。标识缺失或不匹配时不计算工具耗时。最小适配器先对外部调用 ID 做哈希再记录。
 
-Product Run 记录 Java 已结算 retry 次数、已准入 backoff、有界 failure code 和 provider 首事件/完成耗时 p95 观察。minimal baseline 报告零 retry。总 Run 时间及失败 Run 费用仍计入 per-solve 指标。
+Product 记录 Java 已结算的重试次数、实际接纳的退避等待、有限错误码及模型首次事件/完成耗时的 p95 观察值；最小基线记录零重试。失败运行的总耗时及费用仍计入每解决任务指标。
 
-要寻找成功 edit 与已准入验证间的重复命令，筛查保留的 Product 结果：
+如需排查成功编辑和已接纳验证之间的重复命令，可筛选保留的 Product 结果：
 
 ```bash
 python3 evals/code/harnessbench.py screen-verification-detour \
@@ -117,11 +117,11 @@ python3 evals/code/harnessbench.py screen-verification-detour \
   --minimum-distinct-tasks 2
 ```
 
-筛查对每个不同 task 只计一次，并要求一次成功 edit、其后已准入验证及至少一条中间成功 command。不保留 command 或 model 内容。
+筛选要求成功编辑、之后存在已接纳验证，且中间至少一次成功命令；每个不同任务只计一次，不保存命令或模型正文。
 
-缓存和成本测量使用 `--provider-meter`，通过两 adapter 共用的 loopback endpoint 转发 streaming response。记录聚合 usage、meter path latency、按 message role 和 tool definition 分类的 request byte 数。不保存 request/response content、header 或 content digest。
+缓存及费用测量可启用 `--provider-meter`。两组通过共同的 loopback 端点转发流式响应，记录汇总用量、代理路径延迟以及按消息角色和工具定义分组的请求字节数。不保存请求/响应内容、头部或内容摘要。
 
-每个 task 和 arm 都有自己的 meter evidence。任务之间平衡 arm 顺序。cache/cost 准入至少要求两个任务，cached-input 与 cache-hit 总量一致，价格证据完整，transport attempts 已结算。提供该次 Run 适用的费率、币种、来源和时间表。
+各任务、各组分别保存计量证据，任务间平衡执行顺序。缓存与费用准入至少两个任务，要求缓存输入和命中总量一致、价格完整及传输尝试已结算。提供当次有效费率、币种、来源及计价时段：
 
 ```bash
 python3 evals/code/deepseek_pair.py plan \
@@ -141,7 +141,7 @@ python3 evals/code/deepseek_pair.py plan \
   --provider-price-schedule <peak-or-off-peak-label>
 ```
 
-request-prefix stability 是独立 ablation；不要在一组付费 pair 中与 Tool-result projection 变量组合：
+请求前缀稳定性与工具结果投影是两个独立变量，不在同一付费试验中同时改变：
 
 ```bash
 python3 evals/code/deepseek_pair.py plan \
@@ -155,7 +155,7 @@ python3 evals/code/deepseek_pair.py plan \
   <exact active pricing flags>
 ```
 
-READ batch scheduling 同样是独立延迟实验。serial arm 禁用精确只读 allow-list，使用一个 Tool permit；parallel arm 仅准入连续的 `read_file`、`read_files`、`list_files` 和 `search_files` 调用，同时保留 Provider 顺序提交和 WRITE barrier：
+只读批次调度用于单独验证延迟。串行组禁用指定只读工具允许列表并使用一个工具许可；并行组仅允许连续的 `read_file`、`read_files`、`list_files`、`search_files`，仍按模型原顺序提交结果，WRITE 不与其并发：
 
 ```bash
 python3 evals/code/deepseek_pair.py plan \
@@ -167,7 +167,7 @@ python3 evals/code/deepseek_pair.py plan \
   --candidate-arm parallel-read-batch-v1
 ```
 
-推理强度是封闭的同 Product profile 实验，不是隐藏重试策略。两臂固定模型、output budget、Product Harness、任务和 OCI envelope，只有精确 `high | max` profile 不同。public plan 记录 `reasoningEffortByArm`，两个 adapter 各自绑定预期 profile，并在凭据准入前拒绝环境中的 reasoning override：
+推理强度实验使用同一 Product、模型、输出预算、任务及 OCI 条件，只改变 high/max。公开计划记录 `reasoningEffortByArm`，适配器分别绑定预期配置，读取凭据前拒绝冲突环境变量：
 
 ```bash
 python3 evals/code/deepseek_pair.py plan-polybench \
@@ -179,9 +179,9 @@ python3 evals/code/deepseek_pair.py plan-polybench \
   --candidate-arm max
 ```
 
-reasoning-effort 准入要求更多 verified solve、无任务回退、完整 input/output usage、无 UNKNOWN 或人工介入，且每解决任务的 input token、total token 和工具调用不回退。报告保留绝对耗时和费用差异。
+推理强度准入要求解决更多任务、无任务回归、完整输入输出用量、无 UNKNOWN 或人工介入，且每解决任务的输入 token、总 token 和工具调用数不增加。报告还保留绝对耗时及费用差异。
 
-聚合不相交、顺序平衡且 model、Product、experiment 和 corpus identity 匹配的 shard。aggregator 拒绝重复 task，核验每份原始 `trial.json` 和 trajectory 与 digest，并重新计算总量。完全相同的有序来源产生相同输出。
+汇总任务不重叠、执行顺序平衡且模型、Product、实验及语料标识一致的分片。聚合拒绝重复任务，逐份核验原 `trial.json` 和轨迹摘要并重算指标，相同有序输入产生相同结果：
 
 ```bash
 python3 evals/code/deepseek_pair.py aggregate-reasoning-polybench \
@@ -191,9 +191,9 @@ python3 evals/code/deepseek_pair.py aggregate-reasoning-polybench \
   --output /absolute/path/to/development-pair-result.json
 ```
 
-每个新 shard 至少两个任务，使 seed 固定的 arm 顺序保持平衡。此命令只合并关闭 Provider meter 的 reasoning 实验；有定价的 prompt/cost 优化保留在原整体配对 Run。
+每个新分片至少包含两个任务，以平衡由 seed 决定的执行顺序。该命令只合并未启用 Provider meter 的推理强度实验；有定价的提示词或成本优化保留原完整配对试验。
 
-若某任务模型证据不完整，在原始 run root 恢复完全验证的 arm，使 raw file 仍可迁移。
+若模型证据不完整，在原运行目录恢复已经完整核验的实验组，使原文件引用仍可迁移：
 
 ```bash
 python3 evals/code/deepseek_pair.py recover-reasoning-polybench \
@@ -203,34 +203,33 @@ python3 evals/code/deepseek_pair.py recover-reasoning-polybench \
   --output /absolute/path/to/paid-shard/recovered-observation.json
 ```
 
-恢复出的严格子集保留原 cohort、排除的任务和 UNKNOWN 结果。它不能进入质量门禁、用于样本选择或晋级候选。恢复完整 cohort 才有资格进行普通质量检查。seed label 调度 arm 顺序并随各 source shard 保留。
+恢复后的严格子集保留原任务集合、排除项及 UNKNOWN，不可用于质量准入、事后挑选样本或推广策略。只有完整恢复的任务集合可以进入正常质量检查。每个源分片保留原 seed 及其执行顺序。
 
-`--candidate-first-fail-fast` 用于声明 seed 使 candidate 先执行的单任务 Product ablation。candidate 失败则写入 `screening-rejection.json`，在 baseline 前停止。candidate 成功则继续配对。PolyBench 裁决前要求已结算 Product terminal 和 fresh-container verifier 同时成立。
+`--candidate-first-fail-fast` 用于 seed 决定候选先运行的单任务 Product 实验。候选失败时写入 `screening-rejection.json` 并停止，不再运行基线；成功则继续配对。PolyBench 在判定前必须同时确认 Product 终态与独立容器验证。
 
-首次 provider call 前的 build/OCI 失败产生 infrastructure result。meter 保留每份证据摘要并报告 HarnessBench 与 provider 总量差异。其上游 HTTP/1.1 连接仅测量 metered path。native Java 延迟和吞吐应在未代理 provider path 上测量。
+首次模型调用前的构建或 OCI 故障属于基础设施失败。计量器保留证据摘要，并报告 HarnessBench 与模型服务总量差异。上游 HTTP/1.1 测得的是代理路径延迟；原生 Java 延迟和吞吐应使用不经过代理的路径测量。
 
 ## PolyBench 开发任务
 
-`corpus/polybench-java-development-v1.lock.json` 固定六个仓库的 30 个公开 Java development task。记录 dataset 和 selected-record hash、evaluator revision、base commit 和逐任务 GHCR image digest。`scripts/verify-harnessbench-external-corpus.sh` 获取固定 dataset，物化 prompt 和仅 verifier 使用的 test patch，丢弃 gold implementation patch。公开任务曝光使此 corpus 不适用于 held-out score。外部材料保留适用许可证及文件级声明。参见[评测工具与第三方许可证](../../SECURITY.zh.md#评测工具与第三方许可证)。
+`corpus/polybench-java-development-v1.lock.json` 固定六个仓库中的 30 个公开 Java 开发任务。记录数据集和选择记录摘要、评测器版本、基准提交及逐任务 GHCR 镜像摘要。`scripts/verify-harnessbench-external-corpus.sh` 取回固定数据集，生成提示词及仅供验证的测试补丁，丢弃参考实现。公开任务不能作为独立留出集得分；外部材料保留各自许可证及文件声明。参见[评测工具与第三方许可证](../../SECURITY.zh.md#评测工具与第三方许可证)。
 
-`polybench_evaluator.py` 是冻结 Java 任务成功合同的独立洁净实现。只接受任务专属 GHCR `image@sha256` 与 `linux/amd64`，创建无网络、无 host mount、无 Linux capability 和无模型服务凭据的 task container，先应用 test patch，再应用 candidate patch，在 `/testbed` 运行固定命令并有界解析 Surefire XML。成功要求每个声明的 fail-to-pass (F2P) 与 pass-to-pass (P2P) 测试都观察到 pass。
-`testEvidence.failedFailToPass` 列出报告 failure/error 的 F2P。
-`unobservedFailToPass` 列出没有 pass 或 failure 的 F2P，包括 skipped 和未选择测试。
-`missingFailToPass` 保留所有仍需 pass 的 F2P 完整列表。patch 无法应用或普通测试失败是已结算未解决结果；engine/control 失败是 infrastructure failure。
-root overlay 保持可写，因为 Maven/Gradle 产物与 image 预备 cache 需要写入。所有结束路径都要求 `rm --force --volumes` 的确认；缺少删除证据不得 settle。
-每个结果还以 SHA-256 绑定 materialized metadata、selected-record set 和 task contract。external-corpus gate 将全部 30 个 materialized contract 交由同一 strict evaluator parser，并将每个真实 test patch 交由 trial 的 hidden-test path parser，使 corpus generation、candidate scope policy 和 execution 在 CI 中无法独立漂移。
+`polybench_evaluator.py` 独立实现固定 Java 任务评分规则，仅接受任务指定 GHCR `image@sha256` 和 `linux/amd64`。新建容器不联网、不挂载宿主目录、不携带模型凭据并移除 Linux capabilities。先应用验证测试补丁，再应用候选补丁，在 `/testbed` 执行固定命令并有界解析 Surefire XML。每个 F2P（原本失败、修复后应通过）和 P2P（原本通过、仍应通过）都需要实际通过记录。
 
-`polybench_workspace.py` 验证冻结 `/testbed` base commit，在 disposable overlay 中重置 build-time tracked changes，要求 clean tracked tree，并限制 workspace copy。Product Host 将准备好的 tree 挂载到 `/testbed`。Provider credential 留在 host。
+`testEvidence.failedFailToPass` 记录报告失败或错误的 F2P；`unobservedFailToPass` 记录既无成功也无失败的 F2P（包括跳过和未运行）；`missingFailToPass` 包含所有尚未通过的 F2P。补丁无法应用、普通测试失败属于已经结算的未解决任务；引擎或控制故障属于基础设施失败。容器的临时根目录层可写，以支持 Maven/Gradle 构建及镜像内缓存。所有路径都要求 `rm --force --volumes` 成功确认，否则不能结算。
 
-离线 Maven 准备使用 image cache 或经验证的 task-specific hydration artifact。如果 image 缺少所需依赖，使用 `polybench_maven_hydration.py` 创建 artifact。通过 `--hydrated-maven-cache` 将其目录传给 workspace、offline-envelope 和 trial 命令。paired controller 接受可重复的 `--hydrated-maven-cache TASK=PATH` 条目。preparer 和 verifier 将 cache、settings 和离线网络策略绑定至同一任务。
+结果按 SHA-256 绑定物化元数据、所选记录集合及任务契约。外部语料检查用相同评测器解析全部 30 个任务，并用隐藏测试路径解析器检查每份测试补丁，使生成、修改范围和执行规则保持一致。
 
-`polybench_trial.py` 闭合一次模型中立的产品 trial：准备 task-image workspace，以有界 logs 和 trajectory 运行 exact adapter argv，用可信 host Git executable 从冻结 Git base 提取 candidate patch，拒绝 `.git` control metadata 的任何 mutation 或 verifier test path 的编辑，并在 fresh task container 上调用独立 OCI evaluator。comparison fingerprint 绑定 corpus/task/prompt/image、model/provider/seed、harness revision、execution declaration、环境变量名、adapter/runtime digest、结构化 OCI engine-version identity、全部资源预算及 host identity。已结算未解决 patch 和 adapter failure 仍是普通结果；engine 或 cleanup 失败仍是 infrastructure failure。`--model-executed` 是显式 operator declaration，还要求配平的 adapter request/response event 与非零已上报 input/output usage；它仍不是 Provider 的密码学回执。若事实不全，即使 synthetic adapter 发出 `model.response`，`modelResults` 仍为零。
+`polybench_workspace.py` 核对 `/testbed` 固定基准提交，在临时镜像层重置构建遗留的 tracked 修改，确认干净后有界复制工作区。Product Host 将它挂载到 `/testbed`，模型密钥留在宿主。
 
-`deepseek_pair.py run-polybench` 是基于该 trial 的正式同模型 Product 比较。独立 minimal-shell baseline 与第一方 App Protocol Candidate 分别准备相同 materialized task、OCI command envelope 和 fresh-container verifier。配对前从各 trial comparison input 恰好移除六个 arm identity（`harness`、`harnessRevision`、`variant`、`adapterCommandTemplateSha256`、`adapterProgramSha256` 和 `adapterInputsSha256`），要求其他所有机械事实产生相同 hash。两个 trial 必须 settle、绑定精确 DeepSeek profile、报告非零 input/output usage 并保留 `modelResults=1`；聚合结果保留逐任务 trial digest。公开 PolyBench lock 仍仅供 development，明确不具备 benchmark eligibility，因此不能替代经审查的私有 held-out corpus。
+离线 Maven 依赖可来自镜像缓存或已核验的任务专用补全制品。缺少依赖时通过 `polybench_maven_hydration.py` 创建制品，再使用 `--hydrated-maven-cache` 将目录传给工作区准备、离线检查及试验命令。配对控制器支持重复的 `--hydrated-maven-cache TASK=PATH`。准备和验证将缓存、Maven 设置及离线策略绑定到同一任务。
 
-PolyBench plan、paired run 和 single-Product screen 接受 `--cpus`、`--memory` 和 `--pids`（默认 `4`、`12g`、`2048`）。根据可用 OCI engine 显式设置，例如 4 GiB development VM 使用 `--cpus 2 --memory 2g --pids 256`，并对 offline readiness probe 使用相同上限。plan 冻结两臂共用的一个资源 envelope；trial receipt 必须匹配，aggregation/promotion identity 保留它。较小上限不放宽测试结论或 timeout 规则，不能与较大 envelope 的结果静默混用。
+`polybench_trial.py` 准备工作区，执行指定适配器命令，限制日志及轨迹，使用可信宿主 Git 从固定基准提取候选补丁，拒绝任何 .git 控制元数据变更或验证用测试路径修改，再在新任务容器中独立验证。比较指纹绑定语料、任务、提示词、镜像、模型、服务、seed、Harness 版本、执行声明、允许环境变量名、适配器及运行时摘要、引擎版本、全部资源上限和宿主标识。补丁未解决或适配器失败是普通结果；引擎及清理失败是基础设施失败。`--model-executed` 只是操作者声明，还需完整请求/响应事件及非零已报告输入输出用量，不是模型服务的加密回执。条件不全时 `modelResults=0`。
 
-trial 通过 `LONGO_COMMAND_CONTAINER_CPUS`、`LONGO_COMMAND_CONTAINER_MEMORY` 和 `LONGO_COMMAND_CONTAINER_PIDS` 将相同上限转发给两个第一方 adapter。各 executor 根据该 profile 构造 OCI arguments，并在 workload 可写 mount 之外的 `agent-artifacts/execution-control/oci-resource-profile.json` 原子保留最新已确认的 container resource receipt。验证及配对聚合要求两臂 executor receipt 一致。外部 adapter 必须实现此 receipt 合同才能参与资源受限比较。
+`deepseek_pair.py run-polybench` 在此基础上执行独立最小 shell 与 Product App Protocol 两组。双方使用同一任务、OCI 命令环境和新容器验证器。比较输入排除六个组特有标识：`harness`、`harnessRevision`、`variant`、`adapterCommandTemplateSha256`、`adapterProgramSha256`、`adapterInputsSha256`，单变量实验另按声明规范化组名；推理强度实验还规范化对应服务指纹。其余执行条件须产生相同摘要。两次试验都必须结算、匹配预期模型配置、报告非零输入输出用量并满足 `modelResults=1`。聚合保留每个任务的试验摘要。该公开语料只用于开发，不替代私有留出集。
+
+计划、配对及单 Product 筛选支持 `--cpus`、`--memory`、`--pids`，默认分别为 `4`、`12g`、`2048`。按实际引擎资源设置，例如 4 GiB 开发环境可指定 `--cpus 2 --memory 2g --pids 256`，离线准备检查也用相同限制。双方使用同一资源配置，实际回执必须一致，聚合和推广标识均保留它。较小资源限制不会放宽测试或超时条件，不得与不同配置结果混用。
+
+试验通过 `LONGO_COMMAND_CONTAINER_CPUS`、`LONGO_COMMAND_CONTAINER_MEMORY`、`LONGO_COMMAND_CONTAINER_PIDS` 传给两组自带适配器。执行器据此构造 OCI 参数，在工作负载不可写的 `agent-artifacts/execution-control/oci-resource-profile.json` 原子保存最新已确认资源回执。验证及配对聚合检查双方回执；外部适配器也需实现此契约。
 
 ```bash
 python3 evals/code/deepseek_pair.py plan-polybench \
@@ -254,20 +253,20 @@ python3 evals/code/deepseek_pair.py run-polybench \
   --candidate-revision <candidate-revision>
 ```
 
-本地付费运行优先使用 `--credential-file`，而不是在交互 shell 中 export key。文件必须是当前用户拥有的 regular non-symlink file，无 group/world 权限（例如 `chmod 600`），包含恰好一行 UTF-8 key，可带一个末尾换行。runner 在每个 offline task envelope 重验后才读取它，绝不将 key 或文件路径放入 plan/result evidence，仅转发给显式 allow-list 的 Provider subprocess。`DEEPSEEK_API_KEY` 仍支持 CI。
+本地付费试验优先使用 `--credential-file`，避免在交互 shell 中导出密钥。文件必须属于当前用户、不是符号链接、无组或其他用户权限（例如 `chmod 600`），只含一行 UTF-8 密钥及可选末尾换行。全部离线检查通过后才读取，不将密钥或路径写入计划和结果，只传给明确允许的模型调用子进程。CI 仍支持 `DEEPSEEK_API_KEY`。
 
-macOS 上 owner 也可以直接 pipe 已有 Keychain item，不创建明文临时文件：
+macOS 上也可从已有 Keychain 条目直接通过管道传入，不创建明文临时文件：
 
 ```bash
 security find-generic-password -w -s longo-deepseek |
   python3 evals/code/deepseek_pair.py run-polybench ... --credential-stdin
 ```
 
-`--credential-stdin` 仅接受非交互、有界的 UTF-8 行，与 `DEEPSEEK_API_KEY` 和 `--credential-file` 均互斥。凭据输入仍只发生在 offline admission 之后，永不进入 argv、public plan 或保留的 result evidence。
+`--credential-stdin` 只接受非交互、有大小限制的一行 UTF-8，与环境变量及文件选项互斥。凭据只在离线准入后读取，不进入 argv、公开计划或保留结果。
 
-为每个选中任务提供一份原始 `--offline-evidence` 文件。`run-polybench` 在读取 credential、构建 adapter 或调用 provider 前，重新验证 task/image 和 runtime identity、preparation、离线 Maven policy、Surefire 测试结果及容器清理。planned 与 admitted task set 必须完全一致。public plan 记录已验证 digest。
+每个选中任务提供原始 `--offline-evidence` 文件。读取凭据、构建适配器或调用模型之前，重新检查任务和镜像、运行时标识、准备结果、离线 Maven 策略、Surefire 结果及容器清理。计划任务集合与通过准入的集合完全一致，公开计划保存验证后的摘要。
 
-不拉取 image 即可运行 synthetic OCI 和 Product gate：
+不拉取镜像即可执行这些合成 OCI 及 Product 测试：
 
 ```bash
 scripts/verify-harnessbench-evaluator.sh
@@ -277,9 +276,9 @@ scripts/verify-harnessbench-product-probe-stage.sh
 scripts/verify-harnessbench-trial.sh
 ```
 
-`polybench_offline_envelope.py` 是 model-cost 准入门禁。先准备冻结 workspace/cache，再在 fresh verifier 中应用固定非模型 marker patch。仅在 preparation 和 verifier 报告完全一致的 frozen-cache policy、XML 完整且保留逐报告 digest 并经独立重新解析、每个预期测试均被观察到、至少一个 F2P 仍失败从而证明 baseline 未解决、所有 P2P 通过、cleanup settle 且无 build failure 时准入任务。probe 永不评估任务成功，始终记录 `modelResults=0`。
+`polybench_offline_envelope.py` 用于付费调用前的任务准备检查。先准备固定工作区和缓存，再在新验证容器中应用不改变业务语义的标记补丁。双方 Maven 缓存及策略匹配、XML 完整保留并逐份核验摘要和重新解析、每个预期测试均有结果、至少一个 F2P 仍失败、全部 P2P 通过、无构建失败且容器清理确认，才允许进入模型试验。它不评估任务成功，始终记录 `modelResults=0`。
 
-只有具备经过审查的 Docker/Podman engine 后才评估真实 candidate：
+使用经过审查的 Docker/Podman 引擎独立验证真实候选补丁：
 
 ```bash
 python3 evals/code/polybench_evaluator.py \
@@ -291,7 +290,7 @@ python3 evals/code/polybench_evaluator.py \
   --pull
 ```
 
-针对已准备的真实 workspace/cache 运行 Product Host command boundary：
+对准备好的实际工作区和缓存，检查 Product Host 的命令执行机制：
 
 ```bash
 scripts/run-harnessbench-real-product-probe.sh \
@@ -305,4 +304,4 @@ scripts/run-harnessbench-real-product-probe.sh \
   --output <new-product-command-result.json>
 ```
 
-`RealOciProductProbeIT` 是 opt-in。它通过 Product Host 和 Local Runtime 在准备好的 workspace 与 command artifact 的 disposable copy 中运行事实读取命令。检查 `ANSWERED / code.answered`、原始 source 未变及 owned container 清理。结果绑定测试任务、engine 与 image，并记录 `taskSuccessEvaluated=false`。
+`RealOciProductProbeIT` 需显式启用。它通过 Product Host 和 Local Runtime，在工作区及命令制品的临时副本中执行读取命令，检查 `ANSWERED / code.answered`、原始源码不变及所属容器清理。报告绑定任务、引擎和镜像，记录 `taskSuccessEvaluated=false`。

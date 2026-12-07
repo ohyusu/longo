@@ -6,7 +6,7 @@ English | [简体中文](EVALUATION_BASELINE.zh.md)
 
 ## 1. One entry point, four independent lanes
 
-Prepare JDK 21 and the paired CompileFlow Maven artifacts, then run the full evaluation from the repository root.
+Prepare JDK 21 and [the paired CompileFlow dependencies](../../integrations/compileflow/README.md), then run the full evaluation from the repository root.
 
 ```bash
 python3 evals/evaluation_baseline.py

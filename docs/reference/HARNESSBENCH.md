@@ -1,15 +1,14 @@
-# Longo Code HarnessBench v1 Contract
+# HarnessBench evaluation contract (v1)
 
 English | [简体中文](HARNESSBENCH.zh.md)
 
-> Status: Developer Preview evaluation contract. Actual model performance must be demonstrated by the candidate revision, complete task set, and reproducible raw results.
->
-> Scope: offline, model-neutral, strictly paired Coding Harness evaluation under `evals/code`.
-> Non-goals: production Runtime, database, Session Store, model routing, OS sandbox, or public leaderboard.
+HarnessBench compares coding agents under controlled conditions. It records what an adapter submits, checks the changes independently, and measures the resources spent on all attempts. See the [runner guide](../../evals/code/README.md) for commands, configuration and experiment setup.
+
+This is repository-local developer-preview tooling, not a production runtime, session store, model router, sandbox or public leaderboard.
 
 ## 1. Objective
 
-Code Runtime, App Server, and first-party TUI now form a usable product mechanism, but feature lists cannot determine whether RepoMap, JDT, Skills, AGENTS, compaction, Reviewer, or specialist explorer belong on the default path. HarnessBench gives each new cognitive capability the same null hypothesis:
+When adding a tool, repository index, skill, context projection or reviewer, measure whether it actually helps the agent solve tasks. For a Harness experiment, keep everything except the proposed change fixed:
 
 ```text
 same source + same prompt + same model/provider + same seed/budget/environment
@@ -19,13 +18,11 @@ vs
 one isolated candidate change
 ```
 
-A capability qualifies for promotion to default Harness only when both development and held-out sets demonstrate stable net benefit.
+Promote a default strategy only after it meets the development and independent held-out acceptance rules. A new capability's existence or a successful demonstration is not evidence of improved task performance.
 
 ## 2. Boundary
 
-HarnessBench is an independent repository-local file tool, with no database or resident service. Each Run writes workspace, scratch, bounded logs, trajectory, and `result.json` only inside a caller-specified output directory that did not previously exist. Existing directories are never overwritten. It cannot modify Runtime outcome or write evaluation records to product Session.
-
-The adapter is an independent process:
+The runner has no database or resident service. Each run writes its workspace, scratch files, bounded logs, trajectory and `result.json` inside a new caller-selected output directory. It refuses to overwrite an existing directory. It does not change product Session records or reinterpret runtime results.
 
 ```text
 frozen task manifest
@@ -38,25 +35,19 @@ frozen task manifest
                                  result.json
 ```
 
+The adapter runs as a separate process. After it exits, the runner captures its submission and trajectory. Ordinary verification runs in a separate copy; the PolyBench evaluator uses a fresh task container. The independent test result and path policy determine whether the submission solves the task.
+
 ## 3. Frozen tasks
 
-Manifest v1 fixes the following for each task:
+Manifest v1 records each task's ID, type, language, build system, fixture or source revision, tree SHA-256, exact prompt bytes, time/output/trajectory limits, verifier argv, required/allowed/forbidden paths and source/contamination/benchmark eligibility.
 
-- task id/type/language/build system;
-- fixture/source revision and canonical tree SHA-256;
-- byte-exact prompt file content;
-- wall-clock, captured-output, and trajectory limits;
-- exact-argv verification commands;
-- required, allowed, and forbidden changed paths;
-- synthetic/upstream source, training contamination risk, and benchmark eligibility.
+Malformed or duplicate-key JSON, unknown fields, path escapes, digest mismatch, missing prompts and invalid budgets reject the run before execution. Behavioral tests and allowed changes determine success; matching a reference implementation is not required.
 
-Fixture digest mismatch, duplicate JSON keys, unknown fields, escaping relative paths, missing prompt, or invalid budgets fail before execution. Success is determined by behavioral verification and scope facts, not by matching a reference Patch.
-
-The actual development corpus separately freezes the public SWE-PolyBench Verified Java subset in `polybench-java-development-v1.lock.json`: 30 tasks across six repositories, comprising 17 Bug Fix, eight Feature, and five Refactoring tasks. Overall CSV byte size/SHA-256, evaluator commit, each base commit, and each linux/amd64 image digest are pinned. Materializer outputs only original issue, test patch, F2P/P2P, and verifier configuration, deliberately discarding the reference implementation patch. Public tasks have high training-contamination risk and are for development and ablation only, never held-out.
+The public development corpus, `polybench-java-development-v1.lock.json`, selects 30 Java tasks in six repositories: 17 bug fixes, eight features and five refactorings. The lock pins dataset size and SHA-256, evaluator revision, base commits and linux/amd64 image digests. Materialization retains original issues, verifier-only test patches, F2P/P2P and evaluator configuration, discarding reference implementation patches. Public exposure makes these tasks unsuitable for an independent held-out score.
 
 ## 4. Adapter and environment
 
-`run` does not invoke a shell. Runner supplies:
+The runner invokes exact argv without a shell and supplies:
 
 ```text
 HARNESSBENCH_RUN_ID
@@ -68,11 +59,15 @@ HARNESSBENCH_MODEL_ID
 HARNESSBENCH_SEED
 ```
 
-By default only PATH, JAVA_HOME, locale, and required OS variables are inherited; HOME/TMPDIR point into this run's output directory. Provider secrets must be authorized individually with `--allow-env`; results record variable names only, never values or reversible digests. Caller must also explicitly supply harness revision, execution/network profile, and toolchain fingerprint instead of hiding differences under a default "current environment." This narrows drift and accidental credential exposure, but Harness adapter and verification process remain Host processes by default, not sandboxes. The product implements digest-pinned OCI `run_command` boundary and synthetic control-plane tests; this isolates only Agent commands, not general HarnessBench Host verification automatically. Public PolyBench tasks have a separate OCI verifier: no Host bind mounts, no Provider credentials forwarded, and tests and result parsing execute in the same digest-pinned `/testbed`. The task workspace preparer creates a temporary networkless container without Host mounts from the same task image, validates frozen base, uses `reset --hard` on a disposable overlay to remove tracked drift left by image build, rechecks clean tree, and copies the actual Git workspace within bounds. It also exports `/root/.m2/repository` into Product Host command HOME outside workspace, with digest and symlink rejection. Static review of pinned Dockerfiles shows that 23/30 are expected to produce Maven cache at build time, 7/30 lack prewarming, and 8/30 modify tracked files; the latter two facts enter the corpus gate. Tasks without offline repository now fail closed instead of temporarily enabling network. Real malicious-repository scenarios still require uid/rootfs and escape exercises on controlled native Linux or existing container engines. Synthetic argv proof cannot replace these runtime facts, and VM is not a product prerequisite.
+By default it inherits PATH, JAVA_HOME, locale and required OS variables, with HOME/TMPDIR under the run output. Allow additional environment variables individually with `--allow-env`; evidence records names, not values. Record the Harness revision, execution/network profile and toolchain identity explicitly.
+
+Ordinary adapters and host verification commands are not automatically sandboxed. The optional Product OCI backend isolates Agent commands, not every verifier or adapter process. The PolyBench preparer creates a disposable container from the fixed image, without network, host mounts or provider credentials. It checks the base commit, resets tracked image-build drift in the disposable overlay, copies the clean Git workspace within limits and prepares a bounded, digested Maven cache outside the workspace. The verifier runs in a separate fresh container.
+
+Static inspection of the pinned Dockerfiles expects a Maven cache in 23 of 30 tasks, seven needing separate preparation and eight with tracked build-time drift. These are preparation facts, not successful trials. For tasks lacking dependencies, use a verified task-specific [Maven hydration artifact](../../evals/code/README.md#polybench-development-tasks); never enable the network during an offline trial. Native Linux or an existing container engine is sufficient. Test actual isolation against hostile repositories separately from synthetic argument tests.
 
 ## 5. Trajectory v1
 
-Trajectory records adapter observations, not product Session. Each line is strict JSON, `schemaVersion=1`, `sequence` increments continuously from 1, and `runId` must match. Allowed closed event kinds:
+A trajectory is an adapter observation log, not a Session journal. Each line is strict JSON with `schemaVersion=1`, the original `runId` and contiguous `sequence` starting at 1. Event types are:
 
 ```text
 run.started
@@ -84,72 +79,51 @@ operation.unknown
 run.completed / run.failed
 ```
 
-Default limits: 4 MiB file, 256 KiB per line, and 10,000 events. First entry must be `run.started`, last a terminal event. Adapter may map original Runtime/App Protocol events, but HarnessBench does not reinterpret their Effect or UNKNOWN.
-First-party App adapter binds the content-free Context Manifest of each Provider turn to the corresponding `model.response`, retaining only SHA-256, source identities, message/Context/projection-marker counts, and Tool declaration count, not prompt, code, Tool output, or continuation.
+The default maximum is 4 MiB per file, 256 KiB per line and 10,000 events. The first event must be `run.started`; the last must be terminal. Mapping product events into this log does not change their original Effect or UNKNOWN semantics.
 
-When Tool Result projection occurs, Product Host exposes `context_inspect` as needed. It can read canonical original text in pages by toolCallId and UTF-8 byte offset, or supply a bounded exact literal `query` to find the next match within that Tool result and read from the matching position. Query uses no regex, never crosses current Session, and does not copy original text into Context Manifest.
+The first-party App adapter attaches the content-free Context Manifest to the corresponding model response. It retains digests, source identities and message/context/projection/tool counts, not prompt text, code, tool output or continuation content. When a projected tool result needs inspection, Product Host exposes `context_inspect`: read original text in pages by toolCallId and UTF-8 byte offset, optionally searching for a bounded literal query within that result. It does not use regex, cross Sessions or copy the original text into the manifest.
 
 ## 6. Success and metrics
 
-`verifiedTaskSuccess=true` requires all of:
+A task has `verifiedTaskSuccess=true` only when:
 
-1. Adapter starts normally, does not time out, and exits 0.
-2. Every independent verification command starts normally, does not time out, and exits 0.
-3. Required changes occurred, with no outside/forbidden paths.
-4. Trajectory size, ordering, identity, and terminal framing are valid.
-5. Trajectory terminal state is `run.completed`; `run.failed` cannot count as task success even if later behavioral verification happens to pass.
+1. The adapter starts and exits normally with code 0, without timeout.
+2. Every independent verification command starts and exits normally with code 0, without timeout (the generic host runner).
+3. Required changes occur and no forbidden or out-of-scope path changes occur.
+4. Trajectory limits, identities, ordering and terminal framing are valid.
+5. The trajectory ends in `run.completed`, not `run.failed`.
 
-App adapter uses a trimmed view only to check whether prompt is empty. Runtime receives the complete UTF-8 text of the file identified by manifest, without trimming or line-ending normalization. Trajectory also retains SHA-256 of the actual submitted text to verify input boundary.
+The prompt is passed as exact UTF-8 bytes; trimming only checks whether the prompt is empty. The submitted text digest is also retained.
 
-Results record:
+Report success, elapsed time, exit/timeout facts, bounded log digests, usage and reporting flags, tool calls/failures, UNKNOWN, interventions, changes and input fingerprints. For each model occurrence, retain run/turn/model, token/cache/reasoning usage, first output latency, completion time, termination, request shape, content-free Context Manifest and its projection receipt. The default occurrence history retains up to the latest 128 and reports omitted counts. Context aggregates include coverage, distinct digests, sources, projection-marker count and the last manifest. Prompt/response bodies are not part of these metrics.
 
-- verified success;
-- wall-clock, process timeout/exit, and bounded stdout/stderr digest;
-- input/cached/output/reasoning tokens, decimal cost, and whether each is completely reported;
-- cache-hit rate, input/output/total tokens per solved task, and cost per solved task derived only when corresponding facts are complete;
-- tool calls, known failures, UNKNOWN, and human intervention;
-- Context Manifest coverage, distinct digests, source set, projected-marker message count, and last manifest;
-- each Provider occurrence's run/turn/model, token/cache/reasoning, TTFT, completion duration, termination, request shape, Context Manifest, and corresponding Context projection receipt from restart-safe Run evidence; by default retains at most the latest 128, explicitly reports omitted count on overflow, and retains no prompt/response body;
-- changed files, added/deleted lines, and tree digest;
-- comparison fingerprint for source/prompt/model/provider/seed/budget/execution/network.
+The default `same-model` comparison pairs task and trial identities with identical model/provider and mechanical inputs. Missing results on either side fail. The explicit `recommended-config` track also permits model/provider differences; its results compare systems, not Harness-only improvements.
 
-`compare` accepts only baseline/candidate with fully paired fingerprints; either missing side fails, preventing differences in model, task, or environment from masquerading as Harness gain.
-
-Tool Interface experiments may additionally declare `experiment-id`, `experiment-variable`, and `experiment-arm` for each Run. Allowed variables are only `edit-dialect`, `read-representation`, `search-representation`, `tool-disclosure`, `context-projection`, or `compaction`. Paired comparison requires the same experiment ID/variable and distinct arms, while all task and environment fingerprints still match. This cannot establish from code that only one variable changed, but records experimental intent in results and rejects mixed arms. Review must still inspect actual diff between Harness revisions.
+For a tool interface experiment, declare an experiment ID, one variable and distinct arms. Allowed generic variables are edit-dialect, read-representation, search-representation, tool-disclosure, context-projection and compaction. Pairing checks these declarations and all other required inputs. Inspect actual source diffs to verify the intended single change.
 
 ## 7. Verification scope and admission conditions
 
-`scripts/verify-harnessbench.sh` currently establishes:
+### What the reports establish
 
-- strict manifest and fixture digest;
-- two results with identical conditions can pair;
-- Java behavioral verification passes;
-- source edits are recorded;
-- extra changes to tests are rejected for outside/forbidden paths even when behavioral tests pass;
-- smoke explicitly reports `model_results=0`.
+`scripts/verify-harnessbench.sh` checks manifests and fixture digests, synthetic paired runs, Java behavioral verification, change capture and rejection of out-of-scope edits even when tests pass. This smoke run reports `model_results=0`.
 
-Actual App Protocol adapter prefers cumulative Runtime token/cost from task-final. If Runtime event projection is complete, cumulative input/output must equal the sum of per-turn events or adapter fails. Java Product Provider boundary normalizes cached input and reasoning when actually supplied by Provider; missing fields never masquerade as reported zeros. Harness `usageComplete` is true only when all five fields—input/cached-input/output/reasoning/cost—are reported. App adapter also records `runtimeUsageComplete`, retaining Runtime's narrower completeness fact for input/output/cost only. `compare` reports tokens, cost, number of Runs with each field fully reported, and cache-hit/efficiency metrics per solved task strictly gated by completeness. With no solved tasks or incomplete evidence, output is `null`, not meaningless zero or infinity. General HarnessBench and DeepSeek PolyBench aggregation reuse the same `efficiency_metrics.py`; Provider runner supplies normalized facts only and cannot duplicate or change efficiency definitions.
+The App Protocol adapter uses cumulative terminal usage and checks it against per-turn events when their projection is complete. Missing cached or reasoning tokens are not reported zeros. `usageComplete` requires all five dimensions (input, cached input, output, reasoning and cost); `runtimeUsageComplete` covers only the runtime's input/output/cost claim. Both general and DeepSeek paired aggregation use `efficiency_metrics.py`. Missing required facts or zero solves produce null for affected ratios. All attempts, including failed ones, count toward their numerators.
 
-Beyond success rate, trial and comparison must retain distinct, non-substitutable completion facts. `productCompleted` comes only from valid terminal `run.completed`; PolyBench `behaviorResolved` comes only from fresh-container independent verifier and path policy. Aggregation separately outputs `productCompletedRuns`, `behaviorResolvedRuns`, and `resolvedBehaviorWithoutProductCompletionRuns`. The last means verifier resolved patch behavior but product Run did not complete normally; it remains task failure and cannot use a correct patch to bypass Provider UNKNOWN, failed terminal state, or incomplete usage. These orthogonal facts direct the next experiment to the correct layer rather than introducing an adjustable weight or relaxed success definition.
+Keep product completion and verifier resolution separate: `productCompletedRuns`, `behaviorResolvedRuns` and `resolvedBehaviorWithoutProductCompletionRuns` show which boundary failed. A patch that passes behavior checks while its product Run failed is not a successful task.
 
-`evals/code/deepseek_pair.py` provides a same-model DeepSeek paired entry point. Candidate runs through first-party App Protocol and checks Java Product Host provider, model, and reasoning profile after `initialize`. Results bind task set, model and execution configuration, both Harness identities, and usage. UNKNOWN, human intervention, task regression, incomplete usage, or inconsistent development/held-out configuration blocks admission.
+### Admit a real comparison
 
-Maven prebuild strips Provider credentials; actual adapter receives only explicitly allowed environment variables. `scripts/verify-deepseek-pair.sh` validates these rules using synthetic samples and makes no model calls; its pass belongs to control-logic verification.
-Default Harness admission must also pass provider-neutral efficiency gates per solved task. Whenever Minimal Baseline solves at least one task in the set, Candidate's `inputTokensPerSolved`, `totalTokensPerSolved`, and `toolCallsPerSolved` must not regress. Missing, nonfinite, or unverifiable metrics fail; arbitrary "allowed multiplier" must not hide cost. If Baseline solves zero tasks in the complete set, these ratios have no defined denominator. Candidate may continue quality admission based on genuine verified success, but must still satisfy complete usage, zero task regression, zero UNKNOWN, zero human intervention, and development + private held-out sample thresholds. This rule controls default promotion only; it does not delete high-quality, high-cost explicit experimental arms.
+The DeepSeek controller runs the Product through the first-party App adapter and checks effective provider, model and reasoning profile after initialization. Maven prebuild strips provider credentials; the adapter gets only explicitly allowed credentials. The synthetic controller checks make no paid calls.
 
-Real model results should remain in the caller-specified output directory and be checked alongside corresponding source and artifact revisions. One run, improvement on one task, or success on development set is insufficient as a release basis for a default strategy. Repository synthetic samples validate rejection conditions and metric definitions, not model effectiveness. See [Evaluation Baseline](EVALUATION_BASELINE.md) for the unified machine entry point for Coding, cost, and causal/fault gates. It orchestrates only the authoritative oracles already defined here and by the Reliability manifest, without a parallel scoring system.
+For default-strategy admission, reject task regressions, UNKNOWN, human intervention, incomplete required usage and mismatched identities or budgets. If the minimal baseline solves at least one task, candidate input tokens, total tokens and tool calls per solve must not regress. A zero-solve baseline has undefined ratios; a candidate can qualify on real verified success subject to the remaining gates. Experimental arms may still be retained even when unsuitable as defaults.
 
-For changes to context projection, request shape, concurrency, or final-result policy, establish separate controlled experiments with all other task, model, budget, and environment conditions fixed. Retain all failures and unknowns, and verify the experimental mechanism actually fired. Execution order, cache state, and trajectory differences must enter interpretation.
-When PolyBench trial injects complete OCI command configuration, the independent `minimal_oci_shell.ts` gives Minimal Baseline the same frozen mechanical envelope as Product: digest image, explicit Linux platform, `/testbed`, network none, read-only root, drop-all capabilities, resource limits, three controlled writable mounts, Provider credential isolation, cidfile creation proof, and explicit `rm --force` cleanup proof. It does not reuse Java CodeWorkspace or Product Tool semantics, avoiding introduction of Candidate Harness implementation into Baseline, and also avoids miscounting Host/OCI environmental differences as Harness gain.
+Public PolyBench is development-only and has `benchmarkEligible=false`. Held-out execution requires a digest-valid `--development-evidence` covering at least five tasks that pass the applicable development gate, the same model and both Harness identities, and a separate `--held-out-attestation` outside the repository. Final adjudication repeats candidate identity checks. Follow the [private corpus sealing instructions](../../evals/code/README.md#provider-paired-controller).
 
-`deepseek_pair.py plan-polybench/run-polybench` now formally connects this independent Baseline with `polybench_trial.py`. Both sides of every task start from the same materialized contract, digest image, `linux/amd64`, `/testbed`, network-none, CPU/memory/PID, and fresh-container verifier. Before aggregation, remove exactly five experimental-arm fields—harness revision, variant, and adapter program/template digests—and all remaining comparisonInput must yield the same normalized digest. Each side must also have `modelResults=1`, exact matching model profile, nonzero reported input/output usage, and settled trial; any infrastructure failure fails the whole evidence group. Results retain baseline/candidate trial SHA-256 per task, not counting mere Host/OCI differences as Harness benefit.
+Pair actual cumulative Run budgets, not just per-request output caps: model turns, input/output tokens, tool calls, input/output characters and duration must be comparable. Unproven budgets can retain `observedQualityPassed` but result in `budgetComparability.status=UNVERIFIED` and `passed=false`. A self-declared flag does not prove comparability. Fix trial order, cache state and the one experimental variable before running; retain failures and verify the mechanism was exercised.
 
-Public PolyBench remains strictly development-only; its metadata explicitly sets `benchmarkEligible=false` and cannot pretend to be held-out. Private held-out continues to enter final `adjudicate` via reviewed HarnessBench manifest. Repository currently contains neither its tasks nor real model results. Control-plane CI therefore honestly reports `model-results=0` until the operator supplies credentials, materialized development corpus, auditable private held-out, and actual OCI engine, and separately produces and retains original evidence.
+Both PolyBench adapters use the same digest image, platform, /testbed, offline policy, CPU/memory/PID bounds and independent fresh-container verifier. The minimal baseline uses its own OCI shell implementation, not Product tools. It uses a read-only command root, controlled writable mounts, credential isolation, container ID and deletion checks. The pairing code excludes exactly six arm identity fields: `harness`, `harnessRevision`, `variant`, `adapterCommandTemplateSha256`, `adapterProgramSha256` and `adapterInputsSha256`. It also normalizes the declared experiment arm (and the reasoning-specific provider fingerprint where applicable). The remaining mechanical inputs must match. Each trial must settle, bind its expected profile, report nonzero input/output usage and have `modelResults=1`. Any infrastructure failure rejects the evidence group. Per-task trial digests are retained.
 
-Formal `run --purpose held-out` must now explicitly supply `--development-evidence <pair-result.json>`. Before reading Provider credentials, controller revalidates embedded digest, requires at least five development tasks satisfying the corresponding success-rate, efficiency, UNKNOWN, and human-intervention thresholds, and requires exact equality of model and both frozen Harness identities between held-out plan and development evidence. Failure, insufficient samples, or candidate drift fail closed. Final `adjudicate` repeats candidate-identity verification. Thus private held-out only confirms a candidate already frozen and successful in development, avoiding further consumption of confidential task and Provider-token budgets on a direction already known to fail.
-
-Default-strategy admission also requires proof that the cumulative Run budgets actually used by both sides are comparable. Equal per-request output limits do not imply equal model-turn, cumulative-token, tool-call, input-character, and output-character budgets. Without proven cumulative budgets, observed quality remains in `observedQualityPassed`, but `budgetComparability.status=UNVERIFIED` and final `passed=false`. Self-declared `VERIFIED` or identical product names cannot bypass the check.
-Formal development entry point:
+The following is a real development run, which requires a caller-provided engine and model credentials:
 
 ```bash
 python3 evals/code/deepseek_pair.py run-polybench \
@@ -167,38 +141,28 @@ python3 evals/code/deepseek_pair.py run-polybench \
   --candidate-revision <longo-product-source-revision>
 ```
 
-CLI defaults to `deepseek-flash / high / 131072 / polybench-unattended`; the example explicitly pins these values. Every selected task also requires its corresponding `--offline-evidence`, repeating the option for multiple tasks. `--max-output-tokens` is the output limit per model request, not total token or cost budget for the whole experiment. It enters both arms' model profiles and Provider fingerprints, and is passed into actual requests through `LONGO_MAX_OUTPUT_TOKENS`. Runner rejects conflicting existing environment values. Both arms should use the same per-request cap. Credentials supplied through `--credential-file` must be a regular file owned by the current user, non-symlink, with no group/world permissions (e.g. `chmod 600`), containing one UTF-8 key line with optional final newline. Runner revalidates the entire offline envelope before reading credentials; neither secret nor file path enters plan/result evidence, and only explicit Provider subprocesses inherit it. CI can still use `DEEPSEEK_API_KEY`; Maven Product prebuild retains its credential-stripped environment. Noninteractive secret sources such as macOS Keychain may also supply one bounded UTF-8 key line through an anonymous pipe using `--credential-stdin`. It does not accept interactive terminal input or create temporary plaintext files, and is strictly mutually exclusive with the environment variable and `--credential-file`. Example:
+These are the PolyBench defaults (deepseek-flash, high, 131072, polybench-unattended). Repeat `--offline-evidence` for every selected task. The output cap applies to each model request, not the full experiment; `LONGO_MAX_OUTPUT_TOKENS` carries it to the adapters, and conflicting ambient values are rejected. Credentials may come from a mode-0600 regular owner-controlled non-symlink file containing one UTF-8 key line, or the CI environment. After offline admission, a noninteractive pipe is another option:
 
 ```bash
 security find-generic-password -w -s longo-deepseek |
   python3 evals/code/deepseek_pair.py run-polybench ... --credential-stdin
 ```
 
-`scripts/verify-harnessbench-external-corpus.sh` additionally verifies and materializes 30 actual Java tasks from official data pinned by SHA-256, proving no drift in selection record, base commit, test materials, evaluator commit, and 30 container image digests, with no reference implementation in output. It also verifies from the same frozen Dockerfiles the 23 cache-expected tasks, seven requiring separate offline-cache setup, and eight expected to have build-time tracked drift. This gate still does not pull large images or run Agent; these are static preparation conditions, so it continues to report `model_results=0`.
+`--credential-stdin`, `--credential-file` and DEEPSEEK_API_KEY are mutually exclusive. Secrets and credential paths do not enter evidence. No interactive terminal input or temporary plaintext file is needed.
 
-`evals/code/polybench_evaluator.py` independently implements OCI success evaluation for frozen tasks. It accepts only each task's GHCR `image@sha256` and `linux/amd64`, rejecting mutable tags. Container has no network, no Host mounts, drop-all capabilities, no-new-privileges, no Provider credentials, and CPU/memory/PID bounds. It checks/applies test patch first, then candidate patch, executes fixed command in `/testbed`, and parses bounded Surefire XML. Resolved requires every F2P pass and no P2P failures. Inapplicable candidate patches or unsolved tests are settled results; engine/verifier faults are infrastructure failures. The pinned upstream scorer itself does not include test-process exit code in resolved, so local evaluator retains exit evidence without silently changing that condition, additionally requiring complete/parseable XML and no explicit build failure. Differences require actual cross-run adjudication. Task overlay remains writable for build outputs and image caches but has no Host mount. Every path must receive successful `rm --force --volumes` receipt before settlement.
-Each result also records SHA-256 of materialized metadata, selected-record set, and individual task contract. External corpus gate passes all 30 materialized contracts through the same strict evaluator parser and all 30 actual test patches through trial's hidden-test path parser, preventing independent drift of generator, candidate scope policy, and execution.
+### How the PolyBench trial is verified
 
-`scripts/verify-harnessbench-evaluator.sh` uses a synthetic Docker surface to establish the preceding argv, order, exact test-set, credential isolation, classification of ordinary unresolved/candidate-patch rejection, mutable-image rejection, prevention of evidence overwrite, and deletion proof. It neither pulls nor runs a real image and likewise explicitly reports `model_results=0`.
+The external corpus gate materializes 30 pinned tasks and checks the selection, source revisions, image digests, test materials and Dockerfile preparation conditions. It validates each contract through the evaluator parser and each test patch through the trial's hidden-path parser. It does not pull large images or run a model.
 
-`evals/code/polybench_workspace.py` and `scripts/verify-harnessbench-workspace.sh` implement and establish the Agent input side: task-specific digest image, `linux/amd64`, no network/Host mounts/Provider secrets, drop-all capability, no-new-privileges, and resource bounds. Preparation container retains a writable disposable overlay solely to reset build-time drift to frozen HEAD, with no Host directory mounts. It then rechecks clean tracked tree, copies workspace within bounds, and copies/digests bounded Maven repository into command HOME outside workspace. Missing/oversized/symlinked caches or unconfirmed container deletion prevent settlement. Output records preparation facts only, not task success, and fixes `modelResults=0`.
+`polybench_evaluator.py` accepts only the task-specific GHCR image digest on linux/amd64. The verifier uses no network or host bind mounts, drops Linux capabilities, sets no-new-privileges and bounds resources. It applies the test patch before the candidate patch and runs the fixed command in /testbed. Success requires complete parseable Surefire XML, an observed pass for every expected F2P and P2P test, and no build failure. Missing or skipped P2P tests do not count as passes. The pinned upstream scorer does not include process exit code directly in resolved; the local evaluator retains that fact and the additional XML/build evidence. Inapplicable patches and failing tests settle as unresolved, while engine/control/cleanup errors are infrastructure failures. A writable disposable root overlay permits builds, and successful `rm --force --volumes` is required before settlement.
 
-`evals/code/polybench_trial.py` connects preparation, Agent adapter, candidate patch extraction, and fresh-container independent verification into one trial. It first verifies byte-for-byte that Agent has not rewritten `.git` metadata, then uses trusted Git outside workspace, with global/system configuration disabled and explicit git-dir/work-tree, to extract tracked/untracked patch against frozen HEAD. Candidate touching verifier test-patch paths is rejected. Comparison fingerprint binds corpus/task/prompt/image, model/provider/seed, harness revision, model-execution declaration, allowed environment variable names, adapter/runtime digest, structured OCI engine-version identity, prepared command HOME digest, all time/CPU/memory/PID budgets, and Host identity. Adapter failure, empty patch, and unsolved tests remain settled ordinary results; engine/cleanup failure is infrastructure failure. `--model-executed` is only an operator declaration and also requires closed counts of adapter request/response events and nonzero reported input/output usage. It is still not a cryptographic Provider receipt. If any fact is missing, even synthetic `model.response` fabrication or operator declaration fixes `modelResults=0`.
+The workspace preparer checks the base, removes image-build drift on its disposable overlay and copies the bounded clean tree and Maven cache (or verified hydration artifact), rejecting invalid cache paths/digests or unconfirmed deletion. The trial checks unchanged .git metadata and extracts the candidate patch with trusted host Git and explicit work-tree/git-dir, without global/system Git configuration. Touching verifier test paths fails scope policy. Its fingerprint binds all task, image, prompt, model, adapter, cache, engine, resource and host facts. `--model-executed` is an operator declaration, not a cryptographic provider receipt; balanced model events and reported nonzero input/output usage are also required.
 
-`scripts/verify-harnessbench-trial.sh` has established a complete model-free loop in CI: prepare workspace from actual temporary Git base, fix Product command path to `/testbed`, use Maven cache HOME exported by preparer in Product Host, apply extracted Main patch to fresh checkout, and resolve with independent verifier.
-Changes to Test.java, tampered `.git/config`, model declaration without usage, empty patch, adapter exit 7, and invalid resource settings are classified accurately. The whole trial also runs through `podman` symlink → `podman-remote`, proving strict entry retains reviewed client basename while digesting the resolved file. Provider secrets never enter OCI control or persistent evidence; final model score count remains zero.
-
-Code/Product Host OCI command boundary includes image, platform, and resource policy in command digest, retains credentials on Host, and confirms container ownership through the ID file in the Host control directory. Cleanup must be confirmed after command completion. Actual platform verification should jointly examine image cache, Git workspace, Host identity, and subprocess exit; synthetic argv tests alone cannot establish isolation.
+The evaluator, workspace and trial scripts use controlled fake engines or local fixtures to test argument construction, cache handling, ordering, scope, failure classification, resource receipts and cleanup. The trial tests also exercise the podman symlink to podman-remote, tampered Git metadata, forbidden test edits, adapter exit 7 and missing usage. These tests are not real model scores. Check actual engine identity, source preservation, resource bounds and cleanup on the target platform.
 
 ## 8. Actual evaluation requirements
 
-Before conducting real evaluation:
-
-1. Revalidate tasks, images, prepared workspaces, and offline dependencies with the current tool version, retaining every input digest.
-2. Establish that baseline genuinely fails the target behavior and reference verification is itself valid, and freeze tests and candidate change scope.
-3. Freeze the complete trial set, both arm configurations, and execution order; retain all attempts and costs to avoid post-hoc selection of successes.
-4. After passing development, verify on an independent reserved set; public tasks cannot serve as private held-out.
-5. Report real model effectiveness, control-logic tests, container-platform verification, and protocol conformance separately.
+Before publishing a model or Harness comparison, retain the original task schedule, source and artifact revisions, input digests and all results. Verify the task baseline is unresolved, the verifier is valid and the allowed changes are frozen. Run the reserved private set only after development passes. Report real model results separately from synthetic runner tests, actual platform probes and protocol conformance. Use the [evaluation baseline](EVALUATION_BASELINE.md) for the model-free checks.
 
 ## 9. Reproduction
 
@@ -213,9 +177,9 @@ scripts/verify-harnessbench-trial.sh
 scripts/verify-deepseek-pair.sh
 ```
 
-The offline-envelope gate connects preparation and fresh verifier using a fixed nonsemantic marker patch before any model expense. A task may enter model trials only when both sides' frozen Maven settings digest/policy match, XML is complete and parseable, every expected test is observed, each bounded raw XML and digest is retained and reparsed by the admission tool, at least one baseline F2P still fails, all P2P pass, and cleanup settles. It does not determine task success and fixes `modelResults=0`.
+The offline-envelope check prepares the workspace/cache and runs the independent verifier with a fixed nonsemantic marker patch. It requires matching frozen Maven settings/policy, complete retained/reparsed XML, every expected test observed, at least one F2P still failing, all P2P passing, no build failure and confirmed cleanup. It checks readiness, not task success, and reports `modelResults=0`.
 
-For prepared actual workspace/cache, explicitly run Product Host OCI probe:
+For an already prepared workspace/cache, run the Product command-boundary probe:
 
 ```bash
 scripts/run-harnessbench-real-product-probe.sh \
@@ -229,9 +193,9 @@ scripts/run-harnessbench-real-product-probe.sh \
   --output /new/path/product-command.json
 ```
 
-This runner neither installs, creates, nor manages VMs. OCI execution requires caller-provided Docker/Podman; native Linux or existing container environments are recommended. Whether a macOS engine uses virtualization internally is its implementation choice, not a Longo installation dependency. Runner copies workspace/artifacts into a disposable directory and checks every source file remains unchanged before issuing evidence. Evidence package can then be fully verified and aggregated using `polybench_offline_admission.py` on a machine with neither container engine nor VM.
+This runner uses an existing engine, not VM installation or management. It copies the workspace and artifacts into a disposable directory and checks the original files remain unchanged. The resulting offline evidence can be checked and aggregated with `polybench_offline_admission.py` without an engine.
 
-Lower-level entry:
+Generic runner commands:
 
 ```bash
 python3 evals/code/harnessbench.py validate --manifest <manifest>
@@ -239,7 +203,7 @@ python3 evals/code/harnessbench.py run ... --adapter-argv '["executable","arg"]'
 python3 evals/code/harnessbench.py compare --baseline <dir> --candidate <dir>
 ```
 
-For single-variable Tool Interface Runs additionally pass:
+For a single-variable tool interface experiment, also pass:
 
 ```bash
 --experiment-id <stable-id> \

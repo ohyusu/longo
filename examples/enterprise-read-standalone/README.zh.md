@@ -1,66 +1,66 @@
-# 企业身份与有界在线 READ
+# 企业身份认证与有界在线读取
 
 [English](README.md) | 简体中文
 
-此独立 Maven 消费者使用公开 Managed application factory、现有 Session authority、原 CF 执行与真实 loopback 业务 HTTP API。不要求以此仓库作为 Maven parent。确定性模型及可变身份 authority 是受控验证 fixture，不授予生产部署资格。
+本示例演示如何将企业认证、业务资源授权和 HTTP 读取工具接入 Managed Agent。它是独立 Maven 应用，使用公开 Managed application factory、原会话服务及 CompileFlow 执行，不需要继承本仓库的 POM。固定测试模型及可变权限服务用于验证行为，不授予生产部署资格。
 
-以下应用入口区别于构建资格材料、通过内部 codec 写入证据的同版本验证代码。那些内部类型并非受支持应用 API。
+下面的接入入口与项目内部生成资格材料、编解码证据的验证工具不同；内部验证类型不是应用 API。
 
 ## 生产接入
 
-`ReviewedEnterpriseReadHost.launch(...)` 是经编译的装配示例。它接收原已准备 application、企业实际 factory 和 credential resolver、当前 access adapter、自有 PostgreSQL source 与 material protection、原有效 Profile、实际测量 runtime，以及带精确 compatibility/deployment 证据引用的既有 `RuntimeQualificationReader`。它委托给 `RegisteredManagedExecutionHost.createReviewedWithOnlineReads`；该路径仍要求原已审查 Skill 闭包、当前 ACTIVE 资格、匹配的实测 runtime 与有序 artifact，以及已批准的 clean/stopped-cutover 证据。不创建资格记录或审批。
+`ReviewedEnterpriseReadHost.launch(...)` 提供经过编译的装配示例。应用传入原准备好的发布应用、自有 factory 和凭据解析器、当前权限适配器、自有 PostgreSQL 数据源与材料保护、原生效 Profile、实测运行时，以及带原兼容性和部署证据引用的 `RuntimeQualificationReader`。它委托 `RegisteredManagedExecutionHost.createReviewedWithOnlineReads`，需要原已审查 Skill 闭包、当前 ACTIVE 资格、匹配的实测运行时和有序制品，以及获准的干净停止切换证据。示例不创建资格记录或审批。
 
-同一个 `ManagedApplications.onlineAccess(...)` 对象同时安装到 runtime 和 `SessionContractSettings.effectDisclosure`。不得安装无关宽松披露策略。返回的 launch 可传入既有 `ManagedServiceMain.run`，后者先停止 HTTP 借用者和 worker，再关闭应用资源。示例传入的 source `DataSource` 为借用资源，仍由企业拥有。关闭 service 停止其本地借用者，不要求每个持久业务 operation 都达到终态。
+在运行时和 `SessionContractSettings.effectDisclosure` 中使用同一个 `ManagedApplications.onlineAccess(...)`，不要另行配置宽松披露策略。返回的 launch 可以交给 `ManagedServiceMain.run`：先停止 HTTP 借用方和工作进程，再关闭应用资源。源 DataSource 仍由企业管理。停止服务不会要求所有持久业务操作先结束。
 
-用于应用检查与受控验证时，`ManagedApplications.launch(factory, config, access)` 提供更简单的 PREVIEW Host。其输出显式报告 `production qualification NOT_EVALUATED`。fixture 成功运行不改变此状态。
+开发检查可使用较简单的 `ManagedApplications.launch(factory, config, access)` PREVIEW 宿主，其输出明确为 `production qualification NOT_EVALUATED`；测试通过不会改变这一状态。
 
 ### 身份与当前 authority
 
-使用企业已有认证与策略服务实现 `ManagedApplicationAccess`：
+使用企业现有认证及权限服务实现 `ManagedApplicationAccess`：
 
-* `authenticate(token)` 为 HTTP 请求返回已验证的当前 `SessionPrincipal`。请求 body 的 actor、tenant、模型参数与 metadata 不建立该身份。
-* `currentOwner(actor, ownerBindingRef)` 返回精确原稳定 owner 的当前权限。Token 轮换保持 issuer、subject、kind 和 owner binding 稳定。撤权或 authority 不可用时不返回权限。这些 callback 可能运行在原 source 事务边界，因此必须是有界本地/非阻塞策略读取；异步策略分发与时效保证属于企业 authority。
-* `permitsRead(owner, target)` 检查完整当前业务资源。默认拒绝。`authenticateManagement` 独立且默认无 management identity。Child-owner resolution 显式且默认缺失。
+- `authenticate(token)` 为 HTTP 请求返回经验证的当前 `SessionPrincipal`。请求体中的 actor、tenant、模型参数和元数据不能授予身份。
+- `currentOwner(actor, ownerBindingRef)` 返回原稳定 owner 的当前权限。轮换 token 时保持 issuer、subject、kind 及 owner binding 不变。撤权或权限服务不可用时不授予权限。这些回调可能在源事务中执行，应使用有明确上限的本地、非阻塞权限读取；异步策略分发与时效由企业保证。
+- `permitsRead(owner, target)` 检查完整目标资源的当前权限，默认拒绝。`authenticateManagement` 单独认证管理身份，默认无身份；子任务 owner 解析也需显式提供。
 
-注入 access adapter 时 Host 配置必须省略 `auth`。静态 token map 不得静默覆盖它。Longo 不新增 grant cache 或 token-to-owner 派生。每个相关决策都重新调用 callback；企业 authority 拥有返回决定的含义和时效。
+注入权限适配器时，宿主配置必须省略 `auth`。静态 token 表不能覆盖它。Longo 不另建授权缓存，不从 token 自行派生 owner；每次相关决定重新调用回调，企业权限服务保证其含义和时效。
 
 ### 精确资源与 reader 合同
 
-声明带显式 `OnlineResource` 的在线 `Resource`：业务 kind、target authority、account、namespace、resource identity 和逻辑 credential。Host 绑定的 tenant/application 完成目标。这些字段属于原发布合同。`kind` 描述业务资源但不授予权限。
+在线 `Resource` 通过 `OnlineResource` 声明业务类型、目标服务、账号、命名空间、资源标识及逻辑凭据。宿主绑定的 tenant/application 补全目标。它们属于原发布契约；`kind` 只描述资源，不授予权限。
 
-`Instance` 提供按精确已发布 READ tool 名称索引的 `OnlineReader` callback。runtime 从原已认证 Session/Run/Turn 及原 registration 提供 `OnlineReadRequest`。`onlineTool(...)` 创建的 direct tool handler 拒绝缺少该来源的调用。callback 必须使用绑定 resource 和可信 actor；名为 `resourceId` 的参数不能选择不同目标。本 fixture 在 HTTP 派发前通过冻结 tool schema 拒绝额外 actor/resource 参数。
+`Instance` 按确切已发布 READ 工具名提供 `OnlineReader` 回调。运行时根据原已认证 Session/Run/Turn 和注册记录构造 `OnlineReadRequest`。`onlineTool(...)` 创建的直接处理函数拒绝没有该来源的调用。回调使用绑定资源及可信 actor，模型传入的 `resourceId` 不能选择另一目标。示例通过固定工具 schema 在 HTTP 派发前拒绝额外 actor/resource 参数。
 
-首个合同使用有限的显式 resource scope 集合。应用在新外部 invocation 之前及 result adoption 时，要求对其声明的全部在线资源具有当前访问权限。它不表达任意行级授权。业务 API 仍在声明的有界资源内强制提供 actor 的当前行可见性。无界全局目标不得描述为逐行 grant。
+当前契约使用有限的显式资源范围。新外部调用前及结果接纳时，要求对应用声明的所有在线资源有当前访问权限。它不表达任意逐行授权；业务 API 仍需在声明的资源范围内执行传入 actor 的当前行级权限。无界全局资源不能当作逐行授权使用。
 
-`EnterpriseReadFactory` 展示真实 Java `HttpClient` callback：固定 URI、禁止 redirect、绝对 runtime deadline、流式接收字节限制、逐 dispatch 当前 credential 解析，以及从可信 request 构建 actor headers。`BusinessReportApi` 独立验证这些 credential、domain 和 actor。随附 loopback endpoint 和受控模型有意针对 fixture；企业提供自己的已安装 factory/API 和凭据。
+`EnterpriseReadFactory` 使用 Java HttpClient，固定 URI、禁止重定向、使用绝对运行截止时间及流式接收字节上限，每次派发解析当前凭据，并从可信请求构造 actor 请求头。`BusinessReportApi` 独立校验凭据、执行域及 actor。自带的 loopback API 和测试模型仅用于示例，实际企业需提供自己的 factory、API 和凭据。
 
-callback 将原 HTTP future（含整个 body）的完成约束于 runtime deadline 与声明的 20 秒窗口中的较早者。`HttpRequest.timeout` 可能在收到响应 header 后不再覆盖交换。Credential 解析消耗同一原预算，并在派发前再次检查取消或到期。派发后超时或中断取消同一个 future，返回带 `STOP` 的 `UNKNOWN`；不发出替代 HTTP 调用。已完成响应仍是供当前 authority adoption 检查的观察。取消本地 HTTP 交换不能证明业务 server 完成了什么。
+原 HTTP Future（包括完整响应体）必须在运行截止时间和 20 秒窗口中较早的时间前完成。仅使用 `HttpRequest.timeout` 可能无法约束响应头之后的接收。凭据解析也消耗这段预算，派发前再次检查取消与到期。派发后超时或中断，取消同一个 Future，返回 `UNKNOWN` 和 `STOP`，不另发请求。已经完成的响应仍保留用于当前权限接纳检查。本地取消 HTTP 交换不能说明业务服务实际完成了什么。
 
 ### 原版本、观察与采用
 
-prepared release 保留原 definition、完整 factory 实现 artifact、有序 JAR 闭包、tool 声明、resource 和 credential 合同。open 在接纳 live handle 前重建并比较该精确 publication。reader dispatch 按原 release reference 和精确 durable tool binding 选择。不查询最新 factory、resource 或同名 reader。reader 可观察变化的业务数据并解析轮换凭据；其 selector、target 和 code contract 保持已发布原值。
+准备好的 Release 保留原定义、完整 factory 实现制品、有序 JAR 集合、工具声明、资源及凭据契约。打开时重新构造并核对原发布，再接纳运行时资源。读取按原 Release 和 Durable 工具绑定选择，不使用最新 factory、资源或同名 reader。业务数据和凭据可以变化，但选择器、目标和代码契约保持原发布值。
 
-当前 resource authority 在三个不同边界检查：
+资源权限在三个位置检查：
 
-1. 新 model/tool 外部调用前，包括精确 tool dispatch。
-2. 已观察结果被选择用于后继 Step 时。使用既有 Step-source adoption proof 和原 `cfa_durable_receipt` selection transaction，包括与已审查执行资格组合。
-3. 披露历史 payload 或依赖 output page 时。保留引用及缓存 page token 不授予持续访问权限。
+1. 新模型或工具外部调用前，包括实际工具派发。
+2. 已观察结果被选入后续步骤时。复用原步骤来源接纳证明及 `cfa_durable_receipt` 选择事务，并检查已审查的执行资格。
+3. 披露历史正文及依赖输出页时。保留的引用或分页 token 不授予永久访问权限。
 
-不能仅因 authority 在真实业务 response 在途时被撤销而丢弃 response。CF 保留原观察；Longo 的原 selection 记录 STOP，阻止该 response 进入另一模型调用。后来恢复权限不改写原已选择结果。撤权也不改写 command receipt 或抹除外部事实。
+在途请求期间撤权不代表业务响应不存在。CompileFlow 保存原观察，Longo 的原选择记录 STOP，阻止该结果进入下一次模型调用。以后恢复权限不会改写已有决定，也不会改写命令回执或抹去外部事实。
 
 ## 受控验证
 
-完整 Managed 平台及此 HTTP client owner 使用 Java 21 或以上。先通过仓库正常已验证构建安装匹配 Longo artifacts，再构建此独立 consumer：
+完整 Managed 平台及此 HTTP 客户端需要 Java 21 或以上。先[构建配套 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，按仓库验证构建安装匹配的 Longo 制品，再编译独立应用：
 
 ```bash
 mvn -f examples/enterprise-read-standalone/pom.xml package dependency:copy-dependencies -DincludeScope=runtime
 ```
 
-从包含此 consumer 及其 runtime 依赖的显式、固定、有序 JAR classpath 运行。不要使用 classes 目录，也不要在 prepare 与 launch 间改变 JAR 集合：publication 捕获这些精确 artifacts。
+通过包含应用及运行时依赖的固定、有序 JAR classpath 运行，不使用 classes 目录，也不要在 prepare 和 launch 之间改变 JAR 集合。发布记录会绑定这些确切制品。
 
-`EnterpriseReadHttpVerification` 无数据库地针对自有 loopback API 执行公开 reader callback。检查完整 response、header 与首字节后停滞的 body、中断且保留 interrupt flag、接收字节上限、派发前取消/到期。停滞 case 在关闭 client owner 时保持 server body 阻塞，因此 caller timeout 若留下运行中的 HTTP 交换则验证失败。每个已派发 case 要求恰好一次业务 HTTP 调用。以下命令施加外层进程 deadline。保留 JSON 输出，再运行独立 durable 集成验证。
+`EnterpriseReadHttpVerification` 不需要数据库，通过自有 loopback API 检查公开 reader 回调：完整响应、响应头和首字节后正文停滞、保留中断标记、接收字节上限、派发前取消或到期。正文停滞场景在关闭客户端时保持服务端阻塞，因此仅返回调用方超时、却没有停止 HTTP 交换的实现无法通过。每个已派发场景要求恰好一次业务 HTTP 请求。下面的命令还设置外层进程截止时间；保留 JSON 输出，再执行持久化集成验证。
 
-对于 packaged platform，直接由保留的 `classpath.list` 构建 classpath。本例使用已创建的专用 loopback fixture 数据库：
+使用安装包保留的 `classpath.list` 构建 classpath，预先创建专用 loopback 测试数据库：
 
 ```bash
 (
@@ -101,9 +101,9 @@ java -cp "$LONGO_READ_CLASSPATH" example.enterprise.OriginalReadReleaseCheck \
 )
 ```
 
-每次运行使用新输出目录。对该 release 的后续读取或恢复，保持 consumer JAR、全部 platform JAR、顺序和生成的原 bundle 不变。新实现产生新 publication。受控 fixture 使用三次已接纳 HTTP READ。迟到 READ 必须有公开 lifecycle `FAILED`、原 Run emission code `read.resource-forbidden`、自身原 `tool` receipt 和独立 `tool:result` selection，且无第二模型调用。emission 检查验证原 digest 和 Run，再解码既有 `DurableStore.Envelope`；公开 lifecycle termination 与原业务 outcome 仍是独立 view。
+每次使用新输出目录。后续读取或恢复同一 Release 时保持应用 JAR、平台 JAR、有序 classpath 及原 bundle 不变；修改实现应产生新发布。受控示例有三次已受理 HTTP 读取。迟到读取要求公开状态 `FAILED`、原 Run 的 emission code 为 `read.resource-forbidden`，保留原 `tool` 回执和独立 `tool:result` 选择，且不再调用下一次模型。检查验证原摘要和 Run，再解码 `DurableStore.Envelope`。公开终态与原业务结果仍是两项不同事实。
 
-`EnterpriseReadVerification` 接收四个参数：
+`EnterpriseReadVerification` 接受四个参数：
 
 ```text
 new-output-directory
@@ -112,16 +112,16 @@ longo_read_<run>
 FIXTURE_PASSWORD_ENVIRONMENT_NAME
 ```
 
-数据库必须已存在、专用于该受控测试并由测试操作者拥有。此入口显式安装原 migrations、准备 release、通过 `ManagedAgentService.assemble` launch、执行公开 HTTP client，再停止本地 owner。它既不创建数据库也不停止 PostgreSQL。将其 JSON 结果及精确 artifact/source 指纹与测试运行一起保留。
+数据库必须已存在、仅供本测试使用并由测试操作者拥有。入口显式安装原迁移、准备 Release、通过 `ManagedAgentService.assemble` 启动服务、执行公开 HTTP 客户端，再关闭本地资源。它不创建数据库或停止 PostgreSQL。保留 JSON 结果及确切制品和源码指纹。
 
-消费者检查真实 HTTP report READ 和公开 material、错误 owner 拒绝、bearer 轮换且原 receipt 相同、resource 撤权后历史 material 与缓存 page 拒绝、业务 credential 轮换、模型 actor/resource 伪造、在新外部 dispatch 前拒绝，以及在途 response 以原 receipt 保留并具有独立 STOP selection 且无后继模型调用。只读 SQL 检查原 Run 及 receipt identity；SQL 不授予权限或编造结果。
+验证覆盖实际报告读取及公开材料、错误 owner 拒绝、Bearer 轮换后原回执不变、撤权后的历史材料和缓存页拒绝、业务凭据轮换、模型伪造 actor/resource、新派发前拒绝，以及在途响应保留原回执但 STOP、不进行后继模型调用。只读 SQL 检查原 Run 及回执标识，不授予权限或构造结果。
 
-`OriginalReadReleaseCheck accept <bundle>` 验证原 JAR 闭包仍可在无 live handle 下加载。用故意改变的 consumer JAR 副本执行 `OriginalReadReleaseCheck reject <bundle>`，验证同名实现不能替代原 release。为恢复保持原 JAR 不变。
+`OriginalReadReleaseCheck accept <bundle>` 检查原 JAR 集合是否仍可在不创建运行时资源的情况下加载。使用故意修改的应用 JAR 副本执行 `OriginalReadReleaseCheck reject <bundle>`，验证同名实现不能替代原发布。请保留原 JAR 用于恢复。
 
-同项目中的 `ManagedProgressVerification`、`ManagedProgressDisclosureVerification` 和 `ManagedOperationsVerification` consumer（存在时）针对独立自有数据库执行各自公开 progress 和原 operations 路由。每个 progress verifier 使用新 `longo_progress_<run>` 数据库，operations verifier 使用 `longo_operations_<run>`。每种情况 LOGIN role 必须拥有数据库且与数据库同名。输出是独立证据；一个 consumer 通过不替代其他 consumer。
+本项目还提供三个独立入口：`ManagedProgressVerification`、`ManagedProgressDisclosureVerification` 和 `ManagedOperationsVerification`。它们使用相同的四参数格式，分别验证公开进度预览及原操作恢复接口。每次进度验证使用新的 `longo_progress_<run>` 数据库，操作恢复验证使用 `longo_operations_<run>`；登录角色必须拥有数据库并与数据库同名。分别保存各自结果，不能用某一项通过代替其他项。
 
 ## Local owner 生命周期
 
-Local adoption 复用 `AgentHarness` 和已有 `HarnessAgent` 所有权合同。进程可共享不可变基础设施，同时为其逻辑 session/tenant 创建显式有界 owner；Agent owner 无需成为进程级 service singleton。Local session/turn 上限是生命周期接纳限制，而不是关闭借用 `SessionHandle` 就静默返还 slot 的池。关闭 handle 仅 detach，不取消、seal、删除或持久化其业务 session。
+Local 应用使用 `AgentHarness` 和 `HarnessAgent` 现有资源管理方式。一个进程可以共享不可变基础设施，按逻辑会话或租户创建有明确容量的 owner，不必把 Agent owner 设为整个进程的单例。Local 会话及轮次上限是生命周期内的接纳限制；关闭借用 `SessionHandle` 不会退还名额。关闭 handle 仅解除关联，不取消、封存、删除或持久化业务会话。
 
-显式选择 owner 边界与限制，在关闭 owner 前停止借用者，在预期生命周期结束后创建全新 owner。需要跨进程存续的 session 使用 Durable/Managed。此变化不增加 Local registry、第二 history store 或替代生命周期状态机。
+明确 owner 的范围和限制，先停止借用方再关闭 owner，原生命周期结束后创建新 owner。需要跨进程保留执行时选择 Durable/Managed。

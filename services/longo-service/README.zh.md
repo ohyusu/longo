@@ -2,20 +2,24 @@
 
 [English](README.md) | 简体中文
 
-此第一方 Preview 在 `PostgresDurableAgentApplication` 和共享 `SessionHttpServer` 之上装配显式注册的 tenant/application 执行域。每个域拥有独立数据库、持久加密密钥及现有 CF-backed worker。请求先认证再固定路由；每次 authority 调用再次检查当前权限与服务生命周期。
+Longo Service 通过 HTTP 提供 Managed 会话服务，将 `PostgresDurableAgentApplication` 与共享 `SessionHttpServer` 装配在一起。显式注册每个租户/应用执行域，分别提供专用数据库、持久加密密钥和 CompileFlow 工作进程。请求先认证再路由，实际调用时再次检查当前权限和服务生命周期。
 
-可信应用实现 `ManagedServiceBootstrap.create(Path)`。它读取本地配置，打开自身数据源及 model/tool 资源，校验并注册正式 Release，返回 `ManagedServiceLaunch`。launch 的 `resources` owner 在 HTTP 和 service shutdown 后关闭这些借用资源。若 bootstrap 在返回前失败，由 bootstrap 负责部分资源清理。
+可运行接入示例见 [Managed 应用](../../examples/managed-application-standalone/README.zh.md)及[安装指南](../../packaging/managed/README.zh.md)。
 
-具名入口要求 Java 21 或以上，classpath 上具备应用 Bootstrap。以下演示扩展 SPI：`com.example.orders.OrdersBootstrap` 是占位符，并非随包交付的可运行 class。第一方应用装配见 [Managed 打包指南](../../packaging/managed/README.zh.md)。独立编译消费者示例及数据库前置条件见下方链接。
+## 启动服务
+
+使用 Java 21 或以上版本，[构建配套 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)。在接收请求前显式安装 CompileFlow、Durable Agent 和 Session 所需数据库结构。
+
+可信应用实现 `ManagedServiceBootstrap.create(Path)`，读取本地配置，创建数据源和模型/工具资源，校验 Release，返回 `ManagedServiceLaunch`。将 Bootstrap 放入本地 classpath。下面的类名仅用于演示，由应用自行实现，并非 Longo 自带类：
 
 ```sh
 java -cp "$LONGO_CLASSPATH" io.github.ohyusu.longo.service.ManagedServiceMain \
   com.example.orders.OrdersBootstrap /etc/longo/orders.json
 ```
 
-bootstrap class 是可信本地 classpath 条目，不是 URL 或由请求数据选择的 class。启动行是 `READY http://host:port`。配置错误及关闭失败不打印凭据、JDBC 字符串或 provider exception message。部署特定 secret 及认证轮换仍由 bootstrap 负责；`SessionRequestAuthenticator` 在当前 authority 检查时再次调用。
+工作进程及 HTTP 监听器启动后打印 `READY http://host:port`。Bootstrap 类由可信本地配置选择，不从请求取得类名或 URL。启动及关闭诊断不输出凭据、JDBC URL 或原始模型服务异常。密钥及凭据轮换由应用管理，认证器检查当前身份与权限。
 
-launch 使用以下实际装配：
+启动装配示例：
 
 ```java
 PublishedRelease publication = PublishedRelease.of(manifestBytes, closureBytes, deployment);
@@ -27,34 +31,56 @@ ManagedDomain domain = ManagedDomain.of(domainKey, executionScope, dataSource, p
 return new ManagedServiceLaunch(List.of(domain), 64, authenticator, bindAddress, 8, 256, resourceOwner);
 ```
 
-正式 Release digest 覆盖精确 canonical manifest。独立 runtime binding 从实际部署计算。发布验证每个保留 Blob、artifact/codec/resource/credential reference、有序 classpath 和声明入口。它不建立 runtime 兼容资格，也不授予 pg-session 保证。registered execution host 支持有界 READ tool 及基于精确已发布业务 adapter 的 `BUSINESS_OPERATIONS`。独立第一方 `PG_REFUND_EXACT` 参考分支保留固定 SQL/schema、审批、native adoption 及原 target receipt 链；运行此参考实现不证明生产 Host 或 SQL role 部署资格。
+启动参数限制域容量为 1–1024、HTTP 工作线程为 1–256、待处理请求容量为 1–65536。这是配置上限，并非性能承诺。示例配置 64 个域、8 个 HTTP 工作线程及 256 个排队请求。重复路由、执行范围、DataSource 对象标识或密钥指纹均被拒绝。管理接口需要显式独立认证器及已启用的管理配置。
 
-`ManagedServiceBootstrap` 装配可信服务资源。应用作者使用 `ManagedApplicationFactory` 定义有界 READ tool 和经批准的业务写入：`BusinessWrite` 声明固定线上资源、永久 receipt namespace 和 adapter 实现；`Instance` 提供精确原 adapter。`ManagedApplications.businessAssembly` 选择 `RegisteredManagedExecutionHost.createBusiness` 与 `PostgresManagedBusinessRuntime`，要求测量的 runtime 与原部署具备独立 ACTIVE 资格。adapter 必须原子绑定目标 mutation 和原永久 receipt；Longo 不提供该目标保证。当前发布拒绝业务写入与 Context、Child、已审查 Skills 或显式 managed-model accounting 声明的组合。见 [READ 应用](../../examples/managed-application-standalone/README.zh.md)、[业务 WRITE 消费者](../../examples/campaign-publish-consumer/MANAGED.zh.md) 和[当前作者/runtime 矩阵](../../docs/reference/CAPABILITY_COMPOSITION.zh.md#5-host-配置)。
+## 注册应用 Release
 
-可信 bootstrap 可对已注册域调用 `ManagedAgentService.operations`，通过 `DurableOperationsHttpHandler` 将返回 gate 挂载在现有企业认证之后。直接持有原 Durable Host 的应用也可从该 Host 构建 `DurableAgentOperations`。对 business assembly，`ManagedApplications.businessProofs` 将原 adapter 的 receipt 查询提供给同一 Operations gate。[原操作恢复指南](../../docs/reference/DURABLE_OPERATIONS.zh.md) 包含完整挂载 class、独立 status/payload/reconciliation 权限、精确版本 proof 选择和同请求响应恢复。借用入口查询原目标 receipt，不接纳客户端提供的 actor 或 result；恢复不会派发替代业务 WRITE。
+`PublishedRelease` 绑定规范发布清单，实际部署另有运行时绑定。发布时检查已保留 Blob、制品/编解码器/资源/凭据引用、有序 classpath 和声明入口，不因此授予实测运行时或数据库资格。
 
-关闭时停止 HTTP，在不发送业务取消命令的情况下关闭自有 application，再关闭 bootstrap 资源。编程式 `drain()` 关闭新写入，保留读取及用于重启的持久工作。registry 和 worker 上限是 Host 配置约束，并非新协议保证。schema 安装是显式部署操作，而非请求时操作；应用要求已有 CF、durable agent 及 Session schema。
+通过 `ManagedApplicationFactory` 定义有明确边界的 READ 工具或经批准的业务写入。`BusinessWrite` 声明线上资源、永久回执命名空间及适配器实现；`Instance` 提供确切原适配器。`ManagedApplications.businessAssembly` 选择 `RegisteredManagedExecutionHost.createBusiness` 和 `PostgresManagedBusinessRuntime`，实测运行时及原部署均须具备所需独立 ACTIVE 资格。
 
-独立 consumer suite 通过真实 HTTP 与 SQL 测试具名 Main、资源 owner 关闭、原键竞争、响应丢失、JVM 重启、固定 snapshot page、凭据轮换及 queued/active 取消。独立 direct 恢复 case 检查原 Run 上当前稳定 principal 权限及批次公平性，不使用 HTTP 且需要第三个专用数据库。针对候选 runtime 遵循[消费者命令与前置条件](../../testing/conformance/longo-durable-conformance/MANAGED_SERVICE.zh.md)。这些检查不替代部署资格。
+目标适配器必须原子提交业务变更及永久原回执，Longo 不能替任意目标系统提供此保证。当前发布拒绝将业务写入与 Context、Child、已审查 Skills 或显式 Managed 模型计量组合。项目自带 PG_REFUND_EXACT 参考实现使用固定 SQL/schema、审批及目标回执恢复；生产数据库角色和部署需要单独验证。
 
-类型化 `AgentClient`/借用 `SessionHandle` 提供严格观察 reader、固定多页 projection、cursor 过期及丢失 read cache 的显式恢复。独立消费者仅依赖 API/Protocol/Client 编译，运行使用 Protocol 声明的 jackson-core 依赖。使用 consumer suite 验证 service JVM replacement 和实际 SQL 观察；见 [Client API 指南](../longo-client/README.zh.md)。
+参见 [READ 应用](../../examples/managed-application-standalone/README.zh.md)、[业务 WRITE 示例](../../examples/campaign-publish-consumer/MANAGED.zh.md)及[支持的能力组合](../../docs/reference/CAPABILITY_COMPOSITION.zh.md#5-host-配置)。
 
-Interaction 路由现支持精确审批 view、独立 approver 授权、原键响应查询及 native Wait adoption。Managed refund 消费者覆盖 read → proposal → approval → write、未知 commit 确认、原 receipt reconciliation 及强制进程重启。Effects 在固定 cut 保留已采纳 READ/WRITE 事实；覆盖仍为 PARTIAL，因此空结果永不证明无效果。为选定候选运行当前消费者并记录精确范围。完整 Profile、实测 Java runtime 资格及生产 readiness 仍是独立门禁。
+## 访问、恢复及关闭
 
-只读执行不是披露授权。`SessionContractSettings` 默认拒绝 tool-derived data 披露。对于数据完全受当前 Session owner READ 管控的资源，可信 bootstrap 必须显式提供 `EffectDisclosure.ownerAuthorizedReads`；每个 grant 固定精确已发布 Release、tool binding、resource slot/contract 和 credential slot。单独保护的目标资源使用其当前目标授权。第一方 refund runtime 要求原冻结 SessionBinding 及 Host 对经验证原 ToolCall 的 `readTarget` selector；它检查实际 viewer，不借用 executor 权限。不支持或无效 selector 隐藏衍生数据，不改变原执行结果。
+可信 Bootstrap 可以为已注册域调用 `ManagedAgentService.operations`，在企业认证之后挂载 `DurableOperationsHttpHandler`。直接持有原 Durable Host 的应用也可以使用 `DurableAgentOperations`。业务装配通过 `ManagedApplications.businessProofs` 提供原适配器的回执查询。[业务恢复操作指南](../../docs/reference/DURABLE_OPERATIONS.zh.md)给出完整挂载类、状态/正文/核验独立权限、历史证明选择及同请求恢复。客户端提供的操作者或结果不能作为可信依据；核验只查询原操作，不重新派发业务写入。
 
-READ provenance 保留在现有私有 material store 中，永不授予其 source material 的公开访问权。Effects、output page、content、direct result 和 history 共享当前披露检查。Managed disclosure policy version 参与 view identity，因此旧策略产生的 snapshot 无法绕过更严格 READ 检查。READ-only consumer 通过 V1/V2 入口验证这些披露边界；生产资格必须针对实际部署建立。
+`drain()` 关闭新写入入口并停止工作进程，不发送业务取消。读取仍可用，已经授权的受理调用可能继续完成。`start()` 可以重新启动已排空服务。Main 关闭时先停止 HTTP，再关闭自有应用，最后关闭 Bootstrap 资源。如果无法确认借用方已停止，则报告失败并保留仍可能使用的资源，而不是提前关闭。Bootstrap 在返回 launch 前失败，由自己清理部分资源。
+
+通过类型化 `AgentClient` 及借用的 `SessionHandle` 读取固定分页、处理过期游标及显式恢复丢失的读取缓存。独立客户端仅依赖 API/Protocol/Client 编译，运行时使用 Protocol 声明的 jackson-core。见[客户端 API 指南](../longo-client/README.zh.md)。
+
+交互接口提供确切审批内容、独立审批者权限、原键响应查询及原生 Wait 接纳。Managed 退款示例覆盖 READ → 方案 → 审批 → WRITE、提交确认丢失及原回执恢复。Effect 视图在固定观察位置保留已接纳的 READ/WRITE 记录，但覆盖范围仍为 PARTIAL。空结果不能证明没有发生外部操作。
+
+## 工具衍生数据的披露
+
+有权执行 READ 工具，不代表有权查看其结果。`SessionContractSettings` 默认拒绝披露工具衍生内容。
+
+如果源数据完全由当前 Session owner 的 READ 权限管理，可信 Bootstrap 可以显式配置 `EffectDisclosure.ownerAuthorizedReads`。每项授权固定已发布 Release、工具绑定、资源 slot 和契约及凭据 slot。否则检查目标资源的当前权限。项目自带退款实现使用原冻结 SessionBinding，以及 Host 针对已核验 ToolCall 的 `readTarget` 选择器，检查实际查看者而非执行者权限。不支持或无效选择器隐藏衍生内容，不改变执行结果。
+
+READ 来源信息保留在私有材料存储中，不授予访问原材料的权限。Effect、输出分页、content、direct result 和历史均执行当前披露检查。披露策略版本参与视图标识，旧快照不能绕过更严格的 READ 检查。
 
 ## 默认模型进度
 
-`ManagedAgentService.assemble` 为每个固定域拥有有界暂态模型文本观察。应用作者无需额外 worker、store、observer 配置或 HTTP mount。装配仅将其 delivery 提供给没有显式 observer 的模型 binding，保留原 Model executor、Tool binding、Harness generation、registration 及语义 deployment identity。作者提供的 observer 保留原所有权；该自定义 binding 不隐式将观察镜像至 service 默认 preview。
+`ManagedAgentService.assemble` 为每个域创建有明确上限的内存模型预览。无需额外工作进程、数据库、观察器配置或 HTTP 挂载。默认投递器只连接没有显式观察器的模型绑定，保持原执行及部署标识不变。自定义观察器仍由原创建者管理，不自动将内容同步到服务默认预览。
 
-通过 `SessionHandle.modelProgress(turn)`、HTTP `GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress` 路由，或 App 方法 `turn/modelProgress` 读取当前 Turn。每次成功观察标识原 Turn。可选 preview 含不透明 observation ID、十进制字符串序列、累计文本、truncation flag 及 observation-closed flag。[HTTP 指南](../longo-http/README.zh.md#模型进度预览)描述精确 wire 结构。
+通过 `SessionHandle.modelProgress(turn)`、HTTP `GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress` 或 App `turn/modelProgress` 读取当前轮次。成功观察标识原 Turn；可选预览包含不透明观察 ID、十进制字符串序号、累计文本、截断及关闭标记。见[协议格式](../longo-http/README.zh.md#模型进度预览)。
 
-默认 owner 最多保留 64 个 Run preview，每个文本前缀最多 65,536 个 UTF-16 code unit。关闭的 preview 在 60 秒后停止可读；下次读取或 delivery 移除过期条目。需要容量时先驱逐 closed preview，再考虑 active preview。不会为接纳另一个 observer 驱逐 active preview。delivery 饱和时拒绝观察，不阻塞执行或控制。读取不延长保留期。delivery 使用一个有界 worker；模型 callback 更新有界内存，永不为单个 fragment 查询 Session 数据库。service shutdown 在关闭域 application 后关闭此 observer，并丢弃剩余展示状态。
+| 每个域的预览限制 | 上限 |
+|---|---|
+| 保留的 Run 预览 | 64 个 |
+| 文本前缀 | 65,536 个 UTF-16 码元 |
+| 已关闭预览保留时间 | 60 秒 |
 
-每次 preview 读取使用原 Turn owner 及当前 READ 权限。复制 preview 前后也检查与 output/history 相同的保留 source-content disclosure policy。撤销线上业务资源访问权限会隐藏已缓存及后来衍生文本，而不含载荷的 Turn 状态可以保持可读。缺失 preview 或读取错误要求消费者清除先前展示前缀；两种情况均不取消或重启原模型。
+读取不延长保留期，下次读取或投递清除过期的关闭预览。容量不足时可以驱逐已关闭预览，不会为另一个 Run 驱逐活动预览。如果全部名额被活动预览占用，拒绝新观察，但不阻塞执行或控制。投递器使用一个有界工作线程，不会为每个流式片段查询会话数据库。域应用关闭后再关闭观察器，丢弃剩余展示数据。
 
-只有 OutputTextDelta 成为公开 preview 文本。Provider metadata 与未提交 tool argument 不进入此 view。观察关闭、截断、驱逐、断连及进程替换均不建立最终执行结果。权威 Turn、已采纳 output、原 command receipt 和 native effect 仍是结果和恢复面。不存在 progress journal、replay cursor 或新 admission ledger。
+只有 OutputTextDelta 成为预览文本，不包含模型服务元数据及未提交工具参数。复制预览前后检查原 Turn owner、当前 READ 及源内容披露权限。撤销目标资源访问权限时，已经缓存及后续生成的衍生文本均隐藏，不含载荷的 Turn 状态仍可能可读。预览缺失或读取失败时清除原展示内容，不取消或重启模型。观察关闭、截断、驱逐或重启不是执行终态；执行及恢复以实际 Turn、已接纳输出、原命令回执和 Effect 为准。
 
-[enterprise-read-standalone](../../examples/enterprise-read-standalone/README.zh.md) 的独立 `example.enterprise.ManagedProgressVerification` 及 `example.enterprise.ManagedProgressDisclosureVerification` 消费者，在自有 PostgreSQL 与 HTTP fixture 上执行公开 prepare/install/launch/assemble 路径。后者执行真实线上报告读取，保持下一模型 pending，撤销 source 权限并检查已缓存和后来 preview 文本消失，同时原状态仍可读。受控结果是行为验收证据；生产资格仍是单独 Host 部署决策。
+## 验证部署
+
+按照 [Managed 消费者测试说明](../../testing/conformance/longo-durable-conformance/MANAGED_SERVICE.zh.md)运行。独立 HTTP READ 测试使用两个专用数据库，另需独立控制恢复及观察数据库。覆盖 Main 生命周期、命令回执、同键竞争、响应丢失、JVM 重启、固定分页、凭据轮换和取消。直接控制测试验证原 Run 的当前权限及批次公平性，不属于 HTTP 恢复。
+
+[企业 READ 示例](../../examples/enterprise-read-standalone/README.zh.md)中的 `example.enterprise.ManagedProgressVerification` 和 `example.enterprise.ManagedProgressDisclosureVerification` 使用公开 prepare/install/launch/assemble 接入路径，连接专用 PostgreSQL 及受控 HTTP 测试服务。后者读取报告，使下一次模型调用保持待完成，撤销源权限，并检查缓存及后续预览消失，同时状态仍可读。
+
+READ 消费者还通过 V1/V2 入口验证披露规则。针对实际候选版本运行相关消费者；受控场景验证服务行为，不代表真实模型效果或生产部署资格。

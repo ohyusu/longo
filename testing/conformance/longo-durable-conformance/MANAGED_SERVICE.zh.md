@@ -2,7 +2,7 @@
 
 [English](MANAGED_SERVICE.md) | 简体中文
 
-Managed READ 消费验收通过薄 Java Client 和 HTTP 调用独立服务 JVM，使用两个专用 PostgreSQL 数据库与现有 CF Durable worker。另一个控制恢复测试使用第三个专用数据库，直接消费实际 PG authority 与既有 recoverOnce 端口。模型为确定性测试模型，用于准确控制调用与故障窗口；工具真实读取 SQL 订单数据，独立 SQL oracle 核对调用次数和业务表。
+Managed READ 消费验收通过薄 Java Client 和 HTTP 调用独立服务 JVM，使用两个专用 PostgreSQL 数据库与现有 CF Durable worker。控制恢复测试使用独立第三个数据库，直接调用实际 PostgreSQL 服务及 recoverOnce 接口；观察测试使用第四个数据库。测试模型输出固定结果，以便控制调用和故障发生的时机；工具实际读取 SQL 订单数据，另用 SQL 核对调用次数及业务表。
 
 ## 运行
 
@@ -24,7 +24,7 @@ export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-A、B、CONTROL、OBSERVATION 必须是四个不同的专用数据库。未设置 A URL 时跳过 8 项消费者用例，未设置 CONTROL URL 时跳过 1 项控制恢复用例，未设置 OBSERVATION URL 时跳过 5 项观察用例；跳过不是通过。A 已设置但 B 缺失时消费者用例会失败。每次改变发布 classpath 后使用新的专用测试数据库，因为数据库会保留原执行域、发布和资格声明的身份，不能删除 guard 或重标旧材料以绕过校验。同一测试内的 SIGKILL/新 JVM 恢复使用同一数据库、发布与稳定主体。
+A、B、CONTROL、OBSERVATION 必须是四个不同的专用数据库。未设置 A URL 时跳过 8 项消费者用例，未设置 CONTROL URL 时跳过 1 项控制恢复用例，未设置 OBSERVATION URL 时跳过 7 项观察用例；跳过不是通过。A 已设置但 B 缺失时消费者用例会失败。每次改变发布 classpath 后使用新的专用测试数据库，因为数据库会保留原执行域、发布和资格声明的身份，不能删除 guard 或重标旧材料以绕过校验。同一测试内的 SIGKILL/新 JVM 恢复使用同一数据库、发布与稳定主体。
 
 ## 场景与证据边界
 

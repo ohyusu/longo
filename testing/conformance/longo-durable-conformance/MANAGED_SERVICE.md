@@ -2,7 +2,7 @@
 
 English | [简体中文](MANAGED_SERVICE.zh.md)
 
-Managed READ acceptance uses a thin Java Client and HTTP to call an independent service JVM with two dedicated PostgreSQL databases and existing CF Durable workers. A separate control-recovery test uses a third dedicated database and directly consumes actual PG authority and the existing recoverOnce port. Deterministic test model controls invocation and fault windows precisely. Tools actually read SQL order data; independent SQL oracle checks invocation counts and business tables.
+Managed READ acceptance uses a thin Java Client and HTTP to call an independent service JVM with two dedicated PostgreSQL databases and existing CF Durable workers. A direct control-recovery test uses a third dedicated database and the actual PostgreSQL authority through recoverOnce; observation tests use a fourth database. Deterministic test model controls invocation and fault windows precisely. Tools actually read SQL order data; independent SQL oracle checks invocation counts and business tables.
 
 ## Run
 
@@ -24,7 +24,7 @@ export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-A, B, CONTROL and OBSERVATION must be four distinct dedicated databases. Without A URL, 8 consumer cases skip; without CONTROL URL, 1 control-recovery case skips; without OBSERVATION URL, 5 observation cases skip. Skipping is not passing. If A is set but B is absent, consumer cases fail. Use a new dedicated test database whenever publication classpath changes: the database retains identities of original execution domain, publication and qualification declaration. Do not delete guards or relabel old materials to bypass validation. SIGKILL/new JVM recovery within one test uses the same database, publication and stable principal.
+A, B, CONTROL and OBSERVATION must be four distinct dedicated databases. Without A URL, 8 consumer cases skip; without CONTROL URL, 1 control-recovery case skips; without OBSERVATION URL, 7 observation cases skip. Skipping is not passing. If A is set but B is absent, consumer cases fail. Use a new dedicated test database whenever publication classpath changes: the database retains identities of original execution domain, publication and qualification declaration. Do not delete guards or relabel old materials to bypass validation. SIGKILL/new JVM recovery within one test uses the same database, publication and stable principal.
 
 ## Scenarios and evidence boundaries
 
