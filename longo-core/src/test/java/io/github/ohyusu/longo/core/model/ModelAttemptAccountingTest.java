@@ -28,6 +28,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -35,6 +36,191 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class ModelAttemptAccountingTest {
+    @Test
+    void cancellationDuringReservationObservationSettlesWithoutDispatchOrRetry() {
+        assertStoppedBeforeDispatch(false);
+    }
+
+    @Test
+    void deadlineDuringReservationObservationSettlesWithoutDispatchOrRetry() {
+        assertStoppedBeforeDispatch(true);
+    }
+
+    private static void assertStoppedBeforeDispatch(boolean expireWindow) {
+        for (boolean generationOnly : List.of(false, true)) {
+            var clock = new MutableClock();
+            var store = new InMemoryModelAttemptStore(clock);
+            var cancelled = new AtomicBoolean();
+            var calls = new AtomicInteger();
+            var raw = model(context -> {
+                calls.incrementAndGet();
+                return CompletableFuture.completedFuture(answer("unexpected", "0.1"));
+            });
+            var window = Duration.ofSeconds(5);
+            var policy = new ModelAttemptPolicy("stop-before-dispatch", ModelAttemptPolicy.CostMode.STRICT,
+                    generationOnly, window, 2, Set.of("MODEL_ATTEMPT_CANCELLED"));
+            var model = new AccountedAgentModel(raw, store, policy,
+                    ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), clock);
+            var context = new ModelCallContext(RunId.of("run"), TurnId.of("turn"), clock.instant().plusSeconds(30),
+                    cancelled::get, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+            var request = request("stop before dispatch");
+            var result = model.generate(request, context, event -> {
+                if (event instanceof ModelStreamEvent.ProviderEvent provider
+                        && provider.code().equals("model.attempt-reserved")) {
+                    if (expireWindow) {
+                        clock.current.set(context.deadline());
+                    } else {
+                        cancelled.set(true);
+                    }
+                }
+            });
+            assertThatThrownBy(() -> result.toCompletableFuture().join())
+                    .cause().isInstanceOfSatisfying(ModelExecutionException.class, failure -> {
+                        assertThat(failure.errorCode()).isEqualTo("MODEL_ATTEMPT_CANCELLED");
+                        assertThat(failure.usage()).isEqualTo(ModelUsage.zero());
+                    });
+            assertThat(store.observeCall("run", "turn")).singleElement().satisfies(evidence -> {
+                assertThat(evidence.attempt().outcome()).isEqualTo(ModelAttemptStore.Outcome.KNOWN_FAILURE);
+                assertThat(evidence.attempt().failure().orElseThrow().retryNotBefore()).isEmpty();
+            });
+            assertThat(store.usage("run").decisionCost()).isEqualByComparingTo(BigDecimal.ZERO);
+            assertThat(store.usage("run").billingSettled()).isTrue();
+            cancelled.set(false);
+            assertThat(model.acceptedOutcome(request, context).orElseThrow().failureCode())
+                    .contains("MODEL_ATTEMPT_CANCELLED");
+            assertThatThrownBy(() -> model.generate(request, context, ignored -> {}).toCompletableFuture().join())
+                    .hasCauseInstanceOf(ModelExecutionException.class);
+            assertThat(calls).hasValue(0);
+        }
+    }
+
+    @Test
+    void anExpiredGenerationWindowUsesTheSameDecisionWithOrWithoutARecoveryOwner() {
+        for (boolean alreadyClosed : List.of(false, true)) {
+            assertExpiredGenerationWindow(alreadyClosed);
+        }
+    }
+
+    private static void assertExpiredGenerationWindow(boolean alreadyClosed) {
+        var clock = new MutableClock();
+        var store = new InMemoryModelAttemptStore(clock);
+        var calls = new AtomicInteger();
+        var window = Duration.ofSeconds(5);
+        var raw = model(context -> {
+            calls.incrementAndGet();
+            return CompletableFuture.completedFuture(answer("second attempt", "0.1"));
+        });
+        var policy = new ModelAttemptPolicy("observed-window", ModelAttemptPolicy.CostMode.STRICT,
+                true, window, 2, Set.of());
+        var model = new AccountedAgentModel(raw, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), clock);
+        var context = new ModelCallContext(RunId.of("run"), TurnId.of("turn"), clock.instant().plusSeconds(30),
+                () -> false, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var first = new ModelAttemptStore.Identity("run", "turn", 1);
+        var result = model.generate(request("recover"), context, event -> {
+            if (event instanceof ModelStreamEvent.ProviderEvent provider
+                    && "1".equals(provider.attributes().get("attempt"))) {
+                clock.current.updateAndGet(now -> now.plus(window));
+                if (alreadyClosed) {
+                    assertThat(store.closeWindow(first).outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+                }
+            }
+        }).toCompletableFuture().join();
+        assertThat(result.metadata()).containsEntry("accounting.attempt", "2");
+        assertThat(store.find(first).orElseThrow().outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+        assertThat(store.usage("run").decisionCost()).isEqualByComparingTo("0.5");
+        assertThat(store.usage("run").observedCost()).isEqualByComparingTo("0.1");
+        assertThat(calls).hasValue(1);
+    }
+
+    @Test
+    void waitersObserveTheOwnerStoppingBeforeDispatch() {
+        var clock = new MutableClock();
+        var cancelled = new AtomicBoolean();
+        var store = new InMemoryModelAttemptStore(clock);
+        var calls = new AtomicInteger();
+        var policy = new ModelAttemptPolicy("waiters", ModelAttemptPolicy.CostMode.STRICT,
+                true, Duration.ofMillis(200), 2, Set.of("MODEL_ATTEMPT_CANCELLED"));
+        var raw = model(context -> {
+            calls.incrementAndGet();
+            return CompletableFuture.completedFuture(answer("unexpected", "0.1"));
+        });
+        var model = new AccountedAgentModel(raw, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.3"), true), clock);
+        var context = new ModelCallContext(RunId.of("run"), TurnId.of("turn"), clock.instant().plusSeconds(10),
+                cancelled::get, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var waiters = new java.util.ArrayList<CompletableFuture<ModelResponse>>();
+        var request = request("waiters");
+        var owner = model.generate(request, context, event -> {
+            for (int i = 0; i < 2; i++) {
+                waiters.add(model.generate(request, context, ignored -> {}).toCompletableFuture());
+            }
+            cancelled.set(true);
+        });
+        waiters.add(owner.toCompletableFuture());
+        assertThat(waiters).hasSize(3);
+        for (var observer : waiters) {
+            assertThatThrownBy(() -> observer.get(3, TimeUnit.SECONDS)).cause()
+                    .isInstanceOfSatisfying(ModelExecutionException.class, failure ->
+                            assertThat(failure.errorCode()).isEqualTo("MODEL_ATTEMPT_CANCELLED"));
+        }
+        assertThat(calls).hasValue(0);
+        assertThat(store.usage("run").decisionCost()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void aProviderMayUseTheLocalCancellationCodeAndCallerCompletionCannotStopItsRetry() throws Exception {
+        for (boolean timeout : List.of(false, true)) {
+            var store = new InMemoryModelAttemptStore(Clock.systemUTC());
+            var calls = new AtomicInteger();
+            var first = new CompletableFuture<ModelResponse>();
+            var second = new CompletableFuture<Void>();
+            var raw = model(context -> {
+                if (calls.incrementAndGet() == 1) return first;
+                second.complete(null);
+                return CompletableFuture.completedFuture(answer("physical-answer", "0.1"));
+            });
+            var policy = new ModelAttemptPolicy("provider-retry", ModelAttemptPolicy.CostMode.STRICT, false,
+                    Duration.ofSeconds(5), 2, Set.of("MODEL_ATTEMPT_CANCELLED"));
+            var model = new AccountedAgentModel(raw, store, policy,
+                    ignored -> new ModelAttemptCost(new BigDecimal("0.3"), true), Clock.systemUTC());
+            var context = context("run", "turn", "1");
+            var request = request("retry");
+            var observer = model.generate(request, context, ignored -> {}).toCompletableFuture();
+            if (timeout) {
+                assertThatThrownBy(() -> observer.orTimeout(1, TimeUnit.MILLISECONDS).join())
+                        .hasCauseInstanceOf(java.util.concurrent.TimeoutException.class);
+            } else {
+                assertThat(observer.complete(answer("caller-answer", "0"))).isTrue();
+            }
+            first.completeExceptionally(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "MODEL_ATTEMPT_CANCELLED", "Provider chose this code", null, Optional.empty(), Optional.empty(),
+                    ModelUsage.zero()));
+            second.get(3, TimeUnit.SECONDS);
+            var original = store.find(new ModelAttemptStore.Identity("run", "turn", 1)).orElseThrow();
+            assertThat(original.failure().orElseThrow().retryNotBefore()).isPresent();
+            assertThat(calls).hasValue(2);
+        }
+    }
+
+    @Test
+    void aWaitingGenerationObservesAnUnknownStoredDecision() {
+        var store = new InMemoryModelAttemptStore(Clock.systemUTC());
+        var provider = new CompletableFuture<ModelResponse>();
+        var model = accounted(model(context -> provider), store, true, "0.1", true, 200);
+        var context = context("run", "turn", "1");
+        var request = request("unknown");
+        var owner = model.generate(request, context, ignored -> {}).toCompletableFuture();
+        var waiter = model.generate(request, context, ignored -> {}).toCompletableFuture();
+        store.fail(new ModelAttemptStore.Identity("run", "turn", 1), Optional.empty(), Duration.ZERO);
+        for (var observer : List.of(owner, waiter)) {
+            assertThatThrownBy(() -> observer.get(3, TimeUnit.SECONDS)).cause()
+                    .isInstanceOfSatisfying(ModelExecutionException.class, failure ->
+                            assertThat(failure.kind()).isEqualTo(ModelFailureKind.UNKNOWN));
+        }
+        assertThat(store.observeCall("run", "turn")).hasSize(1);
+    }
+
     @Test
     void terminalFailureUsageSurvivesOrdinaryAndAccountedRunsAndReplay() {
         for (boolean accountedProfile : new boolean[] {false, true}) {

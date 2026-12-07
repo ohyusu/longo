@@ -105,6 +105,38 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertTrue(violations(text.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-32-core", 1)))
         self.assertTrue(violations(text.replace("  pull_request:", "  pull_request_target:", 1)))
 
+    def test_tagged_source_is_packaged_uploaded_and_attested(self):
+        candidate = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())["candidate"]
+        steps = re.split(r"(?m)^      - ", candidate)
+        package = next(step for step in steps if "scripts/package-source-release.sh" in step)
+        upload = next(step for step in steps if "name: longo-source-${{ github.run_id }}" in step)
+        attest = next(step for step in steps if "uses: actions/attest@" in step)
+        for step in (package, upload, attest):
+            self.assertIn("if: github.ref_type == 'tag'", step)
+        self.assertIn("ALLOW_SNAPSHOT_RELEASE: '0'", package)
+        self.assertIn('RELEASE_TAG: ${{ github.ref_name }}', package)
+        self.assertIn('"$RUNNER_TEMP/release-source/longo-${RELEASE_TAG#v}-source.tar.gz" "$RELEASE_TAG"', package)
+        self.assertIn("uses: actions/upload-artifact@", upload)
+        self.assertIn("path: ${{ runner.temp }}/release-source/", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        subjects = attest.split("subject-path: |", 1)[1].strip().splitlines()
+        self.assertEqual(["target/release-staging/*", "${{ runner.temp }}/release-source/*"],
+                         [line.strip() for line in subjects])
+
+    def test_release_and_central_compare_the_tested_candidate_before_consumption(self):
+        for workflow, job in (("release-evidence.yml", "candidate"), ("central-validation.yml", "verify")):
+            with self.subTest(workflow=workflow):
+                body = job_blocks((WORKFLOWS / workflow).read_text())[job]
+                steps = re.split(r"(?m)^      - ", body)
+                gate = next(i for i, step in enumerate(steps)
+                            if "run: sh scripts/verify-release-reproducibility.sh --compare-tested-candidate\n" in step)
+                self.assertIn("-Prelease-artifacts clean verify", steps[gate - 1])
+                for action in ("sh scripts/verify-release-consumer.sh", "uses: actions/upload-artifact@"):
+                    self.assertLess(gate, next(i for i, step in enumerate(steps) if action in step))
+                if workflow == "release-evidence.yml":
+                    self.assertIn("ALLOW_SNAPSHOT_RELEASE: ${{ github.ref_type == 'tag' && '0' || '1' }}", steps[gate])
+                    self.assertLess(gate, next(i for i, step in enumerate(steps) if "uses: actions/attest@" in step))
+
 
 if __name__ == "__main__":
     unittest.main()

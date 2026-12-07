@@ -10,7 +10,8 @@ import {
   ZHIPU_PRODUCT_MODELS,
 } from "@ohyusu/longo-app-client/platform";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { readBoundedStateFile } from "./bounded-state-file.js";
 import { dirname, join } from "node:path";
 
 const CACHE_SCHEMA_VERSION = 3;
@@ -327,9 +328,7 @@ function catalog(
 
 async function readCache(cacheFile: string): Promise<CatalogCache> {
   try {
-    const metadata = await stat(cacheFile);
-    if (!metadata.isFile() || metadata.size > MAX_RESPONSE_BYTES) return emptyCache();
-    const decoded = JSON.parse(await readFile(cacheFile, "utf8")) as unknown;
+    const decoded = JSON.parse((await readBoundedStateFile(cacheFile, MAX_RESPONSE_BYTES)).toString("utf8")) as unknown;
     if (!isRecord(decoded) || decoded.schemaVersion !== CACHE_SCHEMA_VERSION || !isRecord(decoded.providers)) {
       return emptyCache();
     }

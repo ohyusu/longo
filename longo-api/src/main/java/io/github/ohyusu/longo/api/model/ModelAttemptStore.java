@@ -350,6 +350,25 @@ public interface ModelAttemptStore {
             Optional<String> providerResponseId, ModelUsage usage);
 
     /**
+     * Settles a reservation whose owner proved it stopped before entering the Provider.
+     * While open, the attempt becomes a terminal known failure with zero usage and no retry.
+     * An earlier window decision remains authoritative. Only the original dispatch owner may call this method.
+     *
+     * @param identity original reservation for the undispatched attempt
+     * @return the retained attempt after recording the zero-usage evidence
+     */
+    default Attempt cancelBeforeDispatch(Identity identity) {
+        // Older stores already forbid any retry beyond the maximum lifetime of a Run.
+        Duration outsideRunLifetime = maximumRetryDelay().plusSeconds(1);
+        return fail(identity, Optional.of("MODEL_ATTEMPT_CANCELLED"), outsideRunLifetime, Optional.empty(),
+                ModelUsage.zero());
+    }
+
+    private static Duration maximumRetryDelay() {
+        return Duration.ofDays(7);
+    }
+
+    /**
      * Shared deterministic policy decision; hints longer than the maximum Run duration cannot permit this Run to retry.
      *
      * @param reservation original reservation supplying the attempt number and policy
@@ -384,7 +403,7 @@ public interface ModelAttemptStore {
         return knownFailureCode.map(code -> new FailureDecision(code, now,
                 reservation.identity().number() < reservation.policy().maxAttempts()
                 && reservation.policy().retryableFailureCodes().contains(code)
-                && retryAfter.compareTo(Duration.ofDays(7)) <= 0
+                && retryAfter.compareTo(maximumRetryDelay()) <= 0
                 ? Optional.of(now.plus(retryAfter))
                 : Optional.empty(), providerResponseId, usage));
     }

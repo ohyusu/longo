@@ -4,10 +4,8 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
-  lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   realpathSync,
   renameSync,
   statSync,
@@ -15,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { readBoundedStateFileSync } from "./bounded-state-file.js";
 import { isSessionNavigationId } from "@ohyusu/longo-app-client/platform";
 
 const STATE_VERSION = 1;
@@ -85,11 +84,7 @@ export function readRecentWorkspace(stateFile: string): string | undefined {
  */
 export function readRecentWorkspaces(stateFile: string): readonly RecentWorkspace[] {
   try {
-    const stat = lstatSync(stateFile);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_STATE_BYTES) {
-      return Object.freeze([]);
-    }
-    const parsed: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+    const parsed: unknown = JSON.parse(readBoundedStateFileSync(stateFile, MAX_STATE_BYTES).toString("utf8"));
     if (!isPersistedWorkspaceState(parsed)) return Object.freeze([]);
     const seen = new Set<string>();
     const workspaces: RecentWorkspace[] = [];

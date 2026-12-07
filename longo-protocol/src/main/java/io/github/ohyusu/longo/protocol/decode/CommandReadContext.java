@@ -17,7 +17,13 @@ import java.util.Optional;
  * Each complete reference supplies its own scope ancestry; only creation takes
  * an explicit parent scope. Delegation presence does not imply profile support.</p>
  */
-public sealed interface CommandReadContext {
+public sealed interface CommandReadContext
+        permits CommandReadContext.Fork, CommandReadContext.PrepareContext, CommandReadContext.CancelContextWork,
+        CommandReadContext.ContributeMemory, CommandReadContext.RevokeMemorySource, CommandReadContext.SubmitChild,
+        CommandReadContext.SettleChildWork, CommandReadContext.PauseTurn, CommandReadContext.ResumeTurn,
+        CommandReadContext.UpdateSession, CommandReadContext.Create, CommandReadContext.Submit,
+        CommandReadContext.Cancel, CommandReadContext.Respond, CommandReadContext.CloseNewWork,
+        CommandReadContext.SealCommands {
     /**
      * Returns the supplied immutable actor identity.
      *

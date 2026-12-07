@@ -137,7 +137,8 @@ final class LocalSessionViews {
         List<OutputRef> outputs = new ArrayList<>();
         Map<String, SessionEntry> results = new LinkedHashMap<>();
         Map<String, SessionEntry> proposals = new LinkedHashMap<>();
-        for (int index = 0; index < head; index++) {
+        int committedPrefixLength = Math.toIntExact(head);
+        for (int index = 0; index < committedPrefixLength; index++) {
             SessionEntry entry = session.committed.get(index);
             if (entry.sequence() != index + 1L || session.committedAt.get(entry.sequence()) == null) throw sourceUnavailable();
             if (originalRun == null || !entry.runId().value().equals(originalRun)) continue;

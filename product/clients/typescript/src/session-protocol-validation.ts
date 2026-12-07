@@ -329,7 +329,9 @@ function exactUnicode(value: unknown): string {
   return text;
 }
 function microInstant(value: unknown): string {
-  if (!isIsoInstant(value) || /\.\d{6}\d*[1-9]\d*Z$/u.test(value)) throw invalid();
+  // isIsoInstant bounds and validates the fractional digits. Digits beyond
+  // microseconds may be present only if they are zero.
+  if (!isIsoInstant(value) || /[1-9]/u.test(value.slice(26, -1))) throw invalid();
   return value;
 }
 

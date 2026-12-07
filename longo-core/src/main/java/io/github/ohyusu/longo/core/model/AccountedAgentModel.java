@@ -210,7 +210,8 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             return result;
         }
         start(request, context, eventSink, binding, estimate, 1, result);
-        return result;
+        // A caller can complete or time out its observation without changing the original attempt.
+        return result.copy();
     }
 
     private void start(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink, String binding,
@@ -234,36 +235,12 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
                     new Reservation(id, binding, policy, estimate, context.runLimits().maxCost(), deadline);
             if (!store.reserve(reservation)) {
                 Attempt prior = store.find(id).orElseThrow();
-                if (prior.outcome() == Outcome.KNOWN_RESPONSE) {
-                    result.complete(response(prior));
-                    return;
-                }
                 if (prior.outcome() == Outcome.OPEN && policy.generationOnly() && !clock.instant().isBefore(deadline)) {
                     prior = store.closeWindow(id);
-                    if (prior.outcome() == Outcome.KNOWN_RESPONSE) {
-                        result.complete(response(prior));
-                        return;
-                    }
                 }
-                if (prior.outcome() == Outcome.OPEN && policy.generationOnly()) {
-                    scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
-                    return;
-                }
-                if (prior.outcome() == Outcome.NO_USABLE_RESPONSE) {
-                    start(request, context, sink, binding, estimate, number + 1, result);
-                    return;
-                }
-                if (prior.outcome() == Outcome.KNOWN_FAILURE) {
-                    retryFailure(request, context, sink, binding, estimate, number, result, prior);
-                    return;
-                }
-                throw failure(true, "MODEL_ATTEMPT_ALREADY_DISPATCHED");
+                adoptDecision(request, context, sink, binding, estimate, number, result, prior);
+                return;
             }
-            if (policy.generationOnly()) {
-                scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
-            }
-            ModelCallContext physical = context.physicalAttempt(number, deadline);
-            physical.occurrence().beginAttempt();
             try {
                 sink.accept(
                         new ModelStreamEvent.ProviderEvent("model.attempt-reserved",
@@ -272,6 +249,25 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             } catch (RuntimeException ignoredObservationFailure) {
                 /* Reservation is already authoritative. */
             }
+            // Reservation and observation can both block. Recheck before entering the Provider.
+            Instant now = clock.instant();
+            if (context.cancellationToken().isCancellationRequested() || !now.isBefore(context.deadline())
+                    || !policy.generationOnly() && !now.isBefore(deadline)) {
+                adoptDecision(request, context, sink, binding, estimate, number, result, store.cancelBeforeDispatch(id));
+                return;
+            }
+            if (!now.isBefore(deadline)) {
+                // This generation window expired before dispatch. Recovery uses the same store-clock
+                // decision and reservation budget whether another observer already closed the window or not.
+                store.recordUsage(id, "response", ModelUsage.zero());
+                adoptDecision(request, context, sink, binding, estimate, number, result, store.closeWindow(id));
+                return;
+            }
+            if (policy.generationOnly()) {
+                scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
+            }
+            ModelCallContext physical = context.physicalAttempt(number, deadline);
+            physical.occurrence().beginAttempt();
             CompletionStage<ModelResponse> call;
             try {
                 call = Objects.requireNonNull(delegate.generate(request, physical, event -> {
@@ -310,19 +306,32 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             .delayedExecutor(delay, TimeUnit.MILLISECONDS)
             .execute(() -> {
                 try {
-                    Attempt decision = store.closeWindow(id);
-                    if (decision.outcome() == Outcome.KNOWN_RESPONSE) {
-                        result.complete(response(decision));
-                    } else if (decision.outcome() == Outcome.NO_USABLE_RESPONSE) {
-                        start(request, context, sink, binding, estimate, number + 1, result);
-                    } else if (decision.outcome() == Outcome.OPEN && !result.isDone()) {
-                        // The Store clock is authoritative, including when its clock trails the caller.
-                        scheduleWindow(request, context, sink, binding, estimate, number, result, id, deadline);
+                    if (!result.isDone()) {
+                        adoptDecision(request, context, sink, binding, estimate, number, result, store.closeWindow(id));
                     }
                 } catch (RuntimeException | Error unavailable) {
                     result.completeExceptionally(unavailable);
                 }
             });
+    }
+
+    private void adoptDecision(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink,
+            String binding, ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result, Attempt attempt) {
+        switch (attempt.outcome()) {
+            case KNOWN_RESPONSE -> result.complete(response(attempt));
+            case KNOWN_FAILURE -> retryFailure(request, context, sink, binding, estimate, number, result, attempt);
+            case NO_USABLE_RESPONSE -> start(request, context, sink, binding, estimate, number + 1, result);
+            case UNKNOWN -> result.completeExceptionally(failure(true, "MODEL_ATTEMPT_ALREADY_DISPATCHED"));
+            case OPEN -> {
+                if (policy.generationOnly()) {
+                    var reservation = attempt.reservation();
+                    scheduleWindow(request, context, sink, binding, estimate, number, result,
+                            reservation.identity(), reservation.responseDeadline());
+                } else {
+                    result.completeExceptionally(failure(true, "MODEL_ATTEMPT_ALREADY_DISPATCHED"));
+                }
+            }
+        }
     }
 
     private void failed(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink, String binding,

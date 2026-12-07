@@ -3,16 +3,15 @@ import {
   closeSync,
   chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   renameSync,
   fsyncSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { readBoundedStateFileSync } from "./bounded-state-file.js";
 
 const STATE_VERSION = 1;
 const MAX_STATE_BYTES = 4_096;
@@ -43,9 +42,7 @@ export function readDesktopWindowState(
   workAreas: readonly DesktopRectangle[],
 ): DesktopWindowState | undefined {
   try {
-    const stat = lstatSync(stateFile);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_STATE_BYTES) return undefined;
-    const decoded: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+    const decoded: unknown = JSON.parse(readBoundedStateFileSync(stateFile, MAX_STATE_BYTES).toString("utf8"));
     if (!isPersistedState(decoded)) return undefined;
     const state = Object.freeze({
       x: decoded.x,

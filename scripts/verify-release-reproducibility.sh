@@ -5,6 +5,15 @@ set -eu
 project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$project_root"
 
+compare_tested=0
+if [ "$#" -gt 0 ]; then
+    if [ "$#" -ne 1 ] || [ "$1" != --compare-tested-candidate ]; then
+        echo "Usage: verify-release-reproducibility.sh [--compare-tested-candidate]" >&2
+        exit 2
+    fi
+    compare_tested=1
+fi
+
 for command_name in git tar diff python3; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
         echo "Release reproducibility verification requires: $command_name" >&2
@@ -23,7 +32,7 @@ case "$maven_java_version" in
         ;;
 esac
 
-evidence_dir=$(mktemp -d /tmp/longo-reproducibility.XXXXXX)
+evidence_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/longo-reproducibility.XXXXXX")
 cleanup() {
     rm -rf "$evidence_dir"
 }
@@ -34,6 +43,11 @@ source_archive="$evidence_dir/source.tar"
 first_build="$evidence_dir/first"
 second_build="$evidence_dir/second"
 mkdir "$first_build" "$second_build"
+
+if [ "$compare_tested" -eq 1 ]; then
+    ALLOW_SNAPSHOT_RELEASE=${ALLOW_SNAPSHOT_RELEASE:-0} sh scripts/verify-release-candidate.sh
+    cp target/release-staging/SHA256SUMS "$evidence_dir/tested.SHA256SUMS"
+fi
 
 python3 "$project_root/scripts/capture-working-tree.py" \
     --repository "$project_root" --archive "$source_archive"
@@ -66,6 +80,10 @@ if ! diff -u \
     "$evidence_dir/second.SHA256SUMS"; then
     echo "Release artifacts are not reproducible with the same JDK 17 toolchain" >&2
     exit 1
+fi
+
+if [ "$compare_tested" -eq 1 ]; then
+    diff -u "$evidence_dir/tested.SHA256SUMS" "$evidence_dir/second.SHA256SUMS"
 fi
 
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
