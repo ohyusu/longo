@@ -13,6 +13,8 @@ import io.github.ohyusu.longo.api.model.*;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.runtime.RunTermination;
 import io.github.ohyusu.longo.core.AgentRunners;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -244,6 +246,42 @@ class ModelAttemptAccountingTest {
             assertThat(original.failure().orElseThrow().retryNotBefore()).isPresent();
             assertThat(calls).hasValue(2);
         }
+    }
+
+    @Test
+    void settledGenerationsReleaseTheirRequestBeforeTheOriginalResponseWindow() throws Exception {
+        for (boolean succeeds : List.of(true, false)) {
+            var collected = new ReferenceQueue<ModelRequest>();
+            var original = settledRequest(succeeds, collected);
+            for (int attempt = 0; attempt < 40 && !original.refersTo(null); attempt++) {
+                System.gc();
+                collected.remove(25);
+            }
+            assertThat(original.refersTo(null))
+                    .as("Settled generation should release its original request (success=%s)", succeeds).isTrue();
+        }
+    }
+
+    private static WeakReference<ModelRequest> settledRequest(boolean succeeds, ReferenceQueue<ModelRequest> collected) {
+        var clock = Clock.systemUTC();
+        var store = new InMemoryModelAttemptStore(clock);
+        var window = Duration.ofHours(1);
+        var provider = new CompletableFuture<ModelResponse>();
+        var accounted = accounted(model(context -> provider), store, true, "0.3", true, window.toMillis());
+        var context = new ModelCallContext(RunId.of("retention"), TurnId.of("generation"), clock.instant().plus(window),
+                () -> false, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var original = request("transient input");
+        var result = accounted.generate(original, context, ignored -> {}).toCompletableFuture();
+        assertThat(result).isNotDone();
+        if (succeeds) {
+            provider.complete(answer("accepted", "0.1"));
+            assertThat(result.join().message().requireTextOnly()).isEqualTo("accepted");
+        } else {
+            provider.completeExceptionally(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "provider-rejected", "Provider rejected the call"));
+            assertThatThrownBy(result::join).hasCauseInstanceOf(ModelExecutionException.class);
+        }
+        return new WeakReference<>(original, collected);
     }
 
     @Test
