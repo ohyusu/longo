@@ -101,6 +101,92 @@ describe("SessionProjectionCoordinator", () => {
     expect(view.getSnapshot().liveAssistant?.markdown).toBe("current task also streams");
   });
 
+  test("background text cannot republish an old task title while a later task phase still reaches the directory", () => {
+    const view = new ProjectionStore(completedSeed());
+    const commits: Array<() => void> = [];
+    const coordinator = new SessionProjectionCoordinator(view, vi.fn(), (commit) => commits.push(commit));
+    coordinator.accept(event("run/started", "session-current", "run-current", { messageId: "msg-start" }));
+    coordinator.selectSession("session-previous");
+    coordinator.selected.sessionRenamed("session-current", "Renamed from the directory");
+    const original = view.getSnapshot();
+    const notified = vi.fn();
+    view.subscribe(notified);
+
+    for (let index = 0; index < 240; index++) {
+      coordinator.accept(event("assistant/delta", "session-current", "run-current", { text: "x" }));
+    }
+    expect(commits).toHaveLength(1);
+    commits[0]!();
+    expect(coordinator.snapshotForSession("session-current")?.liveAssistant?.markdown).toBe("x".repeat(240));
+    expect(view.getSnapshot().sessions.find((session) => session.id === "session-current")?.title)
+      .toBe("Renamed from the directory");
+    expect(view.getSnapshot()).toBe(original);
+    expect(notified).not.toHaveBeenCalled();
+
+    coordinator.accept({
+      ...event("question/requested", "session-current", "run-current", {
+        interactionId: "question-current", question: "Continue?", options: ["Continue"],
+        allowFreeText: false, expiresAt: "2026-09-01T08:12:00Z",
+      }),
+      toolCallId: "call-question",
+    });
+    expect(view.getSnapshot().sessions.find((session) => session.id === "session-current")).toMatchObject({
+      title: "Renamed from the directory", phase: "waiting-for-question",
+    });
+    expect(notified).toHaveBeenCalledOnce();
+
+    coordinator.accept({ ...event("run/completed", "session-current", "run-current", { status: "ANSWERED" }),
+      authoritative: true });
+    expect(view.getSnapshot().sessions.find((session) => session.id === "session-current")).toMatchObject({
+      title: "Renamed from the directory", phase: "answered",
+    });
+  });
+
+  test("a background terminal event does not restore a task removed from the active directory", () => {
+    const view = new ProjectionStore(completedSeed());
+    const coordinator = new SessionProjectionCoordinator(view, vi.fn(), (commit) => commit());
+    coordinator.accept(event("run/started", "session-current", "run-current", { messageId: "msg-start" }));
+    coordinator.selectSession("session-previous");
+    coordinator.selected.sessions([sessionSummary("session-previous")]);
+    coordinator.selected.sessions([sessionSummary("session-current")], true);
+    coordinator.accept({ ...event("run/completed", "session-current", "run-current", { status: "ANSWERED" }),
+      authoritative: true });
+    expect(view.getSnapshot().sessions.map((session) => session.id)).not.toContain("session-current");
+    expect(view.getSnapshot().archivedSessions.map((session) => session.id)).toContain("session-current");
+    expect(coordinator.activeRunIdForSession("session-current")).toBe("");
+  });
+
+  test("does not remeasure inactive history for each delta of an active Run", () => {
+    const view = new ProjectionStore(completedSeed());
+    const coordinator = new SessionProjectionCoordinator(view, vi.fn(), (commit) => commit(), 8, 100_000);
+    const markdown = vi.fn(() => "retained answer");
+    coordinator.applyDisplayed((snapshot) => ({
+      ...snapshot,
+      committedRows: [{
+        id: "retained", kind: "assistant", sessionId: "session-current", runId: "run-old",
+        occurredAt: "2026-08-23T10:00:00Z", phase: "final", streaming: false,
+        get markdown() { return markdown(); },
+      }],
+    }));
+    coordinator.selectSession("session-previous");
+    coordinator.accept(event("run/started", "session-previous", "run-new", { messageId: "msg-start" }));
+    expect(markdown).toHaveBeenCalled();
+    markdown.mockClear();
+    for (let index = 0; index < 240; index++) {
+      coordinator.accept(event("assistant/delta", "session-previous", "run-new", { text: "x" }));
+    }
+    expect(markdown).not.toHaveBeenCalled();
+    expect(view.getSnapshot().liveAssistant?.markdown).toBe("x".repeat(240));
+
+    coordinator.applySession("session-current", (current) => ({
+      ...current,
+      committedRows: [{ id: "large", kind: "assistant", sessionId: "session-current", runId: "run-old",
+        occurredAt: "2026-08-23T10:01:00Z", phase: "final", streaming: false, markdown: "x".repeat(100_000) }],
+    }));
+    coordinator.accept(event("assistant/delta", "session-previous", "run-new", { text: "last" }));
+    expect(coordinator.snapshotForSession("session-current")).toBeUndefined();
+  });
+
   test("does not leak usage, queued input, or delivery state between tasks", () => {
     const view = new ProjectionStore(createWorkbenchFixture());
     const coordinator = new SessionProjectionCoordinator(view, vi.fn(), (commit) => commit());
