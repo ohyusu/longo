@@ -1,4 +1,4 @@
-import type { ArtifactRef, TimelineRow } from "@ohyusu/longo-app-client/projection";
+import type { ArtifactRef, AssistantMessageRow, TimelineRow } from "@ohyusu/longo-app-client/projection";
 import { AlertTriangle, Check, ChevronRight, History, LoaderCircle } from "lucide-react";
 import { memo } from "react";
 import { cx } from "@/foundation/ui/cx";
@@ -22,6 +22,7 @@ export interface RunProgressItem {
 
 export const RunProgressGroup = memo(function RunProgressGroup({
   item,
+  liveAssistant,
   diagnostics,
   expanded,
   failureNeedsAttention = item.hasFailure,
@@ -30,6 +31,7 @@ export const RunProgressGroup = memo(function RunProgressGroup({
   onOpenOutput,
 }: {
   readonly item: RunProgressItem;
+  readonly liveAssistant?: AssistantMessageRow | undefined;
   readonly diagnostics: boolean;
   readonly expanded: boolean;
   readonly failureNeedsAttention?: boolean;
@@ -106,6 +108,7 @@ export const RunProgressGroup = memo(function RunProgressGroup({
             <TimelineRowView
               key={row.id}
               row={row}
+              live={row === liveAssistant}
               diagnostics={diagnostics}
               compactProgress
               {...(onOpenReview === undefined ? {} : { onOpenReview })}

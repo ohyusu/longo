@@ -19,7 +19,7 @@ import type {
   ProjectionSnapshot,
 } from "@ohyusu/longo-app-client/projection";
 import { ArrowLeft, ChevronDown, Files, Folder, FolderOpen, ListTodo, LoaderCircle, SquareTerminal } from "lucide-react";
-import { memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type Ref } from "react";
+import { startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { CommandRegistry } from "@/foundation/commands/command-registry";
 import { useCommandKeybindings } from "@/foundation/commands/keybindings";
 import { modalCommandSurfaceOpen } from "@/foundation/commands/command-surface";
@@ -123,10 +123,7 @@ import {
   platformMenuCommandId,
 } from "@/product/shell/platform-menu-command";
 import type { SettingsSection } from "@/product/settings/settings-dialog";
-import {
-  useProjection,
-  useProjectionWithoutLiveAssistantText,
-} from "@/projection/react/projection-context";
+import { useProjectionWithoutLiveAssistantText } from "@/projection/react/projection-context";
 import { verificationProductStatusLabel } from "@/projection/verification-presentation";
 import type {
   ProjectTaskSearchView,
@@ -2419,7 +2416,8 @@ export function Workbench({
         <div className="flex min-h-0 min-w-0 flex-1" data-task-workspace>
           <section className="flex min-w-0 flex-1 flex-col" aria-label={i18n.t("workbench.label")}>
             <ConnectionNotice projection={projection} />
-            <ProjectionTimelineView
+            <TimelineView
+              projection={projection}
               onOpenProviderSettings={openTimelineProviderSettings}
               mode={productState.preferences.transcriptMode}
               onOpenOutput={openTimelineOutput}
@@ -2694,13 +2692,6 @@ export function Workbench({
     </ProductI18nProvider>
   );
 }
-
-const ProjectionTimelineView = memo(function ProjectionTimelineView(
-  props: Omit<ComponentProps<typeof TimelineView>, "projection">,
-) {
-  const projection = useProjection();
-  return <TimelineView projection={projection} {...props} />;
-});
 
 function availableModelProfileId(
   profiles: ProjectionSnapshot["productHost"]["modelProfiles"],

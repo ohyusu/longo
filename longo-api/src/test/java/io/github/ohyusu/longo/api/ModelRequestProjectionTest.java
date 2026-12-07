@@ -18,6 +18,23 @@ import org.junit.jupiter.api.Test;
 class ModelRequestProjectionTest {
 
     @Test
+    void measuredProjectionPreservesFramingAndTheCallersDigest() throws Exception {
+        String text = "x".repeat(2050) + (char) 0xd800;
+        var message = AgentMessage.user(MessageId.of("u"), List.of(MessageContent.text(text),
+                new MessageContent.Resource(ResourceDescriptor.embedded("image/png", new byte[] {0, 1, 2}))));
+        var request = new ModelRequest(List.of(message), List.of(), Map.of("nested", List.of(true, 1.25)));
+        var digest = MessageDigest.getInstance("SHA-256");
+        digest.update((byte) 7);
+
+        assertThat(ModelRequestProjection.encodedSize(request)).isEqualTo(4287);
+        assertThat(ModelRequestProjection.updateAndCount(digest, request)).isEqualTo(4287);
+
+        digest.update((byte) 9);
+        assertThat(HexFormat.of().formatHex(digest.digest()))
+            .isEqualTo("b0a63084b811cd0b903296374a9495dfdf3bcc91eb6ce188f804c1c4593eb200");
+    }
+
+    @Test
     void identicalPayloadRetainsEveryAuthoritativeToolResultFactInIdentity() throws Exception {
         var payload = ToolResultPayload.structured("same", "{ \"same\" : true }");
         List<ToolResultFact> facts = List.of(

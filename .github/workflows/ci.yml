@@ -29,6 +29,34 @@ jobs:
     if: github.event.repository.visibility == 'public' && inputs.full_validation == true
     uses: ./.github/workflows/evaluation-baseline.yml
 
+  desktop-windows-state:
+    if: github.event.repository.visibility == 'public'
+    name: Desktop state and credential files on Windows
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.3.14'
+      - name: Verify state replacement, credential rotation and descriptor boundaries
+        working-directory: product/clients/desktop
+        run: |
+          $drive = (Get-Item -LiteralPath ([System.IO.Path]::GetTempPath())).PSDrive.Name
+          $volume = Get-Volume -DriveLetter $drive -ErrorAction Stop
+          if ($volume.FileSystemType -ne 'NTFS') { throw "Expected NTFS for file boundary tests" }
+          Write-Output "Fixture filesystem: $($volume.FileSystemType)"
+          bun test ./test/bounded-state-file.test.ts ./test/secure-credential-store-read-boundary.test.ts
+      - name: Verify credential persistence with Node
+        working-directory: product/clients/desktop
+        run: |
+          $suite = Join-Path $env:RUNNER_TEMP 'secure-credential-store.test.mjs'
+          bun build ./test/secure-credential-store.test.ts --target=node --format=esm --outfile $suite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test $suite
+
   product-renderer:
     if: github.event.repository.visibility == 'public'
     name: Product Renderer and Desktop shell
@@ -86,8 +114,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - name: Verify dependency license material contracts
-        run: bun test ./scripts/tests/node-license-notices.test.ts
+      - name: Verify build and workspace script contracts
+        run: bun test ./scripts/tests/*.test.ts
       - name: Verify TypeScript app client
         run: sh scripts/verify-typescript-client.sh
       - name: Verify real Java to TypeScript process boundary
