@@ -47,7 +47,12 @@ import re
 import sys
 
 workflow = Path(sys.argv[1]).read_text()
-pin = "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
+# Action revisions are owned by the workflow, not duplicated in the verifier.
+def pinned_action(step, action):
+    return re.search(r"^(?:        )?uses: " + re.escape(action) + r"@([0-9a-f]{40})(?: +#.*)?$",
+                     step, re.MULTILINE)
+
+download_pin = None
 
 def job(name):
     blocks = re.findall(r"^  " + re.escape(name) + r":\n(.*?)(?=^  [^ \n#]|^\S|\Z)",
@@ -79,8 +84,11 @@ for name in ("terminal-distribution", "packaged-clean-room", "publish-release"):
     check(len(download) == 1, name, "exactly one artifact download action")
     index = download[0]
     step = steps[index]
-    check(re.search(r"^(?:        )?uses: " + re.escape(pin) + r"(?: +#.*)?$", step, re.MULTILINE),
-          name, "the immutable artifact download action")
+    pin = pinned_action(step, "actions/download-artifact")
+    check(pin, name, "the immutable artifact download action")
+    check(download_pin is None or download_pin == pin.group(1), name,
+          "the same reviewed download revision as the other consumers")
+    download_pin = pin.group(1)
     if name == "publish-release":
         check("    needs: packaged-clean-room" in configuration.splitlines()
               and "        with:\n          pattern: longo-code-release-*\n          merge-multiple: true\n          path: release-assets\n" in step,
@@ -89,6 +97,13 @@ for name in ("terminal-distribution", "packaged-clean-room", "publish-release"):
               and any("run: sh scripts/check-desktop-release-target.sh" in value for value in steps[:-1])
               and 'run: gh release upload "$GITHUB_REF_NAME" release-assets/*' in steps[-1],
               name, "the selected tag and an existing release")
+        attest = [value for value in steps if re.search(
+            r"^(?:        )?uses: actions/attest@", value, re.MULTILINE)]
+        check(len(attest) == 1 and pinned_action(attest[0], "actions/attest")
+              and "          subject-path: release-assets/*" in attest[0].splitlines()
+              and not re.search(r"^        (?:if|continue-on-error):", attest[0], re.MULTILINE)
+              and steps.index(attest[0]) > index and steps.index(attest[0]) < len(steps) - 1,
+              name, "the immutable Desktop provenance action before publication")
         continue
     if name == "packaged-clean-room":
         sensitive = ("Verify selected release tag", "Prepare Apple notarization key",
@@ -120,7 +135,6 @@ PYTHON
 require_once "release publication authority" "      contents: write"
 require_once "release OIDC authority" "      id-token: write"
 require_once "release attestation authority" "      attestations: write"
-require_once "pinned Desktop provenance action" "        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1"
 require_once "complete Desktop provenance subject" "          subject-path: release-assets/*"
 
 require_once "macOS updater manifest" "          test -f release-assets/latest-mac.yml"

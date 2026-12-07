@@ -66,7 +66,7 @@ jobs:
         run: printf 'sha256=%s\n' "$(sha256sum target/release-staging/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Preserve reviewed release evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: central-candidate-${{ inputs.release_tag }}
           path: |
@@ -157,7 +157,7 @@ jobs:
             --output target/release-evidence/central/upload-receipt.json
       - name: Preserve bundle and diagnostics
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: central-sealed-${{ inputs.release_tag }}
           path: |

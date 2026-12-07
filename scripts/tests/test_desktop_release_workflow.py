@@ -65,8 +65,44 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
         self.assertEqual(body.count(old), 1)
         self.workflow.write_text(original[:section.start()] + body.replace(old, new) + original[section.end():])
 
+    def action_pin(self, action):
+        pins = set(re.findall(re.escape(action) + r"@[0-9a-f]{40}(?=\s|$)",
+                              (ROOT / WORKFLOW).read_text()))
+        self.assertEqual(len(pins), 1)
+        return pins.pop()
+
+    def test_reviewed_action_revisions_can_advance_without_editing_the_gate(self):
+        original = self.workflow.read_text()
+        for action in ("actions/download-artifact", "actions/attest"):
+            pin = self.action_pin(action)
+            replacement = action + "@" + "f" * 40
+            self.assertNotEqual(pin, replacement)
+            original = original.replace(pin, replacement)
+        self.workflow.write_text(original)
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_download_consumers_cannot_use_different_revisions(self):
+        pin = self.action_pin("actions/download-artifact")
+        self.replace_in_job("packaged-clean-room", pin, "actions/download-artifact@" + "f" * 40)
+        self.assertIn("packaged-clean-room", self.assert_rejected().stderr)
+
+    def test_publisher_requires_pinned_provenance_with_correct_subject(self):
+        pin = self.action_pin("actions/attest")
+        for replacement in ("actions/attest@v4", "actions/other@" + "f" * 40):
+            with self.subTest(replacement=replacement):
+                self.replace_in_job("publish-release", pin, replacement)
+                self.assertIn("publish-release", self.assert_rejected().stderr)
+        self.replace_in_job("publish-release", "subject-path: release-assets/*", "subject-path: unrelated/*")
+        self.assertIn("publish-release", self.assert_rejected().stderr)
+        for bypass in ("if: false", "continue-on-error: true"):
+            with self.subTest(bypass=bypass):
+                self.replace_in_job("publish-release", "        uses: " + pin,
+                                    "        " + bypass + "\n        uses: " + pin)
+                self.assertIn("publish-release", self.assert_rejected().stderr)
+
     def test_each_job_requires_its_own_immutable_download(self):
-        pin = "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
+        pin = self.action_pin("actions/download-artifact")
         for name in ("terminal-distribution", "packaged-clean-room", "publish-release"):
             for replacement in ("actions/upload-artifact@v4", "actions/download-artifact@v8"):
                 with self.subTest(job=name, replacement=replacement):
@@ -86,7 +122,7 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                     self.assertIn(name, self.assert_rejected().stderr)
 
     def test_duplicate_download_in_one_job_cannot_substitute_for_another(self):
-        pin = "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
+        pin = self.action_pin("actions/download-artifact")
         self.replace_in_job("terminal-distribution", "      - uses: " + pin,
                             "      - uses: " + pin + "\n      - uses: " + pin)
         self.assertIn("terminal-distribution", self.assert_rejected().stderr)
