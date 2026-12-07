@@ -248,6 +248,7 @@ type ClientState =
   | "FAILED";
 
 interface PendingRequest {
+  writeStarted: boolean;
   readonly method: AppProtocolMethod;
   readonly params: unknown;
   readonly resolve: (value: unknown) => void;
@@ -278,6 +279,7 @@ export class LongoAppClient {
   private readonly initialized = deferred<AppEvent>();
   private readonly completion = deferred<void>();
   private state: ClientState = "NEW";
+  private closePromise: Promise<TransportExit> | undefined;
   private writeTail: Promise<void> = Promise.resolve();
   private initializedEvent: AppEvent | undefined;
   private initializeResponseObserved = false;
@@ -313,7 +315,7 @@ export class LongoAppClient {
       });
       return await this.completeInitialization(result);
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -355,7 +357,7 @@ export class LongoAppClient {
       }
       return { result, snapshots: await this.reattachRuntime() };
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -428,7 +430,7 @@ export class LongoAppClient {
       const catalog = await this.request("runtime/list", {});
       return await this.attachRuntimeRuns(catalog.runs.map((run) => run.runId));
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -457,7 +459,7 @@ export class LongoAppClient {
       }
       return snapshots;
     } catch (cause) {
-      this.fail(cause);
+      this.failStartup(cause);
       throw cause;
     }
   }
@@ -1313,21 +1315,35 @@ export class LongoAppClient {
       }
       throw cause;
     }
-    const exit = await this.transport.close();
-    this.finishClosed();
-    return { result, exit };
+    return { result, exit: await this.close() };
   }
 
-  async close(): Promise<TransportExit> {
-    if (this.state === "CLOSED") {
-      return this.transport.close();
+  close(): Promise<TransportExit> {
+    if (this.closePromise === undefined) {
+      if (this.state !== "FAILED") this.state = "CLOSING";
+      this.rejectQueuedWrites();
+      // Publish the ownership promise before entering arbitrary transport code.
+      this.closePromise = Promise.resolve().then(() => this.transport.close()).then(
+        exit => {
+          this.finishClosed();
+          return exit;
+        },
+        (cause: unknown) => {
+          this.fail(cause);
+          throw cause;
+        },
+      );
     }
-    if (this.state !== "FAILED") {
-      this.state = "CLOSING";
+    return this.closePromise;
+  }
+
+  private rejectQueuedWrites(): void {
+    for (const [id, request] of this.pending) {
+      if (!request.writeStarted) {
+        this.pending.delete(id);
+        request.reject(new AppRequestNotSent("App client closed before writing this request"));
+      }
     }
-    const exit = await this.transport.close();
-    this.finishClosed();
-    return exit;
   }
 
   request<M extends AppProtocolMethod>(
@@ -1368,13 +1384,19 @@ export class LongoAppClient {
       ));
     }
     const result = deferred<AppResult<M>>();
-    this.pending.set(id, {
+    const pending: PendingRequest = {
+      writeStarted: false,
       method,
       params: requestParams,
       resolve: (value) => result.resolve(value as AppResult<M>),
       reject: result.reject,
+    };
+    this.pending.set(id, pending);
+    const write = this.writeTail.then(() => {
+      if (!this.pending.has(id)) return;
+      pending.writeStarted = true;
+      return this.transport.write(bytes);
     });
-    const write = this.writeTail.then(() => this.transport.write(bytes));
     this.writeTail = write.catch(() => undefined);
     void write.catch((cause: unknown) => {
       const pending = this.pending.get(id);
@@ -1398,7 +1420,7 @@ export class LongoAppClient {
       this.handleFrame(parseJsonFrame(frame));
     }
     if (this.state === "CLOSING" || this.state === "CLOSED") {
-      this.finishClosed();
+      // Pipe EOF may precede the transport's exit result, including a close failure.
       return;
     }
     throw new AppTransportClosed("App-server output closed unexpectedly");
@@ -2141,6 +2163,12 @@ export class LongoAppClient {
     }
   }
 
+  private failStartup(cause: unknown): void {
+    // Closing can interrupt initialization or attachment. The transport still owns the exit.
+    if (this.state === "CLOSING" && (cause instanceof AppRequestNotSent || cause instanceof AppTransportClosed)) return;
+    this.fail(cause);
+  }
+
   private fail(cause: unknown): void {
     if (this.state === "FAILED" || this.state === "CLOSED") {
       return;
@@ -2152,6 +2180,7 @@ export class LongoAppClient {
         "client.failure",
         "App client failed with a non-Error cause",
       );
+    this.rejectQueuedWrites();
     for (const pending of this.pending.values()) {
       pending.reject(failure);
     }
@@ -2162,8 +2191,8 @@ export class LongoAppClient {
     }
     this.completion.reject(failure);
     this.notifyDiagnostic("App protocol client failed", failure);
-    void this.transport.close().catch((closeFailure: unknown) => {
-      this.notifyDiagnostic("App transport close failed", closeFailure);
+    void this.close().catch((closeFailure: unknown) => {
+      if (closeFailure !== cause) this.notifyDiagnostic("App transport close failed", closeFailure);
     });
   }
 

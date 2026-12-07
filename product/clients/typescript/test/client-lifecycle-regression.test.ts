@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   AppProtocolViolation,
+  AppRequestNotSent,
   AppTransportClosed,
   LongoAppClient,
   DEFAULT_CLIENT_CAPABILITIES,
@@ -9,6 +10,142 @@ import {
   type InitializeResult,
   type TransportExit,
 } from "../src/index.js";
+
+for (const endOutput of [false, true]) {
+  test(`a failed close settles connection and pending observers once (EOF first: ${endOutput})`, async () => {
+    const fixture = new LifecycleTransport(false);
+    const closing = deferred<void>();
+    const releaseClose = deferred<void>();
+    const received = deferred<void>();
+    const eof = deferred<void>();
+    const failure = new Error("Transport could not finish closing");
+    let closes = 0;
+    const client = new LongoAppClient({
+      readable: { async *[Symbol.asyncIterator]() {
+        yield* fixture.readable;
+        eof.resolve();
+      } },
+      async write() { received.resolve(); },
+      async close() {
+        closes++;
+        closing.resolve();
+        await releaseClose.promise;
+        throw failure;
+      },
+    }, { clientVersion: "close-failure-test" });
+    const pending = client.initialize().catch(cause => cause);
+    await bounded(received.promise);
+    const terminal = client.waitForTerminal("run-fixture").catch(cause => cause);
+    const completion = client.waitUntilClosed().catch(cause => cause);
+    const first = client.close().catch(cause => cause);
+    const second = client.close().catch(cause => cause);
+    try {
+      await bounded(closing.promise);
+      if (endOutput) {
+        await fixture.close();
+        await bounded(eof.promise);
+      }
+      releaseClose.resolve();
+      expect(await bounded(first)).toBe(failure);
+      expect(await bounded(second)).toBe(failure);
+      expect(await bounded(client.close().catch(cause => cause))).toBe(failure);
+      expect(closes).toBe(1);
+      for (const observer of [completion, pending, terminal]) expect(await bounded(observer)).toBe(failure);
+    } finally {
+      releaseClose.resolve();
+      await fixture.close();
+    }
+  });
+}
+
+for (const ending of ["close", "write failure"] as const) {
+  test(`a queued Run cancellation is rejected without writing after ${ending}`, async () => {
+    const fixture = new LifecycleTransport(true);
+    const entered = deferred<void>();
+    const releaseWrite = deferred<void>();
+    const closing = deferred<void>();
+    const releaseClose = deferred<void>();
+    const writes: string[] = [];
+    const client = new LongoAppClient({
+      readable: fixture.readable,
+      async write(bytes) {
+        const {method} = JSON.parse(new TextDecoder().decode(bytes)) as { method: string };
+        writes.push(method);
+        if (method === "initialize") return fixture.write(bytes);
+        if (method === "session/authority") {
+          entered.resolve();
+          await releaseWrite.promise;
+          if (ending === "write failure") throw new Error("Connection lost during write");
+        }
+      },
+      async close() {
+        closing.resolve();
+        await releaseClose.promise;
+        return fixture.close();
+      },
+    }, { clientVersion: "queued-close-test" });
+    await bounded(client.initialize());
+    const inFlight = client.request("session/authority", {}).catch(cause => cause);
+    await bounded(entered.promise);
+    const queued = client.cancelRun({ runId: "run-fixture", reason: "test" }).catch(cause => cause);
+    const close = ending === "close" ? client.close() : undefined;
+    try {
+      if (ending === "write failure") releaseWrite.resolve();
+      await bounded(closing.promise);
+      expect(await bounded(queued)).toBeInstanceOf(AppRequestNotSent);
+      releaseWrite.resolve();
+      releaseClose.resolve();
+      expect(await bounded(inFlight)).not.toBeInstanceOf(AppRequestNotSent);
+      await bounded(close ?? client.close());
+      expect(writes).toEqual(["initialize", "session/authority"]);
+    } finally {
+      releaseWrite.resolve();
+      releaseClose.resolve();
+      await client.close();
+    }
+  });
+}
+
+test("close before the first write preserves a normal transport exit", async () => {
+  const fixture = new LifecycleTransport(true);
+  const client = new LongoAppClient(fixture, { clientVersion: "close-before-write" });
+  const initialization = client.initialize().catch(cause => cause);
+  const closing = client.close();
+  expect(await bounded(initialization)).toBeInstanceOf(AppRequestNotSent);
+  const exit = await bounded(closing);
+  await bounded(client.waitUntilClosed());
+  expect(await bounded(client.close())).toBe(exit);
+  expect(fixture.writes).toBe(0);
+  expect(fixture.closeCalls).toBe(1);
+});
+
+test("acknowledged shutdown and concurrent closes share the original transport exit", async () => {
+  const fixture = new LifecycleTransport(true, undefined, { responses: { "runtime/shutdown": { accepted: true } } });
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const client = new LongoAppClient({
+    readable: fixture.readable,
+    write: bytes => fixture.write(bytes),
+    async close() {
+      entered.resolve();
+      await release.promise;
+      return fixture.close();
+    },
+  }, { clientVersion: "shutdown-close-test" });
+  await bounded(client.initialize());
+  const shutdown = client.shutdown();
+  try {
+    await bounded(entered.promise);
+    const closing = client.close();
+    release.resolve();
+    expect((await bounded(shutdown)).exit).toBe(await bounded(closing));
+    await bounded(client.waitUntilClosed());
+    expect(fixture.closeCalls).toBe(1);
+  } finally {
+    release.resolve();
+    await client.close();
+  }
+});
 
 test("close settles initialization between its response and initialized event", async () => {
   const transport = new LifecycleTransport(false);
@@ -144,6 +281,7 @@ test("close during retained Run attachment never reopens request admission", asy
     await bounded(closing ?? client.close());
   }
   expect(fixture.closeCalls).toBe(1);
+  await bounded(client.waitUntilClosed());
 });
 
 test("close preserves an already successful initialization", async () => {
