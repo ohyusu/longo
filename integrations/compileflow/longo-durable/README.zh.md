@@ -2,70 +2,58 @@
 
 [English](README.md) | 简体中文
 
-Longo 通过 CompileFlow 的 `DurableProcessEngine` 执行持久化 Agent 流程。
+Longo 通过 CompileFlow 的 `DurableProcessEngine` 执行持久化 Agent 流程。需要跨进程重启继续工作、等待审批，或恢复结果未知的外部操作时，可以选择此集成。嵌入式 Local Agent 不依赖 PostgreSQL 或 CompileFlow。
+
+如果应用需要会话、请求回执及恢复能力，先参照 [Managed 应用示例](../../../examples/managed-application-standalone/README.zh.md)和[同 PostgreSQL 模式](SAME_POSTGRESQL_PROFILE.zh.md)。没有会话服务的嵌入式流程集成，可以使用下文的底层 Host。
 
 ## 权威边界
 
-- Durable：Run、程序计数器、Effect、Wait、租约、重试、对账、Operator。
-- Agent：准确部署绑定、Step/Provider/Tool 观察、纯因果归约、业务结果。
-- Evidence Store：内容寻址的不可变正文与回执，不管理 Run 状态。
-- Inbox：加密保存 Outbox 事件和 Wait 凭据，投递认证决策并收敛展示；期限由内核 Wait 事务裁决。
-- Local：不依赖 PostgreSQL 或 Durable，不被强制改成持久流程。
+| 组件 | 职责 |
+|---|---|
+| CompileFlow Durable | 保存 Run、执行位置、Effect、Wait、租约、重试、核验及运维决定 |
+| Longo | 选择原部署绑定，校验模型与工具观察，归约 Agent 状态并生成结果 |
+| Evidence Store | 按摘要保存不可变正文和回执 |
+| Inbox | 加密保留 Outbox 事件与 Wait 凭据，投递决定并更新展示状态 |
 
-Process 和 Effect 输入输出只携带小型 continuation。每次外部观察先提交原始回执和观察时间，
-再提交确定归约后的 continuation 回执；没有回执不等于没有执行。
-业务超时不会把 UNKNOWN 改成成功；对账有独立 30 秒 I/O 期限。
-普通 shell 不因拥有 Durable 租约就变得可以自动安全重试。
+Process 只传递小型续接数据，不携带完整模型对话。外部观察先保存原回执及观察时间，再计算并保存后续状态。缺少回执不等于外部操作没有发生。
+
+业务超时后，未知结果仍然未知。核验使用独立的 30 秒 I/O 截止时间，不延长原业务操作的截止时间。普通 shell 命令不会因为持有 Durable 租约就可以安全重试。
 
 ## 模型暂态进度
 
-模型 binding 可通过 `withProgress(DurableModelProgressDelivery)` 连接应用拥有的有界异步 consumer。
-进度只作本次运行的展示，保留原 Run/Turn/Effect，不进入提交事实、恢复或结果采用。
-慢 consumer、断开和观察异常不改变模型结果；装配、关闭顺序和独立消费示例见[暂态进度契约](TRANSIENT_MODEL_PROGRESS.zh.md)。
+通过模型绑定的 `withProgress` 连接 `DurableModelProgressDelivery`，即可展示实时生成进度。预览沿用原 Run/Turn/Effect 标识，但不进入持久执行和恢复。消费者缓慢或断开不改变模型结果。详见[模型进度预览](TRANSIENT_MODEL_PROGRESS.zh.md)。
 
 ## 异步业务操作
 
-普通 `DurableToolExecutor` 返回一次终态结果，reconciler 只用于该 Effect 的故障恢复。
-需要长时间等待的业务可组合公开 CF `Effect → Wait → Effect`，由原生 Wait 和 Outbox 管理等待与交付。
-[独立消费例证](../../../examples/durable-async-operation-standalone/README.zh.md)提供强类型请求/回执、真实 PostgreSQL、跨 JVM 恢复与期限对抗验收；
-它使用本地可控业务账本，不代表真实第三方 SaaS 的故障矩阵已验收，也没有让任意现有 Tool 自动挂起。
-源码核实、权威边界和将来通用 Tool 协议的完整演进面见[异步业务组合](ASYNC_BUSINESS_OPERATIONS.zh.md)。
+普通 `DurableToolExecutor` 返回终态结果。其核验器负责 Effect 故障恢复，不用于正常等待中的业务任务。
+
+耗时业务可以使用 CompileFlow 的 Effect → Wait → Effect。[独立异步业务示例](../../../examples/durable-async-operation-standalone/README.zh.md)使用类型明确的请求及回执、真实 PostgreSQL 和跨 JVM 恢复，并通过受控业务账本验证截止时间。它不会让任意 Agent 工具自动挂起，也不验证真实第三方 SaaS 行为。详见[异步业务操作](ASYNC_BUSINESS_OPERATIONS.zh.md)。
 
 ## 固定流程与可选 controller
 
-当前只维护两张固定图，发布材料、注册要求、受理和恢复使用同一份精确源码摘要。
+Longo 提供两个流程定义。准备、注册、发布和恢复都使用同一原定义摘要。
 
-| 流程 | 启用能力 | 原生启动输入 |
-| --- | --- | --- |
-| Plain（`durable-agent`） | 无 Context、无 Child | 仅 foreground continuation；不要求 controller deadline 或 controller authority |
-| Managed（`durable-agent-managed-v1`） | Context、Child，或两者 | 一个 foreground、一个冻结 controller deadline，以及每个已启用分支的原始 continuation |
+| 流程 | 启用能力 | 启动输入 |
+|---|---|---|
+| Plain（`durable-agent`） | 不启用 Context 或 Child | 前台执行的续接状态 |
+| Managed（`durable-agent-managed-v1`） | Context、Child 或两者 | 前台续接状态、固定的控制器截止时间，以及每个已启用分支的续接状态 |
 
-`managedBranches.enabledMask` 的 1、2、3 分别表示仅 Context、仅 Child、两者；全部关闭时使用 Plain。
-未启用的分支没有 origin 或证据根，也不解析对应 authority。仅 Context 的普通 Tool 直接执行，
-不经过 Child collect prepare，也不保存空的 Child collect 回执；实际启用 Child 时仍保留原 collect 协议。
-Context 的 Wait 使用原 load Effect 身份和冻结 deadline，恢复不重新生成请求或延长期限。
+`managedBranches.enabledMask` 的 1、2、3 分别选择 Context、Child 和两者。全部关闭时使用 Plain。未启用的分支没有来源标识或证据根，也不需要相应控制器。仅启用 Context 时，普通工具不准备 Child 收集或保存空的 Child 回执；启用 Child 时遵循原收集协议。
 
-低层 Managed preparation 保留同一 Session 的 foreground 和已启用分支的初始根。Origin 从该 Run、
-foreground frame 和 controller deadline 派生；恢复前核对完整 LOAD Frame、原 request 时长和可选绝对 deadline。
-普通调用仍使用现有 Plain preparation；没有新增 controller 框架或应用必须实现的 SPI。
+Context 等待沿用原 load Effect 标识及截止时间。Managed 准备会保存同一 Session 的前台及已启用分支的初始根，其来源从 Run、前台 Frame 和控制器截止时间派生。恢复前检查完整 LOAD Frame、原请求时长及可选绝对截止时间。普通请求仍使用 Plain 准备，应用不需要实现额外控制器框架。
 
 ## 装配
 
-需要请求幂等、持久 Session、下一轮历史和后台通知的产品，优先使用官方
-`PostgresDurableAgentApplication`，见[同 PostgreSQL profile](SAME_POSTGRESQL_PROFILE.zh.md)。
-普通请求在同一事务内创建 CF Run；CF 自己保存、发现和恢复执行任务，Host 不再建立同义任务队列。
-以下 `DurableAgentHost` 低层接线保留给无 Session 或已有独立业务装配的集成。
+需要会话、持久请求幂等、历史和通知时，优先使用 `PostgresDurableAgentApplication`（[装配指南](SAME_POSTGRESQL_PROFILE.zh.md)）。它在受理事务内创建原生 CompileFlow Run，由 CompileFlow 发现并推进已提交的任务。
 
-应用自行提供 PostgreSQL JDBC、连接池、上游 `compileflow-durable-postgresql`、
-准确的 `DurableAgentDeploymentSource` 和持久 AES 密钥。密钥必须由受保护的配置/KMS 管理，
-不能每次 Host 启动时随机生成。Schema 由部署步骤安装，不在业务请求或 Host 构造时隐式建表。
+以下底层 `DurableAgentHost` 适合没有会话或已有独立业务受理机制的应用。先使用 JDK 21 [构建配套的 CompileFlow 依赖](../README.zh.md)。应用提供 PostgreSQL JDBC、连接池、`compileflow-durable-postgresql`、能够解析原部署的 `DurableAgentDeploymentSource` 和持久 AES 密钥。使用受保护的配置或 KMS 管理密钥，不要每次启动重新生成。
 
-需要安装的 classpath migration：
+构造 Host 前安装以下 classpath 迁移，分别使用独立的迁移历史：
 
-- `db/compileflow-durable/postgres/migration`：上游内核，使用自己的迁移历史。
-- `db/longo/durable`：Agent 内容、回执和加密 Inbox，使用独立 history。
+- `db/compileflow-durable/postgres/migration`：CompileFlow 内核。
+- `db/longo/durable`：Longo 正文、回执及加密 Inbox。
 
-以下变量由应用装配层注入，不包含任何默认凭据：
+以下变量由应用提供，示例不包含默认凭据。
 
 ```java
 var evidence = new PostgresDurableEvidenceStore(dataSource, domain, 5);
@@ -79,13 +67,11 @@ RunId runId = RunId.of(UUID.randomUUID().toString());
 host.agents().start(runId, deployment, request);
 ```
 
-低层 Host 必须显式选择发布策略；这里的 `DurableAgentPublication.NONE` 不发布 Session prefix。
-需要采用提交前缀的官方 PostgreSQL 应用会显式装配 `ACCEPTED_PREFIX`。
+底层 Host 显式选择发布方式。`DurableAgentPublication.NONE` 不发布 Session 前缀；需要投影已接纳执行记录的 PostgreSQL 应用使用 ACCEPTED_PREFIX。
 
-调用方先持久保存 `runId`。Start 响应丢失后查询 `host.agents().getRun(runId)`，
-不要盲目重复 Start；Run ID 是恢复句柄，不是可复用幂等键。
+调用 start 前，先持久保存原 `runId`。响应丢失时，读取 `host.agents().getRun(runId)`。该 ID 标识原执行，并不是可反复使用的业务幂等键。
 
-需要覆盖“产品受理已提交、Process 尚未创建”的窗口时，使用冻结启动输入：
+如果应用先提交受理事务、再创建 Process Run，可以持久保存准备后的启动数据，覆盖两步之间的故障窗口：
 
 ```java
 var host = new DurableAgentHost(
@@ -93,30 +79,20 @@ var host = new DurableAgentHost(
         Clock.systemUTC(), configuration -> {}, applicationArtifactSha256,
         DurableAgentPublication.NONE);
 var prepared = host.agents().prepare(runId, deployment, request, firstAcceptedAt);
-// 产品原子保存 inputId、规范化输入摘要、prepared、存储域/世代及工作区逻辑占用。
-// 保存成功后才可创建 Process；重启读取原 prepared，不重新 prepare。
+// Atomically retain inputId, canonical input digest, prepared start, storage domain/generation and workspace claim.
+// Start only after that commit; after restart, read the original prepared value.
 host.agents().start(prepared);
 ```
 
-`applicationArtifactSha256` 是宿主解析的不可变应用部署摘要，必须覆盖 Agent runtime、
-adapter 及其应用实现，不能使用可变版本别名。PreparedStart 固定预算起点、deadline、
-历史 binding、初始证据引用和流程源码摘要；恢复前校验工件及完整初始状态，使用精确源码启动。
-历史能力、工件或正文不可用时拒绝创建，不替换为当前配置，也不延长 deadline。
-准备步骤不创建 Process、调用模型或执行工具，但会保存初始证据；未启动 admission 也是 GC 保留根。
-此项校验保护尚未创建 Run 的冻结启动；它不是 worker 的版本路由门禁。已有 Run 的恢复仍要求
-历史 deployment resolver、binding 中的 `nativeArtifactDigest` 和宿主部署策略保持兼容。
+应用根据确切部署计算 `applicationArtifactSha256`，覆盖运行时、适配器及应用实现，不使用可变版本别名。准备步骤固定预算起点、截止时间、历史绑定、初始证据引用及流程摘要。它不创建 Process、不调用模型和工具，但保留的初始证据仍须防止被清理。
 
-在原 Run 和首次创建证据仍保留时，重放同一 `DurableAgentPreparedStart` 返回原 Run 的当前视图，
-即使它已推进或完成，也不会重置预算或重新执行。不同的有效启动意图仍返回 `RUN_ALREADY_EXISTS`；
-旧 Run 或通过严格事务参与路径创建、没有普通启动凭据的 Run 也保持严格重复拒绝。当前应用工件、
-历史能力和初始证据校验仍然执行，已有 Run 不会绕过这些 Longo 约束。
+恢复检查确切的原制品及初始状态。历史能力或证据不可用时拒绝创建，不得替换新绑定或延长期限。这项准备契约不负责将已有 Run 路由到工作进程；每个工作进程仍需能解析历史部署及其 `nativeArtifactDigest`。
 
-`get(runId)` 为空不能证明从未启动：retention 正在清理或已经删除原 Run 时也会返回空。
-只有产品能证明仍处于禁止清理、存储世代未变化的启动恢复窗口，才允许重试同一 prepared。
-超过恢复窗口或更换/恢复数据库后来源不明时，进入待核对状态，不能自动重新派发，也不能复用 RunId。
-该行为不改变上面 convenience Start 每次选择新预算起点的语义；本 facade 不实现隐式重试循环或永久幂等账本。
+在原 Run 及首次创建证据仍保留的期间，重试相同 `DurableAgentPreparedStart` 会返回原 Run 当前视图，不再次执行，也不重置预算。不同的合法意图返回 RUN_ALREADY_EXISTS。缺少普通启动凭据的旧 Run 或严格事务参与方式创建的 Run 仍拒绝重复创建。所有准备校验仍需通过。
 
-完成审批前，应用必须认证 actor，并授权该租户/Run 的访问；浏览器不得持有 Wait token：
+`getRun(runId)` 为空不能证明从未创建，因为 Run 可能正在清理或已经删除。只有能够证明处于启动恢复窗口、禁止清理且存储世代未变化时，才允许重试原准备值。窗口结束或数据库替换、恢复的来源不确定时，保留待核验状态。普通便捷 start 每次都会选择新的预算起点。
+
+批准工具前，认证操作者并检查原租户及 Run 权限。Wait 凭据保留在服务端：
 
 ```java
 var pending = inbox.pending(runId);
@@ -124,123 +100,78 @@ inbox.complete(runId, eventId,
         DurableToolApprovalDecision.approve(authenticatedActor, auditReason), host.agents());
 ```
 
-`pending()` 是最多 100 项的 Inbox 投影，不是执行权威。`requestRef` 指向精确审批正文；
-应用授权后可通过 `EvidenceDocuments` 读取对应 `DurableAgentFrame.toolApprovalRequest()`，
-再按产品披露策略展示。不要把 frame、正文或密钥写入日志。
-同一决策重试由内核幂等处理，冲突决策拒绝。Outbox 无顺序保证，事件按 ID 去重。
+`pending()` 最多列出 100 个 Inbox 展示项目，并不授予执行权限。`requestRef` 引用确切审批内容，经授权的应用可以通过 `EvidenceDocuments` 读取 `DurableAgentFrame.toolApprovalRequest()`，按披露策略展示。不要记录 Frame、正文或密钥。相同决定可以重试，冲突决定会被拒绝。Outbox 投递按事件 ID 去重，不假设顺序。
 
-审批 Gate 可通过 `DurableToolAdmissionDecision.requireApproval(..., deadline)` 提供绝对业务期限。
-未提供时，首次准入使用当前时间加 24 小时；取业务期限与 Run 期限的较早者，向下对齐到毫秒，
-一次冻结到审批正文、interaction 与 `toolApproval` 的 `deadlineAt`，恢复不重新计算。
-最终有效期限在预留 interaction 和调用 Managed preparation 前，通过 CF 的
-`DurableScheduleTime.requireWaitDeadlineAt` 校验。当前可持久化范围为
-`1000-01-01T00:00:00Z` 至 `9999-12-31T23:59:59.499Z`，包含两端点。
-超出该范围的有效期限以 `HOST_FAILURE/tool-admission.invalid-deadline` 结束原 Tool batch。
-校验作用于合并并对齐后的有效期限：业务期限即使为 `Instant.MAX`，只要被有限 Run 期限约束到合法范围，仍可正常审批。
-即使未运行 Inbox 扫描，晚到决策也不能绕过内核到期裁决。
+使用 `DurableToolAdmissionDecision.requireApproval(..., deadline)` 可设置绝对业务审批截止时间。未设置时，首次受理默认为当前时间加 24 小时。实际截止取业务和 Run 截止中较早者，向下对齐毫秒，并与原交互及 Wait 一起保存。恢复不重新计算。
 
-`WaitOutcome` 由内核通过 `outcomeVariable` 映射到 INNER 变量，仅表示 `COMPLETED` 或 `TIMED_OUT`。
-恢复时内核在应用 completion payload 后写入已提交 outcome；它不等于业务审批同意或拒绝。
-Longo 在 Wait 前冻结业务请求身份与原 deadline：审批/问答使用精确 `requestRef`，
-context/child controller 每轮使用原 load Effect ID 作为 `waitRequestId`，child collect 使用原 prepare/tool Effect ID。
-通知、唤醒和原始回执都校验该身份；相同 controller 状态的两次等待仍有不同请求身份。
-Agent 先保存原决定、outcome 与首次应用观察时间 `observedAt`，重读唯一获胜回执后才采纳、归约。
-`observedAt` 不是 CF Store 的 `resolvedAt`，也不用于重新判断旧响应是否按时；
-审批/问答响应的历史按时完成由已提交 outcome、同一冻结请求与 deadline 验证。新业务 deadline 以该次应用观察为基准，
-真正 Tool/Source 派发仍检查当前授权、取消和期限。后继 Effect 不通过隐式上下文读取原 Wait 元数据。
-到期由 Run 期限约束时返回 `LIMIT_REACHED/budget.duration`，业务审批先到期时返回
-`approval.expired`；同一毫秒的期限按 Run 约束处理。
+预留交互或 Managed 准备前，通过 `DurableScheduleTime.requireWaitDeadlineAt` 校验合并后的实际截止时间。可持久化范围为 1000-01-01T00:00:00Z 至 9999-12-31T23:59:59.499Z，包含两端。实际截止超出范围时，以 `HOST_FAILURE/tool-admission.invalid-deadline` 结束批次。如果有限 Run 截止将 Instant.MAX 业务截止限制在范围内，仍然有效。
+
+CompileFlow 在应用完成载荷后，通过 `outcomeVariable` 写入已提交的 `WaitOutcome`（COMPLETED 或 TIMED_OUT），它不决定业务是否批准。Longo 为每个交互固定原标识：审批或问答使用 `requestRef`，Context/Child 控制器每轮使用 load Effect ID 作为 `waitRequestId`，子任务收集使用 prepare/tool Effect ID。控制器状态相同不代表两次等待可以互换。
+
+Longo 保存原决定、Wait 结果及首次应用观察时间（`observedAt`），采用前重新读取唯一获胜回执。`observedAt` 不同于原生 Store 的 `resolvedAt`；较晚的应用观察不会改变历史决定是否按时。新业务截止可基于该观察时间，但派发仍需检查当前权限、取消及截止时间。后续 Effect 使用明确保留的输入，而不是隐式读取上一次 Wait 元数据。
+
+Run 截止导致到期时返回 `LIMIT_REACHED/budget.duration`，业务审批先到期则返回 `approval.expired`。毫秒级相同截止按 Run 限制处理。Inbox 扫描不能覆盖原生超时决定。
 
 ### Child collect 的截止与恢复
 
-`child_collect` 的截止资格由 Longo 的原交付事实决定：父 authority 已核实并保存完整 child delivery，
-且该 `DELIVERED Observation.observedAt` **严格早于**原 `PreparedCollect.deadline`。
-这里的时间在持有父 authority 锁、核实子终态和保留交付材料后由 PostgreSQL `clock_timestamp()` 取得；
-观察、交付链接和原回执一起提交，回滚没有交付事实。它是原观察事务内的决定时间，不是事务 commit timestamp。
-子自身完成、网络发出通知、CF Wait 结束、后继 Effect 开始均不能替代这个时间。
+对于 `child_collect`，按期交付表示父端已经核实并保存完整子任务交付，且 DELIVERED 观察的 `observedAt` 严格早于 `PreparedCollect.deadline`。父端持有权限锁，在核对子任务终态和材料后读取 PostgreSQL `clock_timestamp()`。观察、交付链接及回执一同提交；该时间是事务内决定时间，而不是提交完成时间。
 
-原 work 的 `delivery_ref` 与 `delivery_effect_id` 同时首次写入且不可改写。
-后者与原 Run、`pg-child-observe` 操作和原 work request 精确定位既有回执，
-并核对其 DELIVERED 状态及原交付摘要；不按“最近一次观察”查询，不读取当前时间代替原时间。
-回执与原 work/Turn 同生命周期保留；缺失、内容或身份不符属于完整性错误，不能当作业务到期。
+子任务完成、发送通知、CompileFlow Wait 结束或后继 Effect 开始，都不等于按时交付。`delivery_ref` 和 `delivery_effect_id` 一次性同时写入；后者通过原 Run、`pg-child-observe` 和原任务请求定位确切回执。校验 DELIVERED 状态及原摘要，按任务/Turn 生命周期保留回执。证据缺失或不匹配是完整性错误，而非业务到期。
 
-| 持久事实 | 首次 collect 决定 |
-| --- | --- |
-| 原交付观察早于截止，CF Wait 已完成 | 收集该原交付 |
-| 原交付观察早于截止，通知晚到导致 CF Wait 超时 | 仍收集该原交付，CF 的 TIMED_OUT 保持不变 |
-| 原交付观察等于/晚于截止，无论 CF Wait 以何种原因结束 | 保存 CHILD_SOURCE_UNAVAILABLE 到期决定 |
-| 无原交付，CF Wait 超时 | 保存 CHILD_SOURCE_UNAVAILABLE 到期决定 |
-| 无原交付和既有处分，CF Wait 却已完成 | 完整性错误，拒绝推测来源 |
-| 同一 collect Effect 已有决定 | 重用原决定；后到交付不能翻转它 |
-| 原 work 已有 settlement、closure 或 cancel 处分 | 保留该处分，不能借晚恢复重新采纳 |
+| 已保存事实 | 收集决定 |
+|---|---|
+| 截止前观察到交付，Wait 已完成 | 收集原交付 |
+| 截止前观察到交付，通知迟到导致 Wait 超时 | 仍收集原交付，原生 TIMED_OUT 保持不变 |
+| 截止时或之后观察到交付 | 不论 Wait 如何结束，记录 CHILD_SOURCE_UNAVAILABLE |
+| 无交付，Wait 超时 | 记录 CHILD_SOURCE_UNAVAILABLE |
+| 无交付及既有处分，Wait 却已完成 | 拒绝不一致证据 |
+| 同一收集 Effect 已有决定 | 复用原决定 |
+| 原任务已有结算、关闭或取消处分 | 保留该处分 |
 
-数据库墙上时钟的先后观察可能回退；原交付观察已经晚于截止，即使随后 CF 在回退后的时钟下接受完成，
-该原交付仍没有业务资格，返回到期决定。不能从 COMPLETED 反推出另一条业务事实必然按时。
+数据库时钟回退不能使原本迟到的观察变为按时。子任务终态不代表父端收到交付。超时 Wait 不携带载荷，不能复用旧 `childCollectWake`。首次 `Collected.observedAt` 记录收集时间，并非之前的交付时间。收集只返回已接受材料，不表示后续接纳，也不允许增加预算、延长截止或产生新副作用。
 
-这一定义覆盖“父端已保存交付、唤醒或恢复晚到”的窗口；子 Turn 已终态但父端尚未观察，
-不等于已按期交付。CF Wait 的完成原因与 Longo 的交付资格是不同事实，超时载荷仍为空，
-不会使用陈旧 `childCollectWake`。`Collected.observedAt` 仍是首次 collect 应用观察时间，
-与用于截止资格的原 delivery 观察时间分开。
+宿主分别接收事件投递和交互维护角色；示例为两者借用同一个 Inbox。鉴权、路由或遥测装饰后的投递器不自动提供维护角色。PostgreSQL Inbox 每轮最多扫描 100 项，固定数据库截止及排序上界。单条解密、解析或清理失败时保留该项并继续；数据库不可用时暂停。游标只是可重建的内存提示。
 
-收集只返回已接受材料，不等于 adoption，也不增加 Run/Tool 预算、延长期限或授权新副作用。
-当前权限、取消与后续执行门禁仍由原 authority 校验。上述证据和规则属于 Longo；
-CF 的通用 Wait 协议无需承载 child 身份、业务交付时间或采纳状态。
+监控 `interactionDeliveryHealthy()` 和 `interactionDeliveryFailure()`；完整无错误的一轮扫描结束后恢复健康。诊断不含明文、Wait 凭据或原始异常。另行监控原生 Effect、Outbox 和 Run。自定义 `DurableOutboxSink` 需要提供持久接收、凭据保护和展示状态收敛。
 
-装配时分别传入 delivery 和 interaction-maintenance 角色，Host 启动后运行维护角色的持久到期决策投递；该扫描只帮助展示和收敛。
-上例由同一 `inbox` 承担两个角色。delivery 使用鉴权、路由或观测装饰器时，维护角色仍需显式绑定，不能依赖装饰器暴露底层 Inbox。
-PostgreSQL Inbox 每次最多处理 100 项，每轮固定数据库截止时间和排序上界；单条解密、解析或
-清理失败会保留该记录并继续扫描，数据库不可用则停在当前项等待恢复。游标只是可重建的内存提示。
-监控 `interactionDeliveryHealthy()` 和安全诊断 `interactionDeliveryFailure()`；只有完整无错误
-周期结束才恢复健康。诊断不包含明文、Wait token 或原始异常消息。还需监控上游 Operator 的
-Effect/Outbox/Run 状态；Inbox 坏项不会改变内核 Wait 的到期裁决。
-自定义普通 `DurableOutboxSink` 必须提供持久接收、凭据保护和产品状态收敛。
-
-`stop()` 停止当前节点的工作获取和到期投递；`close()` 关闭节点自建资源。
-DataSource、store、deployment source、Inbox 和密钥属于应用，Host 不关闭它们。
-连接池必须提供自动提交连接，并限制获取连接、socket 和网络等待；SQL query timeout
-本身不能限制连接池等待。同步 Tool 和外部对账适配器必须遵守 deadline/interrupt。
+`stop()` 停止本地领取工作及到期投递；`close()` 关闭宿主自建资源。应用负责关闭借用的 DataSource、Store、部署来源和 Inbox，并管理密钥。连接池提供空闲自动提交连接，并限制获取连接、socket 及网络等待。SQL 查询超时无法限制连接池等待。同步工具与核验适配器需遵守截止和中断。
 
 ## 存储与部署约束
 
-- 共享一个 Durable Store 的所有 Host 必须使用相同 evidence domain、Inbox domain/密钥和
-  准确 deployment resolver。Agent 表的 tenant 标签不构成内核多租户隔离；不同信任域使用独立内核存储域。
-- 内容块最多 256 KiB；逻辑证据文档最多 128 MiB。正文按结构分块，已有块复用，缓存不是事实来源。
-- 发布证据引用前验证展开后的读取预算；小数组片段和有界标量对象直接打包。
-  写入与读取均限制最多 100 万个逻辑 JSON 节点、128 层逻辑嵌套；inline 值也受相同约束。
-  读取缓存仅在同一个已授权读取范围内复用且有界，命中仍完整计费 20 万次块访问、256 MiB 展开块字节和 128 层引用深度预算。
-- 仅已确认结果可以生成回执；重复的相同回执幂等，身份重用和冲突观察失败关闭。
-- 回放结果回执时也验证其引用的 Frame 证据；正文缺失或摘要不符不会被当成“未执行”而重派。
-- 应用数据库角色应禁止任意修改内容/回执。本模块不自动清理 Agent 正文和回执；禁止删除任何仍被 Run/回执引用的块。
-  CF 的已消费 Effect/Wait retention 独立配置，保留 Run 不等于保留其中全部执行记录；见[保留与故障域](SAME_POSTGRESQL_PROFILE.zh.md#保留与故障域)。
-- 全新 schema 直接部署。准确工件必须保留到相关活跃 Run 结束，这是恢复正确性，不是历史 API 兼容。
-- 不提供数据库 failover/PITR、外部资源 fencing、1000 轮压测已经完成的保证。
+共享 Durable Store 的 Host 必须使用相同的证据域、Inbox 域和密钥，并能够解析原部署。Longo 表中的租户列不能隔离原生内核；不同信任域使用独立存储。
+
+| 证据限制 | 上限 |
+|---|---|
+| 内容块 | 256 KiB |
+| 逻辑文档 | 128 MiB |
+| 展开后的 JSON 节点 | 1,000,000 |
+| 逻辑嵌套及引用深度 | 128 层 |
+| 单次展开读取的块访问次数 | 200,000 |
+| 单次读取的展开块字节 | 256 MiB |
+
+正文按结构分块并复用相同块。小数组片段和有界标量对象可以内嵌。发布引用前检查展开读取限制，内嵌值也计入限制。有界读取缓存只在已授权读取范围内复用，命中仍计入展开预算。
+
+只保存已确认回执；相同回执重试保持幂等，标识重用或观察冲突时失败。重放结果同时检查引用的 Frame；缺失字节或摘要不符是完整性错误，不代表没有执行。
+
+限制数据库角色任意修改正文或回执。Longo 不自动清理这些材料，不要删除 Run 或回执仍引用的块。原生已消费 Effect/Wait 的保留期独立配置；保留整个 Run 不意味着保留所有执行记录。见[保留与故障域](SAME_POSTGRESQL_PROFILE.zh.md#保留与故障域)。
+
+安装全新 schema，并保留活跃 Run 所需的准确制品。数据库故障切换/PITR、外部资源隔离以及长时间容量需要针对实际部署验证，不会仅因配置集成而获得保证。
 
 ## 同 PostgreSQL Session profile
 
-显式部署的原子受理、Session 门禁、accepted publication、投影与 NO_SESSION 路径见
-[同 PostgreSQL profile](SAME_POSTGRESQL_PROFILE.zh.md)。该路径复用 native CF Run；
-原始 request receipt 与 Session settlement 分开，默认完整保留已受理事实。
-当前只使用完整的 canonical frame schema 4；输入选择、CF 接受执行状态、Provider 派发分别
-由各自的原始事实证明。历史 Child 来源校验和单次原生 Effect 观察的范围也由该 profile 明确定义。
-部署恢复的真实旧快照、原 writer 隔离和独立业务水位核实见
-[PostgreSQL 恢复演练](POSTGRES_RECOVERY_DRILL.zh.md)。
+[同 PostgreSQL 模式](SAME_POSTGRESQL_PROFILE.zh.md)说明原子受理、会话写入门禁、已接纳记录的发布、投影及 NO_SESSION 执行。原始受理回执与终态结算分开。当前使用完整 Frame schema 4。来源选择、原生执行接纳和实际模型派发分别记录，包括历史 Child 来源及有界原生 Effect 观察。
+
+数据库恢复、原写入方隔离及独立目标回执核验见 [PostgreSQL 恢复演练](POSTGRES_RECOVERY_DRILL.zh.md)。
 
 ## 工具终态合同
 
-Local 与 Durable 使用共同的结果分类：STOP、UNKNOWN 和工具输出拒绝优先于 `completesRun`。
-已准入的成功完成工具提交纯文本最终消息，并为剩余调用保存 skipped 结果，不再调用 Provider。
-这是显式工具完成边界，不进入模型最终回答的 Gate/Agent outputSchema；工具自己的输出 schema 仍生效。
-资源内容或超长完成表示成为明确工具失败，完整工具结果仍保留，不静默丢弃资源。
+Local 和 Durable 均优先处理 STOP、UNKNOWN 和输出拒绝，再考虑 `completesRun`。成功结束型工具提交已接纳的纯文本最终消息，为未执行调用记录跳过结果，不再请求模型。这条路径使用工具输出 schema，不进入 Agent 模型回答 schema 或最终接纳 Gate。资源内容或超长完成表示导致明确失败，完整工具结果仍保留。STOP 诊断为独立、有大小限制的非空文本；多模态工具结果保持原样。
 
-STOP 的诊断是独立的非空有界摘要，多模态结果仍原样进入工具消息。
-Durable 的 UNKNOWN 继续交给原生 Effect 恢复；不能为了对齐 Local 终态而绕过对账。
-raw receipt 保存的是 Adapter 观察（可能已包含输出拒绝处理），result receipt 保存归约结果；
-两者都不证明内核已经提交该 Effect。
+Durable UNKNOWN 使用原生 Effect 恢复。raw receipt 记录适配器观察，result receipt 记录归约结果；两者单独都不能证明原生 Effect 结果已经提交。
 
 ## 验证
 
-使用当前 upstream 构建产物，安装 `compileflow-tbbpm`、`compileflow-durable-runtime`、
-`compileflow-durable-postgresql` 及其 reactor 依赖后，可先在本仓库运行以下单库开发验证：
+构建配套制品（包括 compileflow-tbbpm、compileflow-durable-runtime、compileflow-durable-postgresql）后，使用专用 PostgreSQL 实例运行开发检查：
 
 ```sh
 ./mvnw -Pcompileflow-durable -pl :longo-durable -am clean verify
@@ -253,43 +184,30 @@ export LONGO_DURABLE_TEST_PASSWORD=your_test_database_password
 python3 scripts/test_verify_durable_conformance.py
 ```
 
-完整发布证据按[配对 upstream workflow](../../../.github/workflows/compileflow-upstream.yml)执行；
-该流程要求固定的 upstream commit，为各合同创建独立数据库，并运行完整的 reactor/profile 和证据校验。
-严格 verifier 在上述配置之外还要求以下隔离数据库 URL：
+发布验证按照[配对构建工作流](../../../.github/workflows/compileflow-upstream.yml)和[严格报告检查器](../../../scripts/verify-durable-conformance.py)执行。除单库开发配置外，分别准备以下隔离测试数据库：
 
 - `LONGO_PROTOCOL_TEST_URL`、`LONGO_DURABLE_APPLICATION_TEST_URL`、`LONGO_SCOPED_TEST_URL`、`LONGO_ADMISSION_CRASH_TEST_URL`。
-- `LONGO_MATERIAL_STORAGE_TEST_URL`、`LONGO_MANAGED_OBSERVATION_TEST_URL`、`LONGO_MANAGED_CONTROL_TEST_URL`。
-- `LONGO_MANAGED_SESSION_UPDATE_TEST_URL`、`LONGO_MANAGED_TURN_PAUSE_TEST_URL`、`LONGO_MANAGED_RESULT_CONNECTION_TEST_URL`。
-- `LONGO_MANAGED_TURN_PUBLICATION_TEST_URL`、`LONGO_MANAGED_CONNECTION_TEST_URL`。
+- `LONGO_MATERIAL_STORAGE_TEST_URL`、`LONGO_DURABLE_HOST_ISOLATION_TEST_URL`、`LONGO_MANAGED_MAIN_TEST_URL`。
+- `LONGO_MANAGED_OBSERVATION_TEST_URL`、`LONGO_MANAGED_CONTROL_TEST_URL`、`LONGO_MANAGED_SESSION_UPDATE_TEST_URL`、`LONGO_MANAGED_TURN_PAUSE_TEST_URL`。
+- `LONGO_MANAGED_RESULT_CONNECTION_TEST_URL`、`LONGO_MANAGED_TURN_PUBLICATION_TEST_URL`、`LONGO_MANAGED_CONNECTION_TEST_URL`。
 
-恢复演练还需 `LONGO_RECOVERY_ADMIN_URL` 及配套权限和 PostgreSQL 工具；Session 集成测试的独立库、
-`longo.test.postgres.*` 系统属性与全部必需报告也按该 workflow 配置。单库开发测试的跳过项不能计为发布通过。
-本地复现完整流程时，必须在完整构建开始前记录 `build_start=$(date +%s)`，全部必需报告生成后再执行：
+恢复演练另需 `LONGO_RECOVERY_ADMIN_URL`、管理权限和 PostgreSQL 工具；独立 Session 集成测试使用工作流中的 `longo.test.postgres.*` 属性。完整构建前记录 `build_start=$(date +%s)`，生成全部报告后运行：
 
 ```sh
 python3 scripts/verify-durable-conformance.py \
   --reports-not-before "$build_start" --output target/durable-conformance-evidence.json
 ```
 
-数据库测试必须使用隔离测试库；用户名默认 `postgres`，密码默认空，可用上述变量显式配置。
-未设置 URL 时普通 Maven 测试跳过数据库测试；严格证据门禁和 upstream CI 会拒绝缺失、过期、
-失败或跳过的必需用例，并记录配对 CompileFlow JAR 摘要。测试创建独立外部工具账本并刻意损坏
-本次测试的证据；不要把 URL 指向生产或共享业务库。
-
-审批期限、进程强杀、外部写入故障窗口及 JDBC 回执丢失由外部 conformance 场景验证。具体资格以实际候选的执行结果为准。
+未配置 URL 时普通数据库测试会跳过；严格报告检查拒绝缺失、过期、失败或跳过的必需用例，并记录配对制品摘要。默认测试用户为 postgres、密码为空；请显式配置测试连接。测试会故意改变数据并创建外部账本，切勿指向生产库或共享业务库。以实际报告判断候选版本是否通过所需场景。
 
 ## 产品接入与验收边界
 
-官方同 PostgreSQL 应用已提供原子受理、原请求回执与 Session 投影，具体合同见
-[同 PostgreSQL profile](SAME_POSTGRESQL_PROFILE.zh.md)。业务产品仍需把这些服务接到已有的身份、授权、审批和运维入口。
-低层固定流程提供 question Wait 与原始问答回执；当前正式 Session Interaction 入口提供 Tool approval，
-不能把低层 question 能力等同于已完成的 Session ask-user/input 产品接入。
-工作区资源的实际 fencing、数据库 failover 故障矩阵、长期容量与保留验收仍需按目标部署举证，
-不能以 adapter 测试替代部署资格。执行语义见 [架构文档](../../../docs/architecture/LONGO_ARCHITECTURE.zh.md)。
+同 PostgreSQL 应用已提供原子受理、请求回执及会话投影。业务应用仍需接入自己的身份、权限、审批界面和运维入口。底层流程支持 Question Wait 和回执，正式 Session Interaction API 当前只开放工具审批，不能因为流程有 Question 路由就直接开放问答输入。
 
+工作区隔离、数据库故障切换、容量及保留需要在真实环境验证。执行语义见[架构文档](../../../docs/architecture/LONGO_ARCHITECTURE.zh.md)。
 
 ## 可选的同库产品合同与业务恢复
 
-[同 PostgreSQL 受理与 Session 投影](SAME_POSTGRESQL_PROFILE.zh.md) 提供原请求 receipt、原子创建 Run、accepted emission 投影与 terminal settle。`ScopedDurableAgentService` 由 Host 按已认证 scope 构造，统一保护查询、控制、决定与投影；它借用已有服务，不启动第二个执行器。浏览器不直接访问未限定 scope 的底层服务。
+使用[同 PostgreSQL 受理与投影](SAME_POSTGRESQL_PROFILE.zh.md)实现同库事务。已认证宿主构造 `ScopedDurableAgentService`，使用现有服务保护查询、控制、决定及投影。不要把未限制范围的 API 直接暴露给浏览器。
 
-[业务恢复适配](BUSINESS_RECOVERY.zh.md) 说明业务键、可信证明、最终参数授权和有限窗口的真实边界。新能力显式选择，不将桌面 SQLite admission 宣称为跨 PostgreSQL 原子事务，不替换既有正确的本地保存合同。
+使用[业务恢复](BUSINESS_RECOVERY.zh.md)选择目标业务幂等及证明契约。本地 Desktop SQLite 保存是独立的方式，不构成与 PostgreSQL 的原子事务。

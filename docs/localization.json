@@ -30,8 +30,8 @@
       "zh": "d9bb44a3aa0323bf750e68f5ca2f8b025d59ee69d774454c817dbb9e73a76582"
     },
     "docs/README.md": {
-      "en": "cdbff5723b3164557f9be575f9913ffb6099318705cebc2cfda0a406a3f1ace2",
-      "zh": "a39dbf07982ae69442cf81dd5a7be48c10721490c83d3e2a3d1deb8a166edd3c"
+      "en": "c73cfed1e04887b66c7ca0e942149f60b8ad712baaa08d1e62db30368be8695d",
+      "zh": "92dbcce17a56d929de50ac79387466cf777381715ed8b725ccb8f51638d853e3"
     },
     "docs/RELEASING.md": {
       "en": "41f427584a256229b1cb6d058d15a73f65bf396e9ec9ddd50e414b931c092710",
@@ -54,8 +54,8 @@
       "zh": "3a6c9b13ff3defa6cbc5a6a1b48c44b014555bd0a2bcc9ed67354f56447e37be"
     },
     "docs/architecture/LONGO_ARCHITECTURE.md": {
-      "en": "6b284f744065fcdf4bfb6b8772e917d60bffcc5ce5be2dc5d81e7c735e636bf0",
-      "zh": "e769a1363c721e8b2095f389404e1bc7088871af571901643447cc070968b740"
+      "en": "9f14f7af76956797106f1a01b85cfdf9cd02004f4ac24f41447983de56bcc275",
+      "zh": "2799c42318acb8a501cd7a47c2836e3cb2f099b50cc6a9853d91aed3119429f3"
     },
     "docs/architecture/PACKAGE_LAYOUT.md": {
       "en": "c1a570fc321c28f0ff5f9bae33e29dfe04d1ec6fc57f4c7ba6655d10e50cb6ee",
@@ -90,8 +90,8 @@
       "zh": "3b973e1373209e6f53bff4af7f6d97f080a777f665e473c233cb6c7295fa4795"
     },
     "docs/reference/DURABLE_CONFORMANCE.md": {
-      "en": "b9a886ba7889337f76272d970fd40e37b66427f3f338ba6c2570050746c4fac0",
-      "zh": "13e9a02e4d5b1c3c7393c28dcda89fda0bb5ce267b401e73e80ba7c34c0c3b76"
+      "en": "7e7b4bff0fff516c4459ef70e98e210fc384099fe8fef60aff7304584f503da4",
+      "zh": "12b6ed89af7483fd13ac28f8a52f2b2880c9e3f602036269a07749088aeb33b6"
     },
     "docs/reference/DURABLE_OPERATIONS.md": {
       "en": "4b929a0fb1663d58ea949e289402b22ae17c01c775e4b3fc62126aaa466d8868",
@@ -270,28 +270,28 @@
       "zh": "c96bdaba1f3e46bc41cf7ea878990b645731d99db183a8f38add5862f675a7ad"
     },
     "integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.md": {
-      "en": "d685e6155c06b22648c7626ec8f4fb8aa12b4a5eb48b75e1e459b271fc646925",
-      "zh": "029d8855edbdf4938add630c1b872549c7f616f2d8851a9478435ed7645c9661"
+      "en": "d8abf08a6971a588fabad24027e1cb5e80e3b116562e9c5ea056bc8fd7a71edb",
+      "zh": "1debc7d049792f30a2f2638dea18ffdc874b02f0146182cb5f91787a05b89ab4"
     },
     "integrations/compileflow/longo-durable/BUSINESS_RECOVERY.md": {
-      "en": "3e548620a2d84503a87105cfd580756a274b74eb28debe7fe26da2821bfd15f6",
-      "zh": "af30e336769d4b30793ecf40e2cc1bb9c61b0a64493a0dfe9bb4dfeb19359f12"
+      "en": "b85353264855e8f0b9e05f262a0c6dfbc9df0fc113ffa8e525825feba4068bf5",
+      "zh": "6f1ec1e47897f1b290c91d54efda81948540f2037b3ef65c58d111413a44e350"
     },
     "integrations/compileflow/longo-durable/POSTGRES_RECOVERY_DRILL.md": {
-      "en": "c9bd87ecee67430f66bfd7a839d1a5cb0fea1fac3788b3c00e3805a610aa91ec",
-      "zh": "60d42796812df8190f78189b1e43d833352a3b51a84ef4b7a877d9cce0c68e0d"
+      "en": "a42cec5e3a71dde553a8e063bb9fcb1ffa04b49c1eda5bae5f3b50b882c32260",
+      "zh": "e825ffca9c667b6dc19de5d74bc1b33ab029332751df62a04fa7ac2182f448f6"
     },
     "integrations/compileflow/longo-durable/README.md": {
-      "en": "faef35690a6b36f1fa03022d29f8dc8ff2dea34e24ff87e6a91ea33a1dbd6ad2",
-      "zh": "bf57ff0cde5199aeefc4a2d8ab06b86ef71a264aa96653993b2755512d97b2f6"
+      "en": "0623104b4483659badd958e350f258eba31f144a259af09c9a5019addc0ea6a3",
+      "zh": "5404c4ea6620600b73a2c6baf74c0b26204c5b9364f2717f430a93cecb8313f3"
     },
     "integrations/compileflow/longo-durable/SAME_POSTGRESQL_PROFILE.md": {
-      "en": "4afd2f59ebcc8e1e94a96c9aeb58d73cb76597cbead3c42cb644ea6bd904c604",
-      "zh": "ff3b8a3eed7f63ff2a5d695baf1f42bfe4c2d98e8f1183b5743ed5ef693a4d6f"
+      "en": "be5028d61091bac95cd911955f738e3bf53919949a8921906ade42f43eebfdec",
+      "zh": "584b0552fbdc8d1c6b5b4338ae7dce79571d537fd0be6793821f88f9028dea29"
     },
     "integrations/compileflow/longo-durable/TRANSIENT_MODEL_PROGRESS.md": {
-      "en": "38da6deb9a7ab11687bf48cb058c758069474517974167cc9512338a3463240b",
-      "zh": "c08b8c6c759eeaf66e4382c87ad4b7afb2a5cf5d46f70b6e0c7d1ea94fdc9b0a"
+      "en": "c28c2eb90eee827682d92a42ff3a17b064e8edaeb40cc949d143801b9dc1c130",
+      "zh": "39cdc72e52bf3121aa3cb33529b6eb403fc30879340528854017aa613aa97339"
     },
     "integrations/longo-mcp/README.md": {
       "en": "38e8ae3161d7e11e8f291de1f02e21d12580b917b46f429c0f54dfe8b4a586c6",

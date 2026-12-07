@@ -9,66 +9,46 @@ English | [简体中文](DURABLE_CONFORMANCE.zh.md)
 All Agent, Prompt, Model, Tool, Harness composition and `RunLimits` share one stable protocol:
 
 ```text
-ProcessDefinition.Classpath
-  = durable-agent
-  @ META-INF/longo/processes/durable-agent.tbbpm.xml
-PreparedStart
-  = same bundled source, pinned as ProcessDefinition.Inline
-
-Run input
-  = compact continuation referencing content-addressed evidence
-Evidence
-  = bindingDigest + immutable RunLimits/deadline + portable Agent causal state
-
-Step
-  = dynamic composition before admission
-  -> one immutable HarnessStepSnapshot
-
-Tool occurrence
-  = one generic Effect
-  + occurrence-frozen EffectRecoveryPlan
+Plain: durable-agent.tbbpm.xml
+Managed: durable-agent-managed-v1.tbbpm.xml
+  -> compact DurableAgentContinuation (runId, frameRef, route, recoveryPlan, interaction)
+  -> retained DurableAgentFrame (schema 4, binding, budget, state and observations)
+  -> historical deployment resolved by binding digest
 ```
 
-The bundled process uses CompileFlow's Local definition protocol. Start atomically resolves the classpath source and registers an exact stored Process by definition digest. Source semantic changes naturally create a new durable process identity without inventing a `ProcessRef.Version`. Only processes independently published to a managed catalog use Version/Alias. Prompt, Tool inventory, Model, limits and current JVM publication are not Process definition identity.
+Both bundled definitions use CompileFlow's Local definition protocol. Ordinary start resolves the classpath definition; prepared start uses its exact Inline source. A semantic source change produces a new definition digest. Only independently published managed-catalog processes use Version/Alias. `processVersion=null` means no managed-catalog version; it does not select Agent behavior.
 
-The current Durable strict profile requires `while` to be statically provably bounded in Process source. Outer Agent loop `maxIterations=4096` and batch Tool loop `maxIterations=65536` match global hard limits of public `RunLimits`. Tool admission loop `maxIterations=131072` covers at most one policy Effect plus one approval Wait resume per Tool. The durable reducer enforces smaller per-invocation limits; structural bounds do not replace invocation budgets.
+Plain's agentLoop and Managed's agentLoop, contextLoop and childLoop each have `maxIterations=262144`. These limits count flow iterations, not model turns or tool calls. `RunLimits` separately caps provider turns at 4,096 and tool calls at 65,536, with lower invocation-specific limits enforced during execution.
 
-A CompileFlow Local definition Run uses `processVersion=null` in generic `ProcessRunView` to mean no managed-catalog version attribution. Agent never reads that field to determine semantics. Ordinary Start resolves classpath, freezes startup verification and submits the same bundled source. Recovery authority is CompileFlow's committed `processId`/continuation; application execution authority is binding digest in the Frame.
+CompileFlow retains the process position and continuation; Longo resolves the original deployment using the Frame's binding digest. See the [Plain definition](../../integrations/compileflow/longo-durable/src/main/resources/META-INF/longo/processes/durable-agent.tbbpm.xml) and [Managed definition](../../integrations/compileflow/longo-durable/src/main/resources/META-INF/longo/processes/durable-agent-managed-v1.tbbpm.xml).
 
 ## 2. Single execution path
 
 ```text
-prepareStep (replayable)
-  -> materializeStep (Effect/manual)
-  -> admitStep (replayable)
-  -> resolveProviderRecoveryPlan (replayable)
-  -> providerTurn (Effect/occurrence-frozen plan)
-  -> AgentCausalReducer
-     -> final candidate
-        -> finalizationEffect (Effect/manual)
-        -> reduceFinalization (replayable)
-           -> ACCEPT / CONTINUE / REJECT
-     -> prepareToolBatch (replayable; no Host gate means no Effect)
-        -> toolAdmissionLoop (bounded)
-           -> admitToolBatch (one Effect/manual per executable call)
-           -> REQUIRE_APPROVAL
-              -> toolApproval (CompileFlow Wait; no Effect lease)
-              -> applyToolApproval (replayable typed completion)
-     -> prepareTool
-        -> resolveRecoveryPlan (replayable)
-        -> executeTool (one generic Effect)
-        -> acceptTool
-           -> ordinary continuation / STOP / explicit Tool completion
-  -> next Step
+agentLoop (maxIterations=262144, until route == DONE)
+  -> projectSession (Effect, bounded retry)
+  -> recovery (replayable: read continuation.recoveryPlan)
+  -> route
+     STEP         -> materialize (Effect)
+     PROVIDER     -> provider (Effect)
+     ADMISSION    -> admission (Effect)
+     APPROVAL     -> toolApproval (Wait) -> applyApproval (Effect)
+     QUESTION     -> userQuestion (Wait) -> applyQuestion (Effect)
+     TOOL         -> tool (Effect)
+     FINALIZATION -> finalization (Effect)
+  -> next iteration
+DONE -> finish (Effect, bounded retry)
 ```
 
-Local and Durable share `AgentCausalReducer`. Harness completes Context, Tool exposure, projection, Model selection and options inside a package-private `StepDraft`, then constructs exactly one immutable `HarnessStepSnapshot`. Admission can accept or reject this exact snapshot, not rewrite it.
+The diagram shows the Plain foreground routes, omitting the variable reset and deadline preparation before waits. Managed adds optional Context and Child controllers and the dedicated Child collection path. Model/tool preparation, validation and pure state reduction occur inside `DurableAgentProcessActions`, not as separate XML actions for every calculation. Local and Durable share `AgentCausalReducer`; Harness constructs an immutable step snapshot that admission can accept or reject, not rewrite.
 
 ## 3. Effect recovery ownership
 
-Agent defines no second recovery policy. Both `DurableModelBinding` and `DurableToolBinding` directly hold CompileFlow `EffectRecoveryPlan`. Before issuing a Provider/Tool occurrence, the stable Process writes the exact binding's closed plan into Process state; the generic Effect reads it through `recoveryPlanVariable`. CompileFlow commits and persists it with the occurrence. Workers execute only the frozen plan in the Store claim, without reconsulting current deployment. All bindings default to `MANUAL`; only an explicit stable idempotency adapter or reconcile proof adapter permits `RETRY/RECONCILE`.
+Model and tool bindings hold CompileFlow `EffectRecoveryPlan` values. The next operation's plan is retained in the continuation. The recovery Action reads it, and the native Effect freezes it through `recoveryPlanVariable`. Recovery uses the stored plan rather than the current deployment's configuration.
 
-Provider and Tool each have exactly one static `reconcileAction` capability. When the current plan selects `RECONCILE` but the binding lacks a reconciler, deployment construction fails closed.
+Bindings default to MANUAL, but Longo maps this policy to receipt-only reconciliation. Materialization, admission and finalization also use receipt recovery: up to three reconciliation attempts, 100 ms delay and a 30-second recovery duration. If the original result is available, reduce it; otherwise preserve uncertainty without redispatching external work. Explicit RETRY/RECONCILE bindings permit only their configured recovery behavior. A RECONCILE binding requires its corresponding reconciler.
+
+See [DurableAgentProcessActions](../../integrations/compileflow/longo-durable/src/main/java/io/github/ohyusu/longo/durable/runtime/DurableAgentProcessActions.java).
 
 ## 4. Historical deployment binding
 
@@ -78,7 +58,7 @@ Current authorization, credentials and sandbox permissions are rechecked at each
 
 ## 5. Product API
 
-- `DurableAgentActionBridge(source)`: serves the bundled Process under fixed bean name `compileflowDurableAgentActions`.
+- `DurableAgentProcessActions`: the Host assembles the fixed bean `compileflowDurableAgentActions` used by the bundled definitions.
 - `DurableAgentService`: allocates one UUID scalar used as both `RunId` and `ProcessRunId`.
 - `DurableAgentResult`: distinguishes Agent terminal, Process infrastructure failure, cancel, active and not-found.
 
@@ -88,7 +68,7 @@ Callers may preallocate `RunId`. On uncertain Start response, query the same ID,
 
 `prepare` produces a persistable `DurableAgentPreparedStart` freezing first admission time, deadline, historical binding, application artifact digest, bundled process source digest and complete initial evidence reference. `start(prepared)` does not reselect the budget start. Preparation creates no Process and calls no external capabilities. Product must first atomically save the admission identity and this value and treat unstarted initial evidence as a retention root. An empty Run query cannot distinguish never created from already cleaned up; only when Product proves unchanged storage generation and retention window can it continue the same start. Application artifact validation protects frozen startup only, not existing Run worker deployment or historical capability resolution.
 
-Finalization gate itself does not enter Frame. `reduceProvider` freezes only candidates that pass local schema/state validation. `finalizationEffect` invokes the historical deployment's gate and persists only its closed decision. `reduceFinalization` deterministically applies `ACCEPT/CONTINUE/REJECT` without I/O. Failure or timeout does not fabricate a decision. `CONTINUE` commits candidate and Runtime-owned feedback and returns to a clean next Step.
+The Frame does not store the finalization gate itself. `reduceProvider` retains a locally validated candidate. The `finalization` Effect invokes the historical gate and saves the decision; `reduceFinalization` applies ACCEPT, CONTINUE or REJECT. `reconcileFinalization` reads retained evidence rather than invoking the gate again. Absence of a decision is not approval. CONTINUE retains the candidate and runtime feedback before the next step.
 
 A successful `completesRun` Tool is another existing explicit completion contract: validate that Tool's own output, then reduce STOP or successful completion; fill subsequent skipped results in the same batch and commit final message with stable identity. It invokes neither Provider again, model FinalizationGate nor Agent output schema. Local and Durable share pure result classification. Multimodal STOP preserves the original Tool result; terminal diagnosis uses a bounded nonempty summary. Non-pure-text completion output produces deterministic Tool failure rather than a conversion exception before message commit.
 

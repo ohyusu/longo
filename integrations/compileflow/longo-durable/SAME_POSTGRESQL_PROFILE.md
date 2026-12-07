@@ -2,24 +2,19 @@
 
 English | [简体中文](SAME_POSTGRESQL_PROFILE.zh.md)
 
-This durable Session profile is explicitly selected at deployment. Session authority and CF Store share a PostgreSQL transaction boundary. Applications choose this profile according to durability needs and explicitly identify the sole Session write authority during assembly.
+Choose this deployment profile when an application needs a persistent Session and an atomic record of the accepted request and its Run. The Session service and CompileFlow Store use the same PostgreSQL transaction. Only one component may write the canonical records of a given Session.
 
 ## Minimal kernel boundary
 
-CF is the sole execution authority, responsible for Run, accepted Turn, Effect, Wait, stop and sealing. CF publication retains only bounded opaque `(schema, payload, digest)`, increasing sequence and terminal `finalSequence`.
-Only a Turn successfully acquiring the current Run lease can commit candidate facts and continuation in the same transaction. Effect observation receipts, completed calls and original Agent evidence cannot independently become accepted facts.
+CompileFlow executes the Run, tracks accepted Turns, Effects and Waits, and handles stop and sealing. Its publication interface stores opaque bounded `(schema, payload, digest)` facts, an increasing sequence and terminal `finalSequence`. Only a Turn that obtains the current Run lease can commit candidate facts and its continuation together. An external observation or Longo receipt alone is not an accepted execution fact.
 
-Core Agent Session facts are Session head, original admission and immutable Session facts.
-Explicit queues additionally have submission; background tables retain only source correlations and actual notification obligations, not a second execution state.
-An unreleased admission is the Session write gate; no separate execution state machine is introduced.
-`SessionMutation` is another idempotency namespace. It appends explicit edit/reconciliation facts only when the gate is idle and never overwrites old messages or accepted facts.
+Longo maintains the Session head, original admission and immutable Session facts. An unreleased admission is the Session's write gate. A queued submission records an input not yet admitted as a Run; background records associate Runs and result notifications. Neither is a second execution state machine. `SessionMutation` uses its own idempotency namespace to append explicit edits or reconciliation facts when the gate is idle; it cannot overwrite old messages.
 
 ## Deployment and assembly
 
-First install all migrations from both classpath locations using the existing separate Flyway histories: `db/compileflow-durable/postgres/migration` and `db/longo/durable`.
-Current Longo durable `V1__evidence.sql` establishes the complete initial schema for model accounting, atomic admission/projection, queued input, background handoff and fixed execution domain. An explicit deployment command installs schemas.
+Build the [paired CompileFlow dependencies](../README.md) and install migrations from `db/compileflow-durable/postgres/migration` and `db/longo/durable`, with separate Flyway histories. Longo's initial `V1__evidence.sql` creates the tables for accounting, atomic admission and projection, queued inputs, background tasks and the execution domain. Install schemas before starting the application.
 
-The first-party entry point is `PostgresDurableAgentApplication`. One borrowed DataSource assembles CF Store, evidence, encrypted Inbox, input admission, history reads, projection, queue promotion and result notifications. The application owns startup, shutdown and fault health of these scanners and native Host; enterprises need not implement another work recovery loop.
+Use `PostgresDurableAgentApplication` to assemble the CF Store, evidence, encrypted Inbox, admission, history, projection, queue promotion and result delivery over one borrowed DataSource. The application manages its own scanners and native Host, so callers do not implement a recovery worker.
 
 ```java
 import io.github.ohyusu.longo.durable.admission.DurableAgentCommand;
@@ -29,31 +24,23 @@ try (var app = new PostgresDurableAgentApplication(dataSource, authenticatedScop
     var client = app.scoped(currentAccess);
     var command = new DurableAgentCommand(requestId, exactBindingDigest, request,
             sessionId, null, absoluteBusinessDeadline);
-    var receipt = client.submit(command); // 同事务保存回执、INPUT 和 CF Run
-    app.start();                         // 已提交 Run 由 CF Worker 发现并推进
-    // HTTP ACK 丢失时重放同一 command，返回同一个 receipt / RunId。
+    var receipt = client.submit(command); // Commit receipt, INPUT and CF Run together.
+    app.start();                         // CF workers discover and advance committed Runs.
+    // On lost HTTP acknowledgment, repeat the same command to read the original receipt / RunId.
 }
 ```
 
-`submit` rejects busy Sessions by default. Temporarily unavailable Worker capacity requires no additional queue because CF Run already retains the execution obligation.
-Only when the Session is busy or the product explicitly defers context selection, call `client.enqueue(command, expiresAt)`.
-`requestId`, message ID, message content, budget, definition digest, target and history policy are original intent; retain them unchanged on retry.
-Do not reconstruct the same request by calling `AgentRequest.text()` again, which generates a random message ID.
-Commands, admission receipts, queue state, background tasks and notifications use Longo types in `durable.admission`; applications need not adopt nested PostgreSQL implementation types as domain data.
+Keep the original request ID, message IDs and content, budget, definition digest, target and history policy for retries. Calling `AgentRequest.text()` again generates a different message ID. An already busy Session rejects `submit`; a committed Run waiting for worker capacity is already an execution obligation and needs no extra queue. Use `client.enqueue(command, expiresAt)` to queue behind a busy Session or explicitly defer history selection.
 
-`definitionDigest` must identify exact `DurableAgentBindingIdentity`, not a mutable configuration alias. Every Host must resolve historical definitions for all retained Runs/inputs in its execution database. First-party assembly requires a dedicated database, `public` schema, one fixed scope and persistent 32-byte AES key. Construction validates and pins scope/key fingerprint and rejects mixing scopes, keys or native Runs lacking Longo admission. Multiple Hosts in the same domain can cooperate.
-DataSource must lend idle auto-commit connections; do not use wrappers participating in external transactions.
-Host configures acquisition, connection and socket timeouts. Construction does not start Workers; `start()` acquires work.
-`stop()` is restartable; `close()` terminates owned resources and rejects new high-level admissions, while the database retains durable facts.
+The types under `durable.admission` describe commands, receipts, queued inputs, background jobs and notifications. The definition digest must identify the exact `DurableAgentBindingIdentity`, not a mutable alias. Each worker must resolve the retained historical deployments.
 
-The composition root keeps roles and resource ownership explicit: Application binds the PostgreSQL admission facade through the native Host's actual engine, without receiving another Store. Request clients bind current permissions through `app.scoped(currentAccess)`.
-Inbox delivery and interaction-maintenance are independently authorized and supplied; decorating delivery neither implicitly gains nor loses maintenance.
-With model-attempt accounting, generation and accepted-evidence read roles bind the same modelId and frozen policy. Application preserves current authorization and routing at both entries; it cannot bypass decorators to read underlying evidence directly.
-Application closes its own scanners and Host. Host owns native engine lifecycle; borrowers do not close it separately.
-DataSource, Store, historical definition source, external models and Tools remain application-owned.
+The standard assembly requires a dedicated database, the public schema, one fixed authenticated scope and a persistent 32-byte AES key. Construction validates the scope and key fingerprint and rejects foreign domains, keys or native Runs without Longo admission. Compatible hosts in that domain may share the Store. Lend idle auto-commit connections, not connections participating in someone else's transaction, and configure pool acquisition, connect and socket deadlines. Construction leaves workers stopped; `start()` acquires work, `stop()` is restartable, and `close()` ends owned resources and new high-level admission. Database records remain.
 
-For a runnable example and explicit initialization commands see the [Managed reference package](../../../examples/longo-example-managed/README.md). The Session Web product uses the [fixed Managed installation entry](../../../packaging/managed/README.md).
-The lower-level API below is retained for trusted integrations combining additional same-database business transactions; enterprises need not assemble it themselves:
+The application binds the native Host's actual engine to the PostgreSQL admission facade. `app.scoped(currentAccess)` supplies current permission checks. Delivery and interaction maintenance are separate borrowed roles; a delivery decorator does not automatically expose maintenance. An accounted model's generation entry and accepted-evidence reader share the frozen model ID and policy; both must preserve current routing and authorization. Close application-owned scanners and Host through the application, not the borrowed engine separately. The DataSource, Store, historical source, external models and tools remain application-owned.
+
+For an executable deployment, see the [Managed reference application](../../../examples/longo-example-managed/README.md) and [Managed installation guide](../../../packaging/managed/README.md).
+
+The following lower-level API is for trusted integrations needing their own same-database assembly:
 
 ```java
 var processes = new PostgresDurableStore(dataSource);
@@ -74,125 +61,93 @@ var receipt = protocol.submit(requestId, canonicalOriginalIntent, optionalSessio
 host.start();
 ```
 
-`protocol` only borrows admission's Store and transaction connection source; it takes no second DataSource.
-Connection wrappers, fault injection and resource configuration must apply to the actual DataSource used to construct that Store/Admission.
-Low-level `protocol` belongs to trusted Host, which checks current authorization before calling. For the complete authorization facade use `PostgresDurableAgentApplication.scoped(currentAccess)`, not a partially usable Scoped instance.
+The protocol borrows the actual admission Store and transaction connections. Apply connection wrappers, fault injection and resource settings to the DataSource that constructed that Store; do not pass a second one. The trusted Host checks current authorization before calling the low-level protocol. Use the complete scoped application facade for ordinary authorized clients.
 
-`trustedScope` is fixed by authenticated Host, not obtained from model output, metadata or a self-declared request tenant.
-`canonicalOriginalIntent` must cover original request semantics, Session and fixed expectedHead. The protocol separately compares Session target. Request idempotency keys are unique within scope; same-key different intent is rejected.
+The authenticated Host fixes `trustedScope`; it cannot come from model output or a request-supplied tenant. `canonicalOriginalIntent` includes request semantics, Session and fixed expected head; the protocol separately checks the Session target. Request IDs are unique within a scope. Reusing one for a different intent fails.
 
-Exact deployment, immutable evidence and Process registration are prepared before the transaction. This may leave verifiable unreferenced immutable objects but does not call models or Tools. Within the transaction acquire locks in Session head → admission order and atomically write original receipt, optional INPUT/head and native CF Run. First-party `PostgresDurableAdmission` binds the actual engine and its PostgreSQL Store; preparation exposes only RunId to Longo, not `Store.NewRun` or default engine implementation.
-`stage(connection, prepared, true)` only participates in the caller transaction; it does not commit, roll back, close the connection, change auto-commit or dispatch business code. The caller must use an explicit transaction connection to the same physical database.
-Completed preparation does not establish admission or permanently pin recovery resources. Admission requires confirmed commit or successful persistent receipt resolution.
-The engine operation gate covers prepare/stage, not the subsequent caller-owned commit; the transaction owner manages shutdown drain.
-The CF opaque `Prepared` here is a transaction-participation value bound to the current engine, not a durable admission credential.
-Longo `DurableAgentPreparedStart` retains frozen inputs required for application verification; neither represents committed transaction.
+Prepare the exact deployment, immutable evidence and Process registration outside the transaction; this does not call a model or tool. It may leave unreferenced immutable material. Within the transaction, lock Session head before admission and atomically save the original receipt, optional INPUT/head and native Run.
 
-Same-key retry returns the original admission first, without resolving mutable alias, checking new head or preparing again.
-If a race occurs after the first empty lookup, high-level resolution still uses the original command to find the winner; candidate-head or preparation failure cannot override a committed receipt.
-A failed supplemental lookup reports lookup failure while retaining the original failure, never definite nonadmission. Current authorization denial cannot be bypassed by a winning receipt.
-Session targets explicitly supplied by low-level callers remain independently validated.
-Unknown commit/lost ACK and unique-key races query original receipt over a new connection only after the original transaction ends; neither prepare nor transaction callback is replayed.
-Low-level protocol preserves uncertain commit through `DurableAgentProtocolException.Failure.OUTCOME_UNKNOWN`. Empty or failed lookup does not prove rollback; same-key different intent still explicitly returns `INTENT_CONFLICT`. Managed Session internally retains its authority's UNKNOWN classification; high-level application compensation through original receipt remains unchanged.
-`lookup`/`submit` return original admission unchanged by settlement; `inspect`/`project` return current projection state.
-Original admission existence does not bypass current Host access authorization or exact recovery-artifact verification.
+`PostgresDurableAdmission` binds the actual engine and Store, rather than exposing the internal new-Run record. `stage(connection, prepared, true)` participates in the caller's explicit transaction on the same physical database. It does not commit, roll back, close, change auto-commit or execute business code. The engine's operation gate covers prepare/stage, not the caller's eventual commit, so the transaction owner must drain it on shutdown. CF's opaque Prepared is an engine-bound transaction value. Longo's `DurableAgentPreparedStart` retains inputs for validation. Neither is a receipt proving admission.
 
-Same-PostgreSQL deployments do not bind old Session projection Effects; this protocol projects Session content. First-party `PostgresDurableAgentHistory` reads bounded fact pages backwards at a fixed input horizon, validating Run settlement, contiguous sequence, input offsets, digests and message causality. Open tool-call groups remain complete in canonical facts. The next model view adopts only valid closed prefixes and never fabricates Tool results. Unknown mutation schema, missing facts and corrupt digests fail closed. Message suffixes are bounded by both application limit and this request's `maxInputMessages` (including system and new input).
+An accepted same-key retry returns the original receipt before resolving current aliases, checking a new head or preparing again. If another admission wins after the initial empty lookup, a high-level request resolves the winner using the original command even if its own head check or preparation fails. If the supplemental lookup fails, preserve both failures. An original receipt never bypasses current authorization or target validation.
 
-History is an invocation fact of this Turn: `DurableAgentInvocationHistory` freezes Session ID, fixed position and history messages in the initial frame. Runtime uses this snapshot without rereading current head. Current Longo reads/writes one canonical frame format only (`DurableAgentFrame.SCHEMA_VERSION = 4`). All 23 fields must explicitly appear; unknown or retired versions reject. Optional `invocationHistory` and `acceptedAt` use explicit null; `interactions` always exists.
-Session invocations must retain both history snapshot and original admission time; direct invocations may explicitly omit both. Nested history position, initial history message count, interaction count and preparation reference must also be complete; omissions do not default to zero. This is the complete fresh-deployment format. Earlier ordinary schema 4 omitted null fields; those old bytes are not automatically filled, and historical Run recovery requires original exact artifacts. Format validation does not replace original preparation content-reference and identity verification. CF processes opaque continuation only.
-Applications cannot use both append writer and gate writer for the same Session.
+After a lost commit acknowledgment or unique-key race, query the receipt with a new connection after the original transaction ends; do not rerun preparation or the transaction callback. `DurableAgentProtocolException.Failure.OUTCOME_UNKNOWN` means the commit cannot be established, not that it rolled back. A conflicting intent returns INTENT_CONFLICT. Managed Session retains its own UNKNOWN admission classification. `lookup` and `submit` return the immutable original admission; `inspect` and `project` return current projection state.
+
+The same-database profile projects its own Session facts; do not bind the older Session projection Effects. `PostgresDurableAgentHistory` reads bounded backward pages at a fixed input horizon, checking settlement, contiguous sequence, input offsets, digests and message causality. Persisted open tool-call groups remain intact; the next request uses only a reusable closed prefix. Missing/corrupt facts or unsupported mutation schemas fail. The suffix obeys both the application limit and the request's `maxInputMessages`, including instructions and new input.
+
+`DurableAgentInvocationHistory` stores the Session, fixed position and history with the initial Frame. The runtime does not reread the current head. Frame schema 4 has 23 required properties: optional `invocationHistory` and `acceptedAt` are explicitly null when absent, and `interactions` is always present. Session invocations retain both history and admission time; direct invocations may omit both explicitly. Nested positions, counts and preparation references must also be complete. Earlier schema-4 bytes that omitted nulls are not upgraded automatically. Keep the exact historical artifacts and verify preparation content and identity; format validation alone is insufficient. CompileFlow treats the continuation as opaque. Do not combine append and gate writers for one Session.
 
 ## Input selection, accepted execution and provenance
 
-Original `materialize:result` receipt and Context/Child adoption together record an immutable input selection: the original source passed this qualification check and was selected unchanged into a specific Provider Step. It may precede CF acceptance of the materialize result and does not prove Provider received a request. `ChildWorkResponse.Adoption`, Context revision and related quotas depend on this selection fact; cancellation retains original selection rather than rolling it back to never selected.
+The original `materialize:result` receipt and Context/Child adoption record a source selection for a particular model step. This can happen before CompileFlow accepts the materialize result. It does not prove that the model request was sent. Child adoption, Context revisions and their quotas refer to that selection; cancellation does not erase a committed selection.
 
-CF acceptance of continuation, consumption of Effect result and retention of accepted facts remain determined by CF commits. Successful Session publication additionally requires accepted terminal facts and Child ready/barrier. Every new external call checks current permissions, deadlines, cancellation and original Session publication gate. An existing selection receipt permits rereading the original decision only, not new dispatch.
-These three facts require no second execution state, Step emission or general commit callback.
+Native commits establish acceptance and consumption of an Effect. Session publication additionally requires accepted terminal facts and the Child ready/barrier condition. Every new external call checks current authorization, deadline, cancellation and Session publication gate. A selection receipt allows rereading the original decision, not another dispatch.
 
-A complete Child TOOL message may already be part of accepted facts before selection of a subsequent Step. History reuse and Prefix Fork first require a reusable complete published or settled prefix from source Run. Reject an active Run that lacks such a prefix.
-Even eligible history must verify provenance from original `child-collect-prepare`, `tool`/`tool:result` receipts, exact input and complete TOOL message. Presence of `adoption_ref` is not the provenance entry condition. Validate existing adoption proof when present; reuse also checks original Child target's current read permission and settlement/closure. Reusing history in another Run does not backfill adoption for old work.
+A Child tool message may be accepted before a later step selects it. Before history reuse or Prefix Fork, verify that the source has a reusable published or settled prefix. Reject active Runs without one. Verify original `child-collect-prepare`, `tool` and `tool:result` receipts, the exact input and complete TOOL message. An `adoption_ref` is not required to begin provenance verification; if present, validate it. Reuse also checks the original child's current read permission and settlement/closure. Reusing history does not retroactively adopt the old work.
 
-See [PostgresChildSelections](src/main/java/io/github/ohyusu/longo/durable/postgres/PostgresChildSelections.java), [provenance evidence tests](src/test/java/io/github/ohyusu/longo/durable/postgres/PostgresChildSelectionEvidenceTest.java), [history closure tests](src/test/java/io/github/ohyusu/longo/durable/postgres/PostgresForkHistoryTest.java) and [frame contract tests](src/test/java/io/github/ohyusu/longo/durable/protocol/DurableAgentFrameTest.java) for source and regression boundaries.
+See [PostgresChildSelections](src/main/java/io/github/ohyusu/longo/durable/postgres/PostgresChildSelections.java), [provenance tests](src/test/java/io/github/ohyusu/longo/durable/postgres/PostgresChildSelectionEvidenceTest.java), [history tests](src/test/java/io/github/ohyusu/longo/durable/postgres/PostgresForkHistoryTest.java) and [frame tests](src/test/java/io/github/ohyusu/longo/durable/protocol/DurableAgentFrameTest.java).
 
 ## Native Effect observation
 
-`PostgresSessionEffects` reads original Run, selected Tool Effects and attempts via the first-party PostgreSQL Store's narrow `observeEffects` interface. It reuses the original transaction connection and obtains a complete bounded collection in one SQL statement snapshot. Multiple READ COMMITTED queries on the same connection are not treated as one snapshot.
+`PostgresSessionEffects` uses the PostgreSQL Store's narrow `observeEffects` interface to read the original Run and selected tool Effects/attempts. One SQL statement on the transaction connection provides a single snapshot. Multiple READ COMMITTED statements do not provide that guarantee merely by sharing a connection.
 
-Observation contains at most 4096 Effects, 65536 attempts and 64 MiB of input; Longo also limits attempts per Effect. Exceeding bounds, missing Run or active purge rejects partial evidence. An empty collection is returned only when the original Run exists and this filter is genuinely empty. Evidence retains the current attempt token used in dispatch classification; ordinary result receipt does not become proof of application or consumption. Consistency covers only this native observation, not a global snapshot of prior Longo receipt reads and subsequent Session projection.
+The native observation is bounded to 4,096 Effects, 65,536 attempts and 64 MiB of input; Longo additionally limits attempts per Effect. Missing Run, purge or exceeded bounds reject incomplete observations. Return an empty collection only when the Run exists and the filter has no matches. Retain the current attempt token for dispatch classification; a result receipt is not proof of adoption or consumption. This consistency guarantee applies to that native read, not a global snapshot of Longo receipts and later projections.
 
-See [PostgresSessionEffects](src/main/java/io/github/ohyusu/longo/durable/postgres/PostgresSessionEffects.java) and [native observation tests](src/test/java/io/github/ohyusu/longo/durable/postgres/PostgresSessionEffectsNativeObservationTest.java) for consumption and classification.
+See [PostgresSessionEffects](src/main/java/io/github/ohyusu/longo/durable/postgres/PostgresSessionEffects.java) and [native observation tests](src/test/java/io/github/ohyusu/longo/durable/postgres/PostgresSessionEffectsNativeObservationTest.java).
 
 ## Projection, failure, stop and recovery
 
-`DurableAgentEmissionSource` reads verified before/after Agent frames, requires an unchanged message prefix and generates self-contained new messages, usage and phase/outcome facts. Payload is stored with the fact; frame ref is provenance only. Projection reconstruction does not depend on expanding additional payload. Facts exceeding the 4 MiB per-Turn limit must be explicitly handled, never silently truncated.
+`DurableAgentEmissionSource` compares verified before/after Frames. It requires an unchanged message prefix and produces self-contained new message, usage and phase/outcome facts. Each payload is stored with its fact; its Frame reference is provenance. The projection need not reconstruct the payload by loading that Frame again. Reject oversized facts rather than silently truncating the 4 MiB per-Turn limit.
 
-`pendingProjection(limit)` discovers Runs with new accepted prefixes or sealed state in the current scope.
-Applications can perform this read-only discovery on startup, after notification or periodically and call `project(runId, batchSize)`. The loop copies facts only, not Process execution or Provider/Tool invocation. Multiple projectors converge through original Session/admission locks.
-Each read returns at most 256 items and approximately 4 MiB of payload; JDBC streaming bounds residency. Missing items, incorrect digests and invalid seals fail closed without advancing cursor or releasing gate. The next item not returned in a page remains for subsequent reading.
+Use `pendingProjection(limit)` to discover Runs with new accepted facts or a sealed terminal state, then `project(runId, batchSize)` to copy the facts. This does not execute the Process, model or tools. Projectors converge through the original Session/admission locks. Pages contain at most 256 items and approximately 4 MiB of payload; JDBC streaming limits residency. A missing item, invalid digest or seal prevents cursor advancement and gate release. Items omitted due to page size remain available for later reads.
 
-Projection uses Session head → admission lock order without write-locking CF Run. Fact append and cursor advancement share a transaction. At native `finalSequence`, final append, settlement and release commit together.
-An old projector retry returns original settlement without appending old content to a Session already running a new Run.
-`FAILED`/`CANCELLED` also converge after projecting the final accepted prefix; terminal state is retained in settlement. Do not fabricate Agent Stopped, assistant response or proof that an Effect was not executed.
+Projection locks Session head before admission, without write-locking the CF Run. Fact append and cursor advancement commit together. At native `finalSequence`, final append, settlement and gate release share one transaction. Retrying an old projection returns the original settlement, never appending old facts to a Session executing a newer Run. FAILED and CANCELLED also project their accepted prefix and preserve the actual terminal state; do not invent an assistant response or proof of nonexecution.
 
-`NO_SESSION` creates no temporary Session or gate, but still verifies accepted prefix and records cursor and terminal settlement. It does not claim subscriber consumption or construct a final chat message.
+NO_SESSION creates neither a temporary Session nor a write gate. It still verifies the accepted prefix and records the cursor and terminal settlement. This does not establish subscriber consumption or create a final chat message.
 
 ## Explicit queued input
 
-The `cfa_durable_submission` table represents an accepted input obligation not yet bound to Run. PENDING creates no Run, appends nothing to the active Session canonical head and consumes no Provider/Tool fees. It is not the CF execution queue.
-Receipt APPLIED means atomically bound to a Run, not execution success.
+`cfa_durable_submission` records an accepted input before a Run exists. PENDING does not create a Run, append to the active canonical history or incur model/tool cost. APPLIED means the input was atomically assigned to a Run, not that the Run succeeded.
 
-Default history is the latest settled history at apply time; a fixed `historyHead` can also be supplied. Definition digest, original payload, history policy, expiresAt and absolute business deadline freeze on first admission. The first-party initial version uses an end-to-end deadline: `deadline` must fall within the first admission's `maxDuration`, including queue waiting; retries do not renew it. Queue expiry and execution deadline are persistent facts, not in-memory timers deciding whether expired inputs can execute.
+Default history selection uses the latest settled prefix at application time, or a caller can specify a fixed `historyHead`. Freeze the definition, payload, history policy, expiry and absolute business deadline at initial admission. The deadline must lie within the original `maxDuration`, including queue wait. Retries never renew it.
 
-Promoter prepares a fixed snapshot outside the transaction, then rechecks Session idle state, FIFO head, history head, deadline and original intent inside the transaction and writes admission, INPUT, CF Run and APPLIED association together. Concurrent promoter, withdraw and expiry have one winner.
-Immediate submit does not bypass queued input. Permanently invalid encoding and fixed `historyHead` provably bisecting a settled Run according to immutable settlement facts return explicit REJECTED. Even zero history-message budget requires position-boundary validation. Unknown schema, fact corruption and database failure are not permanent invalid input. Temporarily missing historical deployment remains pending until recovery or original deadline.
-Cross-Session and projection scans rotate using discardable in-memory cursors. Each round freezes input sequence upper bound and PostgreSQL admission-time upper bound. Continuous new inputs or Runs cannot indefinitely extend the current round; old items after temporary failure recovery can be revisited. A bad prefix cannot permanently starve later healthy Sessions. Cursors grant no execution authority; restart scanning after loss.
+The promoter prepares the snapshot outside the transaction, then rechecks idle Session, FIFO head, history head, deadline and intent inside it. Admission, INPUT, Run and APPLIED association commit together. Promotion, withdrawal and expiry have one winner. Immediate submission cannot bypass older queued input.
+
+Reject permanently invalid encoding or a fixed history position proved to bisect a settled Run, even when the request's history budget is zero. Unsupported schemas, corrupt facts or database failure are not known invalid input. A missing historical deployment can remain pending until restored or the original deadline expires.
+
+Scanners rotate across Sessions and Runs with discardable memory cursors, bounding each round by the input sequence and PostgreSQL admission-time cutoff. Continuous arrivals or a bad prefix cannot permanently starve later healthy work. A lost cursor can be rebuilt; it grants no execution permission.
 
 ## Background tasks and result notifications
 
-`client.startBackground(parentRunId, stableLogicalCallId, statelessChildCommand, targetSessionId)` commits an independent CF Run, original admission and handoff association in one transaction, then returns `jobRef` (the child RunId).
-Retrying the same logical call returns original jobRef first; different intent rejects. Parent Run completion or cancellation does not cascade cancellation of admitted child Runs; this is an explicit DETACHED contract. Stop children via normal scoped Run control.
+`client.startBackground(parentRunId, stableLogicalCallId, statelessChildCommand, targetSessionId)` atomically commits a separate native Run, its original admission and handoff association. It returns a background job with `jobRef` (the child RunId). Retrying the same logical call returns the original job; another intent fails. DETACHED means that parent completion or cancellation does not cancel admitted children. Use scoped Run control to stop them.
 
-This entry is explicitly authorized by Host and is not automatically registered as a model-callable Tool. Each parent Run admits at most 16 background children, which cannot delegate recursively. Each child has an explicit independent budget; this is not a total account reservation or inheritance of parent workspace write permission. Workspace, credential, account budget and other resource owners enforce their own authorization and mutual exclusion.
+The host explicitly authorizes this API; it is not automatically a tool. A parent may admit at most 16 background children and they cannot delegate recursively. Each has its own budget. Workspace permissions, credential use, total account budget and resource mutual exclusion still need application checks.
 
-Initial version chooses NOTIFY_ONLY. After background completion, save a result-reference notification for the target Session; query original CF/Longo result for content. Notification carries native terminal variant and separate Agent termination. `Completed` variant does not masquerade as business success.
-Notification does not backfill old tool-call, become a USER instruction directly or trigger another model call automatically. If users need an explanation, they initiate a new Turn through normal input and applications read corresponding results with trusted capabilities. A foreground Tool invoking this entry should close the current group using jobRef as complete Tool result; task execution and delivery do not depend on continued life of the foreground observer.
+NOTIFY_ONLY saves a result reference for the target Session after background completion. Read the original native/Longo result for content. Native terminal variant and Agent termination are distinct; Completed does not imply business success. A notification does not rewrite an old tool call, add USER instructions or start another model request. To explain the result, submit a new normal Turn with authorized access to the material. A foreground tool invoking this API can use the accepted job reference as its complete result.
 
-`notifications(sessionId, afterSequence, limit)` cursor is allocated when result is actually delivered. Delivery to the same target commits serially, preventing missed tasks created earlier but completed later. A busy target Session can receive independent notifications without canonical-head mutation.
-Result-read failures expose health faults and rotate for retry without blocking later healthy delivery. `acknowledgeNotification(jobRef)` is explicit read acknowledgment and cannot occur before delivery; task termination, notification delivery and user acknowledgment are separate facts.
+Delivery assigns the sequence; `notifications(sessionId, afterSequence, limit)` reads notifications using that sequence. Deliveries to one Session commit serially, so a task that finishes late is not missed. Notifications need not change the canonical history of a busy Session. Read failures report health problems and rotate for retry without blocking later healthy work. `acknowledgeNotification(jobRef)` acknowledges a delivered notification, not task termination or user adoption; it cannot precede delivery.
 
 ## Retention and failure domains
 
-This version retains original admission, native Run/publication and Session facts completely, including NO_SESSION.
-Admission requires native publication acknowledgment; projection settlement does not send this retention acknowledgment. Unacknowledged state is a prerequisite barrier to whole-Run cleanup. No unified release protocol exists yet; external cleanup processes must not send acknowledgment on its behalf.
-Agent admission foreign key constrains only physical deletion of source Run: native cleanup may first mark purging and delete facts in batches. The foreign key is not a mechanism preventing logical purge or guaranteeing complete recovery.
+Retain original admission, native Run/publication and Session facts, including NO_SESSION. Admission requires native publication acknowledgment before whole-Run cleanup; Session settlement does not issue that acknowledgment. No unified release protocol is provided, so external cleanup must not send it on Longo's behalf. The admission foreign key prevents only physical source-Run deletion, not the preceding logical purge or partial deletion of facts.
 
-Retention of the whole Run and consumed execution records are distinct:
+| Record | Retention rule |
+|---|---|
+| Original admission, Run/publication, Session facts | Settlement does not release the whole-Run retention barrier |
+| Consumed native Effect or Wait | Independent explicit native retention; not protected by publication acknowledgment, admission foreign key or pause |
+| Business receipt, Prepared and payload | No automatic Longo cleanup; retain original receipt before returning to CF and prefer it for business-result reads |
 
-| Fact | Current retention and recovery rule |
-| --- | --- |
-| Original admission, Run/publication, Session facts | Retain original identity and publication facts; settlement does not release native whole-Run retention barrier |
-| Consumed native Effect / Wait | May be independently cleaned by explicitly configured or manually invoked native retention; not protected by publication acknowledgment, admission foreign key or execution pause |
-| Longo business receipt, Prepared and payload | No automatic cleanup in this module; ordinary Tool retains original receipt before returning to CF, and subsequent business-fact reads prefer retained receipt |
+CompileFlow automatic retention is off by default. When enabled, it can clean consumed occurrences without pending Outbox delivery. Consuming a Wait saves the updated continuation and successor inputs in the same native Turn transaction. A retained Run does not preserve replay of a purged Wait or query of purged Effects. Configure callback retry and diagnostic windows accordingly. Missing required Longo receipt or referenced payload is an integrity error, not proof of nonexecution.
 
-CF automatic retention is disabled by default. When enabled explicitly, occurrence cleanup processes only consumed records without pending Outbox delivery.
-When a Wait result is consumed, the same native Turn transaction saves updated continuation and any generated successor Effect inputs.
-Even if Run remains retained, a purged Wait cannot provide same-value callback replay and native Effect-row query no longer returns cleaned records.
-Configure callback retry window and diagnostic retention accordingly. Missing original Longo receipt or referenced payload needed for confirmed-result replay is an integrity issue, not proof of nonexecution or justification for redispatch.
+Native acknowledgment is a reconstructable cleanup hint, not a Session fact or permanent idempotency ledger. Deployment owns capacity, backup, recovery and historical artifact retention. Projection success alone cannot justify deleting its source.
 
-General CF acknowledgment is an outer-policy reconstructable GC hint, not original Session fact or permanent idempotency ledger.
-Deployment owns capacity planning, backup, recovery and historical artifact retention; projection success alone cannot justify cleaning source facts.
-
-Trusted Hosts sharing CF Store must still share compatible evidence/Inbox domains and exact deployment resolver.
-Each Worker must resolve historical deployments and evidence for every claimable Run in the Store. Scope-bound facade provides access authorization, not shared-queue capability routing. Separate trust domains use independent kernel storage domains.
-Scope-owned API isolates request/Session/Run access; it grants no underlying database credentials to untrusted tenants and promises neither isolation from database administrators nor automatic database-upgrade compatibility.
+Hosts sharing a Store must agree on evidence/Inbox domains and resolve all claimable historical deployments. Scoped authorization does not route work to compatible workers; separate trust domains require separate kernel stores. The API isolates scoped request/Session/Run access, not database administrators, and grants no database credentials or automatic upgrade compatibility.
 
 ## Regression
 
-`AtomicAdmissionProjectionConformanceTest` uses real PostgreSQL and current paired CF artifacts, covering mid-admission rollback, lost commit ACK, same-key race, same-key conflicting intent, gating, original receipt replay, batch projection rollback, missing/corrupt items, NO_SESSION, SessionMutation, cross-scope, retention and new-Host execution/projection of compiled/interpreted Agents.
-CF's `DurableEmissionStoreContract` verifies lease fencing, final cursor, stop precedence, retention and page payload budgets across PostgreSQL/MySQL.
-`ScopedHostConformanceTest` uses complete first-party assembly and a separate empty `LONGO_SCOPED_TEST_URL` database, checking current authorization and Run-bound Wait ownership while workers are stopped; tests clean that dedicated database.
-It is not multitenant worker-routing verification. Host assembly and deployment guarantee resolvability of historical artifacts and evidence.
+`AtomicAdmissionProjectionConformanceTest` tests real PostgreSQL admission rollback, lost commit acknowledgment, same-key races/conflicts, Session gating, receipt replay, projection rollback and corruption, NO_SESSION, SessionMutation, scope isolation, retention and reconstructed hosts in compiled/interpreted modes. `DurableEmissionStoreContract` in CompileFlow checks lease fencing, final cursor, stop precedence, retention and page limits on PostgreSQL/MySQL.
+
+`ScopedHostConformanceTest` uses a separate empty `LONGO_SCOPED_TEST_URL` database for current permissions and Run-bound Wait ownership with workers stopped. It is not shared-queue tenant routing.
 
 ```sh
 export LONGO_PROTOCOL_TEST_URL=jdbc:postgresql://127.0.0.1:53336/isolated_protocol_database
@@ -201,7 +156,6 @@ export LONGO_PROTOCOL_TEST_URL=jdbc:postgresql://127.0.0.1:53336/isolated_protoc
   -Dtest=AtomicAdmissionProjectionConformanceTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-This URL must point to a dedicated database for this test. Cases inject deletion and digest corruption into publications they created. Do not reuse production or other workers' databases.
+Use a dedicated protocol test database; the tests deliberately delete and corrupt their own publication records. Never share this database with production or other workers.
 
-Additional real-PG verification is provided by `SubmissionQueueConformanceTest`, `PostgresDurableAgentHistoryConformanceTest`, `PostgresDurableApplicationConformanceTest` and `BackgroundDeliveryConformanceTest`, covering queue races, fixed history, actual next-turn calls, application reconstruction, notification order, budgets, execution domains and lifecycle.
-First-party application suite uses a separate `LONGO_DURABLE_APPLICATION_TEST_URL`, not the same database as the low-level multi-scope protocol fault-injection suite. Complete paired scripts must enable all these real database tests.
+`SubmissionQueueConformanceTest`, `PostgresDurableAgentHistoryConformanceTest`, `PostgresDurableApplicationConformanceTest` and `BackgroundDeliveryConformanceTest` cover queue races, fixed history, actual next-turn model calls, application reconstruction, notifications, budgets and lifecycle. The application suite uses a separate `LONGO_DURABLE_APPLICATION_TEST_URL` database. Follow the paired workflow to run all required database cases.

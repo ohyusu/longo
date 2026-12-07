@@ -2,18 +2,18 @@
 
 English | [简体中文](POSTGRES_RECOVERY_DRILL.zh.md)
 
-Restoring a database restores only its local facts at backup time. External business may already have completed; old Run, old budget or empty receipt cannot authorize reexecution. Recovery, application artifact compatibility and original writer isolation belong to application/deployment layer. CF kernel continues to execute only exact native Process protocol.
+A database restore brings local records back to the backup time. It does not undo operations in another system. Before resuming a restored Run, isolate the original writer, resolve the original application deployment, and verify what happened in the target system. Neither an old budget nor a missing receipt grants permission to repeat an operation.
 
 ## Repeatable real drill
 
 `PostgresRestoreDrillConformanceTest#oldBackupRequiresWriterIsolationAndIndependentReceiptWatermarkBeforeRecovery` actually invokes PostgreSQL `pg_dump` and `pg_restore`, not simulated snapshots. Each run creates and cleans three dedicated databases by UUID: CF+Longo source, CF+Longo restored and independent business authority. Only databases created by this run may be isolated or deleted; do not modify database at management URL or other shared business databases.
 
-1. Admit one Agent Run with completing Tool in the same transaction; model generates exactly one Tool call. While native Tool is RUNNING and target business has not executed, dump all CF+Longo tables, schemas and migration history.
-2. Release business. Independent target commits mutation, permanent receipt and watermark in its own transaction. Source Agent/Process/Session completes, leaving both source and external authority newer than backup.
-3. Close original Host, revoke original writer ability at business target, set this run's source database to `ALLOW_CONNECTIONS false` and terminate existing source connections. Verify source cannot connect and late original-writer business mutation is denied inside target transaction. Fence belongs to application, not CF schema.
-4. Restore old dump into another empty database. Verify original admission unchanged, Run still incomplete, accepted prefix returns to backup time and Session not settled. Construct recovery Host without starting workers.
-5. UNKNOWN or UNVERIFIABLE stays pending investigation only. Do not redispatch, create new business key or turn empty query into OPERATION_NOT_EXECUTED. Explicitly enable recovery Host only after verifying independent authority's exact scope/resource/business key/intent receipt and watermark.
-6. Old RUNNING Effect enters existing native reconciliation and completes through original business result. Verify exactly one total business mutation and one model invocation, no redispatch, projection/settle/release complete, and original admission remains replayable.
+1. Admit a Run using a completing tool. The model makes exactly one tool call. While the Effect is RUNNING but the business operation has not executed, back up the CompileFlow and Longo schemas, tables and migration history.
+2. Let the operation proceed. The independent business database commits the change, permanent receipt and watermark in one transaction. The source Run, Process and Session finish. The source and target now both contain records newer than the backup.
+3. Stop the original Host. Revoke its write permission at the target, set the source database to `ALLOW_CONNECTIONS false`, and terminate its existing connections. Verify that the source cannot reconnect and that the target transaction rejects late writes from the old writer. The application owns this fencing rule.
+4. Restore the backup into an empty database. Verify that the admission is unchanged, the Run remains incomplete, and the accepted prefix and unsettled Session reflect the backup. Construct the recovery Host with workers stopped.
+5. Leave UNKNOWN or UNVERIFIABLE operations stopped. Do not issue another request, assign a new business key, or interpret an empty lookup as OPERATION_NOT_EXECUTED. Enable recovery only after checking the independent target's receipt against the original scope, resource, business key and intent, together with its watermark.
+6. Allow CompileFlow to reconcile the original RUNNING Effect using the verified result. Check that the entire exercise contains one business change and one model call, no repeated dispatch, completed projection and Session settlement/release, and a replayable original admission.
 
 Completing Tool avoids a new model call after recovery in this case. It does not prove restoring local Provider accounting records can restore actual allowance. Production recovery involving Provider calls still must check independent billing facts and reauthorize budget.
 

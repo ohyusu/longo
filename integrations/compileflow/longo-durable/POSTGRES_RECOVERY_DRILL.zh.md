@@ -2,9 +2,7 @@
 
 [English](POSTGRES_RECOVERY_DRILL.md) | 简体中文
 
-恢复数据库只能恢复该备份时点的本地事实。外部业务可能已经完成，旧 Run、旧预算或
-空 receipt 不能授权再次执行。恢复、应用工件兼容和原 writer 隔离归应用/部署层；
-CF 内核继续只执行准确的 native Process 协议。
+数据库恢复只会把本地记录退回备份时点，不会撤销其他系统中已经发生的业务操作。恢复 Run 前，应用和部署方必须隔离原写入方、解析原应用部署，并核实目标系统的实际结果。旧预算和缺失的回执都不能作为重新执行的依据。
 
 ## 可重复的真实演练
 
@@ -13,20 +11,12 @@ CF 内核继续只执行准确的 native Process 协议。
 三个专用数据库：CF+Longo source、CF+Longo restored、独立 business authority。只允许隔离和
 删除本次创建的数据库，不修改管理 URL 指向的数据库或其他共享业务数据库。
 
-1. 同事务受理一个完成型 Tool 的 Agent Run，模型只生成一次 Tool 调用。原生 Tool 处于
-   RUNNING、目标业务尚未执行时，dump 全部 CF+Longo 表、schema 与迁移历史。
-2. 放行业务；独立 target 在自己的事务中提交 mutation、永久 receipt 和 watermark。
-   source 的 Agent/Process/Session 完成，因此 source 与外部 authority 都比备份更新。
-3. 关闭原 Host，撤销业务 target 的原 writer 能力，并将本次 source 数据库设置为
-   `ALLOW_CONNECTIONS false`、终止 source 已有连接。验证旧 source 不可连接，晚到的
-   原 writer 业务修改在 target 事务内被拒绝；此 fence 属于应用，不写入 CF schema。
-4. 将旧 dump 恢复到另一个空库。验证原 admission 保持不变、Run 仍未完成、accepted prefix
-   回到备份时点，Session 尚未 settle。构造恢复 Host，但不开启 worker。
-5. UNKNOWN 或 UNVERIFIABLE 只保留待核实；不重派、不生成新业务 key，也不把空查询转换成
-   OPERATION_NOT_EXECUTED。独立 authority 的 exact scope/resource/business key/intent receipt
-   和 watermark 均验证后，才显式开启恢复 Host。
-6. 旧 RUNNING Effect 进入已有 native reconciliation，通过原业务 result 完成；验证业务修改
-   总计一次、模型总计一次、未 redispatch、投影/settle/release 完成，原 admission 仍可回放。
+1. 受理一个使用完成型工具的 Run，模型只调用一次工具。在 Effect 处于 RUNNING、业务操作尚未执行时，备份 CompileFlow 和 Longo 的表、Schema 及迁移历史。
+2. 放行业务操作。独立业务库在同一事务内保存业务修改、永久回执及水位。源 Run、Process 和 Session 执行完成，此时源库和目标库的记录都已晚于备份。
+3. 停止原 Host，撤销它在业务目标上的写入权限，将源库设置为 `ALLOW_CONNECTIONS false`，并终止已有连接。验证原 Host 无法重新连接，目标事务也会拒绝其迟到的写入请求。这项写入隔离由应用负责。
+4. 将备份恢复到空库，核对原受理记录不变、Run 尚未完成、已接纳前缀及未结算 Session 都处于备份时点。构造恢复 Host，但不启动工作进程。
+5. UNKNOWN 或 UNVERIFIABLE 的操作继续停止，等待核实。不得重新派发、另建业务键或将查询为空解释成 OPERATION_NOT_EXECUTED。核验独立业务系统中与原范围、资源、业务键、意图完全对应的回执及水位后，才能启动恢复。
+6. 由 CompileFlow 核验原 RUNNING Effect，使用已经核实的业务结果完成执行。检查整个演练只产生一次业务修改、一次模型调用，无重复派发，投影、会话结算和释放均完成，原受理仍可重放。
 
 完成型 Tool 让本案例不需要恢复后的新模型调用。它不证明回滚 Provider 的本地计费记录就能
 恢复实际额度；含 Provider 调用的生产恢复仍要核对独立计费事实并重新授权预算。

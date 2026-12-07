@@ -734,7 +734,7 @@ CompileFlow drives Durable execution and owns its persisted process position and
 
 The Durable tool-admission decision can require approval. `REQUIRE_APPROVAL` binds the original call and enters a CompileFlow Wait; the original one-shot WaitToken resolves it. It does not hold an external policy call open until a person responds. Step materialization itself is an effect, so recovery does not repeat external contributors for an already committed step.
 
-Finalization validates the candidate locally, invokes the historical host's finalization gate as an effect with manual recovery, and applies the retained closed decision without I/O. `CONTINUE` retains the candidate and runtime feedback before materializing the next step; a missing or failed gate result is not an invented approval.
+Finalization validates the candidate locally, invokes the historical host's finalization gate as an Effect, retains the decision and applies it without external I/O. Recovery reconciles the saved receipt; it does not call the gate again when the outcome is unknown. `CONTINUE` retains the candidate and runtime feedback before materializing the next step; a missing or failed gate result is not an invented approval.
 
 The Durable module is a preview outside the default SDK release reactor. Validate the actual paired PostgreSQL crash/race cases, historical definition and deployment retention, approval and reconnect behavior, and the target business transaction. See [Durable conformance](../reference/DURABLE_CONFORMANCE.md).
 
