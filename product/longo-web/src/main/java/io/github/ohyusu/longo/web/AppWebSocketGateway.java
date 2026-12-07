@@ -183,11 +183,22 @@ final class AppWebSocketGateway implements AutoCloseable {
             if (!connection.tryAuthenticate()) {
                 return;
             }
-            replaced = active;
-            active = connection;
-            connection.send(WebSocketEnvelopeCodec.serverHello(epoch, connection.id(), sequence + 1));
+            if (!connection.send(WebSocketEnvelopeCodec.serverHello(epoch, connection.id(), sequence + 1))) {
+                return;
+            }
             for (ReplayFrame frame : missed) {
-                connection.send(frame.message());
+                if (!connection.send(frame.message())) {
+                    return;
+                }
+            }
+            // A peer close can retire the queue before detach acquires the gateway lock.
+            // Commit the handover only while the admitted hello and replay still belong to a live connection.
+            synchronized (connection) {
+                if (connection.connectionClosed) {
+                    return;
+                }
+                replaced = active;
+                active = connection;
             }
         }
         if (replaced != null && replaced != connection) {
