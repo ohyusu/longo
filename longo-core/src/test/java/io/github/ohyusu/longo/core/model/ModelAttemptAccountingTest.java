@@ -400,6 +400,46 @@ class ModelAttemptAccountingTest {
     }
 
     @Test
+    void aKnownProviderFailureAboveItsStrictBoundStopsRetryAndReplaysTheChargedFailure() {
+        var clock = Clock.systemUTC();
+        var store = new InMemoryModelAttemptStore(clock);
+        var calls = new AtomicInteger();
+        var ordinaryCharge = new ModelUsage(2, 1, new BigDecimal("0.10"));
+        var excessCharge = new ModelUsage(5, 3, new BigDecimal("0.45"));
+        var policy = new ModelAttemptPolicy("failed-charge", ModelAttemptPolicy.CostMode.STRICT, false,
+                Duration.ofSeconds(5), 3, Set.of("retry"));
+        var provider = model(context -> switch (calls.incrementAndGet()) {
+            case 1 -> CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "retry", "Temporary failure", null, Optional.of("first"), Optional.empty(), ordinaryCharge));
+            case 2 -> CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "retry", "Charged above the bound", null, Optional.of("second"), Optional.empty(), excessCharge));
+            default -> CompletableFuture.completedFuture(answer("third", "0.01"));
+        });
+        var model = new AccountedAgentModel(provider, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.30"), true), clock);
+        var context = context("run", "turn", "2");
+        var request = request("charge on failure");
+        for (int replay = 0; replay < 2; replay++) {
+            assertThatThrownBy(() -> model.generate(request, context, ignored -> {}).toCompletableFuture()
+                    .get(5, TimeUnit.SECONDS)).cause().isInstanceOfSatisfying(ModelExecutionException.class, failure -> {
+                        assertThat(failure.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+                        assertThat(failure.errorCode()).isEqualTo("MODEL_COST_BOUND_VIOLATED");
+                        assertThat(failure.providerResponseId()).contains("second");
+                        assertThat(failure.usage()).isEqualTo(ordinaryCharge.plus(excessCharge));
+                    });
+            assertThat(calls).hasValue(2);
+        }
+        var second = store.find(new ModelAttemptStore.Identity("run", "turn", 2)).orElseThrow();
+        var decision = second.failure().orElseThrow();
+        assertThat(decision.errorCode()).isEqualTo("retry");
+        assertThat(decision.retryNotBefore()).isEmpty();
+        assertThat(decision.usage()).isEqualTo(excessCharge);
+        assertThat(model.acceptedOutcome(request, context).orElseThrow().observedAt()).isEqualTo(decision.observedAt());
+        assertThat(store.usage("run").decisionCost()).isEqualByComparingTo("0.55");
+        assertThat(store.usage("run").observedCost()).isEqualByComparingTo("0.55");
+    }
+
+    @Test
     void strictCostBoundFailureRetainsEarlierFailedUsageOnReplay() {
         var store = new InMemoryModelAttemptStore(Clock.systemUTC());
         var calls = new AtomicInteger();
