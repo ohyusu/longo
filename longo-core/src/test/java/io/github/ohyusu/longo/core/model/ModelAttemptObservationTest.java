@@ -151,6 +151,38 @@ class ModelAttemptObservationTest {
     }
 
     @Test
+    void storeWindowAdmissionCanConsumeTheRemainingLocalAuthority() {
+        var clock = new ModelAttemptAccountingTest.MutableClock();
+        var cancelled = new AtomicBoolean();
+        var entries = new AtomicInteger();
+        var store = new DelegatingStore(clock) {
+            @Override public Attempt closeWindow(Identity id) {
+                Attempt open = super.closeWindow(id);
+                cancelled.set(true);
+                return open;
+            }
+        };
+        var policy = new ModelAttemptPolicy("store-clock-cancel", ModelAttemptPolicy.CostMode.STRICT,
+                true, Duration.ofSeconds(30), 2, Set.of("MODEL_ATTEMPT_CANCELLED"));
+        var model = new AccountedAgentModel(model(context -> {
+            entries.incrementAndGet();
+            return CompletableFuture.completedFuture(answer("unexpected", "0.2"));
+        }), store, policy, ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), clock);
+        var context = new ModelCallContext(RunId.of("store-cancel-run"), TurnId.of("turn"),
+                clock.instant().plusSeconds(60), cancelled::get, Optional.empty(),
+                RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        assertThatThrownBy(() -> model.generate(request("work"), context, ignored -> {}).toCompletableFuture().join())
+                .hasCauseInstanceOf(ModelExecutionException.class)
+                .satisfies(failure -> {
+                    var cause = (ModelExecutionException) failure.getCause();
+                    assertThat(cause.errorCode()).isEqualTo("MODEL_ATTEMPT_CANCELLED");
+                    assertThat(cause.usage()).isEqualTo(ModelUsage.zero());
+                });
+        assertThat(entries).hasValue(0);
+        assertThat(store.usage("store-cancel-run").decisionCost()).isEqualByComparingTo("0");
+    }
+
+    @Test
     void currentReadDoesNotReserveDispatchOrCloseAnOpenWindow() throws Exception {
         var store = new InMemoryModelAttemptStore(Clock.systemUTC());
         var entries = new AtomicInteger();

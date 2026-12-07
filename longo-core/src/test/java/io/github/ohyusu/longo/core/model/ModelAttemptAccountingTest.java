@@ -178,6 +178,51 @@ class ModelAttemptAccountingTest {
         assertThat(calls).hasValue(1);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void storeClockRetiresOldReservationBeforeProviderEntryEvenWhenWorkerClockHasNotExpired(boolean recoveryCloses) throws Exception {
+        var workerClock = new MutableClock();
+        var storeClock = new MutableClock();
+        var store = new InMemoryModelAttemptStore(storeClock);
+        var entries = new CopyOnWriteArrayList<TurnId>();
+        var window = Duration.ofSeconds(5);
+        var raw = model(physical -> {
+            entries.add(physical.turnId());
+            return CompletableFuture.completedFuture(answer("accepted", "0.1"));
+        });
+        var policy = new ModelAttemptPolicy("store-clock-entry", ModelAttemptPolicy.CostMode.STRICT,
+                true, window, 2, Set.of());
+        var accounted = new AccountedAgentModel(raw, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), workerClock);
+        var context = new ModelCallContext(RunId.of("run"), TurnId.of("turn"), workerClock.instant().plusSeconds(30),
+                () -> false, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var first = new ModelAttemptStore.Identity("run", "turn", 1);
+        var result = accounted.generate(request("recover"), context, event -> {
+            if (event instanceof ModelStreamEvent.ProviderEvent provider
+                    && "1".equals(provider.attributes().get("attempt"))) {
+                workerClock.current.updateAndGet(now -> now.plusSeconds(2));
+                storeClock.current.updateAndGet(now -> now.plus(window));
+                if (recoveryCloses) {
+                    assertThat(store.closeWindow(first).outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+                }
+            }
+        }).toCompletableFuture();
+        var secondTurn = context.physicalAttempt(2, context.deadline()).turnId();
+        try {
+            assertThat(entries).as("an expired original reservation must never enter Provider")
+                    .containsExactly(secondTurn);
+            assertThat(result.get(2, TimeUnit.SECONDS).metadata()).containsEntry("accounting.attempt", "2");
+            assertThat(store.find(first).orElseThrow().outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+            assertThat(store.usage("run").decisionCost()).isEqualByComparingTo("0.5");
+            assertThat(store.usage("run").observedCost()).isEqualByComparingTo("0.1");
+            assertThat(store.usage("run").billingSettled()).isTrue();
+        } finally {
+            // Retire any pending original window from the deliberately broken implementation.
+            workerClock.current.set(context.deadline());
+            storeClock.current.set(context.deadline());
+        }
+    }
+
     @Test
     void waitersObserveTheOwnerStoppingBeforeDispatch() {
         var clock = new MutableClock();

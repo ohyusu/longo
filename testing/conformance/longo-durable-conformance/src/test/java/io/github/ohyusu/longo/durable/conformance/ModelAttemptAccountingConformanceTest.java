@@ -280,6 +280,67 @@ class ModelAttemptAccountingConformanceTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void storeDeadlinePreventsStaleProviderDispatchDespiteWorkerClockSkew(boolean recoveryCloses) throws Exception {
+        String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var ledger = new PostgresModelAttemptStore(database, tenant, 5);
+        var recovery = new PostgresModelAttemptStore(database, tenant, 5);
+        var first = new ModelAttemptStore.Identity(run, "call", 1);
+        Instant start;
+        try (var connection = database.getConnection();
+                var statement = connection.createStatement();
+                var now = statement.executeQuery("SELECT clock_timestamp()")) {
+            now.next();
+            start = now.getTimestamp(1).toInstant();
+        }
+        var workerNow = new AtomicReference<>(start.minusSeconds(2));
+        Clock workerClock = new Clock() {
+            public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            public Clock withZone(java.time.ZoneId zone) { return Clock.fixed(instant(), zone); }
+            public Instant instant() { return workerNow.get(); }
+        };
+        var entries = new java.util.concurrent.CopyOnWriteArrayList<TurnId>();
+        var policy = new ModelAttemptPolicy("store-clock-entry", ModelAttemptPolicy.CostMode.STRICT,
+                true, Duration.ofSeconds(5), 2, Set.of());
+        var accounted = new AccountedAgentModel(model(physical -> {
+            entries.add(physical.turnId());
+            return CompletableFuture.completedFuture(answer("accepted-second", "0.1"));
+        }), ledger, policy, ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), workerClock);
+        var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("input"), "go")), List.of(), Map.of());
+        var context = new ModelCallContext(RunId.of(run), TurnId.of("call"), start.plusSeconds(60), () -> false,
+                Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var logical = accounted.generate(request, context, event -> {
+            if (event instanceof ModelStreamEvent.ProviderEvent provider
+                    && "1".equals(provider.attributes().get("attempt"))) {
+                Instant deadline = recovery.find(first).orElseThrow().reservation().responseDeadline();
+                try (var connection = database.getConnection();
+                        var wait = connection.prepareStatement("SELECT clock_timestamp() FROM pg_sleep_until(?)")) {
+                    wait.setTimestamp(1, Timestamp.from(deadline));
+                    try (var expired = wait.executeQuery()) {
+                        expired.next();
+                        assertThat(expired.getTimestamp(1).toInstant()).isAfterOrEqualTo(deadline);
+                        // Still two seconds behind the actual Store clock. The new
+                        // attempt's window has time left, unlike the original.
+                        workerNow.set(expired.getTimestamp(1).toInstant().minusSeconds(2));
+                    }
+                } catch (SQLException unavailable) {
+                    throw new AssertionError(unavailable);
+                }
+                if (recoveryCloses) {
+                    assertThat(recovery.closeWindow(first).outcome())
+                            .isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+                }
+            }
+        }).toCompletableFuture();
+        assertThat(entries).containsExactly(context.physicalAttempt(2, context.deadline()).turnId());
+        assertThat(logical.get(5, TimeUnit.SECONDS).metadata()).containsEntry("accounting.attempt", "2");
+        assertThat(recovery.find(first).orElseThrow().outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+        assertThat(recovery.usage(run).decisionCost()).isEqualByComparingTo("0.5");
+        assertThat(recovery.usage(run).observedCost()).isEqualByComparingTo("0.1");
+        assertThat(recovery.usage(run).billingSettled()).isTrue();
+    }
+
     @Test
     void lateUsageRefinesBillingWithoutReturningUnknownReservationOrReplacingConflictingCharge() throws Exception {
         String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
