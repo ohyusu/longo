@@ -87,6 +87,7 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
   const fileReads: { bytes: number; descriptor: boolean }[] = [];
   const mutations: { kind: string; bytes?: number; sha256?: string; mode?: number }[] = [];
   let changed = false;
+  let deferredRenameCode: string | undefined;
   let grew = false;
   let readFailed = false;
   let value: boolean | string | undefined;
@@ -97,7 +98,17 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
     const content = JSON.stringify(envelope(fixture.kind, "replacement-fixture-key")) + "\n";
     const temporary = fixture.file + ".replacement";
     real.writeFileSync(temporary, content, { flag: "wx", mode: 0o600 });
-    real.renameSync(temporary, fixture.file);
+    try {
+      real.renameSync(temporary, fixture.file);
+    } catch (cause) {
+      const failure = cause as NodeJS.ErrnoException;
+      if (process.platform !== "win32" || !options.replaceAfterOpen || failure.syscall !== "rename"
+        || (failure.code !== "EBUSY" && failure.code !== "EPERM" && failure.code !== "EACCES")) throw cause;
+      // Retry this exact rename after the reader closes its handle.
+      deferredRenameCode = failure.code;
+      mutations.push({ kind: "rename-deferred-" + failure.code });
+      return;
+    }
     assert.notEqual(real.lstatSync(fixture.file, { bigint: true }).ino, old.ino);
     mutations.push({ kind: "private-atomic-replacement", bytes: Buffer.byteLength(content), sha256: digest(content) });
   };
@@ -145,12 +156,12 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
       const record: OpenRecord = { fd, flags, closeCalls: 0, closed: false, checks: [], reads: [] };
       opened.push(record);
       active.set(fd, record);
-      if (options.replaceAfterOpen) rotate();
       return fd;
     }) as typeof real.openSync,
     fstatSync: ((fd: number, optionsArg?: unknown) => {
       const facts = Reflect.apply(real.fstatSync, real, [fd, optionsArg]);
       active.get(fd)?.checks.push({ kind: kindOf(facts), mode: Number(facts.mode) & 0o777, bytes: Number(facts.size) });
+      if (active.has(fd) && !changed && options.replaceAfterOpen) rotate();
       if (options.unrelatedDescriptor && active.has(fd)) {
         return Object.assign(Object.create(facts), { ino: BigInt(facts.ino) + 1n });
       }
@@ -199,7 +210,7 @@ async function observe(fixture: Fixture, options: Options = {}, operation: "has"
     resultKind: value === undefined ? "undefined" : typeof value, present: value !== undefined && value !== false,
     backendDecryptCalls: fixture.backend.decryptCalls };
   console.log("CREDENTIAL_READ_BOUNDARY " + JSON.stringify(observation));
-  return { ...observation, value, error };
+  return { ...observation, value, error, deferredRenameCode };
 }
 
 function assertClosed(opened: OpenRecord[]) {
@@ -346,9 +357,16 @@ test("retains a valid private atomic replacement observed before open", async ()
 test("reads the selected private envelope across an atomic replacement after open", async () => {
   await withFixture("rotation-after-open", "encrypted", async (fixture) => {
     const seen = await observe(fixture, { replaceAfterOpen: true }, "read");
+    assert.ifError(seen.error);
     assert.equal(seen.changed, true);
     assert.equal(seen.value, "fixture-only-key");
     assertClosed(seen.opened);
+    if (seen.deferredRenameCode !== undefined) {
+      assert.equal(await fixture.store.read(provider), "fixture-only-key");
+      real.renameSync(fixture.file + ".replacement", fixture.file);
+    } else {
+      assert.ok(seen.mutations.some((mutation) => mutation.kind === "private-atomic-replacement"));
+    }
     assert.equal(await fixture.store.read(provider), "replacement-fixture-key");
   });
 });
