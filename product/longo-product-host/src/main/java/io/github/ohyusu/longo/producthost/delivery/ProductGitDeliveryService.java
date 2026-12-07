@@ -304,8 +304,11 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     private AppProtocol.GitDeliveryPreviewResult readyPreview(AppProtocol.GitDeliveryPreviewParams params,
             ProductDeliveryEvidenceSource.Evidence evidence) {
         rejectRepositoryOperation();
-        String branch = requireTextGit(Map.of(), "git.branch-unavailable", "Could not identify the current branch", "symbolic-ref",
-                "--quiet", "--short", "HEAD");
+        String branchRef = currentBranchRef();
+        if (!branchRef.startsWith("refs/heads/")) {
+            throw unavailable("git.branch-unavailable", "Could not identify the current local branch");
+        }
+        String branch = branchRef.substring("refs/heads/".length());
         String head = requireOid("git.head-unavailable", "Could not identify the current Git HEAD", "rev-parse",
                 "--verify", "HEAD^{commit}");
         if (!git("diff", "--name-only", "--diff-filter=U", "-z", "HEAD", "--").bytesEmpty()) {
@@ -393,8 +396,9 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                     "git.commit-object-failed", "Git could not create the commit object");
         }
         String commitOid = written.text().strip();
-        GitResult updated = git("update-ref", "-m", "compileflow delivery " + params.operationId(), "HEAD", commitOid,
-                params.expectedHeadOid());
+        String branchRef = "refs/heads/" + preview.branch();
+        GitResult updated = git("update-ref", "--no-deref", "-m", "compileflow delivery " + params.operationId(),
+                branchRef, commitOid, params.expectedHeadOid());
         if (!updated.success()) {
             Optional<AppProtocol.GitCommitReceipt> reconciled =
                     findOperationReceipt(params.operationId(), params.sessionId(), params.runId());
@@ -402,7 +406,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                 return committedResult(AppProtocol.GitDeliveryCommitOutcome.COMMITTED, params, reconciled.orElseThrow());
             }
             String head = currentHead();
-            if (updated.knownFailure() && head.equals(params.expectedHeadOid())) {
+            if (updated.knownFailure() && git("rev-parse", "--verify", branchRef).text().strip().equals(params.expectedHeadOid())) {
                 return knownFailure(AppProtocol.GitDeliveryCommitOutcome.NOT_COMMITTED, params, head,
                         "git.ref-update-rejected", "Git rejected the branch update; no commit was applied");
             }
@@ -410,7 +414,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                     "The commit was dispatched, but its exact branch update could not be confirmed");
         }
 
-        synchronizeIndex(preview.files());
+        synchronizeIndex(branchRef, params.expectedHeadOid(), commitOid);
         AppProtocol.GitCommitReceipt receipt = parseCommit(commitOid)
             .flatMap(commit -> receipt(commit, params.sessionId(), params.runId()))
             .orElseGet(() -> new AppProtocol.GitCommitReceipt(params.operationId(), params.sessionId(), params.runId(),
@@ -923,22 +927,44 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         return identity;
     }
 
-    private boolean synchronizeIndex(List<AppProtocol.GitDeliveryFile> files) {
-        List<String> command = new ArrayList<>(List.of("reset", "-q", "HEAD", "--"));
-        files.stream().map(AppProtocol.GitDeliveryFile::path).map(this::repositoryPath).forEach(command::add);
-        return git(command.toArray(String[]::new)).success();
+    private String currentBranchRef() {
+        GitResult result = git("symbolic-ref", "--quiet", "HEAD");
+        return result.success() ? result.text().strip() : "";
+    }
+
+    /** The commit is already published. Only synchronize the index of its original checkout. */
+    private void synchronizeIndex(String branchRef, String parent, String commit) {
+        byte[] verify = ("start\nverify HEAD " + commit + "\nprepare\n").getBytes(StandardCharsets.US_ASCII);
+        runGit(repository, Map.of(), verify, () -> {
+            if (branchRef.equals(currentBranchRef())) {
+                // A two-tree merge preserves unrelated entries and refuses to overwrite independent staging.
+                git("read-tree", "-i", "-m", parent, commit);
+            }
+        }, "update-ref", "--stdin");
     }
 
     private Optional<AppProtocol.GitCommitReceipt> findOperationReceipt(String operationId, String sessionId,
             String runId) {
-        return recentCommits()
-            .stream()
-            .map(this::parseCommit)
-            .flatMap(Optional::stream)
+        String head = currentHead();
+        Optional<AppProtocol.GitCommitReceipt> current = head.isEmpty() ? Optional.empty()
+                : operationReceipt(recentCommits(head), operationId, sessionId, runId);
+        if (current.isPresent()) {
+            return current;
+        }
+        // An original may still be published on a local branch after the user checks out another one.
+        // Exclude the already inspected ancestry. Never infer a delivery from a dangling object or a remote ref.
+        List<String> other = head.isEmpty() ? recentCommits("--branches") : recentCommits("--branches", "--not", head);
+        return operationReceipt(other, operationId, sessionId, runId);
+    }
+
+    private Optional<AppProtocol.GitCommitReceipt> operationReceipt(List<String> commits, String operationId,
+            String sessionId, String runId) {
+        String session = sha256(sessionId);
+        String run = sha256(runId);
+        return commits.stream().map(this::parseCommit).flatMap(Optional::stream)
             .filter(commit -> commit.operationId().equals(operationId)
-                    && commit.sessionSha256().equals(sha256(sessionId)) && commit.runSha256().equals(sha256(runId)))
-            .findFirst()
-            .flatMap(commit -> receipt(commit, sessionId, runId));
+                    && commit.sessionSha256().equals(session) && commit.runSha256().equals(run))
+            .findFirst().flatMap(commit -> receipt(commit, sessionId, runId));
     }
 
     private Optional<AppProtocol.GitCommitReceipt> findRunReceipt(String sessionId, String runId) {
@@ -977,8 +1003,10 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         return head.isEmpty() ? List.of() : recentCommits(head);
     }
 
-    private List<String> recentCommits(String head) {
-        GitResult result = git("rev-list", "--max-count=" + MAX_RECONCILE_COMMITS, head);
+    private List<String> recentCommits(String... revisions) {
+        List<String> args = new ArrayList<>(List.of("rev-list", "--max-count=" + MAX_RECONCILE_COMMITS));
+        args.addAll(Arrays.asList(revisions));
+        GitResult result = git(args.toArray(String[]::new));
         if (!result.success()) {
             return List.of();
         }
@@ -1182,6 +1210,12 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     }
 
     private static GitResult rawGit(Path directory, Map<String, String> environment, byte[] input, String... arguments) {
+        return runGit(directory, environment, input, null, arguments);
+    }
+
+    /** A prepared HEAD verification holds Git's reference locks until stdin closes and the transaction aborts. */
+    private static GitResult runGit(Path directory, Map<String, String> environment, byte[] input,
+            Runnable whileHeadLocked, String... arguments) {
         List<String> command = new ArrayList<>(arguments.length + 3);
         command.add("git");
         command.add("-C");
@@ -1203,12 +1237,25 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             process = builder.start();
             owned.add(process.toHandle());
             Process running = process;
-            Future<Captured> stdout = readers.submit(() -> drain(running.getInputStream(), MAX_HASH_BYTES));
             Future<Captured> stderr = readers.submit(() -> drain(running.getErrorStream(), MAX_COMMAND_OUTPUT));
+            if (whileHeadLocked != null) {
+                byte[] acknowledgements = "start: ok\nprepare: ok\n".getBytes(StandardCharsets.US_ASCII);
+                try (OutputStream transaction = running.getOutputStream()) {
+                    transaction.write(input);
+                    transaction.flush();
+                    var prepared = readers.submit(() -> running.getInputStream().readNBytes(acknowledgements.length));
+                    if (Arrays.equals(prepared.get(GIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS), acknowledgements)) {
+                        whileHeadLocked.run();
+                    }
+                }
+            }
+            Future<Captured> stdout = readers.submit(() -> drain(running.getInputStream(), MAX_HASH_BYTES));
             Future<?> stdin = readers.submit(() -> {
-                try (OutputStream output = running.getOutputStream()) {
-                    if (input != null) {
-                        output.write(input);
+                if (whileHeadLocked == null) {
+                    try (OutputStream output = running.getOutputStream()) {
+                        if (input != null) {
+                            output.write(input);
+                        }
                     }
                 }
                 return null;
