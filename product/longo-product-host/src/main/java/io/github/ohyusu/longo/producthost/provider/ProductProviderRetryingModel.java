@@ -81,7 +81,7 @@ public final class ProductProviderRetryingModel implements AgentModel {
             return delegate.generate(request, context, eventSink);
         }
         context.occurrence().reportNotDispatched();
-        RetryResult result = new RetryResult();
+        RetryResult result = new RetryResult(context.occurrence());
         attempt(request, context, eventSink, result, 1, "");
         return result;
     }
@@ -166,10 +166,18 @@ public final class ProductProviderRetryingModel implements AgentModel {
                 result.completeExceptionally(exact);
                 return;
             }
-            context.occurrence().settleKnown(occurrence, true);
+            synchronized (result.terminal) {
+                // Cancellation and the between-attempts transition must agree on
+                // whether another dispatch can still be planned.
+                if (result.isSettled()) {
+                    context.occurrence().settleKnown(occurrence, false);
+                    return;
+                }
+                context.occurrence().settleKnown(occurrence, true);
+            }
             telemetry.recordProviderRetry(modelFailure.errorCode(), failedAttempt, nextAttempt, policy.maxAttempts(), delay);
             emit(eventSink, modelFailure.errorCode(), "BACKOFF", failedAttempt, nextAttempt, policy.maxAttempts(), delay);
-            scheduler.schedule(delay, () -> attempt(request, context, eventSink, result, nextAttempt,
+            result.schedule(scheduler, delay, () -> attempt(request, context, eventSink, result, nextAttempt,
                     modelFailure.errorCode()));
         } catch (RuntimeException | Error unavailable) {
             // The failed Provider attempt is known even if local retry bookkeeping fails.
@@ -240,13 +248,49 @@ public final class ProductProviderRetryingModel implements AgentModel {
         void schedule(Duration delay, Runnable task);
     }
 
+    /** Retains at most one dispatch action, independently of the scheduler lifetime. */
+    private static final class PendingRetry implements Runnable {
+        private final AtomicReference<Runnable> action;
+
+        private PendingRetry(Runnable action) {
+            this.action = new AtomicReference<>(action);
+        }
+
+        @Override
+        public void run() {
+            Runnable admitted = action.getAndSet(null);
+            if (admitted != null) {
+                admitted.run();
+            }
+        }
+
+        private void discard() {
+            action.set(null);
+        }
+    }
+
     /**
      * Owns cancellation of the current physical call, never of a different logical call.
      */
     private static final class RetryResult extends CompletableFuture<ModelResponse> {
         private final CompletableFuture<ModelResponse> terminal = new CompletableFuture<>();
         private final AtomicReference<CompletableFuture<ModelResponse>> active = new AtomicReference<>();
+        private final ModelCallOccurrence occurrence;
         private volatile boolean interrupt;
+
+        private RetryResult(ModelCallOccurrence occurrence) {
+            this.occurrence = occurrence;
+        }
+
+        private void schedule(DelayScheduler scheduler, Duration delay, Runnable action) {
+            // Schedulers may retain a delayed Runnable until its original deadline.
+            // Only this detachable token may be retained after terminal settlement.
+            var pending = new PendingRetry(action);
+            terminal.whenComplete((ignored, failure) -> pending.discard());
+            if (!isSettled()) {
+                scheduler.schedule(delay, pending);
+            }
+        }
 
         private boolean isSettled() {
             return terminal.isDone();
@@ -282,6 +326,9 @@ public final class ProductProviderRetryingModel implements AgentModel {
                 if (!terminal.completeExceptionally(new CancellationException())) {
                     return isCancelled();
                 }
+                // A known failure in backoff needs no timer callback to retire it.
+                // An in-flight attempt remains unconfirmed until authoritative evidence arrives.
+                occurrence.finishBetweenAttempts();
             }
             try {
                 cancelActive();
