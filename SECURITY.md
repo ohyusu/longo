@@ -2,9 +2,7 @@
 
 English | [简体中文](SECURITY.zh.md)
 
-Longo is a Developer Preview. Evaluate its boundaries in your deployment before
-using it with sensitive data or externally visible actions. It does not provide
-a general sandbox or an exactly-once execution guarantee.
+Longo is a developer preview. Before giving it sensitive data or permission to change an external system, review the safeguards in your deployment. Longo does not isolate arbitrary Java code or guarantee exactly-once execution.
 
 ## Reporting a vulnerability
 
@@ -19,27 +17,17 @@ Tool arguments or Session data publicly.
 
 ## Runtime and deployment boundaries
 
-- Tool schema, limits and exact-call admission run before the Host handler.
-  Policy or approval does not isolate the handler from the JVM's permissions.
+- The runtime checks tool arguments, execution limits and permissions before calling the handler. Policies and approvals do not restrict the handler's JVM privileges.
 - In-process extensions can access the Host's filesystem, network and credentials.
   Use a separately qualified process, container or operating-system boundary for
   lower-trust code.
-- The Code runtime has an opt-in Docker/Podman boundary for `run_command`.
-  It requires a digest-pinned image and explicit Host policy, keeps Provider
-  credentials on the Host, and treats unconfirmed cleanup as `UNKNOWN`.
-  Read/search/patch and other handlers do not automatically move into that
-  container. Qualification is specific to the engine, platform and task used.
-- Remote context, Skills and protocol metadata cannot grant local permission.
-  The Host selects the exact tool binding and authorizes its exact call.
-- JSON, complete Provider responses, stream aggregation, event replay, Session
-  stores and Skill packages have input and retention bounds. Applications and
-  custom adapters must preserve them.
+- Longo Code can restrict `run_command` using the local OS sandbox (Seatbelt on macOS, bubblewrap on Linux) or an explicitly configured Docker/Podman container. The local sandbox limits writes and denies network access; it does not provide a persistent cleanup receipt for recovery after a host crash. Full-access host commands are not sandboxed. Recoverable command execution requires OCI, with a digest-pinned image and verified cleanup. File, search and patch handlers still run on the host. See [command execution and recovery](docs/reference/EXECUTION_RELIABILITY.md) before choosing a backend.
+- Remote context, skills and protocol metadata cannot grant permissions. The host selects the tool implementation and authorizes each invocation.
+- Longo limits JSON input, model responses, streamed data, event replay, session storage and skill packages. Applications and custom adapters must enforce the same limits.
 - File Sessions and file attestation are not encrypted. Their directories and
   operational identifiers require Host-level access controls and retention
   policies. A file store is not a distributed external-effect journal.
-- Timeout or cancellation after dispatch can leave Provider or WRITE outcomes
-  unknown. Reconcile the original operation before deciding whether to retry;
-  a failed client observation does not prove rollback or non-execution.
+- A timeout or cancellation after dispatch can leave a model call or external write in an unknown state. Check the outcome of the original operation before retrying; a client-side failure does not prove rollback or non-execution.
 - Event attributes and built-in metrics avoid raw payloads by default, but
   custom metadata, adapters and exported diagnostics require their own data
   review. Do not encode credentials or personal data in names or correlation IDs.

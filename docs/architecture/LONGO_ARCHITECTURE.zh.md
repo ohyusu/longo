@@ -110,7 +110,7 @@ flowchart TB
 - capability module 依赖 Harness 已由证据冻结的**具体 typed seam**；Harness 不反向依赖 MCP/A2A/Docker/Browser SDK；
 - `extension` 依赖 Harness，只把已构造的 typed capability objects 与 Host-resolved artifact evidence 确定性装配进 builder；Harness 不依赖它；
 - Governance 装配 Tool/Runner/Gate，不向 `ToolSpec` 写入安全权威；
-- Durable 依赖 CompileFlow public API，不让 CompileFlow 反向依赖 Agent；
+- Durable 依赖 CompileFlow 公共 API，不让 CompileFlow 反向依赖 Agent；
 - Product 是 composition root，解析安装源、trust、配置、provider 选择和 Runtime Generation；Profile 只是其 declarative manifest input；不在 Harness 实现 marketplace/version solver；
 - MCP、ACP、Spring AI、OTel 和 Provider SDK 都是独立的协议或集成边界；ACP 连接编辑器/客户端与 Coding Agent 产品。外部协议不替换 Native 主路径。
 
@@ -175,7 +175,7 @@ Durable Run 恢复时还必须核对原始部署制品及语义绑定。
 `AgentLoopState.Phase` 与 deterministic reducer 是 0.1 reference mechanism，
 不是永远只能使用这些 Java shape/算法的宪法条款。当前同步 Tool API 仍严格保持
 一一关联和原序闭合；未来 async interpreter 必须新增并证明显式 occurrence
-lifecycle，不能静默重解释现有 transcript。
+lifecycle，不能静默重解释现有对话记录。
 
 ### 3.3 Kernel 永远不拥有
 
@@ -318,7 +318,7 @@ Disposition: CONTINUE  | STOP
 - `UNKNOWN` 必须 `STOP`；
 - WRITE 在 possible dispatch 后的 timeout、cancel、未分类异常必须 `UNKNOWN`；
 - schema/unknown-tool/policy-deny 等 dispatch 前事实是 `KNOWN_FAILURE`；
-- 成功 output 在进入 transcript 前必须通过 output schema；
+- 成功 output 在进入对话记录前必须通过 output schema；
 - Local 不重放同一 invocation。
 
 ## 6. Public API
@@ -329,7 +329,7 @@ Disposition: CONTINUE  | STOP
 `Agent.metadata` 只保留有界 application annotations：不授予 authority，也不进入 canonical Agent contract
 digest。工具声明包含名称、描述及输入输出契约，各模型适配器必须检查能否无损表达该契约；
 Provider 专属能力必须以后以 typed option/capability 增长，不能用开放 metadata 假装支持；
-workspace root identity 属于 Product/application execution binding，不进入 Agent annotations。
+工作区根目录 identity 属于 Product/application execution binding，不进入 Agent annotations。
 
 `RunLimits` 每次调用传入：
 
@@ -337,7 +337,7 @@ workspace root identity 属于 Product/application execution binding，不进入
 runner.start(agent, request, limits)
 ```
 
-它包含 turns、tool calls、时间、输入/输出字符、token/cost evidence 和 event 等硬上限。宿主可以施加更小上限；Agent 不携带用户本次 Run 的预算。
+它包含 turns、工具调用、时间、输入/输出字符、token/cost evidence 和 event 等硬上限。宿主可以施加更小上限；Agent 不携带用户本次 Run 的预算。
 
 `AgentRequest` 只含 USER messages 与 request metadata。`SessionId` 属于 Harness 调用，不属于 Kernel request。
 
@@ -378,7 +378,7 @@ Session、Context、Governance 等细节由所属模块的 `reasonCode` 表达�
 
 各领域共享有界的 event envelope。Kernel、Session、Approval、Attestation 和 Product 分别定义自己的事件代码。
 
-Observer 永远被动：失败被隔离，不能改变 reducer、dispatch 或 terminal result。
+Observer 永远被动：失败被隔离，不能改变 reducer、dispatch 或终态结果。
 
 ## 7. Kernel 内部实现
 
@@ -442,7 +442,7 @@ complete model terminal without calls
    -> REJECT: REJECTED without accepted final commit
 ```
 
-`FinalizationGate` 决定 candidate 能否成为正式 final result，以及按 ACCEPT/CONTINUE/REJECT 规则进入权威 transcript。Provider text delta 是临时展示事实，可以在 gate 决定前出现；REJECT 不得把该 candidate 当作已接受 final，也不得将它作为 accepted final 提交。需要“审核通过前不可见”的业务必须在 Host 的展示/发布边界隐藏临时观察，不能仅凭配置 final gate 推断已经获得输出保密或发布审批能力。当前契约由 `AgentLoopRunnerConformanceTest.finalAdmissionBlocksTheCandidateFromTheFinalResult` 固定。
+`FinalizationGate` 决定 candidate 能否成为正式 final result，以及按 ACCEPT/CONTINUE/REJECT 规则进入权威对话记录。Provider text delta 是临时展示事实，可以在 gate 决定前出现；REJECT 不得把该 candidate 当作已接受 final，也不得将它作为 accepted final 提交。需要“审核通过前不可见”的业务必须在 Host 的展示/发布边界隐藏临时观察，不能仅凭配置 final gate 推断已经获得输出保密或发布审批能力。当前契约由 `AgentLoopRunnerConformanceTest.finalAdmissionBlocksTheCandidateFromTheFinalResult` 固定。
 
 ### 7.3 两个固定 Kernel decision boundary
 
@@ -486,7 +486,7 @@ Harness 只知道具体 contract 的领域组合规则，不知道能力来自 b
 
 - concrete typed capability contracts、domain-specific composition rules、scope 与 step visibility；
 - PROVIDE、SELECT、PROJECT、DECIDE、OBSERVE 各自使用明确 authority 和组合代数；
-- 在每次 Provider request 前生成 immutable `HarnessStepSnapshot`，保留 exact schema/handler binding 至 Tool batch settle；
+- 在每次模型请求前生成 immutable `HarnessStepSnapshot`，保留 exact schema/handler binding 至 Tool batch settle；
 - Host-assigned `HarnessRuntimeIdentity` 与动态 Step digest 的两级身份；
 - `ContextContributor`、ordered `ContextProjector`、`ToolProvider` 与 Developer Preview `ToolExposurePolicy` 组合；
 - Resource、Prompt 和 Agent delegation 的接口在独立适配器验证后确定；
@@ -511,8 +511,8 @@ Harness 只知道具体 contract 的领域组合规则，不知道能力来自 b
 - activation graph、generic dependency injection、reversible registration scope、graph lease 或 in-JVM unload；
 - arbitrary classpath scanning、package 下载、marketplace、semver solver、hot JAR 或通用 bundle patch language；
 - 把 ClassLoader/JPMS/Node VM 描述成安全 sandbox；
-- 在 model request 或 Tool dispatch 途中静默刷新 capability；
-- policy 的 ALLOW/DENY 语义或 Durable recovery policy；
+- 在模型请求或 Tool dispatch 途中静默刷新 capability；
+- policy 的 ALLOW/DENY 语义或 Durable 恢复策略；
 - 自动 resume 一个崩溃中的 Run；
 - 自动重放 unresolved Model 或 Tool；
 - exactly-once 外部副作用；
@@ -625,7 +625,7 @@ interface ToolExposurePolicy {
 
 `HarnessStepContext` 只包含 session/run/step identity、request metadata、deadline/cancellation 等有界事实，不是 service locator。Capability provider 自己持有协议 client/backend；Harness builder 注册默认是借用，关闭 Harness 不隐式关闭 host-shared client。
 
-每个 Provider request 前：
+每个模型请求前：
 
 ```text
 bounded closed session history
@@ -711,7 +711,7 @@ fresh SYSTEM from current Agent definition
 约束：
 
 - Session 永不因为 `maxInputMessages` 较小而拒绝打开；
-- `maxInputMessages` 只约束投影后的单次 model request；
+- `maxInputMessages` 只约束投影后的单次模型请求；
 - 默认 materializer 读取 snapshot 的有界 suffix，不扫描 100k 全量 history；
 - tail cut 不得留下 orphan ToolResult，或丢失 ToolCall 但保留其 result；
 - unresolved tail 必须先修复再投影；
@@ -731,7 +731,7 @@ fresh SYSTEM from current Agent definition
 5. 默认按 provider 顺序执行 Tool；
 6. 每个结果产生后立即 CAS append对应 ToolResult；
 7. 只有已经成功 settle 的前缀可以影响下一步；
-8. 所有结果闭合后才发下一次 model request；
+8. 所有结果闭合后才发下一次模型请求；
 9. final gate 通过后 CAS append final message。
 
 reopen 规则：
@@ -791,7 +791,7 @@ Governance 拥有：
 - security-specific finalization；
 - 失败与未知的持久证据。
 
-它不把 risk、capability、approval policy 写回 Provider-facing `ToolSpec`。
+它不把 risk、capability、审批策略写回 Provider-facing `ToolSpec`。
 
 ### 9.2 组合方式
 
@@ -842,7 +842,7 @@ external FinalizationGate decision
 - Provider 默认 `EFFECT + manual`，只有 exact `DurableModelBinding` 显式提供经过证据的 reconcile/retry policy 才自动恢复；
 - Tool 默认 `EFFECT + manual`；`DurableToolBinding` 才能声明 retry/reconcile；
 - 纯本地、确定、无外部依赖的 action 只有在 lowering 显式证明时才使用 `REPLAYABLE`；
-- recovery policy 不回流到 base `Agent`/`Tool`；replayable transition 分别从 exact Model/Tool binding 解析 closed plan，Kernel 在 occurrence issue 时冻结；
+- 恢复策略不回流到 base `Agent`/`Tool`；replayable transition 分别从 exact Model/Tool binding 解析 closed plan，Kernel 在 occurrence issue 时冻结；
 - Tool batch 结构校验是 replayable；没有 Host gate 或整批无可执行调用时直接放行，只有真实外部 admission 才创建 Effect；
 - 所有 Tool 共享一个 Tool Effect topology；不建立第二 registry、静态 policy route 或每 Tool Process 分支；
 - CompileFlow stored Process 冻结已解析 source；Local source 的语义变化形成新的 definition digest/process identity。只有 managed catalog 发布路径才显式使用 `ProcessRef.Version`；application implementation 的历史保留由部署者负责。

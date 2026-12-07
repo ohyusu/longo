@@ -2,19 +2,19 @@
 
 [English](README.md) | 简体中文
 
-本目录包含孵化阶段 Longo App Protocol 的第一方、无运行时依赖客户端。有意设为 private，尚未作为 package 发布。
+这是 Longo App Protocol 的 TypeScript 客户端，不依赖其他 JavaScript 运行时库。目前从源码仓库使用，尚未发布到 npm。
 
-Java Runtime 拥有语义校验与写入。客户端仅拥有：
+Java 进程负责校验操作和管理执行，客户端负责：
 
 - 严格、有界的 JSONL 分帧和响应关联；
-- 协议版本协商及有界并发多任务生命周期；
+- 协议版本协商及多个并发任务的生命周期管理；并发数量有明确上限；
 - 连续事件序列及事件唯一性检查；
-- 无损最终/结构化 chunk 重建及 SHA-256 验证；
-- 审批/控制请求以及有界 artifact/diff 读取；
+- 无损重组最终输出及结构化数据分片，并验证 SHA-256；
+- 审批和控制请求，以及有大小限制的制品与变更读取；
 - 对有界 Session list/fork/transcript/lineage 结果的精确验证，包括不可变模型 Profile、父节点闭包和封闭的 `COMPLETED/INCOMPLETE` committed-tail 枚举；
-- 使用精确 argv、不经过 shell 的子进程监管。
+- 使用明确的 argv 参数直接启动并管理子进程，不经过 shell。
 
-它不实现 Agent 循环、Session store、Effect 策略、审批运行时语义、验证策略、持久恢复、sandbox 或远程服务。
+Agent 循环、会话存储、Effect 策略、审批、验证、持久恢复及沙箱均由 Java 宿主处理；客户端不提供远程服务。
 
 ## 验证
 
@@ -26,25 +26,25 @@ sh scripts/verify-typescript-client.sh
 
 脚本从公开 npm registry 执行冻结依赖且不运行生命周期脚本的安装，执行严格类型检查、协议/客户端测试和 ESM Node 构建。生成的协议声明位于 `product/clients/protocol/generated/app-protocol.ts`，禁止手动修改。
 
-## 已安装 package 验证
+## 验证安装包
 
-构建、创建本地 tarball，并从全新目录消费：
+构建本地安装包，并在一个全新目录中测试：
 
 ```sh
 python3 scripts/verify-typescript-package.py
 ```
 
-该门禁也是 `verify-typescript-client.sh` 的最后阶段。它检查 Node 和 Bun 下全部九个 package-name export、共享 constructor/error 身份、严格的外部 NodeNext 声明，以及 `./client` 入口的浏览器构建。使用 `--output PATH` 将验证证据保留在 checkout 外部。它不启动 Java 服务、不发布 package，也不授予 Managed/生产资格。
+这也是 `verify-typescript-client.sh` 的最后一步。它检查 Node 和 Bun 中九个包导出入口、共享构造函数和错误类型的一致性、外部项目的 NodeNext 类型声明，以及 `./client` 浏览器构建。使用 `--output PATH` 可将测试结果保存在源码目录外。脚本仅检查客户端安装包，不启动 Java 服务或发布 npm 包。Managed 和生产部署另有测试。
 
-`npm pack --ignore-scripts` 要求先完成 `bun run build`。仅分发 `dist`、中英两版 README 与正常 package metadata。生成的协议声明包含于 `dist/types`，没有 package export 访问 checkout 源码。Bun ESM splitting 在根入口与子路径间保留共享类身份。
+执行 `npm pack --ignore-scripts` 前，先运行 `bun run build`。安装包只包含 `dist`、中英文 README 及包元数据。生成的协议声明位于 `dist/types`，所有导出都不依赖源码目录。Bun 的 ESM 分包保留主入口和子路径之间的共享类标识。
 
-根入口拥有 Node 进程监管。浏览器消费者使用 `@ohyusu/longo-app-client/client`；它可达的共享 chunks 不含 Node 运行时 import。`@types/node` 是显式生产**类型**依赖，因为现有 `TransportExit.signal` 合同使用 `NodeJS.Signals`。保留的声明引用即使在消费者设置 `types: []` 时也会加载该依赖。没有新增 JavaScript 运行时依赖，也不复制或扩大 signal union。
+主入口提供 Node 子进程管理。浏览器使用 `@ohyusu/longo-app-client/client`；它可达的共享 chunks 不含 Node 运行时 import。`@types/node` 是显式生产**类型**依赖，因为现有 `TransportExit.signal` 合同使用 `NodeJS.Signals`。保留的声明引用即使在消费者设置 `types: []` 时也会加载该依赖。没有新增 JavaScript 运行时依赖，也不复制或扩大 signal union。
 
-Web、Desktop 和 Terminal 消费同一个 package exports。在产品客户端目录执行 `bun run prepare:client`，安装锁定依赖并物化私有 App Client 快照。检查、测试与构建通过各自的 `bun run` pre-hook 自动调用准备步骤。快照在独立目录中基于精确 SDK 及生成协议源码构建，相同输入复用构建。产品客户端不读取 SDK 的共享 `dist` 或彼此安装的 package。编辑输入期间不要对同一产品客户端并发执行安装或构建。
+Web、Desktop 和 Terminal 使用相同的包导出接口。在产品客户端目录执行 `bun run prepare:client`，安装锁定的依赖，并为该客户端构建独立的 App Client 副本。检查、测试与构建通过各自的 `bun run` pre-hook 自动调用准备步骤。快照在独立目录中基于精确 SDK 及生成协议源码构建，相同输入复用构建。产品客户端不读取 SDK 的共享 `dist` 或彼此安装的 package。编辑输入期间不要对同一产品客户端并发执行安装或构建。
 
 ## Host 接入
 
-应用提供精确的 Java 命令和所有由应用拥有的模型/工作区配置。不经过 shell：
+应用负责提供 Java 命令及模型、工作区配置。SDK 直接启动子进程，不经过 shell：
 
 ```ts
 import {

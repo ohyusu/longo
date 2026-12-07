@@ -2,13 +2,12 @@
 
 [English](README.md) | 简体中文
 
-面向 Desktop 的 Electron Host，使用共享 `product/clients/web` Renderer。它启动 Java local host，消费恰好一个有界 startup frame；不轮询 health，也不通过 Electron main 代理 Agent 状态。
+Longo Code Desktop 使用 Electron 运行共享 Web 界面。它启动本地 Java Host，收到一条有大小限制的启动消息后建立连接。Electron 不轮询健康检查接口，也不通过主进程转发 Agent 状态。
 
 ## 源码快速入门
 
 安装 JDK 21+、Bun 1.3.14 和 Node.js 22.12.0+，并[构建配套的 CompileFlow 依赖](../../../integrations/compileflow/README.zh.md)。
-Node.js 运行固定 Electron package 的 installer 和 CLI。
-当前源码 launcher 在 Local 和 Managed 模式均使用完整 Product Maven graph。在 macOS 或 Linux 上从全新 repository checkout 运行：
+Node.js 用于运行指定 Electron 版本的安装脚本和命令行工具。源码启动器在 Local 和 Managed 模式均构建完整的产品 Maven 依赖。在 macOS 或 Linux 上，从全新源码目录执行：
 
 ```bash
 cd product/clients/web
@@ -20,17 +19,19 @@ node node_modules/electron/install.js
 LONGO_HOST_LAUNCHER="$PWD/../../../scripts/run-source-web-host.sh" bun start
 ```
 
-保持依赖 lifecycle scripts 禁用。显式 `node` 命令仅运行锁定 Electron package 的 installer，为当前平台下载并验证 runtime。首次 setup 需要访问该下载服务。
+保持依赖的生命周期脚本禁用。上面的 `node` 命令只运行已锁定 Electron 版本的安装脚本，下载并校验当前平台的运行时。首次安装需要访问下载服务。
 
-高成本 Desktop 入口在 active Bun 不匹配 1.3.14 时，于构建前失败。若 `PATH` 中另一 Bun 优先，使用本地安装的 1.3.14 binary 运行同一命令；`npx --yes bun@1.3.14 run smoke:source` 是用于源码证据的显式 fallback。
+构建和测试命令会先检查 Bun 版本，避免使用不匹配的版本进行耗时构建。如果 `PATH` 中优先找到其他版本，请直接使用本地安装的 1.3.14，或者执行 `npx --yes bun@1.3.14 run smoke:source` 运行源码冒烟测试。
 
-两个 client 目录有意使用独立 lockfile 与 install boundary。不要隐式解析依赖，也不要用其他 Bun 版本重新生成任一 lockfile。源码 launcher 重建当前 Java Product Host；初始 local-first surface 不要求单独安装 Maven 或 Provider credential。
+Web 和 Desktop 各自拥有依赖锁定文件及安装目录。请使用指定的 Bun 版本和已提交的锁定文件，不要隐式重新解析依赖。源码启动器会重新构建当前 Java Product Host；首次打开界面不需要另外安装 Maven 或提供模型密钥。
 
-workflow smoke 使用现有 `--host-only` assembly gate 构建一次当前 Java Host，再启动 Electron。所有 lifecycle scenario 随后使用该固定 runtime，包括 jlink JRE 与已解析 Provider graph；构建时间和启动时间分别报告。不构建 installer。
-构建当前 Renderer 和 local-directory shell 后，用 `bun scripts/smoke-source-app.ts --renderer-crash` 单独验证 Renderer crash recovery。它共享完整 workflow 的断言，但不等于完整验收。添加 `--source-launcher` 显式测试 Maven-on-launch 开发路径；其启动耗时包含 Maven，不可与 bundled Host 启动耗时比较。
-设置 `LONGO_DESKTOP_SMOKE_KEEP_ROOT=1` 保留隔离 workspace 与 Host assembly 用于诊断。
+工作流冒烟测试先通过 `--host-only` 构建一次当前 Java Host，再启动 Electron。各场景使用同一份运行时，包括 jlink JRE 和解析好的模型服务依赖。测试分别记录构建耗时和启动耗时，不生成安装包。
 
-依赖变更后从本目录运行 `bun run update:lock`。它用 npm 按 major version 解析 overrides，并将结果导入 Bun lockfile。使用 `bun install --frozen-lockfile` 安装已提交 graph。
+构建当前界面和本地目录应用后，运行 `bun scripts/smoke-source-app.ts --renderer-crash` 可单独测试界面崩溃后的恢复；其他场景仍需完整测试。添加 `--source-launcher` 则测试启动时运行 Maven 的开发方式。此时的启动耗时包含 Maven 构建，不能与内置 Host 直接比较。
+
+如果需要排查问题，设置 `LONGO_DESKTOP_SMOKE_KEEP_ROOT=1`，保留独立工作区和测试用 Host。
+
+修改依赖后，在本目录执行 `bun run update:lock`。脚本使用 npm 按主版本解析依赖覆盖项，再将结果导入 Bun 锁定文件。日常安装使用 `bun install --frozen-lockfile`，不修改锁定的依赖。
 
 ## 发布边界
 
@@ -40,11 +41,11 @@ workflow smoke 使用现有 `--host-only` assembly gate 构建一次当前 Java 
 gh workflow run desktop-platform.yml --ref v0.1.0-alpha.1 -f publish_installers=true
 ```
 
-workflow 在签名及上传前将 tag 与 workflow commit 比较。macOS 需要签名和公证凭据，Windows 需要签名证书，Linux 构建 AppImage 与 DEB。workflow 将 installer、blockmap、updater manifest 及 `SHA256SUMS` 加入已有 release。启用 immutable releases 时，在 release 为 draft 时上传 assets，再发布。
+工作流在签名和上传前核对发布标签与工作流对应的提交。macOS 需要签名与公证凭据，Windows 需要签名证书，Linux 生成 AppImage 和 DEB。工作流将安装包、blockmap、更新清单及 `SHA256SUMS` 上传到已有 Release。启用不可变发布时，先在草稿阶段上传附件，再发布正式版本。
 
-updater 遵循当前应用 channel：alpha/RC build 可接收另一 prerelease；stable build 永不主动选择 prerelease。Desktop 独有 **Settings → App updates** 页面无需网络即可显示已安装版本，仅在用户显式操作后检查 release feed。应用可用更新需第二次确认，并在 Java projection 报告 running、cancelling、approval-waiting 或 question-waiting Product work 时禁用。发布机制与 Electron 不拥有或复制 Session、Run 或 Agent 状态。native **Help → Check for Updates…** 菜单打开或重新定位同一页面，包括 Settings 已打开时；它不实现第二 updater，也不绕过 admission 检查。
+更新程序遵循当前应用的发布渠道：alpha 或 RC 版本可以接收其他预发布版本，稳定版不会主动选择预发布版本。桌面端的 **Settings → App updates** 在离线时也能显示已安装版本。只有用户主动检查更新时才访问发布源，安装更新还需要再次确认。Java 中存在正在运行、正在取消、等待审批或等待回答的任务时，禁止应用更新。发布流程和 Electron 不保存另一份 Session、Run 或 Agent 状态。原生 **Help → Check for Updates…** 菜单打开同一个更新页面，即使设置窗口已经打开，也不会绕过这些限制。
 
-源码自用采用 `Longo Code Dev` 作为 Electron 内部名称，使默认 profile 与 packaged `Longo Code` 应用隔离。原始 upstream `Electron.app` bundle 在 macOS 仍可能显示为 `Electron`；只有 packaged product 是 OS identity 证据。
+开发版本使用 `Longo Code Dev` 作为 Electron 内部名称，与安装版 `Longo Code` 的默认数据目录分开。直接运行上游 `Electron.app` 时，macOS 仍可能显示 `Electron`；安装版拥有独立的系统应用标识。
 
 ### 选择 Desktop profile
 

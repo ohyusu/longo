@@ -91,13 +91,13 @@ adapter 是独立进程。runner 通过 `HARNESSBENCH_*` 传递任务事实，�
 
 `logicalModelCalls` 统计进入 `model.generate` 的次数，包括失败和 summary 调用。逻辑调用内部的物理 retry 不增加逻辑调用次数。没有权威计数时指标保持未上报，不产生 per-solve 比率。HarnessBench `usageComplete` 要求五个维度全部上报；`runtimeUsageComplete` 保留 Runtime 较窄的 input/output/cost 声明。
 
-`efficiency_metrics.py` 计算缓存命中率、每解决任务的 input/output/total token、费用、tool 和 model call 次数、agent 毫秒数，以及每小时解决任务数。失败尝试仍计入分子。缺少必需输入或 verified solve 数为零时，相应比率为 `null`。`toolCallsByName` 之和必须等于总 tool call 数。
+`efficiency_metrics.py` 计算缓存命中率、每解决任务的 input/output/total token、费用、tool 和模型调用次数、agent 毫秒数，以及每小时解决任务数。失败尝试仍计入分子。缺少必需输入或 verified solve 数为零时，相应比率为 `null`。`toolCallsByName` 之和必须等于总工具调用数。
 
 第一方 adapter 的 agent time 在 Runtime 终态停止计时，早于 teardown、restart/resume 检查与 hidden grading。没有计时的 adapter 报告明确标记的进程耗时 fallback。端到端耗时单独记录。
 
 `contentFreeToolInputReuse` 统计一个 Run 内重复的精确 tool input，包括成功后重复的输入。每个 adapter 用新生成且不记录的 HMAC key 保护输入摘要，记录 Run 内 fingerprint、输入种类及字符数。字段缺失使此诊断标记为不完整。
 
-minimal/Product development 门禁检查每 verified solve 的 wall time 和 token。两臂价格都完整时，还要求 cost-per-solve 不回退。部分或不对称定价不通过准入。Product ablation 另检查 model call、agent time 和实验特定改善条件。
+minimal/Product development 门禁检查每 verified solve 的 wall time 和 token。两臂价格都完整时，还要求 cost-per-solve 不回退。部分或不对称定价不通过准入。Product ablation 另检查模型调用、agent time 和实验特定改善条件。
 
 usage attribution 报告首次成功 workspace edit 前、该 edit 与 Java 准入验证之间、以及验证后的 response/input/output 总量。Product adapter 将 opaque `toolCallId` 与当前 terminal verification evidence 关联。边界缺失时对应 phase 不可用。指标保存计数与身份，不保存 prompt、command text 或 tool 内容。
 
@@ -155,7 +155,7 @@ python3 evals/code/deepseek_pair.py plan \
   <exact active pricing flags>
 ```
 
-READ batch scheduling 同样是独立延迟实验。serial arm 禁用精确 read-only allow-list，使用一个 Tool permit；parallel arm 仅准入连续的 `read_file`、`read_files`、`list_files` 和 `search_files` 调用，同时保留 Provider 顺序提交和 WRITE barrier：
+READ batch scheduling 同样是独立延迟实验。serial arm 禁用精确只读 allow-list，使用一个 Tool permit；parallel arm 仅准入连续的 `read_file`、`read_files`、`list_files` 和 `search_files` 调用，同时保留 Provider 顺序提交和 WRITE barrier：
 
 ```bash
 python3 evals/code/deepseek_pair.py plan \
@@ -167,7 +167,7 @@ python3 evals/code/deepseek_pair.py plan \
   --candidate-arm parallel-read-batch-v1
 ```
 
-reasoning effort 是封闭的同 Product profile 实验，不是隐藏 retry policy。两臂固定模型、output budget、Product Harness、任务和 OCI envelope，只有精确 `high | max` profile 不同。public plan 记录 `reasoningEffortByArm`，两个 adapter 各自绑定预期 profile，并在 credential 准入前拒绝环境中的 reasoning override：
+推理强度是封闭的同 Product profile 实验，不是隐藏重试策略。两臂固定模型、output budget、Product Harness、任务和 OCI envelope，只有精确 `high | max` profile 不同。public plan 记录 `reasoningEffortByArm`，两个 adapter 各自绑定预期 profile，并在凭据准入前拒绝环境中的 reasoning override：
 
 ```bash
 python3 evals/code/deepseek_pair.py plan-polybench \
@@ -179,7 +179,7 @@ python3 evals/code/deepseek_pair.py plan-polybench \
   --candidate-arm max
 ```
 
-reasoning-effort 准入要求更多 verified solve、无任务回退、完整 input/output usage、无 UNKNOWN 或人工介入，且每解决任务的 input token、total token 和 tool call 不回退。报告保留绝对耗时和费用差异。
+reasoning-effort 准入要求更多 verified solve、无任务回退、完整 input/output usage、无 UNKNOWN 或人工介入，且每解决任务的 input token、total token 和工具调用不回退。报告保留绝对耗时和费用差异。
 
 聚合不相交、顺序平衡且 model、Product、experiment 和 corpus identity 匹配的 shard。aggregator 拒绝重复 task，核验每份原始 `trial.json` 和 trajectory 与 digest，并重新计算总量。完全相同的有序来源产生相同输出。
 
@@ -213,7 +213,7 @@ python3 evals/code/deepseek_pair.py recover-reasoning-polybench \
 
 `corpus/polybench-java-development-v1.lock.json` 固定六个仓库的 30 个公开 Java development task。记录 dataset 和 selected-record hash、evaluator revision、base commit 和逐任务 GHCR image digest。`scripts/verify-harnessbench-external-corpus.sh` 获取固定 dataset，物化 prompt 和仅 verifier 使用的 test patch，丢弃 gold implementation patch。公开任务曝光使此 corpus 不适用于 held-out score。外部材料保留适用许可证及文件级声明。参见[评测工具与第三方许可证](../../SECURITY.zh.md#评测工具与第三方许可证)。
 
-`polybench_evaluator.py` 是冻结 Java 任务成功合同的独立洁净实现。只接受任务专属 GHCR `image@sha256` 与 `linux/amd64`，创建无网络、无 host mount、无 Linux capability 和无 Provider credential 的 task container，先应用 test patch，再应用 candidate patch，在 `/testbed` 运行固定命令并有界解析 Surefire XML。成功要求每个声明的 fail-to-pass (F2P) 与 pass-to-pass (P2P) 测试都观察到 pass。
+`polybench_evaluator.py` 是冻结 Java 任务成功合同的独立洁净实现。只接受任务专属 GHCR `image@sha256` 与 `linux/amd64`，创建无网络、无 host mount、无 Linux capability 和无模型服务凭据的 task container，先应用 test patch，再应用 candidate patch，在 `/testbed` 运行固定命令并有界解析 Surefire XML。成功要求每个声明的 fail-to-pass (F2P) 与 pass-to-pass (P2P) 测试都观察到 pass。
 `testEvidence.failedFailToPass` 列出报告 failure/error 的 F2P。
 `unobservedFailToPass` 列出没有 pass 或 failure 的 F2P，包括 skipped 和未选择测试。
 `missingFailToPass` 保留所有仍需 pass 的 F2P 完整列表。patch 无法应用或普通测试失败是已结算未解决结果；engine/control 失败是 infrastructure failure。
@@ -263,7 +263,7 @@ security find-generic-password -w -s longo-deepseek |
   python3 evals/code/deepseek_pair.py run-polybench ... --credential-stdin
 ```
 
-`--credential-stdin` 仅接受非交互、有界的 UTF-8 行，与 `DEEPSEEK_API_KEY` 和 `--credential-file` 均互斥。credential 输入仍只发生在 offline admission 之后，永不进入 argv、public plan 或保留的 result evidence。
+`--credential-stdin` 仅接受非交互、有界的 UTF-8 行，与 `DEEPSEEK_API_KEY` 和 `--credential-file` 均互斥。凭据输入仍只发生在 offline admission 之后，永不进入 argv、public plan 或保留的 result evidence。
 
 为每个选中任务提供一份原始 `--offline-evidence` 文件。`run-polybench` 在读取 credential、构建 adapter 或调用 provider 前，重新验证 task/image 和 runtime identity、preparation、离线 Maven policy、Surefire 测试结果及容器清理。planned 与 admitted task set 必须完全一致。public plan 记录已验证 digest。
 

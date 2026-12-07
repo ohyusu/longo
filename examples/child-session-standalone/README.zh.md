@@ -18,7 +18,7 @@ python3 scripts/verify_child_session.py \
 
 每个入口均执行 13 次真实 adapter 请求与两次应用 READ tool 调用：
 
-- 父 Turn 1 启动必要的子 goal，完成前将其精确来源采集到原 tool result 及随后模型请求中。
+- 父 Turn 1 启动必要的子 goal，完成前将其精确来源采集到原工具结果及随后模型请求中。
 - 父 Turn 2 沿同一 link 与子 Session 继续。子模型请求包含原第一 goal 历史。读取旧 delivery 无法满足被阻塞的第二 goal。
 - 撤销当前父权限及未注册目标均阻止子 CREATE 派发。
 - 一个真实子 CREATE 已被接纳，但原响应被阻塞。原父不能发布成功；显式 NOT_ADOPTED settlement 保留其失败并释放下一父 Turn。释放旧 CREATE 响应不会启动子 SUBMIT 或改写原父结果。

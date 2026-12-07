@@ -85,7 +85,7 @@ Central 上传只能是显式的 USER_MANAGED 阶段；最终公开发布另行�
 - Provider 与 Tool 是普通 `execution="effect"` Action；
 - Tool policy 直接生成 `manual/retry/reconcile`；
 - 无第二套 Effect registry；
-- engine Effect id 是稳定 idempotency key；
+- engine Effect id 是稳定幂等键；
 - invalid Tool/args 在 Effect dispatch 前闭合；
 - static deployment/binding 绑定完整 Agent contract、native application deployment artifact digest、完整 Model/Tool universe 与 policy digest；Runtime Generation 只作运行诊断，不作为恢复身份；
 - 首个和后续每个 Provider Step 都执行 prepare/materialize/admit/provider，同一条 topology；
@@ -108,7 +108,7 @@ Central 上传只能是显式的 USER_MANAGED 阶段；最终公开发布另行�
 每个候选至少归档：
 
 - clean build 与逐模块 surefire/failsafe 原始报告；
-- 当前 public API ledger 与 diff；
+- 当前公共 API ledger 与 diff；
 - source/Javadoc/DocLint、dependency convergence、license/SBOM；
 - 候选 JAR/POM/checksum/signature/provenance；
 - Provider/Session/Durable 所有被声称能力的同版本故障证据；

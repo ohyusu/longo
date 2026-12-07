@@ -77,7 +77,7 @@ Tool exposure、projection、Model selection 与 options，随后只构造一次
 
 ## 3. Effect recovery ownership
 
-Agent 不定义第二套 recovery policy。`DurableModelBinding` 与 `DurableToolBinding` 都直接持有 CompileFlow
+Agent 不定义第二套恢复策略。`DurableModelBinding` 与 `DurableToolBinding` 都直接持有 CompileFlow
 `EffectRecoveryPlan`。稳定 Process 在 Provider/Tool occurrence 签发前把 exact binding 的闭合 plan 写入
 Process 状态，generic Effect 的 `recoveryPlanVariable` 读取该值；CompileFlow 随 occurrence 一并提交并持久化。
 Worker 只执行 Store claim 中的 frozen plan，不重新询问当前 deployment。默认 binding 都是 `MANUAL`；
@@ -95,7 +95,7 @@ Host 提供的 application deployment artifact digest；JVM runtime generation �
 generation 只有在仍能解析同一 semantic binding 与同一 application artifact 时才能恢复历史 Run，不能用
 同名 gate/provider 替换。
 
-当前 authorization、credential、sandbox permission 仍在每次真实 dispatch 的执行边界重新检查；历史 Snapshot
+当前授权、凭据、sandbox permission 仍在每次真实 dispatch 的执行边界重新检查；历史 Snapshot
 不是授权票据。
 
 ## 5. 产品 API
@@ -127,7 +127,7 @@ FinalizationGate 或 Agent 输出 schema。Local 与 Durable 共用纯结果分�
 终态诊断使用有界非空摘要。非纯文本完成输出形成确定的工具失败，避免在消息提交前抛出转换异常。
 
 Tool policy gate 是闭合三态：`ACCEPT / REJECT / REQUIRE_APPROVAL`。前两者在 bounded Effect 中提交；第三种
-只冻结 exact Tool call、policy、reason 与 deadline，然后进入 bundled Process 的 `toolApproval` Wait。
+只冻结 exact 工具调用、policy、reason 与 deadline，然后进入 bundled Process 的 `toolApproval` Wait。
 `DurableAgentWaitDescriptionProvider` 将该冻结请求作为 `WAIT_COMMITTED` attributes 发往受认证 Outbox；
 Product 必须保护 raw `WaitToken`，外部 UI 只持有自己的 interaction id。`DurableAgentService.completeApproval`
 用一次性 token 提交 `APPROVED / REJECTED / EXPIRED` 与 actor/reason；批准前不签发 Tool Effect，拒绝或过期

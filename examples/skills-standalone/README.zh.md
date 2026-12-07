@@ -10,7 +10,7 @@ Skills 正文始终是 CONTEXT。`allowed-tools`、正文和包内脚本不会�
 
 ## 一条完整验证命令
 
-先让普通 Maven repository 能解析 Longo `0.1.0-alpha.1` 的 API、Protocol、Core、Harness、Skills、DeepSeek 及 BOM/POM。应用 POM 没有 parent 或 reactor 依赖。验证器只构建独立示例，不安装 Longo，也不启动数据库：
+先让普通 Maven 仓库能解析 Longo `0.1.0-alpha.1` 的 API、Protocol、Core、Harness、Skills、DeepSeek 及 BOM/POM。应用 POM 没有 parent 或 reactor 依赖。验证器只构建独立示例，不安装 Longo，也不启动数据库：
 
 ```sh
 python3 scripts/verify_local_skills.py \
@@ -19,7 +19,7 @@ python3 scripts/verify_local_skills.py \
   --java java
 ```
 
-`--output` 必须是仓库外尚不存在的目录。可加 `--maven-repository /absolute/m2` 使用指定的已准备 Maven repository。Java 17 或以上；构建及执行命令、源副本、依赖 JAR 指纹和实际请求均保存在输出目录。随机模型凭据保存在该目录的 `0600` 文件中，不进入 `evidence/`。归档时只选结果和非敏感证据，不复制凭据或整个运行目录。
+`--output` 必须是仓库外尚不存在的目录。可加 `--maven-repository /absolute/m2` 使用指定的已准备 Maven 仓库。Java 17 或以上；构建及执行命令、源副本、依赖 JAR 指纹和实际请求均保存在输出目录。随机模型凭据保存在该目录的 `0600` 文件中，不进入 `evidence/`。归档时只选结果和非敏感证据，不复制凭据或整个运行目录。
 
 验证器复制原示例到输出目录，用独立 POM 打包并枚举真实依赖。它拒绝 Durable、CF Core、数据库、Service、Product、testkit 和 conformance 进入运行 classpath。实际 `DeepSeekChatCompletionsModel` 连接本机受控 SSE provider；没有调用线上模型，也没有测量模型回答质量。
 

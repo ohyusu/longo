@@ -32,9 +32,11 @@ pre-dispatch: FAILED_BEFORE_DISPATCH
 post-dispatch: UNKNOWN_AFTER_DISPATCH
 ```
 
-Settlement records three orthogonal dispatch/process/workspace states, complete stage history, observed child count, root exit, observed-tree settlement, workspace before/after digest, reason and backend cleanup result for the exact occurrence. `observedTreeSettled` states only that all currently captured ProcessHandles exited. `cleanupProven` also requires verified backend cleanup for the occurrence. Host runner uses `ProcessBuilder + ProcessHandle descendants` for best-effort cleanup. JDK descendant snapshots and PID reuse have races, and there is no current Unix process-group ownership, so the capability remains false rather than treating a destroy invocation as guaranteed cleanup. WORKSPACE completion covers only root exit, output capture, currently observable process tree and bounded workspace snapshot. When those facts are complete, publish root-scoped `SUCCEEDED` or `KNOWN_FAILURE`, but evidence remains `backendCleanupVerified=false / cleanupProven=false`; it does not establish closed-world effect containment. Timeout, cancel, interrupt, capture failure, observed live descendant or any other post-dispatch evidence gap remains UNKNOWN.
+The settlement record tracks dispatch, process exit and workspace capture separately. It includes the stage history, observed descendants, exit information, before/after workspace digests, reason and backend cleanup result for that command. `observedTreeSettled` means that every observed `ProcessHandle` has exited. `cleanupProven` additionally requires verified cleanup by the execution backend.
 
-Hosts needing closed command-world containment must choose a mechanism that proves container occurrence cleanup. The current public path is a digest-pinned OCI command boundary with proven connection, binding and forced deletion. Host is suitable only for trusted, explicitly approved WORKSPACE interaction. Its success facts cannot be promoted to OS sandbox or complete effect containment.
+The host runner uses `ProcessBuilder` and `ProcessHandle.descendants()` for best-effort cleanup. Descendant snapshots and PID reuse can race with cleanup, and this runner does not own a Unix process group. The local OS sandbox confines descendants but cannot provide a restart-readable cleanup receipt. Both report `backendCleanupVerified=false / cleanupProven=false`. A command can return `SUCCEEDED` or `KNOWN_FAILURE` when root exit, output, the observed process tree and the bounded workspace snapshot are complete. This result does not prove that every descendant has exited. A timeout, cancellation, interruption, capture failure, live observed descendant or other missing post-dispatch evidence leaves the result UNKNOWN.
+
+Use a digest-pinned OCI container when recovery must establish that the original execution domain has been removed. The runtime verifies the engine connection, workspace binding and container deletion. The unconfined host backend is suitable only for trusted commands; the local sandbox restricts commands but does not support durable cleanup. See [Product Host](PRODUCT_HOST.md) for permission-policy selection.
 
 ## 3. Artifact boundary
 
@@ -60,11 +62,12 @@ Restart recovery never replays patch. `all new` is completed; `all old` is rolle
 
 ## 5. Workspace authority and occurrence evidence
 
-Code maintains neither product collaboration profile nor static capability booleans:
+`CodeWorkspace` controls file and command permissions. Product collaboration modes and approval policies remain in the host.
 
-- `readOnly()` is the sole workspace-authority truth.
-- Default Host runner provides temporary HOME, minimal env and workspace/journal/settlement control, but occurrence explicitly reports `HOST_PROCESS / UNCONFINED`.
-- `CodeWorkspace.Builder.isolateCommandsInContainer(...)` selects a closed Code-private OCI command runner. Only actually dispatched occurrences and their settlement enter final `execution.commandOccurrences`.
+- `readOnly()` rejects writes and commands before execution.
+- Without an explicit isolation option, `CodeWorkspace` uses the host runner. It provides temporary HOME, a limited environment and workspace tracking, but reports `HOST_PROCESS / UNCONFINED`.
+- `CodeWorkspace.Builder.isolateCommandsLocally()` selects Seatbelt on macOS or bubblewrap on Linux. Writes are confined to the workspace and private execution directories, network access is denied, and repository control metadata is protected. An unavailable or rejected sandbox does not run the requested program with full access. The sandbox reports `LOCAL_OS_SANDBOX / SAME_HOST_OS_ENFORCED`; this describes the selected mechanism, not proof of cleanup.
+- `CodeWorkspace.Builder.isolateCommandsInContainer(...)` selects the OCI runner. Only actually dispatched commands and their settlement enter `execution.commandOccurrences`.
 
 ### 5.1 Digest-pinned OCI command boundary
 
@@ -103,7 +106,7 @@ Workspace evidence consists of Git facts, observed/changed hashes, bounded sourc
 
 ## 7. Explicit residual risks
 
-- Host runner is not a sandbox; network and filesystem outside workspace remain determined by host permissions.
+- The unconfined host runner inherits OS-level filesystem and network permissions. The local sandbox restricts writes and denies network access, but it is not a confidentiality boundary for every readable host file and cannot prove cleanup after a host crash.
 - `ProcessHandle.descendants()` is a racy snapshot; double-forked/detached and unobserved processes may escape.
 - POSIX process group reclaims only members still in that group. Children may create a new session/group, so it can improve local cleanup but cannot alone set `backendCleanupVerified` true.
 - Journal has JVM/process-crash evidence, not a global transaction guarantee for disk controllers, power loss and directory-entry persistence.

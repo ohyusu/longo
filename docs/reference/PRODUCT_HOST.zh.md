@@ -6,7 +6,7 @@
 
 ## 1. 产品边界
 
-`longo-product-host` 是 App Server 生产入口发现的第一方 `CodeProductHost`。它把现有 Runtime、Coding workspace、Provider adapter 和 App Protocol 组合为一条真实产品路径，而不把 Provider、终端或发行逻辑塞进 Core。
+`longo-product-host` 提供 App Server 使用的 `CodeProductHost` 实现。它装配运行时、代码工作区、模型适配器和 App Protocol，为桌面、Web 及终端客户端提供执行服务。Core 不依赖具体模型服务、终端或产品打包逻辑。
 
 交互式 Terminal TUI 当前消费原 App run/session 入口。启用 Session authority 的产品运行时会在 TUI
 进入 READY 前引导用户使用 `longo --web`；产品 Session 会话界面由 Web / Desktop 提供。
@@ -45,12 +45,12 @@
   Java 按 `.longo/skills`、`.agents/skills` 的 project/user roots 发现 metadata，project 同名覆盖 user；
   Browser 只能选择 Java-issued identity。显式 prompt selection 只作用于当前 USER prompt，模型可用只读
   `load_skill` 渐进激活；instruction body 作为 untrusted Context 注入，`allowed-tools` 永远不授予权限。
-  supporting resource 只在激活后按 package-relative path 有界读取并复核完整 package digest；scripts 不自动执行；
+  supporting resource 只在激活后按 package-relative path 有界读取并复核完整包摘要；scripts 不自动执行；
 - workspace 必须已存在并解析为真实路径；
 - Composer 的 `@file/@directory` 搜索与文件预览由 `longo-code` 的同一 Java 只读
   `WorkspaceReferenceService` 提供，和 model-facing discovery 共用 canonical path、root/nested
   `.gitignore` snapshot、稳定排序、`COMPLETE/PARTIAL` coverage 与资源上限。搜索 identity 只是
-  Java-derived path/kind 绑定，不是授权 token；提交和预览都会重新复核 path、kind、symlink、大小与当前
+  Java-derived path/kind 绑定，不是授权 token；提交和预览都会重新复核 path、kind、符号链接、大小与当前
   digest。预览只接受严格 UTF-8 文本，拒绝 NUL/binary，按 byte/line window 返回，并在读取前后复核文件
   identity；Browser 不读取 host path，Product 浏览也不生成 Agent Tool event 或 workspace evidence；
 - 每个终端任务默认使用持久 Session；省略 ID 时客户端生成新 ID，显式 ID 会从同一文件日志恢复后继续追加；
@@ -92,20 +92,19 @@
   放行结构化、workspace-confined 且带哈希前置条件的 patch/write，command 与未知 mutation 仍需批准；
   `FULL_ACCESS` 使用 Host 已配置的完整权限且不弹窗。恢复运行固定回到 `REQUEST_APPROVAL`，不能借恢复扩大授权；
 - 用户批准可选择 once、process-local Runtime Session 或 canonical-workspace PROJECT：patch 可在相同边界复用，
-  command 仍只按工具名和完整参数摘要精确复用；PROJECT 仅写入 workspace 外 owner-private Runtime state，
+  command 仍只按工具名和完整参数摘要精确复用；PROJECT 仅写入 workspace 外 owner-private 运行时状态，
   不随 conversation/fork 复制，仓库不能自授予权限。`/permissions` 统一检查/撤销，自动放行保留实际 lifetime
   回执；无 workspace 修改的正常回答以 `ANSWERED/code.answered` 闭合；
 - 默认 Host command 仅继承 `JAVA_HOME`、`LANG`、`LC_ALL`、`PATH` 以及隔离的 HOME/TMPDIR 设置，
   不继承 Provider 密钥；启用 OCI boundary 后 workload 只继承 `LANG/LC_ALL` 与容器内固定 HOME/TMP；
 - 自定义 endpoint 默认必须为 HTTPS，只有 loopback 测试可使用 HTTP；
-- 单宿主最多 1 个 run、1 个 tool 并发。Host process backend 不是 OS/network sandbox；可选固定 OCI
-  command boundary 的 synthetic fixture 不替代真实 engine、平台与任务 image 的 conformance。
+- 每个宿主最多同时运行 1 个任务和 1 个工具调用。未配置 OCI 容器时，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。在 Windows 上需要配置 OCI，或者在信任命令的情况下显式选择完整权限。需要恢复命令执行时，必须使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
 
 该模块通过显式 `managed-product` profile 装配与回归，不在默认 SDK Reactor 中。它与 App Server、Terminal 一样不进入当前 Maven Central SDK 发布面；具体制品与 SBOM 范围由对应发布清单决定。
 
 ## 2. 配置与首次启动
 
-自包含 macOS 产品首次交互运行 `longo code`（裸 `longo` 同义）时，终端在加载 OpenTUI 和启动 Java Host 之前完成 Provider、model 与 reasoning effort 配置。可选 Provider 由当前产品包决定；DeepSeek 模型目录提供 `deepseek-flash` 与 `deepseek-v4-pro`，并保留已有 Session 使用的 `deepseek-v4-flash` 标识。
+自包含 macOS 产品首次交互运行 `longo code`（裸 `longo` 同义）时，终端在加载 OpenTUI 和启动 Java Host 之前完成 Provider、model 与推理强度配置。可选 Provider 由当前产品包决定；DeepSeek 模型目录提供 `deepseek-flash` 与 `deepseek-v4-pro`，并保留已有 Session 使用的 `deepseek-v4-flash` 标识。
 
 显式设置绝对路径 `LONGO_CONFIG_DIRECTORY` 时使用指定目录。默认写入 `$XDG_CONFIG_HOME/longo/config.json`；未设置 XDG 时为 `~/.config/longo/config.json`。
 
@@ -130,7 +129,7 @@ Longo 配置或状态输出。查找、更新、删除均使用精确 argv 且�
 
 `longo doctor` 是默认隐私安全的离线预检。它检查严格配置、已安装 Provider pack、workspace 与打包
 Runtime；随后只保留 Java Host 精确识别的配置与基础进程变量，从子进程环境移除所有真实 Provider
-credential、未知同前缀变量和其余父进程 secret，注入固定不可认证占位值，并让真实 Java
+凭据、未知同前缀变量和其余父进程 secret，注入固定不可认证占位值，并让真实 Java
 Runtime 完成 initialize、一次有界 `session/list` 和 shutdown。该路径会验证 Java 端的 workspace、Session、
 可选 OCI 及其余 Host 环境，但不会打开 Provider handle、启动模型或发起网络请求。默认命令不读取 macOS
 Keychain；只有用户显式指定 `--check-credential` 才检查所选 Provider 的存储状态，报告只包含 missing 或
@@ -226,7 +225,7 @@ package digest/resource count；完整 `SKILL.md` body 只在用户选择或模�
 
 发现只扫描 root 的直接子目录并有 512 entries/root 硬上限；invalid package 不会被悄悄忽略，而使 catalog
 coverage 变为 `PARTIAL` 并附 `INVALID_PACKAGE`。同名 Skill 采用 project-over-user precedence。协议搜索最多
-返回 100 项，reference identity 绑定 name、package digest 和 scope；提交时 Java 重新发现并复核 identity，
+返回 100 项，reference identity 绑定 name、包摘要和 scope；提交时 Java 重新发现并复核 identity，
 因此 Browser label、digest 或已过期候选都不能成为 authority。
 
 显式选择后，Product Host 在 workspace 外、owner-private `skill-context/<workspace-digest>/snapshots` 中以
@@ -238,7 +237,7 @@ Session Resume 时稳定重建；supporting resources 不复制，源 package �
 
 模型看到 catalog metadata 后可调用 `load_skill(name, packageDigest)`；成功 ToolResult 携带 causal binding，
 随后才出现 `read_skill_resource`。resource 必须是当前 active package 内、非 `SKILL.md` 的普通 UTF-8 文件，
-不跟随 symlink，单次最多 64 KiB，并在完整 package digest 与文件身份读前/读后复核后返回。`scripts/` 只是
+不跟随符号链接，单次最多 64 KiB，并在完整包摘要与文件身份读前/读后复核后返回。`scripts/` 只是
 可读取资源；任何真实执行仍必须走普通 Tool、Effect、Governance 与 Approval 边界。官方格式的
 [client integration guide](https://agentskills.io/client-implementation/adding-skills-support) 与
 [specification](https://agentskills.io/specification) 只作为兼容规范，Longo 负责自身 Skill 集成中的激活、快照绑定与权限检查。

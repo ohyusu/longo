@@ -12,7 +12,7 @@
 
 ## 编译
 
-夹具有意放在根 reactor 之外。首先将精确的本地源码依赖闭包发布至本地 Maven repository，再编译本目录：
+夹具有意放在根 reactor 之外。首先将精确的本地源码依赖闭包发布至本地 Maven 仓库，再编译本目录：
 
 ```sh
 cd /absolute/path/to/longo

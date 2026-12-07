@@ -2,21 +2,21 @@
 
 [English](README.md) | 简体中文
 
-内置于 `longo-web` 的 Local-first React 工作台。
+这是内置于 `longo-web` 的本地优先 React 工作台。
 
-Product 层拥有 Session、Timeline、Composer 和 Review/Evidence。第三方库隔离在 `src/foundation` 后：Base UI、TanStack Virtual、Lexical、Streamdown 和 Pierre Diffs。`src/product` 不得直接导入这些引擎；`bun run verify:dependencies` 强制验证边界。
+产品层负责会话、时间线、输入框及变更审查。Base UI、TanStack Virtual、Lexical、Streamdown 和 Pierre Diffs 等第三方库统一封装在 `src/foundation` 中，`src/product` 不直接引用这些库。运行 `bun run verify:dependencies` 检查依赖关系。
 
-领域状态仅通过 `useSyncExternalStore` 来自 `@ohyusu/longo-app-client/projection`。React state 限于暂态展示状态。
+业务状态统一从 `@ohyusu/longo-app-client/projection` 通过 `useSyncExternalStore` 读取。React 自身的状态只用于临时界面交互。
 
-Java launcher 接受 `LONGO_EXECUTION_MODE=local`（默认）或 `managed`。Managed 模式选择 `ManagedSessionProductHost` 并连接已有 Managed Session service。源码与打包 launcher 使用同一 `managed-product,desktop-product-providers` Maven graph；打包后的 Managed 启动还需要其 `EXECUTION_MODES` capability 条目。
+Java 启动器通过 `LONGO_EXECUTION_MODE` 选择 `local`（默认）或 `managed` 模式。Managed 模式使用 `ManagedSessionProductHost` 连接已有的 Managed 会话服务。源码运行和打包都使用 Maven 的 `managed-product,desktop-product-providers` 配置；安装包还必须在 `EXECUTION_MODES` 中声明支持 Managed 模式。
 
-源码启动前将 `LONGO_MANAGED_CONFIGURATION_FILE` 设置为已有私有 Product 配置。Service 拥有数据库状态、Session 接纳与执行；Web Host 是其 client。Renderer 不接收 execution mode、数据库配置或凭据。Browser 通过该 Desktop 既有 Java Web Host 访问 Desktop session。固定安装入口 `longo serve`、`longo app-server` 和 `longo web` 及显式外部准备条件见 [Managed 安装指南](../../../packaging/managed/README.zh.md)。
+从源码启动前，将 `LONGO_MANAGED_CONFIGURATION_FILE` 指向已有的私有产品配置文件。Managed 服务负责数据库、会话接纳和执行，Web Host 作为客户端连接服务。浏览器界面不接收执行模式、数据库配置或凭据。浏览器访问桌面应用的会话时，使用该应用已有的 Java Web Host。`longo serve`、`longo app-server` 和 `longo web` 的用法及准备工作见 [Managed 安装指南](../../../packaging/managed/README.zh.md)。
 
-每次 Renderer 启动针对同一 Java Host 调用 SDK 的 `initializeOrAttach()`。只读 `runtime/attach` 响应提供原协商 capabilities，当前 Run membership 来自 Host catalog 与 snapshots。只有显式 `NOT_INITIALIZED` 才允许新初始化。因此即使本地 initialization metadata 从未保存或浏览器存储不可用，Renderer 恢复仍可用。第一方 Java Host 和 SDK/Web 一同更新：该握手需要 `runtime/attach`，遇到旧 Host 的 `METHOD_NOT_FOUND` 停止。
+每次界面启动时，SDK 通过 `initializeOrAttach()` 连接同一个 Java Host。`runtime/attach` 只读取已经协商的能力，正在运行的任务通过宿主的目录和快照重新获取。只有宿主明确返回 `NOT_INITIALIZED` 时才进行初始化。因此即使浏览器从未保存初始化信息，或本地存储不可用，仍能恢复界面。Java Host、SDK 和 Web 必须配套升级；如果旧宿主不支持 `runtime/attach`，返回 `METHOD_NOT_FOUND` 时停止连接。
 
-## 真实源码产品 smoke
+## 源码运行测试
 
-使用仓库固定 Bun 版本，两个 smoke 命令默认启动当前 Java 源码 Host，而非旧打包 release：
+使用仓库指定的 Bun 版本，运行以下三项冒烟测试。默认启动当前源码构建的 Java Host，而不是旧版本安装包：
 
 ```bash
 bun run smoke:daily-workflow
@@ -24,4 +24,10 @@ bun run smoke:active-recovery
 bun run smoke:response-loss-recovery
 ```
 
-第一项针对一次性 workspace 与本地无费用 Provider，证明完整 task → approval → patch → live Review → check → terminal Review → Git delivery 循环。第二项在 streaming、approval 和 governed tool execution 期间使 Renderer 崩溃并恢复。第三项在 Java 确认新 task 后断开 Browser transport，等到首次 Provider turn 开始，终止并以新 WebSocket epoch 重启 Java Host，再证明保留的结构化 draft 核验为 `ALREADY_COMMITTED`，只有一次 Session occurrence 且无第二次 Provider dispatch。`LONGO_HOST_LAUNCHER` 可选择另一个直接源码 Host；`LONGO_PRODUCT_LAUNCHER` 显式选择产品 executable。打包 Desktop 证据仍由 `product/clients/desktop` 拥有，绝不将可能过期 release 复用为源码产品证据。
+测试使用临时工作区和无需付费 API 的本地测试模型：
+
+- `smoke:daily-workflow` 检查从创建任务、审批、修改代码到审查变更、运行检查和 Git 交付的完整流程。
+- `smoke:active-recovery` 在模型输出、审批及工具执行期间重新启动浏览器界面，检查能否恢复原任务。
+- `smoke:response-loss-recovery` 在 Java 接纳任务后断开浏览器连接，等待首次模型调用开始，再重启 Java Host。检查已保存的草稿是否被识别为 `ALREADY_COMMITTED`，并确认没有重复执行模型调用。
+
+`LONGO_HOST_LAUNCHER` 可以指定其他源码启动器；`LONGO_PRODUCT_LAUNCHER` 可以指定产品可执行文件。安装包的测试见 [Longo Code Desktop](../desktop/README.zh.md)。

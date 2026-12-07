@@ -6,7 +6,7 @@
 
 首次开发多轮应用建议从[嵌入式两轮快速入门](../longo-example-harness/README.zh.md)开始，创建一个 Session，每轮等待完成后提交下一轮。本包再由独立构建的 Direct 和 HTTP 消费者执行相同公开合同；[Research 示例](../managed-application-standalone/README.zh.md)展示如何提供自己的 READ 业务代码。受控消费者证明其声明的协议和生命周期行为，而非首次集成成本或真实模型任务质量。
 
-在 Maven repository 安装同版本 Longo 制品后，从仓库根目录运行：
+在 Maven 仓库安装同版本 Longo 制品后，从仓库根目录运行：
 
 ```sh
 python3 scripts/verify_local_package.py --output /absolute/new/local-consumer \

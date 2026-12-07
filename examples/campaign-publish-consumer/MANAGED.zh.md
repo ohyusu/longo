@@ -105,8 +105,8 @@ phase 报告将独立目标 oracle 的预期 `expectedTargetKnowledge` 与公开
 3. 目标 commit 后取消；原 control 变为 `APPLIED`，原有界 native stop 封存未来执行。Session Turn 变为 `CANCELLED`，原业务 Effect 仍为 `UNKNOWN` 且可查询。receipt 恢复仅改善原 effect knowledge，保留已选择 Session termination、时间戳、可选 code 和因果命令，以及原取消 admission、acknowledgement 和 native completion 时间。
 4. 派发 admission 后、mutation 前撤权；目标提交显式 `NOT_APPLIED` 拒绝，不产生业务 mutation。
 5. 派发前撤权；终态权限失败选择 `FAILED`，无最终模型调用、零目标 executor 入口，也不伪造目标 receipt。
-6. 陈旧条件 revision；业务拒绝仍与成功取得 Tool result 区分。
-7. content digest 冲突；无 publication，保留精确原拒绝 receipt。
+6. 陈旧条件 revision；业务拒绝仍与成功取得工具结果区分。
+7. 内容摘要冲突；无 publication，保留精确原拒绝 receipt。
 8. 目标 commit 后 adapter 省略 typed receipt；自动及人工 completion 均拒绝非类型化 proof，恢复查询原 typed 目标 receipt。
 9. 最终参数字节、资源目标或业务 key 变化不能替换原已发布定义或复用其审批。
 

@@ -5,7 +5,7 @@
 > 状态：Developer Preview 评测契约。真实模型表现由候选版本、完整任务集和可复核的原始结果证明。
 >
 > 范围：`evals/code` 下的离线、模型中立、严格配对 Coding Harness 评测。
-> 非目标：生产 Runtime、数据库、Session Store、模型路由、OS sandbox 或公开排行榜。
+> 非目标：生产 Runtime、数据库、会话存储、模型路由、OS sandbox 或公开排行榜。
 
 ## 1. 目标
 
@@ -113,7 +113,7 @@ event。Runtime/App Protocol 的原始事件可由 adapter 映射，但 HarnessB
 SHA-256、来源身份、消息/Context/投影标记数量与 Tool 声明数，不保留 prompt、代码、Tool output 或 continuation。
 
 发生 Tool Result 投影时，Product Host 按需暴露 `context_inspect`。它既可按 toolCallId 和 UTF-8 字节偏移分页读取
-canonical 原文，也可提供一个有界精确字面 `query`，直接定位该 Tool result 中下一个命中并从命中位置读取；查询不使用
+canonical 原文，也可提供一个有界精确字面 `query`，直接定位该工具结果中下一个命中并从命中位置读取；查询不使用
 正则、不跨当前 Session，也不会把原文复制进 Context Manifest。
 
 ## 6. 成功和指标
@@ -135,7 +135,7 @@ UTF-8 文本，不做 trim 或换行归一化；trajectory 同时保存该实际
 - wall-clock、process timeout/exit、bounded stdout/stderr digest；
 - input/cached/output/reasoning token、十进制 cost，以及每一项是否完整上报；
 - 仅在对应事实完整时派生 cache-hit rate、input/output/total token per solved task、cost per solved task；
-- tool calls、known failures、UNKNOWN、人工介入；
+- 工具调用、known failures、UNKNOWN、人工介入；
 - Context Manifest 覆盖率、不同 digest、来源集合、投影标记消息数和最后一次 manifest；
 - 重启安全 Run evidence 中每个 Provider occurrence 的 run/turn/model、token/cache/reasoning、TTFT、完成耗时、
   termination、request shape、Context Manifest 与对应 Context projection receipt；默认最多保留最近 128 次，
@@ -214,7 +214,7 @@ program/template digest 五个实验臂字段，其余 comparisonInput 必须产
 可审核的私有 held-out 与真实 OCI engine 后分别生成并保留原始证据。
 
 正式 `run --purpose held-out` 现在还必须显式提供 `--development-evidence <pair-result.json>`。控制器会在读取
-Provider credential 之前重验其内嵌摘要，要求至少 5 个 development 任务通过对应的成功率、效率、UNKNOWN 与
+模型服务凭据之前重验其内嵌摘要，要求至少 5 个 development 任务通过对应的成功率、效率、UNKNOWN 与
 人工介入门槛，并要求 held-out 计划与 development 证据的模型及两侧冻结 Harness 身份完全一致；失败、样本不足
 或候选漂移都会 fail closed。最终 `adjudicate` 再重复候选身份核对。这样 private held-out 只用于确认已经冻结且
 在 development 成立的候选，不再为当前已知失败的方向继续消耗题目保密预算和 Provider token。
@@ -265,8 +265,8 @@ cache setup、8 个预期存在 build-time tracked drift 的任务事实。该�
 no-new-privileges、无 Provider 凭据并有 CPU/memory/PID 上界。它先 check/apply test patch，再 check/apply
 candidate patch，在 `/testbed` 执行固定命令并有界解析 Surefire XML；只有全部 F2P 通过且没有 P2P 失败才
 记为 resolved。候选 patch 不可应用或测试未解是 settled result，engine/verifier 故障才是 infrastructure
-failure。固定上游 scorer 本身不把 test process exit code 纳入 resolved；本地因此保留 exit evidence 但不
-暗改这一条件，同时额外要求 XML 完整/可解析且无明确 build failure，差异须通过真实 cross-run 裁决。任务
+failure。固定上游 scorer 本身不把 test 进程退出码纳入 resolved；本地因此保留 exit evidence 但不
+暗改这一条件，同时额外要求 XML 完整/可解析且无明确构建失败，差异须通过真实 cross-run 裁决。任务
 overlay 因构建产物和 image cache 需要而保持可写，但没有 host mount；所有路径必须收到
 `rm --force --volumes` 成功回执，否则不得 settle。
 每个结果同时记录 materialized metadata、selected-record set 与单任务 contract 的 SHA-256；外部语料门禁
@@ -297,9 +297,9 @@ input/output usage；它仍不是 Provider 的密码学回执。任一事实缺�
 
 `scripts/verify-harnessbench-trial.sh` 已在 CI 证明完整 model-free 闭环：从真实临时 Git base 准备 workspace，
 Product command path 固定为 `/testbed`，Product Host 使用准备器导出的 Maven cache HOME，提取的 Main patch
-可在 fresh checkout 应用，独立 verifier resolved；
+可在全新源码目录应用，独立 verifier resolved；
 修改 Test.java、篡改 `.git/config`、仅声明模型但无 usage、空 patch、adapter exit 7、非法资源参数分别被
-准确分类；另以 `podman` symlink→`podman-remote` 完成整条试验，证明严格入口保留已审核 client basename，
+准确分类；另以 `podman` 符号链接→`podman-remote` 完成整条试验，证明严格入口保留已审核 client basename，
 同时对真实解析文件做摘要。Provider secret 不进入 OCI 控制或持久证据，最终仍为 0 项模型成绩。
 
 Code/Product Host 的 OCI 命令边界把镜像、平台和资源策略纳入命令摘要，凭据保留在宿主，容器通过宿主控制目录中的 ID 文件确认归属。命令结束后必须确认容器清理完成。实际平台验证应同时检查镜像缓存、Git 工作区、宿主身份和子进程退出，不能仅依据合成 argv 测试判断隔离效果。

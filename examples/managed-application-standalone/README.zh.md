@@ -160,7 +160,7 @@ python3 scripts/verify_managed_application.py --pause-only \
 
 `--output` 必须是 checkout 外全新目录；若已安装 artifact 位于 Maven 已配置 repository，`--maven-repository` 可省略。verifier 应用 source migration，但不创建或停止 PostgreSQL。它拥有并停止自己的 provider fixture 和 service process。
 
-此 mode 从独立 POM 构建原 Research 应用，在创建 Session 前声明 Session update 和 Turn pause control。首个实际 Tool 完成后持有第二个 provider response，以同一个 pause key 并发提交八个请求，再提交一个不同 cause，然后让已接纳 response settle 到 PAUSED。三个不同 service JVM 使用同一 Release bundle、database 和 encryption key：第二个移除原 actor 的 RESUME 权限，在允许读取的同时必须拒绝 release；第三个恢复 grant 并释放各原 cause。仅释放第一个 cause 必须仍保持 Turn 暂停。这检查在 restart 时生效的权限变化，而非 live permission reload。
+此 mode 从独立 POM 构建原 Research 应用，在创建 Session 前声明 Session update 和 Turn pause control。首个实际 Tool 完成后持有第二个模型响应，以同一个 pause key 并发提交八个请求，再提交一个不同 cause，然后让已接纳 response settle 到 PAUSED。三个不同 service JVM 使用同一 Release bundle、database 和 encryption key：第二个移除原 actor 的 RESUME 权限，在允许读取的同时必须拒绝 release；第三个恢复 grant 并释放各原 cause。仅释放第一个 cause 必须仍保持 Turn 暂停。这检查在 restart 时生效的权限变化，而非 live permission reload。
 
 HTTP consumer 单独编译，从自有 JAR 运行，恰有四个依赖 JAR：API、Protocol、Client 及 Protocol 声明的 Jackson Core dependency。除基础进程设置外，其环境仅包含 HTTP business token；不接收 database credential、model credential 或 host encryption key。它持久化原 canonical CREATE/SUBMIT/pause/release receipt，在后续 client JVM 重建其 identity，并对照 authenticated command read 核验字节。verifier 独立将这些字节与 source database 比较，并检查 native hold、已结算普通 lease 和全部 Tool dispatch attempt。最终所需计数为一个 Session、一个 Turn、一个 native Run、三次模型调用和两次 Tool dispatch。
 

@@ -103,7 +103,7 @@ SHA-256、最终 redirect URL、retrievedAt、总字节数和 UTF-8 边界安全
 `WebPageFetcher` 的 URI scheme 检查不是 SSRF 防御。生产 Adapter 还必须：
 
 - 只允许 HTTP/HTTPS；
-- 禁止 ambient cookies、Host credentials 和透明代理凭证泄漏；
+- 禁止 ambient cookies、Host 凭据和透明代理凭证泄漏；
 - 对每次 DNS 结果和每个 redirect 的实际连接地址执行公网策略；
 - 阻断 loopback、link-local、私网、metadata service 与不允许的端口；
 - 限制 redirect、响应字节、解压后字节、content type 和总时间；
@@ -144,7 +144,7 @@ Product 默认运行路径。Product 接入必须先补齐这条 authority 映�
 - 无 retry、无 fallback、无第二 Provider，避免同一 query 被重复披露或重复计费；
 - 只发送官方 `x-api-key`，关闭 redirect，不把凭证放入 identity/日志；
 - 2xx 响应按结构化 result/citation block 映射，支持 URL-only source；
-- 记录 `LIVE`、provider request id 和 Provider 报告的 token/search usage；
+- 记录 `LIVE`、模型请求 id 和 Provider 报告的 token/search usage；
 - 传输、5xx、无效 2xx 等 dispatch 后不确定结果保留为 `UNKNOWN`，不伪装成可安全重试；
 - 响应上限 4 MiB，deadline 和 dispatch 前取消均 fail closed。
 
@@ -159,7 +159,7 @@ Skill 可以说明何时使用搜索工具，但不自行授予联网或读取�
 
 以下内容禁止进入 `longo-web-search`：
 
-- Provider SDK、API key、租户配置和自动 failover；
+- Provider SDK、API 密钥、租户配置和自动 failover；
 - MCP client/session、OpenAI/Anthropic wire DTO；
 - 企业 Docs、内部知识库、向量检索、代码索引和通用 RAG；
 - Browser DOM/登录态、截图、JS 执行；

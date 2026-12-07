@@ -27,7 +27,7 @@ python3 scripts/release_source_policy.py --root . --history "$(git rev-parse HEA
 
 门禁检查精确 commit 可达的每个不同 tree，检测禁止的源码路径、公开文档中的本地 checkout 路径和文本源码中高置信度凭据形态。它拒绝浅历史，不扫描无关本地 backup ref。真实 release-tag 源码检查自动运行该门禁。这是限定范围的源码策略检查，不替代秘密扫描或对 commit message、贡献者信息及所有预期公开 ref 的审查。
 
-仅发布明确审查过的 branch 和 release tag。永不从工作仓库 mirror push 或 push all refs：本地工具 snapshot、backup ref 和私有审查历史不属于公开项目。源码归档与发布证据必须标识最终审查的公开 commit 和 tree。
+仅发布明确审查过的 branch 和发布标签。永不从工作仓库 mirror push 或 push all refs：本地工具 snapshot、backup ref 和私有审查历史不属于公开项目。源码归档与发布证据必须标识最终审查的公开 commit 和 tree。
 
 ## 持续验证
 
@@ -65,13 +65,13 @@ sh scripts/package-source-release.sh \
 
 源码检查要求工作树干净且发布标签指向 `HEAD`。发布证据与 Central 验证工作流固定 Temurin `17.0.20+8`。两者先保存通过测试的构建产物清单，再在隔离目录中对同一 Git 可见源码执行两次干净构建。三个构建的 `SHA256SUMS` 必须完全一致。即使使用 `--release 17`，不同编译器或 Javadoc 版本仍可能生成不同字节。全部外部 GitHub Actions 独立检查完整 40 字符 commit revision，涵盖 `.yml` 及 `.yaml` workflow；版本注释仅辅助审查，永不作为可执行信任锚。
 
-源码打包器只接受干净 Git `HEAD`（真实 release 还要求 tag 指向该精确 commit），使用 `git archive` 加无时间戳 gzip，要求完整、checksum 固定的 Maven Wrapper，解包并重新验证单一归档根目录，拒绝 AppleDouble、`.DS_Store`、构建输出、`node_modules`、VCS 状态及常见本地凭据文件。其 checksum 日志还报告精确 commit 与 tree 身份，使 CI 证据能够绑定源码归档、测试、SBOM 及发布制品到同一 revision。
+源码打包器只接受干净 Git `HEAD`（真实 release 还要求 tag 指向该精确 commit），使用 `git archive` 加无时间戳 gzip，要求完整、校验和固定的 Maven Wrapper，解包并重新验证单一归档根目录，拒绝 AppleDouble、`.DS_Store`、构建输出、`node_modules`、VCS 状态及常见本地凭据文件。其校验和日志还报告精确 commit 与 tree 身份，使 CI 证据能够绑定源码归档、测试、SBOM 及发布制品到同一 revision。
 
 源码接纳还将每个归档条目与已审查 Git tree 对比，包括每个文件的字节和 mode。预期的全部源码、测试、resource、构建输入及公开文档均必须位于该 commit；部分验证 snapshot 不是源码 release。发布前从公开 tree 移除私有研究、本地审查报告、生成的证据、日志及凭据。不要用 `export-ignore` 隐藏跟踪内容或削弱完整 tree 检查。
 
 源码策略检查公开文档中的绝对本地 checkout 路径，以及 Git index 文本源码中高置信度凭据形态。使用仓库相对路径、环境变量和合成占位符。诊断标识文件和规则，而非匹配的凭据。二进制载荷和其他秘密格式需要独立审查。`python3 scripts/release_source_policy.py --root . --working-tree` 预览拟提交 tree，包括未忽略的新文件，但不授予 index 资格。这个限定范围内容检查补充而非替代秘密扫描与预期公开历史的人工审查。
 
-产品源码门禁在创建或接纳源码归档前，也验证完整、固定的 Bun 许可 inventory。每份声明材料必须为非空 regular file 且 SHA-256 与记录一致；native component inventory 与保留的 Bun 源码目录必须一致。它验证保留材料，不证明每种可能的第三方义务都针对每个分发目标二进制得到满足。
+产品源码门禁在创建或接纳源码归档前，也验证完整、固定的 Bun 许可 inventory。每份声明材料必须为非空普通文件且 SHA-256 与记录一致；native component inventory 与保留的 Bun 源码目录必须一致。它验证保留材料，不证明每种可能的第三方义务都针对每个分发目标二进制得到满足。
 
 原始执行证据有单独的保留/checksum 边界：本地 `target/` 及 `*.log` 被忽略，源码发布禁止跟踪的 `target` 路径。不要为满足证据 manifest 强制跟踪构建输出，也不要假设普通 `git add` 包含每个原始执行文件。
 
@@ -88,7 +88,7 @@ sh scripts/verify-non-snapshot-release.sh
 
 第一条命令检查当前开发 snapshot 的可重现性。第二条仅在隔离临时 copy 中创建 `0.0.0-release-smoke` 并更新全部 reactor POM。版本转换使用 `-DupdateBuildOutputTimestampPolicy=never` 保留受源码控制的 `project.build.outputTimestamp`，因此重复转换不向 parent POM 或 JAR 条目引入墙钟时间戳。门禁执行真实非 SNAPSHOT 验证器，拒绝任何 staged SNAPSHOT 引用或非发布模块，并编译隔离下游 Maven 消费者。两条命令均不改变工作树。
 
-snapshot 例外不削弱真实 tag workflow；release tag 仍拒绝 SNAPSHOT 版本。
+snapshot 例外不削弱真实 tag workflow；发布标签仍拒绝 SNAPSHOT 版本。
 
 ## 公开 Java API
 
@@ -120,7 +120,7 @@ Terminal 归档必须包含经验证的 `node-licenses/` notices、inventory 和
 
 源码发布和本地未签名安装包不需要付费签名服务。没有现成签名凭据时不要请求签名安装包；本地未签名包不是已签名或公证的正式安装包。
 
-macOS 和 Windows 签名凭据留在各自原生构建任务中。各平台验证打包布局并运行生命周期 smoke test。upload job 检查全部三个 updater manifest，写入 `SHA256SUMS`，通过 GitHub OIDC attestation assets 和 checksum 文件。在将 assets 附加至已有 release 前再次验证选定 tag。已有 assets 保留其原字节。
+macOS 和 Windows 签名凭据留在各自原生构建任务中。各平台验证打包布局并运行生命周期冒烟测试。upload job 检查全部三个 updater manifest，写入 `SHA256SUMS`，通过 GitHub OIDC attestation assets 和校验和文件。在将 assets 附加至已有 release 前再次验证选定 tag。已有 assets 保留其原字节。
 
 预发行应用版本接纳预发行更新；稳定版本不接纳。降级、后台下载和退出时安装保持禁用。因此 GitHub Release 提供薄 Electron Host 已消费的 metadata，不在共享 Renderer 或 Java Agent Runtime 中创建更新状态。
 
@@ -131,7 +131,7 @@ macOS 和 Windows 签名凭据留在各自原生构建任务中。各平台验�
 - 配置真实 GitHub repository 与受保护 release environment，且 Central Portal 显示发布者的 `io.github.ohyusu` namespace 为 **Verified**。仅 GitHub handle 或 POM groupId 匹配不授予发布 authority。
 - 签名 key 仅供受保护的 preparation job 使用。Central Portal 凭据仅注入显式 upload 步骤。
 
-为不可变 release tag 运行 `Maven Central validation`。其无凭据 job 验证精确源码 commit、完整候选版本和可重现性，再导出 commit/version 及 SHA256SUMS 摘要。受保护 job checkout 该精确 commit，证明 tag 仍标识它。配置 environment reviewers，并以 `MAVEN_GPG_PRIMARY_FINGERPRINT` 配置授权主 GPG fingerprint。签名 subkey 必须绑定该 primary key。
+为不可变发布标签运行 `Maven Central validation`。其无凭据 job 验证精确源码 commit、完整候选版本和可重现性，再导出 commit/version 及 SHA256SUMS 摘要。受保护 job checkout 该精确 commit，证明 tag 仍标识它。配置 environment reviewers，并以 `MAVEN_GPG_PRIMARY_FINGERPRINT` 配置授权主 GPG fingerprint。签名 subkey 必须绑定该 primary key。
 
 固定 Central plugin 0.12.0 始终设置 `skipUpload=true` 和 `ignorePublishedComponents=false`。因此 `-Dcentral.publish=true clean deploy` 仅准备本地已签名 bundle，不产生远端 VALIDATED 回执。准备完成后 workflow 重建 staging，将未签名 manifest digest 与第一 job 比较，并验证实际 ZIP 载荷集合、字节、四种 checksum 及每个 detached signature。签名只用本地 key。正式 bundle/upload 接纳必须有源码 commit/tree/tag/version；null 源码身份仍是本地准备。验证完成后禁止用 Maven deploy 重新生成上传字节。
 

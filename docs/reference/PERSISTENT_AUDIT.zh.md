@@ -64,7 +64,7 @@ Oracle 的 [`FileChannel.force`](https://docs.oracle.com/en/java/javase/17/docs/
 唯一 Harness step digest、
 创建时间、有界 canonical metadata、前序 digest 和本记录 digest。
 
-原始 prompt、message text、Tool arguments、Tool results 与 structured output 不写入
+原始 prompt、message text、工具参数、工具结果与结构化输出不写入
 审计文件；它们只参与 snapshot digest。Run/Turn ID 是可逆 base64url 编码的运维标识，
 不是匿名化或加密。业务如果把个人数据放进 ID，仍会被持久化，因此 ID 必须使用不含
 业务秘密的随机/代理标识。
@@ -113,7 +113,7 @@ tmpfs，并保存 JSON 与归档样本，不使用 `--privileged` container。
 - 它不是外部 Effect journal，不证明 WRITE exactly-once；
 - 它不能恢复未完成的 Provider stream、审批或 Tool 执行；
 - 它不是多节点共识日志，也不支持并发 writer；
-- 它不替代生产 Session store 或 OpenTelemetry 观察 adapter。
+- 它不替代生产会话存储或 OpenTelemetry 观察 adapter。
 
 这些边界避免把可审计性、对话状态、分布式恢复和业务副作用错误合并为一套状态。
 

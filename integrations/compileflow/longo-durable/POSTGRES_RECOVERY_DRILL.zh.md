@@ -14,7 +14,7 @@ CF 内核继续只执行准确的 native Process 协议。
 删除本次创建的数据库，不修改管理 URL 指向的数据库或其他共享业务数据库。
 
 1. 同事务受理一个完成型 Tool 的 Agent Run，模型只生成一次 Tool 调用。原生 Tool 处于
-   RUNNING、目标业务尚未执行时，dump 全部 CF+Longo 表、schema 与 migration history。
+   RUNNING、目标业务尚未执行时，dump 全部 CF+Longo 表、schema 与迁移历史。
 2. 放行业务；独立 target 在自己的事务中提交 mutation、永久 receipt 和 watermark。
    source 的 Agent/Process/Session 完成，因此 source 与外部 authority 都比备份更新。
 3. 关闭原 Host，撤销业务 target 的原 writer 能力，并将本次 source 数据库设置为

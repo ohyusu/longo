@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-这个独立 Maven 工程仅依赖公开 `longo-durable` artifact。它用无网络、无凭据的模型演示已有 `ModelStreamEvent` 如何到达有界异步 consumer，保留原 Run/Turn/Effect，并保持最终 Provider response 不变。
+这个独立 Maven 工程仅依赖公开 `longo-durable` artifact。它用无网络、无凭据的模型演示已有 `ModelStreamEvent` 如何到达有界异步 consumer，保留原 Run/Turn/Effect，并保持最终模型响应不变。
 
 这是 adapter 边界的可运行消费检查。正常应用只调用一次 `binding.withProgress(delivery)`；`DurableAgentHost` 自动拥有 scope 的打开和关闭。本示例为了脱离数据库/CF worker，在公开 adapter 边界手动打开 scope，不能作为持久运行、恢复或生产数据库验收的替代。
 

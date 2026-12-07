@@ -2,9 +2,7 @@
 
 English | [简体中文](SUPPORT.zh.md)
 
-Longo is a Developer Preview. Community support is best effort; the
-project does not currently publish a support SLA or a production-readiness
-commitment.
+Longo is a developer preview. Support is provided through GitHub on a best-effort basis, without a service-level agreement or production-readiness guarantee.
 
 ## Where to ask
 
@@ -12,7 +10,7 @@ commitment.
   [GitHub issue](https://github.com/ohyusu/longo/issues) with the
   information below.
 - **Feature or design proposals:** search existing issues first, then open an
-  issue describing the use case and the correctness boundary involved. Discuss
+  issue describing what you want to accomplish and the behavior you need. Discuss
   substantial public API or architecture work before implementation.
 - **Security vulnerabilities:** do not use a public issue. Follow
   [SECURITY.md](SECURITY.md) and use GitHub private vulnerability reporting when
@@ -40,7 +38,7 @@ and other sensitive material before posting. For timeout or cancellation after
 dispatch, do not retry a WRITE solely because the client observed a failure;
 the outcome may be `UNKNOWN`.
 
-## Self-service references
+## Documentation
 
 - [Quickstart and module overview](README.md)
 - [Documentation navigation](docs/README.md)

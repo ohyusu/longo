@@ -2,9 +2,7 @@
 
 English | [简体中文](CONTRIBUTING.zh.md)
 
-Longo is still an experimental `0.1.0-alpha.1`. Contributions
-should make the runtime easier to understand or strengthen a demonstrated
-correctness boundary; feature count is not a goal by itself.
+Longo `0.1.0-alpha.1` is a developer preview. We welcome bug fixes, clearer documentation and improvements backed by a real use case.
 
 ## Before you start
 
@@ -15,12 +13,12 @@ event sequence. Remove credentials, prompts, Tool arguments and session data.
 
 Open an issue before investing in a substantial public API, architecture or
 behavior change. Small fixes and documentation improvements can go directly to
-a focused pull request. See `SUPPORT.md` for routing and security boundaries.
+a focused pull request. See [Support](SUPPORT.md) for where to report bugs and security issues.
 
 ## Development baseline
 
 - JDK 17+ for the default SDK; the current Desktop source launcher and Managed
-  product graph require JDK 21+ and their documented paired dependencies;
+  product graph require JDK 21+ and the [paired CompileFlow dependencies](integrations/compileflow/README.md);
 - the checked-in Maven Wrapper (Maven 3.9.13); a separate Maven installation is
   not required for normal SDK builds. Independent release-consumer verification
   uses an explicitly installed Maven executable;
@@ -28,12 +26,11 @@ a focused pull request. See `SUPPORT.md` for routing and security boundaries.
   checked-in lockfile in each client directory and do not regenerate it with a
   different Bun version;
 - Git, Python 3.9+ and ripgrep (`rg`) for repository and offline release-contract
-  checks; additional release tools are listed in `docs/RELEASING.md`;
+  checks; see the [release guide](docs/RELEASING.md) for additional tools;
 - default tests use deterministic fixtures and do not require live Provider
   credentials; initial dependency resolution needs network access or a prepared cache.
 
-Use the smallest relevant gate while iterating, then run the default verifier
-before opening a pull request:
+Run the checks relevant to your change while developing. Before opening a pull request, run the default build and the required coverage and documentation checks below.
 
 | Change | Command |
 |---|---|
@@ -41,7 +38,7 @@ before opening a pull request:
 | One module and its dependencies | `./mvnw -B -ntp -pl :artifact-id -am test` |
 | Formatting check | `./mvnw -B -ntp spotless:check` |
 | Java formatter semantics | `python3 scripts/verify-java-formatting.py` |
-| Documentation | `python3 scripts/verify-documentation.py` |
+| Documentation | `python3 scripts/verify-documentation.py` and `python3 scripts/verify-documentation-localization.py` |
 | Repository boundaries | `sh scripts/verify-repository-boundaries.sh` |
 | Coverage | `./mvnw -B -ntp -Pcoverage verify` then `sh scripts/check-kernel-coverage.sh` |
 | Shared Web renderer | `cd product/clients/web && bun install --frozen-lockfile --ignore-scripts && bun run verify` |
@@ -56,17 +53,16 @@ for escaped JSON, backslashes, Unicode, text blocks and character literals. CI r
 regression on each supported JDK; any future structural formatter must pass it before
 being enabled. These formatting settings do not change Java compilation or test behavior.
 
-Before review, run the coverage and documentation gates used by CI:
+Before review, run the coverage and documentation checks used by CI:
 
 ```bash
 ./mvnw -B -ntp -Pcoverage verify
 sh scripts/check-kernel-coverage.sh
 python3 scripts/verify-documentation.py
+python3 scripts/verify-documentation-localization.py
 ```
 
-The aggregate gate requires at least 80% line and 70% branch coverage across
-the kernel aggregate produced through Testkit. Run plain
-`./mvnw -B -ntp verify` as a fast inner loop only.
+The combined kernel coverage report produced through Testkit must have at least 80% line coverage and 70% branch coverage. The default `./mvnw -B -ntp verify` does not check these thresholds.
 
 Changes to public API, dependencies or packaging must also build and verify the
 same release evidence as CI:
@@ -79,8 +75,7 @@ sh scripts/verify-release-candidate.sh
 Do not add a compatibility exclusion without a reviewed migration decision.
 The full release process is documented in `docs/RELEASING.md`.
 
-The optional CompileFlow bridge additionally requires a local
-`com.alibaba.compileflow:compileflow-api:2.0.0-SNAPSHOT` installation, then:
+For the optional CompileFlow integration, first [build the pinned dependencies](integrations/compileflow/README.md), including `com.alibaba.compileflow:compileflow-api:2.0.0-SNAPSHOT`. Then run:
 
 ```bash
 ./mvnw -B -ntp -Pcompileflow-integration verify
@@ -93,21 +88,16 @@ The optional CompileFlow bridge additionally requires a local
 2. Treat model output, remote context and tool results as untrusted at their
    boundary. Invalid schemas fail before dispatch; invalid values fail before
    business handlers or commit.
-3. Do not convert timeout or cancellation after dispatch into a false proof of
-   non-execution. Preserve `MODEL_OUTCOME_UNKNOWN` / `TOOL_OUTCOME_UNKNOWN`.
+3. If a model or tool call may already have reached an external service, a timeout or cancellation does not prove it was never executed. Preserve `MODEL_OUTCOME_UNKNOWN` / `TOOL_OUTCOME_UNKNOWN`.
 4. Keep `longo-api` JDK-only and protocol-neutral. Spring, MCP, A2A,
    OpenTelemetry, storage and CompileFlow belong in adapters.
 5. Add a focused conformance test for every new state transition, failure
    classification or public contract. Avoid mock-heavy tests that bypass the
    real runtime path.
-6. Do not add speculative Manager/Factory/Provider layers. A new abstraction
-   needs at least two real callers or a correctness boundary that cannot be
-   expressed locally.
+6. Introduce a shared abstraction when at least two real callers need it, or when it is necessary to enforce a guarantee that cannot be enforced locally.
 
 Public API changes must include migration impact, serialization/event schema
-impact and a reason the change cannot remain package-private. Every package
-must name its semantic owner; generic visibility-oriented namespaces are
-forbidden. Public bytecode required only for first-party cross-artifact
+impact and a reason the change cannot remain package-private. Name packages after the functionality they contain, not their visibility. Public bytecode required only for first-party cross-artifact
 collaboration must use a semantic package and be recorded in
 `scripts/unsupported-public-api-prefixes.txt`.
 
@@ -126,7 +116,7 @@ Keep changes narrow and explain:
 - alternatives considered;
 - tests added;
 - compatibility and dependency-size impact;
-- any claim that documentation must stop making.
+- any changes to documented behavior.
 
 Before requesting review, confirm that:
 
@@ -139,6 +129,3 @@ Before requesting review, confirm that:
 - documentation and examples match the final implementation;
 - no generated output, credentials or sensitive Provider/Session data is
   included.
-
-Do not include generated `target/`, IDE state, credentials, Provider responses
-or session data.

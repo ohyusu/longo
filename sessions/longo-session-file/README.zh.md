@@ -2,12 +2,12 @@
 
 [English](README.md) | 简体中文
 
-此适配器仅通过共享 SessionEntryCodec 读写 `compileflow-agent-session-entry/5`。每条记录采用严格 UTF-8 JSON 并以一个 LF 结尾。未知或旧 schema 直接拒绝，不改写 journal；不存在迁移 reader 或替代 writer。
+文件会话存储适配器通过共享的 `SessionEntryCodec` 读写 `compileflow-agent-session-entry/5` 格式。每条记录使用严格的 UTF-8 JSON，并以一个 LF 换行符结尾。不支持的版本直接报错，原文件保持不变；当前不提供旧格式迁移。
 
-SessionStorageKey.of 保留精确的 `compileflow.session-storage-key/2` 映射：合法文本使用 UTF-8 SHA-256；存在未配对 surrogate 的文本采用独立的 u16- 域，对原始 UTF-16 code unit 编码。一个 session 只取得自己稳定的锁文件。其他身份的数据或锁文件不能授权或阻塞其访问。
+`SessionStorageKey.of` 按 `compileflow.session-storage-key/2` 生成存储键：合法文本使用 UTF-8 编码后的 SHA-256；含未配对代理字符的文本则使用独立的 `u16-` 域，对原始 UTF-16 码元编码。每个会话只使用自己的固定锁文件；其他会话的数据或锁不会授予或阻止它的访问。
 
-协作进程通过 JVM 锁与操作系统文件锁串行化 append。替换 snapshot 前，append 检查 expected version、sequence 连续性、精确 message identity 唯一性以及字节与记录条数上限。
+遵守此协议的进程通过 JVM 锁和操作系统文件锁依次追加记录。每次替换快照前，检查预期版本、序号是否连续、消息标识是否唯一，以及字节数和记录条数是否超限。
 
-发布先 force 临时文件，再执行原子替换，然后在支持的平台上 force 父目录。Windows 默认文件 provider 不承诺目录项的断电持久性。无法确认替换或目录 force 结果时，结果仍为不确定；调用者必须先核查已提交事实再重试。清理失败不能改写已确认提交；未确认的锁退役阻止该锁条目的复用。
+提交时先将临时文件强制写入存储设备，再原子替换目标文件，最后在支持的平台上同步父目录。Windows 的默认文件系统实现不保证目录项在断电后仍然存在。如果无法确认原子替换或目录同步的结果，调用方必须先读取并核实已经提交的记录，再决定是否重试。清理失败不能改变已确认的提交；锁条目尚未确认退出时，不允许重新使用该条目。
 
-契约测试覆盖精确身份、非法输入、有界读取、append 冲突、发布及清理故障、两个 JVM writer 以及真实原子 move 前后的进程终止。测试不模拟断电，也不声称实现分布式数据库。
+契约测试覆盖存储标识、非法输入、读取上限、追加冲突、提交和清理故障、两个 JVM 并发写入，以及原子替换前后的进程退出。这些测试不模拟断电；该适配器用于文件存储，不是分布式数据库。

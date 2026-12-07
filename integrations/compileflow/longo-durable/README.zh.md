@@ -62,7 +62,7 @@ foreground frame 和 controller deadline 派生；恢复前核对完整 LOAD Fra
 
 需要安装的 classpath migration：
 
-- `db/compileflow-durable/postgres/migration`：上游内核，使用自己的 migration history。
+- `db/compileflow-durable/postgres/migration`：上游内核，使用自己的迁移历史。
 - `db/longo/durable`：Agent 内容、回执和加密 Inbox，使用独立 history。
 
 以下变量由应用装配层注入，不包含任何默认凭据：

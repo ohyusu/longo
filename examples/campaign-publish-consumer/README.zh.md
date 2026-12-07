@@ -6,7 +6,7 @@
 
 此独立应用消费文档中定义的低层 Durable API。它使用条件版本和永久业务 receipt 发布一份精确活动 draft。其 package 为 `example.campaign`；Maven POM 无仓库 parent，不是 reactor module。
 
-`CampaignConsumer` 入口支持范围为 **embedded Durable / PREVIEW，publication contract NONE**。受控模型生成一个固定 Tool call。示例执行实际 PostgreSQL 事务、native approval Wait 和全新 JVM 恢复。不发出 provider 请求，不证明模型质量、Managed 路由、生产资格或完整 FINAL Profile。
+`CampaignConsumer` 入口支持范围为 **embedded Durable / PREVIEW，publication contract NONE**。受控模型生成一个固定工具调用。示例执行实际 PostgreSQL 事务、native approval Wait 和全新 JVM 恢复。不发出 provider 请求，不证明模型质量、Managed 路由、生产资格或完整 FINAL Profile。
 
 ## 业务合同
 
@@ -31,7 +31,7 @@ schema 允许每 scope/campaign 一条 publication，每 scope/business key 一�
 ## 前置条件
 
 - JDK 17 和 Maven。
-- 示例 POM 声明的 Longo Durable 和 CompileFlow artifacts，在用于构建的 Maven repository 可用。
+- 示例 POM 声明的 Longo Durable 和 CompileFlow artifacts，在用于构建的 Maven 仓库可用。
 - 本次测试/应用运行拥有的独立空 PostgreSQL 数据库。`init` 安装已有 CF、Longo evidence 和业务 receipt migrations，再创建示例的两张业务表及一份 draft。不要针对共享应用数据库运行 `init`。
 - 包含精确 32 随机字节的本地文件，作为 native Inbox AES key。每个 Run 的所有 phase 保留原 key 和原 consumer JAR。
 
@@ -152,7 +152,7 @@ java -cp "$CAMPAIGN_CP" example.campaign.CampaignConsumer approve \
 
 单独故障场景使用全新自有 case/database。在 `prepare` 前设置 `manualRecovery`；不得在 Run 中途切换已接纳合同。
 
-commit acknowledgement 场景使用：
+提交确认场景使用：
 
 ```text
 init → prepare → approve-loss → inspect-unknown → recover

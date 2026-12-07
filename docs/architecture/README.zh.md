@@ -66,12 +66,12 @@ api ← core ← governance
 - 原生 OpenAI Responses 与 Spring AI 都只适配 model boundary，不执行工具；Spring 只是可选生态桥接层；
 - Code 是公共 Runtime 上的产品模块；文件工具强制 workspace 边界，command 的 OS sandbox 仍由宿主拥有；
 - App Server 只投影 Code/Runtime 权威事实；协议 lifecycle、request ledger 和 wire DTO 不进入 Core；
-- Terminal 只维护 bounded disposable view；renderer、React 和 process supervisor 不进入 Java Runtime；
+- Terminal 只维护 bounded disposable view；渲染器、React 和 process supervisor 不进入 Java Runtime；
 - Product Host 内置 DeepSeek。其他提供方通过 `ServiceLoader` 加载。Desktop 的 `desktop-product-providers` profile 将 OpenAI 和智谱（Zhipu）加入运行时，Anthropic 由独立的 Spring AI 扩展包提供。
 - Session Store 不控制 Effect truth；
 - Governance 在 dispatch 前形成 attestation；
 - MCP/A2A/ACP/OTel 保持 versioned edge；ACP 是 Product interop，不与 A2A delegation 合并；OTel adapter 只派生公开 event，不进入 Core；
-- 当前 CompileFlow bridge 只依赖 ProcessEngine 等 public API，且不进入默认 Reactor；
+- 当前 CompileFlow bridge 只依赖 ProcessEngine 等公共 API，且不进入默认 Reactor；
 - 当前 Durable preview 生产模块与外部 conformance 只依赖公开 CompileFlow API；
 - Durable 内核不得依赖 Agent。
 

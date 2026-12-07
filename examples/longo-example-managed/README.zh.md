@@ -25,7 +25,7 @@ python3 scripts/package_managed.py --output "$LONGO_HOME"
 
 ## 2. 准备 READ Release
 
-先填写实际可用的模型 ID，并提供有对应权限的 API key。`LONGO_MODEL_ENDPOINT` 可为 HTTPS；普通 HTTP 仅允许 loopback，用于明确的本机协议测试。发布文件只记录逻辑凭据引用，不包含 key。
+先填写实际可用的模型 ID，并提供有对应权限的 API 密钥。`LONGO_MODEL_ENDPOINT` 可为 HTTPS；普通 HTTP 仅允许 loopback，用于明确的本机协议测试。发布文件只记录逻辑凭据引用，不包含 key。
 
 ```sh
 export LONGO_WORK="$HOME/cfa-read-demo"

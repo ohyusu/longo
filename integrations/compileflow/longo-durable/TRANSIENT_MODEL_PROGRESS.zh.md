@@ -45,7 +45,7 @@ try (var progress = new DurableModelProgressDelivery(batch -> displayPreview(bat
 
 ## 展示与重启
 
-客户端应明确把内容标为暂态预览。收到原 API 的已提交结果后，以该结果替换预览并忽略后到的暂态 batch。不要把部分 tool arguments 执行成工具命令，不用 `observationClosed` 推断 Run 的业务终态。
+客户端应明确把内容标为暂态预览。收到原 API 的已提交结果后，以该结果替换预览并忽略后到的暂态 batch。不要把部分工具参数执行成工具命令，不用 `observationClosed` 推断 Run 的业务终态。
 
 重新连接或进程重启只读取原有已提交结果和持久事件；本地 token 片段不承诺重放。若应用另存展示快照，必须标明非执行依据，不能将它投入恢复、计费或来源采用。
 

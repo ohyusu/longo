@@ -10,7 +10,7 @@
 
 ## 构建与运行
 
-前置条件：在选定的 Maven repository 中安装当前 Longo 模块及 BOM；用于编译的 JDK 17+、具备资格的运行 JDK、Maven 和 Python 3。正式验证采用 JDK 25、Java release17；不代表所有 JDK/平台组合均已验证。
+前置条件：在选定的 Maven 仓库中安装当前 Longo 模块及 BOM；用于编译的 JDK 17+、具备资格的运行 JDK、Maven 和 Python 3。正式验证采用 JDK 25、Java release17；不代表所有 JDK/平台组合均已验证。
 
 在本示例目录中运行，使用对应已安装制品的 Maven settings/repository：
 

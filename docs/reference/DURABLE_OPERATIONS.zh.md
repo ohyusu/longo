@@ -204,11 +204,11 @@ reason 为必填有界文本，不包含控制字符；auditContextId 为可选�
 长期回归位于：
 
 - [DurableAgentOperationsTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableAgentOperationsTest.java)：原身份、授权、原版本、结果分类和提交边界。
-- [DurableOperationsHttpHandlerTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableOperationsHttpHandlerTest.java)：真实 loopback HTTP 的认证/权限、原命令重试、丢响应与迟到撤权；native/proof 是受控记录协作者，不冒充真实数据库。
+- [DurableOperationsHttpHandlerTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableOperationsHttpHandlerTest.java)：真实回环 HTTP 的认证/权限、原命令重试、丢响应与迟到撤权；native/proof 是受控记录协作者，不冒充真实数据库。
 - [Operations 页面响应回归](../../scripts/operations-response.test.mjs)：Node 内置测试直接加载正式页面脚本和 HTML，以最小 DOM 与 fetch 替身驱动事件，覆盖异常正文、原请求保留及合法响应；它验证页面知识状态，不代替真实浏览器、网关或数据库验收。现有 CI 的 Node 任务包含该门禁，也可在仓库根执行 `node --test scripts/operations-response.test.mjs`。
 - [Campaign 独立消费者](../../examples/campaign-publish-consumer/README.zh.md)：真实 PostgreSQL 目标与原 receipt；具体成功分母、模式、制品与限制以对应原始执行记录为准。
 
-在已准备配对 CF 制品的显式 Maven repository 上，可运行既有 Service 测试模块：
+在已准备配对 CF 制品的显式 Maven 仓库上，可运行既有 Service 测试模块：
 
 ```bash
 ./mvnw -B -ntp -Pcompileflow-durable -pl :longo-service -am \

@@ -2,11 +2,9 @@
 
 English | [简体中文](README.zh.md)
 
-This directory contains the first-party, dependency-free runtime client for
-the incubating Longo App Protocol. It is deliberately private and
-is not a published package yet.
+This is the TypeScript client for the Longo App Protocol. It has no JavaScript runtime dependencies and is currently used from the source repository, not published to npm.
 
-The Java Runtime owns semantic validation and writes. This client owns only:
+The Java process validates operations and manages execution. The client handles:
 
 - strict, bounded JSONL framing and response correlation;
 - protocol-version negotiation and bounded concurrent multi-task lifecycle;
@@ -36,13 +34,13 @@ build. Generated protocol declarations live in
 
 ## Installed package verification
 
-Build, create a local tarball, and consume it from a fresh directory:
+Build a local package and test it from a fresh directory:
 
 ```sh
 python3 scripts/verify-typescript-package.py
 ```
 
-This gate is also the final stage of `verify-typescript-client.sh`. It checks all
+This check is also the final stage of `verify-typescript-client.sh`. It checks all
 nine package-name exports under Node and Bun, shared constructor/error identity,
 strict external NodeNext declarations, and a browser build of the `./client`
 entry. Use `--output PATH` to retain verification evidence outside the checkout. It does not start

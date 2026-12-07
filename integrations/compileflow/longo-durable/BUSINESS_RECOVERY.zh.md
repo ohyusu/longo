@@ -36,7 +36,7 @@
 
 Evidence 的自有写入在同一事务内保存并核对原字节，使用 READ COMMITTED，并在归还连接前恢复借入的隔离级别。`confirmSelected` 仍参与原 Managed 来源事务，由既有 CF admission 提交边界提供相同持久性要求；它不另开事务、不重新领取执行权。退款目标仍按自己的 guard、业务身份、订单锁顺序提交，不调用 CF，也不改变原 `UNCONFIRMED` 恢复协议。
 
-无法建立上述事务设置时，不执行目标 mutation 或确认 evidence 写入成功。提交 ACK 丢失仍按原 receipt identity 查询，不能把后续成功 rollback 当成未提交证明。底层 `fsync`、`full_page_writes`、同步备机、可靠存储和故障切换由部署保证；保留 `remote_apply` 的单机回归只证明没有降低配置，不证明备机可见性或跨节点故障恢复。
+无法建立上述事务设置时，不执行目标 mutation 或确认 evidence 写入成功。提交 ACK 丢失仍按原 receipt identity 查询，不能把后续成功回滚当成未提交证明。底层 `fsync`、`full_page_writes`、同步备机、可靠存储和故障切换由部署保证；保留 `remote_apply` 的单机回归只证明没有降低配置，不证明备机可见性或跨节点故障恢复。
 
 `PostgresEvidenceCommitDurabilityTest` 在真实 PostgreSQL 中检查原字节与 receipt 写入、提交点设置、连接状态恢复、配置失败及真实 commit 后 ACK 丢失。`TargetOnlyPostgresRefundAuthorityTest` 的提交持久性用例检查实际目标退款 mutation 与原 receipt，但使用合成的已核验输入，仅证明目标事务边界，不证明完整 Managed Session 审批或资格流程。
 

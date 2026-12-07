@@ -30,7 +30,7 @@ Kernel 是由受支持执行宿主实现的小型、Provider 无关的因果契�
 10. 一个精确的派发前 Tool 准入边界、一个最终准入边界和一个权威最终结果；
 11. 不改变执行事实的有界被动观察。
 
-当前同步 Tool API 将不变量 3 投影为下一次 Provider turn 前完整、有序的 ToolCall/ToolResult 批次。这对 `AgentLoopRunner`、当前 Session 物化和当前 Durable lowering 仍是强制要求。更深层的原则是明确 occurrence 生命周期且不丢失事实；未来异步解释器需要显式的 `PENDING` 代数和新的 conformance 证据，而不是原地弱化当前 transcript。
+当前同步 Tool API 将不变量 3 投影为下一次 Provider turn 前完整、有序的 ToolCall/ToolResult 批次。这对 `AgentLoopRunner`、当前 Session 物化和当前 Durable lowering 仍是强制要求。更深层的原则是明确 occurrence 生命周期且不丢失事实；未来异步解释器需要显式的 `PENDING` 代数和新的 conformance 证据，而不是原地弱化当前对话记录。
 
 `READ_ONLY` 仅表示“不以改变外部有意义状态为意图”，并不代表纯函数、确定性、幂等、免费、并发安全或可 replay。
 
@@ -81,7 +81,7 @@ Kernel **不得**拥有或命名：
 
 ## 失败原则
 
-在模型或 WRITE-tool 边界可能已开始后，无类型异常、超时、取消或含义不明确的终止信号**必须**成为 unknown outcome，除非 adapter 能证明已知失败。Kernel **不得**通过 retry 隐藏不确定性。
+在模型或 WRITE-tool 边界可能已开始后，无类型异常、超时、取消或含义不明确的终止信号**必须**成为结果未知，除非 adapter 能证明已知失败。Kernel **不得**通过 retry 隐藏不确定性。
 
 稳定因果事实**必须**使用类型化字段和封闭枚举。保留 metadata key 不能拥有 Tool-result outcome/disposition/error、终态 Run failure 或 control-settlement 状态。开放 metadata 仍是应用/Provider 扩展面，不能覆盖这些事实。
 

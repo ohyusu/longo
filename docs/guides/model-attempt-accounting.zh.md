@@ -17,13 +17,13 @@ var agent = Agent.builder().id("assistant").version("1").instructions("Answer")
 
 布尔值 `generationOnly` 是可信 Host attestation，不是模型提供的标志。它表示远端操作只生成数据：没有 hosted tool、业务写入或共享远端 conversation 修改。允许 Tool-call 建议；Runtime 只执行已提交 response。不要将此例外用于 hosted agent 或未知副作用。
 
-每次物理尝试在调用 delegate 前预留费用，获得独立的 Provider 可见 occurrence，并保留精确请求绑定。超时仅关闭 response 接受窗口。`NO_USABLE_RESPONSE` 不表示 Provider 未执行或未计费。在新尝试预留前，旧 reservation 仍占用决策预算。已知失败重试需要显式 failure-code allowlist。现有 Product retry decorator 遵守 `singlePhysicalAttempt`，不能在一次 accounted attempt 内隐藏另一调用。其他 adapter 必须关闭 SDK 内部 retry；此契约不能检查任意第三方代码。
+每次物理尝试在调用 delegate 前预留费用，获得独立的 Provider 可见 occurrence，并保留精确请求绑定。超时仅关闭 response 接受窗口。`NO_USABLE_RESPONSE` 不表示 Provider 未执行或未计费。在新尝试预留前，旧 reservation 仍占用决策预算。已知失败重试需要显式 failure-code 允许列表。现有 Product retry decorator 遵守 `singlePhysicalAttempt`，不能在一次 accounted attempt 内隐藏另一调用。其他 adapter 必须关闭 SDK 内部 retry；此契约不能检查任意第三方代码。
 
 预留额度并发出预留事件后，运行时在真正请求模型前再次检查取消标记和调用截止时间。此时若负责派发的调用方停止，`cancelBeforeDispatch` 记录零用量。尚未结算的预留项转为不可重试的终态失败；若并发观察者已关闭响应接收窗口，则保留原决定。调用方可以停止等待返回的异步结果，但若要取消原调用，应使用取消标记。
 
 Response 与窗口关闭在 attempt store 的同一原子写入点竞争。迟到文本不能执行 Tool 或替换选定 response。迟到用量按原 attempt 和 charge identity 追加。相同证据幂等；冲突 charge 可见且永不重复相加。`respond` 使用 Provider response ID 作为 charge identity，Provider 无 ID 时使用 `response`。同一计费项后续证据必须复用该身份；随机新 ID 会错误描述为另一笔费用。只有真实不同计费项才能使用不同 ID。同一项报告冲突时，view 使用最大报告金额并标记冲突；这是保守的未结算视图，不是精确账单。`usage(runId)` 是派生计费视图，永不将未知 reservation 返还给活跃决策预算或改写不可变 completion。Completion 在其接受的 assistant message 中保留 unknown usage flag 和 `runtime.accounting.*` attempt 引用；原 Provider response 在 attempt store 中保持不可变。此为每个 Run 的计量，不是跨 Run 或租户配额服务。
 
-Local 执行使用 Host 拥有、保留有界的 `InMemoryModelAttemptStore`。对于需要跨崩溃保存计费证据的已保存 Local 产品，应使用持久 Store；内存 profile 不保证重启恢复。Durable 执行安装 `db/longo/durable` migration location；其 `V1__evidence.sql` 初始 schema 已包含 model-attempt accounting。使用 `PostgresModelAttemptStore` 并通过 `DurableModelBinding.accountedGeneration` 绑定。Worker 丢失恢复使用普通 CF 有界 retry policy，没有额外 Agent recovery worker。重试先检查原 attempt，不能重新派发已预留的身份。CF 仍是逻辑 Provider Effect 的调度与租约权威；独立物理尝试及费用事实由 Longo 拥有。
+Local 执行使用 Host 拥有、保留有界的 `InMemoryModelAttemptStore`。对于需要跨崩溃保存计费证据的已保存 Local 产品，应使用持久 Store；内存 profile 不保证重启恢复。Durable 执行安装 `db/longo/durable` migration location；其 `V1__evidence.sql` 初始 schema 已包含 model-attempt accounting。使用 `PostgresModelAttemptStore` 并通过 `DurableModelBinding.accountedGeneration` 绑定。Worker 丢失恢复使用普通 CF 有界重试策略，没有额外 Agent recovery worker。重试先检查原 attempt，不能重新派发已预留的身份。CF 仍是逻辑 Provider Effect 的调度与租约权威；独立物理尝试及费用事实由 Longo 拥有。
 
 PostgreSQL 实现按 tenant 和 Run 串行化短 accounting transaction，在锁内不做外部 I/O，并以数据库时钟检查 response deadline。构造 Store 时固定租户 scope。Usage evidence 只追加，response decision 只写一次，未知 reservation 不可清除。必须按 Run 的计量义务保留这些事实；不能根据执行完成自动推断计量保留期。
 

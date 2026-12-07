@@ -17,7 +17,7 @@
 - 默认并发 32；扩展验证并发 64；
 - 每种 workload 先 warm up，再分批运行；每个 Run 都验证 termination 与最终文本；
 - 每 1,000 个 Run 对完整 replay stream 做 identity/schema/sequence/terminal 验证；
-- latency 从 `runner.start` 前计到 result future 完成，包含 admission、loop、事件生成和结果装配；
+- 延迟从 `runner.start` 前计到 result future 完成，包含 admission、loop、事件生成和结果装配；
 - runner 关闭后最多等 5 秒验证 owned worker 为 0；显式 GC 后记录 heap 差值；
 - 报告写入 `testing/longo-soak-tests/target/longo-soak-report.json`。
 
@@ -34,7 +34,7 @@
 - 默认 120 秒 wall-clock ceiling；扩展验证为 600 秒；
 - GC 后 retained heap delta 不超过 256 MiB；
 - `AgentRunner.close()` 后 owned `longo-*` worker 为 0；
-- 所有采样 event stream 完整且连续。
+- 所有采样事件流完整且连续。
 
 ## 运行与报告
 
@@ -73,7 +73,7 @@ JSON 报告。
 支持 1.0 性能声明还需要下列独立证据；本地 synthetic gate 不覆盖这些范围：
 
 1. JDK 17/21/25 和目标 Linux 规格的连续候选趋势；
-2. 24 小时稳态与一次 7 天 soak，包含 cancellation、deadline、过载和失败注入；
+2. 24 小时稳态与一次 7 天 soak，包含取消、deadline、过载和失败注入；
 3. PostgreSQL Session、Durable Worker/Outbox、文件审计和 OTel Collector 的容量、磁盘增长、恢复与
    cardinality 联合证据；
 4. OpenAI/Anthropic live Provider 的限流、断流、长响应和 usage 缺失分布；

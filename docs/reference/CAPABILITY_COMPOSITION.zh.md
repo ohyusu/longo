@@ -71,7 +71,7 @@ Managed Child 的工具 / Provider 溯源查询，以及 Summary 的共享模型
 
 ### 4.1 摘要来源窗口与最终模型输入
 
-`RunLimits.maxInputMessages` 限制每次完整的最终 Provider request，包含 SYSTEM、采用的 Context 和本次用户输入。验证 Summary 所需的原历史窗口受独立的既有工程上限约束；不能先用较小的最终消息预算裁掉原窗口，再要求 Summary 仍匹配这个被改变的前缀。
+`RunLimits.maxInputMessages` 限制每次完整的最终模型请求，包含 SYSTEM、采用的 Context 和本次用户输入。验证 Summary 所需的原历史窗口受独立的既有工程上限约束；不能先用较小的最终消息预算裁掉原窗口，再要求 Summary 仍匹配这个被改变的前缀。
 
 仅本次 SUBMIT 明确选择 Summary 时，历史 owner 保留该 Summary 原始输入窗口至当前所选历史边界的完整连续事实。Local 根据原 Step 的 kept / omitted 身份与 digest，从 Session 事实恢复原 raw 窗口，并在下一轮有界读取中逐条匹配。Managed 从原 SUBMIT、原 Summary source cut、原 Step proof 与原 input frame 读取窗口，再与同一 Session / horizon 的有界 canonical history 逐条匹配。更早的历史不能插入摘要前面；已保存的 Summary 或 prefix 不能充当历史事实补回读取结果。
 
@@ -92,7 +92,7 @@ Managed 已接受的 SUBMIT 若在有效 canonical snapshot 上被明确判定�
 | 第一方固定 Refund 参考入口 | PG_REFUND_EXACT 的专用 SQL、批准、原目标回执与恢复闭包 | Orders starter 明确为 PREVIEW；其 INTEGRATION_TEST_ONLY 证据不授予生产 LIVE，也不替代通用 Business 应用的原目标合同。 |
 | 当前 Managed Code 产品与 Git resource worker | 同机产品装配及受约束的 Git 操作 | Managed 主进程要求 JDK 21+；Git resource worker 的启动门禁严格要求 JDK 17，须独立配置 `worker.jdkHome`。 |
 
-当前 Managed Code 配置要求带明确端口的数字 loopback HTTP endpoint，并核实 Product、Service 与 worker 使用同一个规范化 `user.home`。这些条件属于该产品装配，不能外推为 CF、Local SDK 或所有 Managed Service 的部署条件。编译目标为 Java 17 不代表实际发布 JVM 可以绕过运行前提；验收应分别记录编译 JVM、主进程 JVM 与 worker JVM。
+当前 Managed Code 配置要求带明确端口的数字回环 HTTP endpoint，并核实 Product、Service 与 worker 使用同一个规范化 `user.home`。这些条件属于该产品装配，不能外推为 CF、Local SDK 或所有 Managed Service 的部署条件。编译目标为 Java 17 不代表实际发布 JVM 可以绕过运行前提；验收应分别记录编译 JVM、主进程 JVM 与 worker JVM。
 
 实际入口见[独立 READ 应用](../../examples/managed-application-standalone/README.zh.md)、[通用业务 WRITE 消费者](../../examples/campaign-publish-consumer/MANAGED.zh.md)和 [Service 装配](../../services/longo-service/README.zh.md)。运行门禁由 [`ManagedSessionProductHost`](../../product/longo-product-host/src/main/java/io/github/ohyusu/longo/producthost/session/ManagedSessionProductHost.java)、[`ManagedProductConfiguration`](../../product/longo-product-host/src/main/java/io/github/ohyusu/longo/producthost/session/ManagedProductConfiguration.java) 与 [`GitResourceWorkerMain`](../../product/longo-product-host/src/main/java/io/github/ohyusu/longo/producthost/session/GitResourceWorkerMain.java)核实。当前支持范围以本表及现行装配为准。
 

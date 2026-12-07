@@ -40,7 +40,7 @@ telemetry.toCompletableFuture().join();
 受 Run budget 限制的事件历史，因此短暂竞态不会丢失开头；其他 Runner 必须满足同一
 `AgentRunHandle` 合同。
 
-观察完成 stage 只有在收到合法 terminal event 且 publisher 正常结束后才完成；
+观察完成 stage 只有在收到合法终态事件且 publisher 正常结束后才完成；
 schema 不支持、sequence 断裂、Run ID 不一致、重复 Run 起始或非法 Tool 终态会使观察 stage
 异常完成。合法的未派发 Tool 失败不创建 duration span；已派发 Tool 的终态必须匹配原 Turn、调用 ID 与名称。
 终态分类使用封闭枚举，非法值不会被复制到 trace。观察层可能已经导出此前合法的 span，
@@ -123,7 +123,7 @@ var telemetry = observer.observe(handle, requestContext);
 - 未知 event code 可以保留为固定 event name 下的 code 属性，但其属性默认全丢弃；
 - failure/unknown span 使用 ERROR；正常业务取消不冒充系统异常，approval 事件不会创建独立 duration span；
 - 映射异常结束观察 stage，但绝不能反向伤害 Agent Run；
-- publisher fatal failure 不把 exception message 记录进 telemetry。
+- publisher fatal failure 不把 exception message 记录进遥测。
 
 ## 7. 真实 Collector 门禁
 

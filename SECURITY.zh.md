@@ -2,26 +2,26 @@
 
 [English](SECURITY.md) | 简体中文
 
-Longo 处于 Developer Preview 阶段。使用敏感数据或执行外部可见操作之前，应评估实际部署中的边界。Longo 不提供通用沙箱或恰好一次执行保证。
+Longo 目前是开发者预览版。在提供敏感数据或授权修改外部系统之前，请检查部署环境中的安全措施。Longo 不隔离任意 Java 代码，也不保证所有操作恰好执行一次。
 
 ## 报告漏洞
 
 如果已启用，请使用 [ohyusu/longo 私密漏洞报告](https://github.com/ohyusu/longo/security/advisories/new)。如果不可用，请向维护者索取私密联系渠道，不要在公开 issue 中披露漏洞细节。
 
-提供受影响的版本或提交、最小复现程序、影响及已知缓解措施。不要公开发布凭据、漏洞利用载荷、模型对话记录、Tool 参数或 Session 数据。
+请提供受影响的版本或提交号、最小复现程序、影响范围和已知的缓解措施。不要公开凭据、漏洞利用代码、模型对话记录、工具参数或会话数据。
 
 ## 运行时与部署边界
 
-- Tool schema、限制与精确调用准入在 Host handler 执行前检查。策略或审批不会将 handler 与 JVM 权限隔离。
-- 进程内扩展能够访问 Host 的文件系统、网络和凭据。对于低信任代码，使用独立验收的进程、容器或操作系统隔离边界。
-- Code runtime 为 `run_command` 提供可选的 Docker/Podman 边界。需要摘要固定的镜像和明确的 Host 策略，Provider 凭据保留在 Host，未确认的清理视为 `UNKNOWN`。读取、搜索、补丁等 handler 不会自动进入该容器。验收仅针对实际使用的引擎、平台和任务。
-- 远端上下文、Skills 和协议元数据不能授予本地权限。Host 选择精确的工具绑定并授权精确调用。
-- JSON、完整 Provider response、流聚合、事件 replay、Session store 及 Skill package 都有输入和保留上限。应用及自定义适配器必须保留这些约束。
-- File Session 和文件 attestation 未加密。其目录和运行标识需要 Host 级访问控制与保留策略。文件存储不是分布式外部效果 journal。
-- 派发后的超时或取消可能使 Provider 或 WRITE 的结果未知。决定是否重试之前应核验原操作；客户端观察失败不能证明回滚或未执行。
+- 运行时会在调用处理函数前检查工具参数、执行上限和调用权限。策略和审批不会限制处理函数已有的 JVM 权限。
+- 同进程内的扩展可以访问宿主的文件系统、网络和凭据。对不受信任的代码，请使用单独验证过的进程、容器或操作系统隔离机制。
+- Longo Code 可以通过本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）或显式配置的 Docker/Podman 容器限制 `run_command`。本地沙箱限制文件写入并禁止联网，但不能提供宿主崩溃后可供核验的清理凭证。完整权限模式下的普通宿主命令不受沙箱隔离。需要恢复命令执行时，必须使用固定镜像摘要、能够确认清理结果的 OCI 容器。文件读取、搜索和补丁等处理函数仍在宿主进程中运行。选择执行方式前请参阅[执行可靠性与恢复](docs/reference/EXECUTION_RELIABILITY.zh.md)。
+- 远端上下文、技能和协议元数据不能授予本地权限。宿主选择工具实现，并检查每次调用的权限。
+- JSON 输入、模型响应、流式数据、事件重放、会话存储和技能包都有大小或保留上限。应用和自定义适配器必须遵守这些限制。
+- 文件会话存储与文件证明记录默认不加密。宿主需设置目录访问权限及数据保留策略。文件会话存储不能充当分布式外部操作日志。
+- 请求发出后的超时或取消，可能使模型调用或外部写入的结果未知。重试前先核实原操作；客户端报错不代表操作已经回滚或从未执行。
 - 事件属性和内置指标默认避免原始载荷，但自定义元数据、适配器和导出的诊断信息仍需单独进行数据审查。不要将凭据或个人数据写入名称或关联 ID。
 
-[威胁模型](docs/reference/THREAT_MODEL.zh.md) 记录维护中的风险边界。[运维手册](docs/reference/OPERATIONS_RUNBOOK.zh.md) 涵盖遏制、调查和恢复。[架构索引](docs/architecture/README.zh.md) 定义架构职责归属。
+[威胁模型](docs/reference/THREAT_MODEL.zh.md) 列出了已知风险和防护措施。[运维手册](docs/reference/OPERATIONS_RUNBOOK.zh.md) 说明如何控制影响、调查和恢复。[架构文档](docs/architecture/README.zh.md) 说明各组件的职责。
 
 ## 评测工具与第三方许可证
 

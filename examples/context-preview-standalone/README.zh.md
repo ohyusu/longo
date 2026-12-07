@@ -12,7 +12,7 @@ python3 scripts/verify_context_preview.py --output /absolute/new/external/direct
 
 Direct/HTTP 与 OFF/ON 的每种组合读取同一合成文档一次。真实 DeepSeek adapter 发送实际 HTTP 请求给受控 SSE peer。Peer 仅根据实际收到的 tool 文本推导回答：首尾问题必须成功，而仅依赖中间内容的问题在预览下必须返回 `MISSING_MIDDLE`。这里记录信息损失，而非线上模型质量。Peer 永不以原 document fixture 兜底回答。
 
-应用另外通过 `SessionHandle.outputs/content` 读取原 tool output，核验完整字节及省略的中间内容，并验证撤销当前 READ 权限后，同一保留引用被拒绝。模型没有自动 `context_read` tool。原 tool 不重新执行，规范输出材料不变。
+应用另外通过 `SessionHandle.outputs/content` 读取原工具输出，核验完整字节及省略的中间内容，并验证撤销当前 READ 权限后，同一保留引用被拒绝。模型没有自动 `context_read` tool。原 tool 不重新执行，规范输出材料不变。
 
 原 READ 伴随一个显式 Memory claim。后续 `withoutMemory()` Turn 仍通过预览继承该历史的 provenance。贡献派生 output 时保留原 claim；撤销使其不可用，拒绝迟到的派生贡献。下一请求省略无效派生历史，同时保留独立 USER 问题。这是新的投影专项检查，不是重复完整 Memory 资格套件。
 

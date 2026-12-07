@@ -93,7 +93,7 @@ existingHttpServer.createContext("/agent-operations",
 
 Timeline 和 ActiveWork 的 opaque cursor 绑定产生它的原 Run。将一个 Run 的 cursor 用于另一个 Run 会在查询 Store 前被拒绝；不能把游标当作可跨任务复用的页码或授权凭证。游标格式不符时重新从该 Run 的第一页读取，不回退解析旧格式。
 
-原业务查询器通过可信、保留的 `PublishedRelease.binding()` 选择原适配器，再以原最终调用构造业务操作身份。不要把任意请求中的 digest 注册成可信版本，也不能用当前同名工具或新 business key 代替原操作。
+原业务查询器通过可信、保留的 `PublishedRelease.binding()` 选择原适配器，再以原最终调用构造业务操作身份。不要把任意请求中的 digest 注册成可信版本，也不能用当前同名工具或新业务键代替原操作。
 
 ## 6. 异常如何处理完
 

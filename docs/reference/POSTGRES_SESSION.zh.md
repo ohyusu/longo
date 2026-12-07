@@ -92,7 +92,7 @@ SessionPage first = sessions.page(
 ```
 
 容量或结构错误在可证明零提交时返回 `SessionAppendRejectedException`；版本竞态返回
-`SessionConflictException`。`commit()` 抛出时返回 `session.commit-uncertain`，即使随后 rollback 正常也保持
+`SessionConflictException`。`commit()` 抛出时返回 `session.commit-uncertain`，即使随后回滚正常也保持
 不确定；提交前 rollback 无法确认时返回 `session.rollback-uncertain`。commit 已成功返回后的 close 异常
 不改变成功结果。调用方收到不确定错误后：
 
@@ -117,7 +117,7 @@ SessionPage first = sessions.page(
 - HikariCP 单连接池耗尽在调用方 timeout 内失败，释放后同一 Store 可恢复。
 
 `PostgresRestartRecoveryProbe`、逻辑 backup/restore、streaming promotion 和 named-restore-point PITR 脚本仍是
-运维门禁，但它们验证的是恢复不变量，不是内部 schema 迁移历史。每个 release candidate 必须对当前
+运维门禁，但它们验证的是恢复不变量，不是内部 schema 迁移历史。每个发布候选版本必须对当前
 schema 重跑，旧开发快照的数字不能替代当前证据。
 
 这些 gate 不需要产品安装 VM。开发者可直接使用本机 PostgreSQL；CI 可使用已提供的隔离 PostgreSQL service。

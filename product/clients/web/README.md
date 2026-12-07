@@ -38,7 +38,7 @@ on an older Host's `METHOD_NOT_FOUND`.
 
 ## Real source-product smoke
 
-With the repository-pinned Bun version, the two smoke commands launch the current
+With the repository-pinned Bun version, the three smoke commands launch the current
 Java source Host by default, not an older packaged release:
 
 ```bash
@@ -47,14 +47,9 @@ bun run smoke:active-recovery
 bun run smoke:response-loss-recovery
 ```
 
-The first proves the complete task → approval → patch → live Review → check →
-terminal Review → Git delivery loop against a disposable workspace and a local no-cost Provider. The
-second crashes and restores the Renderer during streaming, approval and governed
-tool execution. The third drops the Browser transport after Java acknowledges a
-new task, waits until the first Provider turn starts, kills and restarts the Java
-Host with a new WebSocket epoch, then proves that the retained structured draft
-reconciles as `ALREADY_COMMITTED` with one Session occurrence and no second
-Provider dispatch. `LONGO_HOST_LAUNCHER` may select another direct source Host;
-`LONGO_PRODUCT_LAUNCHER` explicitly selects a product executable. Packaged
-Desktop evidence remains owned by `product/clients/desktop` and never reuses a
-possibly stale release as source-product evidence.
+The tests use a disposable workspace and a local test provider without API charges:
+
+- `smoke:daily-workflow` checks the full path from creating a task and approving changes through reviewing the patch, running checks, and delivering it with Git.
+- `smoke:active-recovery` restarts the browser UI during streaming, approval, and tool execution, then checks that it reconnects to the original work.
+- `smoke:response-loss-recovery` drops the browser connection after Java accepts a task, waits for the first model call to start, and restarts the Java host. It checks that the saved draft is recognized as `ALREADY_COMMITTED` and that the model call is not repeated. `LONGO_HOST_LAUNCHER` may select another direct source Host;
+`LONGO_PRODUCT_LAUNCHER` explicitly selects a product executable. For tests of packaged Desktop builds, see [Longo Code Desktop](../desktop/README.md).

@@ -6,7 +6,7 @@ Longo Code is a local-first workbench for software development tasks. Desktop, B
 
 ## Workflow
 
-Select a project, create a task, configure a model, observe execution and approval requests, review code changes, run checks and confirm delivery. A task can be reopened; execution recovery is constrained by the original session, runtime state, workspace ownership and permissions.
+Select a project and model, then create a task. Review operations that require approval, inspect the code changes, run checks, and decide whether to deliver the result. You can reopen a task; resuming execution depends on the original session, runtime state, workspace ownership and current permissions.
 
 ## Module responsibilities
 
@@ -18,7 +18,7 @@ Select a project, create a task, configure a model, observe execution and approv
 | Web / Desktop | Shared interface; Desktop owns local processes and platform integration |
 | Terminal | Command-line interaction through the same protocol |
 
-Clients must not invent execution results, approval eligibility or Git delivery facts. See the [App Server protocol](../reference/APP_SERVER_PROTOCOL.md), the [Product Host](../reference/PRODUCT_HOST.md) and the [architecture contracts](../architecture/README.md).
+Clients obtain execution results, approval status and Git delivery results from the Java Host. See the [App Server protocol](../reference/APP_SERVER_PROTOCOL.md), the [Product Host](../reference/PRODUCT_HOST.md) and the [architecture contracts](../architecture/README.md).
 
 ## Workspaces and delivery
 

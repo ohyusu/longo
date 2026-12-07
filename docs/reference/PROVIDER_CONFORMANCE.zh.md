@@ -31,7 +31,7 @@ Tool payload 的 ordered parts 与 structured JSON 是并列事实。Spring AI �
 需要给模型看图像/文件的 Tool 结果，应选择能表达它的适配路径，或由 Harness 显式形成经过授权的内容投影；
 适配器不会自行下载、转码或猜测一个文本替代值。
 
-`ModelCapabilities` 当前用于 tool calling 与 structured output 的快速兼容检查，不是完整媒体能力目录。
+`ModelCapabilities` 当前用于 tool calling 与结构化输出的快速兼容检查，不是完整媒体能力目录。
 媒体资格由上述实际映射和 Provider conformance 证明。输入/历史能携带资源，也不自动扩展
 `AgentResult` 的最终交付范围；文件或图像交付还需要产品的资源所有权、授权与消费者合同。
 
@@ -39,7 +39,7 @@ Tool payload 的 ordered parts 与 structured JSON 是并列事实。Spring AI �
 
 请求映射完成不等于调用已经开始。Spring AI 的宿主 executor 可以让 BLOCKING 请求排队；
 options 准备也可能消耗时间或观察到取消。因此适配器在映射前，以及实际进入
-`ChatModel.call/stream` 前，使用同一规则核对 cancellation、绝对 deadline 和 URI 引用期限。
+`ChatModel.call/stream` 前，使用同一规则核对取消、绝对 deadline 和 URI 引用期限。
 排队期间到期或取消时不进入 Provider，也不重新执行 optionsFactory。
 
 不支持的内容或已过期引用保持本地 `KNOWN_FAILURE`；尚未派发时观察到的取消/运行截止保留
@@ -87,7 +87,7 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   adapter 拒绝，不生成可提交响应；adapter unit 另证明重复 argument fragment 不被启发式
   去重、同 ID 异名 fail closed；
 - OpenAI 429、Anthropic 503 和 OpenAI 请求发送后断连：SDK retry 明确为 0，均只产生
-  1 个 HTTP request，并保持 `MODEL_OUTCOME_UNKNOWN`；
+  1 个 HTTP 请求，并保持 `MODEL_OUTCOME_UNKNOWN`；
 - OpenAI/Anthropic SSE 在终止事件前 EOF：即使 SDK 把 EOF 当作正常 Flux completion，
   adapter 也要求真实 finish reason，不能把部分正文合成为成功；
 - OpenAI streaming 缺少 usage：Spring AI 合成的 `DefaultUsage(0,0)` 不算 Provider
@@ -98,7 +98,7 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   `thinking.type=enabled`、`reasoning_effort=max`、serial tools 与 usage；它要求 `text/event-stream`，
   以严格 UTF-8 处理一字节分片、CRLF/LF、16 MiB line/event、64 MiB 聚合界限和唯一 `[DONE]`，
   并逐 index 组装 ToolCall，
-  将 reasoning 与可见正文分离，在第二请求精确回送私有 `reasoning_content`，并核对 Bearer credential
+  将 reasoning 与可见正文分离，在第二请求精确回送私有 `reasoning_content`，并核对 Bearer 凭据
   不进入 JSON body；分别验证非法 UTF-8、缺少流终止标记、429，以及工具轮省略 reasoning 时的续接行为；
 - OpenAI native Product pack 与 Anthropic Spring bridge pack 分离，并分别用真实 `ServiceLoader`
   回归证明可发现、identity 稳定且不会互相隐式安装；主产品构建仍拒绝两套 SDK class，并由
@@ -190,7 +190,7 @@ conformance 证据。模型目录保留采用的官方价格来源、revision �
 不是实时价格服务，也不能覆盖自定义 endpoint 的计费规则。
 
 同一条 Product 遥测链同时固化 model capability profile：`contextWindowTokens`、
-`contextWindowMode` 与 `promptCacheMode`。UI 只用最近一次已结算、Provider 报告的 input tokens
+`contextWindowMode` 与 `promptCacheMode`。UI 只用最近一次已结算、Provider 报告的输入 token
 计算“最近请求 / 模型窗口”，绝不拿 Run 累计 token 冒充上下文占用，也不使用浏览器估算驱动
 compaction。未知窗口保持 0/UNKNOWN；一个 Run 内 profile 若发生变化，Projection 必须拒绝，不能把
 两个不同模型绑定的 usage 混成同一条曲线。上下文准入和有界 Tool-result projection 仍由 Java
@@ -198,7 +198,7 @@ Product Host/Harness 边界执行；Renderer 只表达 Java Authority 提供的�
 
 每项 IT 通过 JUnit report entry 记录适用的 provider/model、边界类型、耗时、token、stream/reasoning
 计数和 cache-read 拆分、response ID、finish reason 和 ToolCall 数；workflow 无论成败都保存
-Failsafe 原始报告，但不记录 API key、prompt 或 Tool arguments。
+Failsafe 原始报告，但不记录 API 密钥、prompt 或工具参数。
 
 ## 状态判定
 

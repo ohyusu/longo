@@ -2,9 +2,7 @@
 
 English | [简体中文](README.zh.md)
 
-Desktop-first Electron host for the shared `product/clients/web` renderer. It starts the
-Java local host and consumes exactly one bounded startup frame; it does not poll
-health and does not proxy Agent state through Electron main.
+Longo Code Desktop runs the shared web interface in Electron. It starts the local Java host and connects using a single bounded startup message. Electron does not poll a health endpoint or relay agent state through its main process.
 
 ## Source quickstart
 
@@ -79,10 +77,10 @@ copy Session, Run or Agent state. The native **Help → Check for Updates…** i
 opens or retargets this same surface, including when Settings is already open;
 it does not implement a second updater or bypass its admission checks.
 
-Source dogfood uses `Longo Code Dev` as Electron's internal name so its
+Development builds use `Longo Code Dev` as Electron's internal name so its
 default profile remains isolated from the packaged `Longo Code`
 application. The raw upstream `Electron.app` bundle can still appear as
-`Electron` to macOS; only the packaged product is OS-identity evidence.
+`Electron` to macOS; the packaged application has its own OS identity.
 
 ### Selecting a Desktop profile
 

@@ -31,7 +31,7 @@ java -cp "target/branch-local-http-consumer-1.0.0.jar:$consumer_cp" \
 
 ## 通过已安装 JAR 验证 Context lineage
 
-第三个入口 branchconsumer.LocalContextLineageConsumer 使用相同独立 POM 及 Harness、HTTP 和 Client 依赖。在隔离 Maven repository 安装当前候选制品，将此示例复制到 checkout 外并运行：
+第三个入口 branchconsumer.LocalContextLineageConsumer 使用相同独立 POM 及 Harness、HTTP 和 Client 依赖。在隔离 Maven 仓库安装当前候选制品，将此示例复制到 checkout 外并运行：
 
 ```sh
 : "${LONGO_LINEAGE_STAGE:?set the directory containing settings.xml and m2 for the installed candidate}"
