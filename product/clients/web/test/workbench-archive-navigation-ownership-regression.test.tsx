@@ -1,5 +1,7 @@
 import { createAppRuntime } from "./runtime-fixtures/create-legacy-runtime";
 import { resolvePlatformBridge } from "@/platform/platform-bridge";
+import type { ComponentProps } from "react";
+import type { ComposerPanel } from "@/product/composer/composer-panel";
 import { Workbench } from "@/product/shell/workbench";
 import { ProjectionProvider } from "@/projection/react/projection-context";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -8,7 +10,21 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // Keep the actual Workbench, SessionRail, archived search, command registry,
 // history actions and fixture projection. Only unrelated presentation is quiet.
 vi.mock("@/foundation/timeline/agent-timeline", () => ({ AgentTimeline: () => <div /> }));
-vi.mock("@/product/composer/composer-panel", () => ({ ComposerPanel: () => <div /> }));
+vi.mock("@/product/composer/composer-panel", () => ({
+  ComposerPanel: ({ draft, onDraftChange }: ComponentProps<typeof ComposerPanel>) => (
+    <button onClick={() => onDraftChange({
+      ...draft, parts: [{ type: "text", text: draft.parts.length === 0 ? "one" : "one more" }],
+    })}>Edit test draft</button>
+  ),
+}));
+const { railRenders } = vi.hoisted(() => ({ railRenders: vi.fn() }));
+vi.mock("@/product/session/session-rail", async (importOriginal) => {
+  const module = await importOriginal<typeof import("@/product/session/session-rail")>();
+  return { ...module, SessionRail: (props: ComponentProps<typeof module.SessionRail>) => {
+    railRenders();
+    return <module.SessionRail {...props} />;
+  } };
+});
 vi.mock("@/product/review/review-panel", () => ({ ReviewPanel: () => <div /> }));
 vi.mock("@/product/shell/run-usage-summary", () => ({ RunUsageSummary: () => <div /> }));
 
@@ -86,7 +102,8 @@ async function setup(options: { readonly pendingSelection?: Gate } = {}) {
     return runtime.actions.selectSession(sessionId);
   });
   const newSession = vi.fn(() => runtime.actions.newSession());
-  const actions = { ...runtime.actions, archiveSession, selectSession, newSession };
+  const saveProductState = vi.fn(runtime.actions.saveProductState);
+  const actions = { ...runtime.actions, archiveSession, selectSession, newSession, saveProductState };
   render(<ProjectionProvider store={runtime.projection}>
     <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
   </ProjectionProvider>);
@@ -121,7 +138,7 @@ async function setup(options: { readonly pendingSelection?: Gate } = {}) {
       name: /新任务|New task/iu,
     }));
   }
-  return { runtime, restored, later, restore, archiveSession, selectSession, newSession,
+  return { saveProductState, runtime, restored, later, restore, archiveSession, selectSession, newSession,
     beginRestore, finishRestore, newTask };
 }
 
@@ -184,3 +201,18 @@ test("a failed restore releases the transition it took over from an older pendin
   expect(row(app.later.id).dataset.sessionSwitching).toBe("false");
   expect(app.runtime.projection.getSnapshot().selectedSessionId).toBe("");
 }, 10_000);
+
+
+test("typing keeps the task directory stable and navigation saves the latest draft", async () => {
+  const app = await setup();
+  const rendered = railRenders.mock.calls.length;
+  const edit = screen.getByRole("button", { name: "Edit test draft" });
+  fireEvent.click(edit);
+  fireEvent.click(edit);
+  expect(railRenders.mock.calls.length).toBe(rendered);
+  selectRow(app.later.id);
+  await waitFor(() => expect(app.selectSession).toHaveBeenCalledWith(app.later.id));
+  expect(app.saveProductState.mock.calls.some(([state]) =>
+    state.sessionId === "" && state.draft.parts.some((part) =>
+      part.type === "text" && part.text === "one more"))).toBe(true);
+});

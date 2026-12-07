@@ -24,6 +24,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -33,6 +34,52 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 class AgentLoopRunnerCloseTest {
+    @Test
+    void closeCancelsWhileTheHostExecutorRunsInline() throws Exception {
+        var callers = Executors.newFixedThreadPool(2);
+        var model = new ControlledModel(1);
+        var runner = new AgentLoopRunner(AgentRunnerOptions.builder().executor(Runnable::run).build());
+        var agent = Agent.builder().id("inline").instructions("Answer").model(model).build();
+        try {
+            var start = callers.submit(() -> runner.start(agent, AgentRequest.text("hold")));
+            assertThat(model.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            callers.submit(runner::close).get(5, TimeUnit.SECONDS);
+            assertThat(start.get(5, TimeUnit.SECONDS).await().termination()).isEqualTo(RunTermination.MODEL_OUTCOME_UNKNOWN);
+        } finally {
+            model.pending.keySet().forEach(model::complete);
+            runner.close();
+            callers.shutdownNow();
+        }
+    }
+
+    @Test
+    void closeBeforeSubmissionRejectionStillShutsDownOwnedWorkers() throws Exception {
+        var callers = Executors.newFixedThreadPool(2);
+        var boundaries = Executors.newSingleThreadExecutor();
+        var submitting = new CountDownLatch(1);
+        var release = new CompletableFuture<Void>();
+        var runner = new AgentLoopRunner(AgentRunnerOptions.builder().executor(task -> {
+            submitting.countDown();
+            release.join();
+            throw new RejectedExecutionException("unavailable");
+        }).build(), CausalCommitterFactory.none(), boundaries);
+        var agent = Agent.builder().id("rejected").instructions("Answer").model(new ControlledModel(1)).build();
+        try {
+            var start = callers.submit(() -> catchThrowable(() -> runner.start(agent, AgentRequest.text("hold"))));
+            assertThat(submitting.await(5, TimeUnit.SECONDS)).isTrue();
+            callers.submit(runner::close).get(5, TimeUnit.SECONDS);
+            assertThat(boundaries.isShutdown()).isFalse();
+            release.complete(null);
+            assertThat(start.get(5, TimeUnit.SECONDS)).isInstanceOf(RejectedExecutionException.class);
+            assertThat(boundaries.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            release.complete(null);
+            runner.close();
+            boundaries.shutdownNow();
+            callers.shutdownNow();
+        }
+    }
+
     @Test
     void closeAttemptsRemainingRunsAndDefersOwnedShutdownWhenOneCancellationEventFails() throws Exception {
         RuntimeException failure = new IllegalStateException("injected cancellation event failure");
@@ -116,7 +163,7 @@ class AgentLoopRunnerCloseTest {
         private final ExecutorService runExecutor = Executors.newFixedThreadPool(2);
         private final ExecutorService boundaryExecutor = Executors.newFixedThreadPool(2);
         private final CloseThreadIds ids = new CloseThreadIds();
-        private final ControlledModel model = new ControlledModel();
+        private final ControlledModel model = new ControlledModel(2);
         private final AgentLoopRunner runner = new AgentLoopRunner(AgentRunnerOptions.builder()
                 .maxConcurrentRuns(2).executor(runExecutor).idGenerator(ids).build(),
                 CausalCommitterFactory.none(), boundaryExecutor);
@@ -153,7 +200,11 @@ class AgentLoopRunnerCloseTest {
     }
 
     private static final class ControlledModel implements AgentModel {
-        private final CountDownLatch entered = new CountDownLatch(2);
+        private final CountDownLatch entered;
+
+        private ControlledModel(int expectedCalls) {
+            entered = new CountDownLatch(expectedCalls);
+        }
         private final Map<RunId, CompletableFuture<ModelResponse>> pending = new ConcurrentHashMap<>();
 
         @Override

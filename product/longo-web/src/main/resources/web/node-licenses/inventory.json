@@ -4,7 +4,7 @@
   "package": {
     "name": "@ohyusu/longo-web",
     "version": "0.0.0",
-    "packageJsonSha256": "f42dfe81ece1e9bf37022a526f274bcbbf0eca515ff0da2e0ebbbaf4e801c28b"
+    "packageJsonSha256": "30c54a9fb3ae1f90ef67b6c3824e3d3bcae7eb0d3e1df9884aab8d637bc18762"
   },
   "components": [
     {

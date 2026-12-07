@@ -243,9 +243,6 @@ public final class AgentLoopRunner implements AgentRunner {
         RunEventEmitter events = new RunEventEmitter(runId, clock, ids, publisher, options.maxReplayEvents(),
                 request.limits().maxOutputCharacters());
         AgentLoopRunHandle handle;
-        // Exactly one side claims lifecycle ownership: the worker before entry,
-        // or the submitter reclaiming an unstarted task after failed admission.
-        AtomicBoolean executionClaimed = new AtomicBoolean();
         synchronized (lifecycleLock) {
             if (closed.get()) {
                 throw new IllegalStateException("Agent runner is closed");
@@ -254,46 +251,42 @@ public final class AgentLoopRunner implements AgentRunner {
                 throw new RejectedExecutionException("Maximum concurrent Agent runs were reached");
             }
             RunControlInbox controlInbox = null;
-            AgentLoopRunHandle admitted = null;
             try {
                 controlInbox = Objects.requireNonNull(controlInboxFactory.open(runId),
                         "controlInboxFactory returned null");
-                admitted = new AgentLoopRunHandle(runId, publisher, events, controlInbox);
-                handle = admitted;
+                handle = new AgentLoopRunHandle(runId, publisher, events, controlInbox);
                 activeRuns.add(handle);
-                executor.execute(() -> {
-                    if (executionClaimed.compareAndSet(false, true)) {
-                        execute(agent, request, handle, runCommitterFactory, stepMaterializer, modelCallsBound);
-                    }
-                });
-            } catch (RejectedExecutionException rejected) {
-                if (executionClaimed.compareAndSet(false, true)) {
-                    discardUnstartedRun(admitted, controlInbox, rejected);
-                }
-                throw new RejectedExecutionException("Agent runner executor rejected the run", rejected);
             } catch (RuntimeException | Error failure) {
-                if (executionClaimed.compareAndSet(false, true)) {
-                    discardUnstartedRun(admitted, controlInbox, failure);
+                try {
+                    settleUnstartedControlInbox(controlInbox);
+                } catch (Error settlementFailure) {
+                    throw (Error) retainFailure(failure, settlementFailure);
+                } finally {
+                    runConcurrency.release();
                 }
                 throw failure;
             }
         }
-        return handle;
-    }
-
-    private void discardUnstartedRun(AgentLoopRunHandle handle, RunControlInbox controlInbox,
-            Throwable admissionFailure) {
+        // A caller-runs executor can execute the entire Run before execute() returns.
+        // Publish its handle first so close() can cancel it during submission or execution.
+        AtomicBoolean executionClaimed = new AtomicBoolean();
         try {
-            if (handle != null) activeRuns.remove(handle);
-            try {
-                settleUnstartedControlInbox(controlInbox);
-            } catch (Error settlementFailure) {
-                Throwable failure = retainFailure(admissionFailure, settlementFailure);
-                if (failure instanceof Error fatal) throw fatal;
+            executor.execute(() -> {
+                if (executionClaimed.compareAndSet(false, true)) {
+                    execute(agent, request, handle, runCommitterFactory, stepMaterializer, modelCallsBound);
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            if (executionClaimed.compareAndSet(false, true)) {
+                // close() may already be waiting for this admitted handle's terminal result.
+                failInitialization(handle, failure);
             }
-        } finally {
-            runConcurrency.release();
+            if (failure instanceof RejectedExecutionException rejected) {
+                throw new RejectedExecutionException("Agent runner executor rejected the run", rejected);
+            }
+            throw failure;
         }
+        return handle;
     }
 
     private static void settleUnstartedControlInbox(RunControlInbox controlInbox) {

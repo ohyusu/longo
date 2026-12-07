@@ -16,7 +16,6 @@ jobs:
     if: github.event.repository.visibility == 'public' && github.event_name == 'workflow_dispatch' && inputs.use_free_provider_quota == true
     uses: ./.github/workflows/compileflow-upstream.yml
     with:
-      compileflow_ref: ${{ vars.COMPILEFLOW_UPSTREAM_REF }}
       live_providers: true
     secrets:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

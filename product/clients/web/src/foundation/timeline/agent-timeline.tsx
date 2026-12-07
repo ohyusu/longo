@@ -1,6 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -31,6 +32,30 @@ interface HistoryPrependAnchorAdjustment {
 
 const HISTORY_ANCHOR_STABLE_MS = 500;
 const HISTORY_ANCHOR_MAX_MS = 3_000;
+
+// Measurements and scroll offsets can update while a visible row keeps its
+// item, index and renderer. Keep that row's React subtree out of range updates.
+function MeasuredRow<T>({ item, index, rowKey, renderRow, measure }: {
+  readonly item: T;
+  readonly index: number;
+  readonly rowKey: string;
+  readonly renderRow: (item: T) => ReactNode;
+  readonly measure: (element: HTMLDivElement | null) => void;
+}) {
+  return (
+    <div
+      ref={measure}
+      data-index={index}
+      data-timeline-key={rowKey}
+      className="absolute left-0 top-0 w-full"
+      style={{ contain: "layout style" }}
+    >
+      {renderRow(item)}
+    </div>
+  );
+}
+
+const MemoizedMeasuredRow = memo(MeasuredRow) as typeof MeasuredRow;
 
 export function AgentTimeline<T>({
   items,
@@ -406,16 +431,14 @@ export function AgentTimeline<T>({
           className="relative mx-auto w-full max-w-[48rem]"
         >
           {virtualItems.map((virtualItem) => (
-            <div
+            <MemoizedMeasuredRow
               key={virtualItem.key}
-              ref={virtualizer.measureElement}
-              data-index={virtualItem.index}
-              data-timeline-key={getKey(items[virtualItem.index]!)}
-              className="absolute left-0 top-0 w-full"
-              style={{ contain: "layout style" }}
-            >
-              {renderRow(items[virtualItem.index]!)}
-            </div>
+              item={items[virtualItem.index]!}
+              index={virtualItem.index}
+              rowKey={getKey(items[virtualItem.index]!)}
+              renderRow={renderRow}
+              measure={virtualizer.measureElement}
+            />
           ))}
         </div>
       </div>

@@ -1,6 +1,7 @@
 package io.github.ohyusu.longo.core.model;
 
 import io.github.ohyusu.longo.api.message.AgentMessage;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
@@ -30,6 +31,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -268,24 +272,26 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             }
             ModelCallContext physical = context.physicalAttempt(number, deadline);
             physical.occurrence().beginAttempt();
+            AttemptStreamEvents events = new AttemptStreamEvents(result::isDone, () ->
+                    store.find(id).orElseThrow().outcome() == Outcome.OPEN, sink);
             CompletionStage<ModelResponse> call;
             try {
-                call = Objects.requireNonNull(delegate.generate(request, physical, event -> {
-                            if (!result.isDone() && store.find(id).orElseThrow().outcome() == Outcome.OPEN) {
-                                sink.accept(event);
-                            }
-                        }), "Provider returned no completion stage");
+                call = Objects.requireNonNull(delegate.generate(request, physical, events),
+                        "Provider returned no completion stage");
             } catch (RuntimeException failure) {
+                events.finish();
                 failed(request, context, sink, binding, estimate, number, result, id, failure);
                 return;
             }
             call.whenComplete((value, failure) -> {
                 try {
                     if (failure != null) {
+                        events.finish();
                         failed(request, context, sink, binding, estimate, number, result, id, failure);
                         return;
                     }
-                    Attempt accepted = store.respond(id, Objects.requireNonNull(value, "Provider response"));
+                    ModelResponse original = Objects.requireNonNull(value, "Provider response");
+                    Attempt accepted = events.respond(original, () -> store.respond(id, original));
                     if (accepted.outcome() == Outcome.KNOWN_RESPONSE) {
                         result.complete(response(accepted));
                     }
@@ -295,6 +301,87 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             });
         } catch (RuntimeException rejected) {
             result.completeExceptionally(rejected);
+        }
+    }
+
+    /** The first preview is immediate; later fragments share one original-attempt check per bounded batch. */
+    static final class AttemptStreamEvents implements Consumer<ModelStreamEvent> {
+        private static final int MAX_EVENTS = 32;
+        private static final Executor TIMER = CompletableFuture.delayedExecutor(25, TimeUnit.MILLISECONDS);
+        private final BooleanSupplier resultDone;
+        private final BooleanSupplier open;
+        private final Consumer<ModelStreamEvent> sink;
+        private final Executor timer;
+        private final ArrayDeque<ModelStreamEvent> pending = new ArrayDeque<>();
+        private boolean first = true;
+        private boolean scheduled;
+        private boolean finished;
+
+        AttemptStreamEvents(BooleanSupplier resultDone, BooleanSupplier open, Consumer<ModelStreamEvent> sink) {
+            this(resultDone, open, sink, TIMER);
+        }
+
+        AttemptStreamEvents(BooleanSupplier resultDone, BooleanSupplier open, Consumer<ModelStreamEvent> sink,
+                Executor timer) {
+            this.resultDone = resultDone;
+            this.open = open;
+            this.sink = sink;
+            this.timer = timer;
+        }
+
+        @Override
+        public synchronized void accept(ModelStreamEvent event) {
+            if (finished || resultDone.getAsBoolean()) return;
+            pending.addLast(event);
+            if (first || pending.size() == MAX_EVENTS) {
+                first = false;
+                flush(open);
+            } else if (!scheduled) {
+                scheduled = true;
+                timer.execute(this::flushScheduled);
+            }
+        }
+
+        private synchronized void flushScheduled() {
+            scheduled = false;
+            flush(open);
+        }
+
+        synchronized void finish() {
+            finished = true;
+            flush(open);
+        }
+
+        synchronized Attempt respond(ModelResponse original, Supplier<Attempt> settle) {
+            finished = true;
+            try {
+                // Settle first so a preview failure cannot replace the original response or give
+                // a concurrent response-window closer an extra store round-trip to win the race.
+                Attempt accepted = settle.get();
+                flush(() -> accepted.response().filter(original::equals).isPresent());
+                return accepted;
+            } finally {
+                pending.clear();
+            }
+        }
+
+        private void flush(BooleanSupplier eligible) {
+            if (pending.isEmpty()) return;
+            List<ModelStreamEvent> batch = List.copyOf(pending);
+            pending.clear();
+            try {
+                if (!resultDone.getAsBoolean() && eligible.getAsBoolean()) {
+                    for (var event : batch) {
+                        if (resultDone.getAsBoolean()) break;
+                        sink.accept(event);
+                    }
+                }
+            } catch (RuntimeException | Error unavailable) {
+                // A broken preview cannot settle the logical result or authorize any more previews.
+                finished = true;
+                if (unavailable instanceof VirtualMachineError fatal) throw fatal;
+                if (unavailable instanceof ThreadDeath fatal) throw fatal;
+            }
         }
     }
 

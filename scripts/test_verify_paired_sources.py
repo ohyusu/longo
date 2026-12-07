@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -15,6 +16,25 @@ SPEC = importlib.util.spec_from_file_location(
     "paired_source_evidence", Path(__file__).with_name("verify-paired-sources.py"))
 PAIR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PAIR)
+
+
+class UpstreamRevisionTest(unittest.TestCase):
+    def test_checkout_and_explicit_candidate_revisions(self):
+        script = Path(PAIR.__file__).resolve()
+        pin = (script.parents[1] / "integrations/compileflow/upstream.ref").read_text(encoding="ascii")
+        self.assertRegex(pin, r"^[0-9a-f]{40}\n\Z")
+        with tempfile.TemporaryDirectory() as directory:
+            def select(*args):
+                return subprocess.run([sys.executable, str(script), "upstream-ref", *args],
+                                      cwd=directory, capture_output=True, text=True, check=False)
+            for args, expected in [((), pin), (("--candidate", ""), pin),
+                                   (("--candidate", "f" * 40), "f" * 40 + "\n")]:
+                result = select(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+            for unpinned in ("main", "deadbee", "f" * 40 + "\nother=value"):
+                with self.subTest(unpinned=unpinned):
+                    self.assertNotEqual(select("--candidate", unpinned).returncode, 0)
 
 
 class PairedSourcesTest(unittest.TestCase):

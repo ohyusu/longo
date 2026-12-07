@@ -4,8 +4,8 @@ on:
   workflow_call:
     inputs:
       compileflow_ref:
-        description: Explicit immutable public CompileFlow commit; no default branch or cached snapshot
-        required: true
+        description: Optional candidate commit to qualify instead of the revision in this checkout
+        required: false
         type: string
       live_providers:
         description: Run the explicitly requested live Provider gate with caller-provided secrets
@@ -26,8 +26,8 @@ on:
   workflow_dispatch:
     inputs:
       compileflow_ref:
-        description: Public alibaba/compileflow commit containing Process and Durable APIs
-        required: true
+        description: Optional candidate commit to qualify instead of the revision in this checkout
+        required: false
         type: string
 
 permissions:
@@ -94,19 +94,18 @@ jobs:
       - name: Select a new isolated paired repository
         run: |
           printf 'PAIRED_M2=%s/paired-m2\nPAIRED_MANIFEST=%s/paired-sources.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - name: Require an immutable upstream commit
+      - name: Select the paired CompileFlow commit
+        id: upstream
         env:
-          COMPILEFLOW_UPSTREAM_REF: ${{ inputs.compileflow_ref }}
+          CANDIDATE_REF: ${{ inputs.compileflow_ref }}
         run: |
-          if ! printf '%s\n' "$COMPILEFLOW_UPSTREAM_REF" | grep -Eq '^[0-9a-f]{40}$'; then
-            echo 'Configure vars.COMPILEFLOW_UPSTREAM_REF (or dispatch compileflow_ref) as a reviewed 40-character public CompileFlow commit SHA.' >&2
-            exit 1
-          fi
+          ref=$(python3 scripts/verify-paired-sources.py upstream-ref --candidate "$CANDIDATE_REF")
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: alibaba/compileflow
-          ref: ${{ inputs.compileflow_ref }}
+          ref: ${{ steps.upstream.outputs.ref }}
           path: .compileflow-upstream
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -200,7 +199,7 @@ jobs:
             --output target/paired-source-evidence.json
       - name: Export only this run's verified upstream Maven inputs
         env:
-          COMPILEFLOW_UPSTREAM_REF: ${{ inputs.compileflow_ref }}
+          COMPILEFLOW_UPSTREAM_REF: ${{ steps.upstream.outputs.ref }}
         run: >-
           python3 scripts/verify-paired-sources.py export-upstream
           --manifest target/paired-source-evidence.json
