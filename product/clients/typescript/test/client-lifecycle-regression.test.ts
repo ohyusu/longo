@@ -500,7 +500,61 @@ test("actual non-success delivery enums retain UNKNOWN and UNAVAILABLE without r
 
 test("initializeOrAttach rebuilds current Run membership before releasing replayed events", async () => {
   const seen: string[] = [];
-  const transport = new AttachmentTransport((request, wire) => {
+  const transport = retainedRunAttachmentTransport();
+  const client = new LongoAppClient(transport, { clientVersion: "attachment-test" });
+  client.onEvent(event => seen.push(event.type));
+  try {
+    const connected = await bounded(client.initializeOrAttach());
+    expect(connected.result).toEqual(initializationResult());
+    expect(connected.snapshots.map(snapshot => snapshot.runId)).toEqual(["run-retained"]);
+    expect("event" in connected).toBe(false);
+    expect(seen).toEqual(["run/started", "assistant/delta"]);
+    expect(transport.requests.map(request => request.method)).toEqual(["runtime/attach", "runtime/list", "runtime/snapshot"]);
+  } finally { await bounded(client.close()); }
+});
+
+test("async observers cannot interrupt replay or live event delivery", async () => {
+  const seen: string[] = [];
+  const failures: unknown[] = [];
+  const transport = retainedRunAttachmentTransport();
+  const client = new LongoAppClient(transport, {
+    clientVersion: "attachment-test",
+    onDiagnostic: async (_message, cause) => {
+      failures.push(cause);
+      throw new Error("diagnostic observer failed");
+    },
+  });
+  const listenerFailure = new Error("event observer failed");
+  client.onEvent(async () => { throw listenerFailure; });
+  client.onEvent(() => new Promise<void>(() => {}));
+  client.onEvent(event => seen.push(event.type));
+  try {
+    await bounded(client.initializeOrAttach());
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(seen).toEqual(["run/started", "assistant/delta"]);
+    expect(failures).toEqual([listenerFailure, listenerFailure]);
+  } finally { await bounded(client.close()); }
+});
+
+test("listeners registered during dispatch start with the next event", async () => {
+  const client = new LongoAppClient(retainedRunAttachmentTransport(), { clientVersion: "attachment-test" });
+  const seen: string[] = [];
+  const observe = (event: { type: string }) => { seen.push(event.type); };
+  const unsubscribe = client.onEvent(() => {
+    unsubscribe();
+    removeOriginal();
+    client.onEvent(observe);
+    removeOriginal(); // A stale handle must not remove the replacement.
+  });
+  const removeOriginal = client.onEvent(observe);
+  try {
+    await bounded(client.initializeOrAttach());
+    expect(seen).toEqual(["assistant/delta"]);
+  } finally { await bounded(client.close()); }
+});
+
+function retainedRunAttachmentTransport(): AttachmentTransport {
+  return new AttachmentTransport((request, wire) => {
     if (request.method === "runtime/attach") {
       wire.send(attachmentEvent("initialized", 1), attachmentEvent("assistant/delta", 2),
         { jsonrpc: "2.0", id: request.id, result: initializationResult() });
@@ -515,17 +569,7 @@ test("initializeOrAttach rebuilds current Run membership before releasing replay
       } });
     } else throw new Error(`Unexpected attachment request ${request.method}`);
   });
-  const client = new LongoAppClient(transport, { clientVersion: "attachment-test" });
-  client.onEvent(event => seen.push(event.type));
-  try {
-    const connected = await bounded(client.initializeOrAttach());
-    expect(connected.result).toEqual(initializationResult());
-    expect(connected.snapshots.map(snapshot => snapshot.runId)).toEqual(["run-retained"]);
-    expect("event" in connected).toBe(false);
-    expect(seen).toEqual(["run/started", "assistant/delta"]);
-    expect(transport.requests.map(request => request.method)).toEqual(["runtime/attach", "runtime/list", "runtime/snapshot"]);
-  } finally { await bounded(client.close()); }
-});
+}
 
 test("initializeOrAttach initializes a fresh Host with response and initialized in one chunk", async () => {
   const seen: string[] = [];

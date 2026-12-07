@@ -264,7 +264,7 @@ export class LongoAppClient {
   private readonly transport: AppByteTransport;
   private readonly options: AppClientOptions;
   private readonly pending = new Map<string, PendingRequest>();
-  private readonly listeners = new Set<(event: AppEvent) => void>();
+  private listeners = new Map<(event: AppEvent) => void, () => void>();
   private readonly eventIds = new Set<string>();
   private readonly eventIdBySequence = new Map<string, string>();
   private readonly runIds = new Set<string>();
@@ -1266,15 +1266,24 @@ export class LongoAppClient {
     return this.ensureTerminalWaiter(runId).promise;
   }
 
+  /** Subscribe to future dispatches. The reader does not wait for asynchronous observers. */
   onEvent(listener: (event: AppEvent) => void): () => void {
+    const existing = this.listeners.get(listener);
+    if (existing !== undefined) return existing;
     if (this.listeners.size >= MAX_EVENT_LISTENERS) {
       throw violation(
         "client.listener-capacity",
         "App event listener capacity is exhausted",
       );
     }
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    const unsubscribe = () => {
+      if (this.listeners.get(listener) !== unsubscribe) return;
+      this.listeners = new Map(this.listeners);
+      this.listeners.delete(listener);
+    };
+    // Keep each in-flight dispatch's membership stable without copying on every event.
+    this.listeners = new Map(this.listeners).set(listener, unsubscribe);
+    return unsubscribe;
   }
 
   waitUntilClosed(): Promise<void> {
@@ -1983,13 +1992,7 @@ export class LongoAppClient {
         this.sequences.delete(event.runId);
       }
     }
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch (cause) {
-        this.notifyDiagnostic("App event listener failed", cause);
-      }
-    }
+    this.notifyEventListeners(event);
   }
 
   private rememberEventIdentity(event: AppEvent): void {
@@ -2097,13 +2100,7 @@ export class LongoAppClient {
       this.activeRunIds.delete(event.runId);
       this.sequences.delete(event.runId);
     }
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch (cause) {
-        this.notifyDiagnostic("App event listener failed", cause);
-      }
-    }
+    this.notifyEventListeners(event);
   }
 
   private ensureTerminalWaiter(
@@ -2121,9 +2118,24 @@ export class LongoAppClient {
     return waiter;
   }
 
+  private notifyEventListeners(event: AppEvent): void {
+    for (const [listener, subscription] of this.listeners) {
+      if (this.listeners.get(listener) !== subscription) continue;
+      try {
+        const result: unknown = listener(event);
+        if (result !== undefined) {
+          void Promise.resolve(result).catch(cause => this.notifyDiagnostic("App event listener failed", cause));
+        }
+      } catch (cause) {
+        this.notifyDiagnostic("App event listener failed", cause);
+      }
+    }
+  }
+
   private notifyDiagnostic(message: string, cause?: unknown): void {
     try {
-      this.options.onDiagnostic?.(message, cause);
+      const result: unknown = this.options.onDiagnostic?.(message, cause);
+      if (result !== undefined) void Promise.resolve(result).catch(() => undefined);
     } catch {
       // Diagnostic notifications cannot replace protocol results or prevent cleanup.
     }
