@@ -56,6 +56,18 @@ class ProductGitDeliveryProcessTest {
         runScenario("push-truncated");
     }
 
+    @Test
+    @Timeout(20)
+    void leavesABranchCreatedAfterTheFinalPushPreviewUntouched() throws Exception {
+        runScenario("push-race-create");
+    }
+
+    @Test
+    @Timeout(20)
+    void leavesABranchAdvancedAfterTheFinalPushPreviewUntouched() throws Exception {
+        runScenario("push-race-advance");
+    }
+
     private void runScenario(String mode) throws Exception {
         Path root = Files.createDirectory(temporary.resolve(mode));
         Path realGit = Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
@@ -102,6 +114,8 @@ class ProductGitDeliveryProcessTest {
             try {
                 if (mode.startsWith("commit-")) {
                     runCommit(root, mode, fixture);
+                } else if (mode.startsWith("push-race-")) {
+                    runPushRace(root, mode, fixtureOwner, fixture);
                 } else {
                     runPush(root, mode, fixtureOwner, fixture);
                 }
@@ -127,6 +141,35 @@ class ProductGitDeliveryProcessTest {
             Files.writeString(root.resolve("release"), "must not publish");
             assertThat(Files.exists(root.resolve("late-write"))).isFalse();
             System.out.println("commit=UNKNOWN reconcile=UNKNOWN originalChildStopped=true interruptRestored=true");
+        }
+
+        private static void runPushRace(Path root, String mode, ProductGitDeliveryServiceTest fixtureOwner,
+                ProductGitDeliveryServiceTest.Fixture fixture) throws Exception {
+            Path repository = fixture.repository();
+            String base = ProductGitDeliveryServiceTest.git(repository, "rev-parse", "HEAD").strip();
+            ProductGitDeliveryServiceTest.git(repository, "commit", "--allow-empty", "-m", "Intermediate work");
+            var receipt = fixtureOwner.commit(fixture, "Reviewed delivery");
+            Path remote = Files.createDirectory(root.resolve("remote.git"));
+            ProductGitDeliveryServiceTest.git(remote, "init", "--bare");
+            ProductGitDeliveryServiceTest.git(repository, "remote", "add", "origin", remote.toString());
+            if (mode.endsWith("advance")) {
+                ProductGitDeliveryServiceTest.git(repository, "push", "origin", base + ":refs/heads/main");
+            }
+            var preview = fixture.service().previewPush(fixture.pushPreviewParams());
+            assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPushPreviewOutcome.READY);
+            assertThat(preview.remoteOid()).isEqualTo(mode.endsWith("advance") ? base : "");
+            var params = ProductGitDeliveryServiceTest.pushParams(fixture, preview);
+            Files.writeString(root.resolve("competing-ref"), receipt.parentOid());
+
+            var result = dispatch(root, mode, () -> fixture.service().push(params));
+
+            assertThat(ProductGitDeliveryServiceTest.git(remote, "rev-parse", "refs/heads/main").strip())
+                .as("Preserve the competing update made at dispatch").isEqualTo(receipt.parentOid());
+            assertThat(result.outcome()).isEqualTo(AppProtocol.GitPushOutcome.STALE);
+            assertThat(result.receipt()).isEmpty();
+            var reopened = new ProductGitDeliveryService(repository, fixture.evidenceStore(),
+                    java.util.Optional.empty(), AppProtocol.GitDeliveryTargetKind.LOCAL);
+            assertThat(reopened.reconcilePush(params).outcome()).isEqualTo(AppProtocol.GitPushOutcome.UNKNOWN);
         }
 
         private static void runPush(Path root, String mode, ProductGitDeliveryServiceTest fixtureOwner,
@@ -217,6 +260,14 @@ class ProductGitDeliveryProcessTest {
             List<String> command = new ArrayList<>();
             command.add(args[1]);
             command.addAll(Arrays.asList(args).subList(3, args.length));
+            if (mode.startsWith("push-race-")) {
+                // A second Git client publishes a common ancestor after Longo's last ls-remote.
+                String competing = Files.readString(root.resolve("competing-ref"));
+                int exited = new ProcessBuilder(args[1], "-C", args[4], "push", root.resolve("remote.git").toString(),
+                        competing + ":refs/heads/main").inheritIO().start().waitFor();
+                if (exited != 0) throw new IllegalStateException("Competing push did not complete");
+                System.exit(new ProcessBuilder(command).inheritIO().start().waitFor());
+            }
             String script = "trap '' TERM\n: > " + shell(root.resolve("helper.ready").toString())
                     + "\ni=0\nwhile [ ! -f " + shell(root.resolve("release").toString())
                     + " ] && [ \"$i\" -lt 2500 ]; do sleep .01; i=$((i+1)); done\n"

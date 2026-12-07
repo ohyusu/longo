@@ -430,6 +430,29 @@ class ProductGitDeliveryServiceTest {
     }
 
     @Test
+    void anExactRemoteLeaseCannotReplaceDivergedHistory() throws Exception {
+        Fixture fixture = fixture("class A {}\n", "class A { int reviewed; }\n", true);
+        var reviewed = commit(fixture, "Reviewed change");
+        Path remote = Files.createDirectory(temporary.resolve("diverged.git"));
+        git(remote, "init", "--bare");
+        git(fixture.repository, "remote", "add", "origin", remote.toString());
+        git(fixture.repository, "checkout", "-b", "other-work", reviewed.parentOid());
+        git(fixture.repository, "commit", "--allow-empty", "-m", "Concurrent work");
+        String other = git(fixture.repository, "rev-parse", "HEAD").strip();
+        git(fixture.repository, "push", "origin", other + ":refs/heads/main");
+        git(fixture.repository, "checkout", "main");
+
+        var preview = fixture.service.previewPush(fixture.pushPreviewParams());
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitPushPreviewOutcome.READY);
+        assertThat(preview.remoteOid()).isEqualTo(other);
+        var result = fixture.service.push(pushParams(fixture, preview));
+
+        assertThat(result.outcome()).isEqualTo(AppProtocol.GitPushOutcome.NOT_PUSHED);
+        assertThat(result.receipt()).isEmpty();
+        assertThat(git(remote, "rev-parse", "refs/heads/main").strip()).isEqualTo(other);
+    }
+
+    @Test
     void preservesConfirmedRemoteRefRejection() throws Exception {
         Fixture fixture = fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
         AppProtocol.GitCommitReceipt commit = commit(fixture, "Publish reviewed task");

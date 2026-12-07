@@ -502,8 +502,15 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             return pushFailure(AppProtocol.GitPushOutcome.STALE, params, params.expectedRemoteOid(),
                     "git.push-target-changed", "The Push target changed after the preview was created");
         }
-        GitResult dispatched =
-                git("push", "--porcelain", target.endpoint(), params.expectedLocalOid() + ":" + target.remoteRef());
+        // An exact lease also permits forced updates. Only use it for a creation or a proven fast-forward.
+        if (!params.expectedRemoteOid().isEmpty()
+                && !git("merge-base", "--is-ancestor", params.expectedRemoteOid(), params.expectedLocalOid()).success()) {
+            return pushFailure(AppProtocol.GitPushOutcome.NOT_PUSHED, params, params.expectedRemoteOid(),
+                    "git.push-not-fast-forward", "The reviewed update cannot be proven to fast-forward the remote branch");
+        }
+        String lease = "--force-with-lease=" + target.remoteRef() + ":" + params.expectedRemoteOid();
+        GitResult dispatched = git("push", "--porcelain", lease, target.endpoint(),
+                params.expectedLocalOid() + ":" + target.remoteRef());
         RemoteObservation observed = observeRemote(target);
         if (observed.available() && params.expectedLocalOid().equals(observed.oid())) {
             AppProtocol.GitPushReceipt receipt = pushReceipt(params.sessionId(), params.runId(), target,
@@ -514,8 +521,11 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             return pushFailure(AppProtocol.GitPushOutcome.NOT_PUSHED, params, observed.available() ? observed.oid() : "",
                     "git.push-not-dispatched", "Git could not start the Push; no Push was dispatched");
         }
-        if (observed.available() && params.expectedRemoteOid().equals(observed.oid())
-                && dispatched.rejectedRef(target.remoteRef())) {
+        if (observed.available() && dispatched.rejectedRef(target.remoteRef())) {
+            if (!params.expectedRemoteOid().equals(observed.oid())) {
+                return pushFailure(AppProtocol.GitPushOutcome.STALE, params, observed.oid(), "git.push-preview-stale",
+                        "The remote branch changed after the Push preview was created");
+            }
             return pushFailure(AppProtocol.GitPushOutcome.NOT_PUSHED, params, observed.oid(), "git.push-rejected",
                     "Git rejected the non-force Push; the remote branch was not changed");
         }
@@ -1234,6 +1244,11 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             ProcessBuilder builder = new ProcessBuilder(command);
             GitProcessBoundary.isolate(builder);
             GitProcessBoundary.applyInternalOverrides(builder, environment);
+            if ("merge-base".equals(arguments[0])) {
+                // Prove parentage from actual commits, including in checkouts with local history overlays.
+                builder.environment().put("GIT_NO_REPLACE_OBJECTS", "1");
+                builder.environment().put("GIT_GRAFT_FILE", java.io.File.separatorChar == '\\' ? "NUL" : "/dev/null");
+            }
             process = builder.start();
             owned.add(process.toHandle());
             Process running = process;
