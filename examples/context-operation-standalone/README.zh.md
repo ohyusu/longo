@@ -45,6 +45,6 @@ cancel/deadline 等待真实适配器解析非终态 SSE usage 报告，然后�
 python3 compare_off_on.py --off-peer /absolute/off/peer/evidence --on-peer /absolute/on/peer/evidence --off-result /absolute/off/result.json --on-result /absolute/on/result.json --off-canonical-row /absolute/off/evidence/final-canonical-row.json --on-canonical-row /absolute/on/evidence/final-canonical-row.json --output /absolute/new-comparison.json
 ```
 
-报告分别列出最终规范字节、实际 HTTP UTF-8 字节，以及含摘要开销的全部请求。更小的最终请求不意味着更少的总 token 或更低的总成本。Provider 返回受控响应；这些场景证明传输和运行时行为，而非线上模型质量或优于竞品。
+报告分别列出最终规范字节、实际 HTTP UTF-8 字节，以及含摘要开销的全部请求。更小的最终请求不意味着更少的总 token 或更低的总成本。Provider 返回受控响应；这些场景证明传输和运行时行为，而非线上模型效果。
 
 `ContextScenario` 和反例只使用公开 Session API；`ContextHostMain` 包含显式可信装配。`ContextHttpMain` 可通过精确 Session 端点与凭据文件配置消费单独装配的 Host。随附的 Direct/HTTP 场景启动器在同一 JVM 内运行 Host 与客户端，不承诺重启、持久化或 Managed 资格。完整的自动策略、手动编辑及质量分布仍需独立验收。

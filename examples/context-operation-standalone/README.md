@@ -45,6 +45,6 @@ Run `baseline` and `normal` with the same driver, then compare their retained or
 python3 compare_off_on.py --off-peer /absolute/off/peer/evidence --on-peer /absolute/on/peer/evidence --off-result /absolute/off/result.json --on-result /absolute/on/result.json --off-canonical-row /absolute/off/evidence/final-canonical-row.json --on-canonical-row /absolute/on/evidence/final-canonical-row.json --output /absolute/new-comparison.json
 ```
 
-The report separates final canonical bytes, actual HTTP UTF-8 bytes and all requests including summary overhead. A smaller final request does not imply lower total tokens or cost. The provider gives controlled responses; these scenarios establish transport and runtime behavior, not online model quality or superiority over competitors.
+The report separates final canonical bytes, actual HTTP UTF-8 bytes and all requests including summary overhead. A smaller final request does not imply lower total tokens or cost. The provider gives controlled responses; these scenarios establish transport and runtime behavior, not live model quality.
 
 `ContextScenario` and the counterexamples use only public Session APIs; `ContextHostMain` contains the explicit trusted assembly. `ContextHttpMain` can consume a separately assembled Host using an exact Session endpoint and credential-file configuration. The bundled Direct/HTTP scenario launcher runs Host and client in one JVM and makes no restart, persistence or Managed qualification claim. Full automatic policies, manual editing and quality distributions remain separate acceptance work.

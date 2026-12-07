@@ -241,8 +241,7 @@ Session Resume 时稳定重建；supporting resources 不复制，源 package �
 不跟随 symlink，单次最多 64 KiB，并在完整 package digest 与文件身份读前/读后复核后返回。`scripts/` 只是
 可读取资源；任何真实执行仍必须走普通 Tool、Effect、Governance 与 Approval 边界。官方格式的
 [client integration guide](https://agentskills.io/client-implementation/adding-skills-support) 与
-[specification](https://agentskills.io/specification) 只作为兼容规范，CompileFlow 仍拥有 activation、causality、
-snapshot、权限和恢复语义。
+[specification](https://agentskills.io/specification) 只作为兼容规范，Longo 负责自身 Skill 集成中的激活、快照绑定与权限检查。
 
 如果四个 roots 都没有有效 Skill，Product Host 不向 Harness 注册 Skill contributor/tool provider，最小同模型
 基线不发生任何变化。安装 project/user Skill 本身是显式 opt-in；在真实 held-out 同模型任务胜过最小基线前，

@@ -4,37 +4,30 @@ English | [简体中文](LONGO_ARCHITECTURE.zh.md)
 
 > This document defines responsibilities, capability composition and execution boundaries of Kernel, Harness and Product. See [release criteria](../reference/RELEASE_CRITERIA.md) for release qualification and [capability composition and factual boundaries](../reference/CAPABILITY_COMPOSITION.md) for actual combinations.
 
-## 0. Positioning and responsibilities
+## 0. Responsibilities
 
-The Native Agent in Longo 0.1 has three layers with distinct responsibilities:
+Longo separates the rules for executing an agent from the features used to assemble an application. An embedded agent, a multi-turn assistant and a durable business process can therefore share the same execution rules without sharing the same storage or deployment.
 
-1. **Product**: selects the complete Native Agent, Profile, trust, application resources and Runtime Generation.
-2. **Harness**: owns Session, Turn, Step, Context, Compaction, Inbox, typed composition and immutable Step snapshots.
-3. **Causal Kernel**: process-local, provider-neutral causal safety interpreter.
+| Layer | Responsibility |
+|---|---|
+| Product / Host | Select the model, capabilities, configuration and trusted application resources; create and close the runtime. |
+| Harness | Manage sessions, input, context and tools. Before each step, resolve and freeze the configuration used for that step. |
+| Kernel | Run the model/tool loop, validate inputs and results, preserve their order, enforce limits and distinguish known failures from unknown outcomes. |
 
-The Capability Ecosystem is an implementation plane connected to Harness. Governance and CompileFlow Durable are orthogonal semantic owners of authority/policy and automatic crash recovery, respectively. Typed Extension Fabric is a composition law of concrete contracts. Extension Package is a delivery artifact; `HarnessExtension` is one of its typed faces; Profile is a manifest; composition is an operation. They are real concepts, not additional Runtime layers.
+Capability modules implement specific integrations, such as model adapters, Skills and MCP. Governance supplies policy and approval. The optional CompileFlow Durable integration recovers execution through the original Process, Effect and Wait. These are separate responsibilities, not additional layers of the agent loop.
 
-> **Product chooses. Harness composes. Kernel guarantees. Capabilities implement. Governance authorizes. Durable recovers.**
+An extension package delivers typed capabilities. `HarnessExtension` exposes those capabilities to Harness; it is not a general-purpose plugin lifecycle or service locator. Built-in and external capabilities use the same interfaces. Keep protocol SDKs and implementation dependencies in their adapter modules. Product protocols consume the public runtime or product interfaces.
 
-In one sentence:
-
-> **Small kernel. Open seams. Typed extensions. Deterministic composition.** Kernel decides only whether a terminal model response can become the next authoritative fact and whether a Tool may already have produced a business side effect. Harness freezes the current Step through concrete typed seams. Product Host owns native assembly and application Runtime Generation. Capability Modules implement specific protocols/backends. Governance decides authority. CompileFlow Durable decides only how an explicit Process occurrence recovers.
-
-The technical positioning is narrower: **a correctness-first runtime for reliable autonomous agents on the JVM**. The first-party product is **an evidence-driven software engineering agent with deep JVM intelligence**. Kernel/Harness layering, Java-native execution, Session recovery, Sandbox, Permission, Async Tool, Skills, MCP/A2A/ACP, Tool Search, checkpoint, compensation, Planner and Multi-Agent are ecosystem baselines, not isolated correctness evidence. Cross-Runtime comparisons should use the same fault injection, oracle and evidence contract. See [Adversarial Reliability Benchmark v1](../reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md) for deterministic fault scenarios. HarnessBench independently verifies JVM engineering tasks in real repositories and Coding quality.
-
-The central principle is: **Everything above correctness invariants is extensible, but not everything is a Plugin.** Tool is still Tool, Session is still Session, and FileSystem is still FileSystem. Extension Package can be open, but `HarnessExtension` is only the Harness face of explicit typed capability objects, not an owner of universal activation context. Skills, MCP, A2A and Sandbox belong to Harness capability domains; ACP is the interoperability edge between Product and Coding Agent. Their implementations must remain in independent artifacts, not put SDKs, Docker, browsers or remote protocols in `longo-harness`. Built-in and third-party capabilities must use the same typed seam. Product protocols call only the public Product/Runtime surface. Product/Harness can orchestrate Governance and Durable without taking away their semantic ownership.
-
-An executing Step retains exact executable bindings; new configuration and dynamic capabilities affect subsequent materialization only. Native code changes require constructing a new Runtime. Durable recovery must locate the original deployment and semantic binding.
+A running Step uses the bindings selected for it. New configuration applies to subsequent steps. Changes to runtime code require a new runtime generation; durable recovery must resolve the original deployment and binding. See the [capability matrix](../reference/CAPABILITY_COMPOSITION.md) for implemented combinations, and the [reliability benchmark](../reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md) and [HarnessBench](../reference/HARNESSBENCH.md) for separate correctness and task-quality tests.
 
 ### Design constraints
 
-- Kernel maintains causal execution, strict terminal states, Tool results and uncertainty; Harness owns Session continuity and context.
-- Separate Tool declaration from executable binding. READ_ONLY / WRITE express external-effect boundaries only, not determinism, thread safety or replayability.
-- Unsettled tools are not automatically replayed. Local interpreter and CF Durable driver share verified causal semantics but separately own execution and recovery.
-- Only typed seams required by real capabilities enter Harness; no generic activation graph, service locator or middleware.
-- Extension is a delivery unit, not a domain parent interface. Capabilities are borrowed by default; the actual resource owner manages their lifecycle.
-- Built-in and external capabilities use the same domain contract. Step composition can change dynamically; runtime code is assembled as independent generations.
-- Public qualification of extension contracts requires actual heterogeneous consumers, fault semantics and release verification.
+- Model and tool declarations are separate from their executable bindings. READ_ONLY and WRITE describe the effect, not determinism, thread safety or retry safety.
+- Kernel owns the causal execution rules; Harness owns session continuity and step composition.
+- An unknown external outcome is not a failed operation. Local execution and CompileFlow Durable must preserve the same meaning; automatic retries depend on the recovery contract.
+- Add a concrete typed extension point only when an actual capability needs it. Do not build a universal activation context, middleware chain or registry.
+- The application that creates a resource closes it unless ownership is explicitly transferred. Composing a capability does not transfer ownership.
+- Extend existing contracts before adding another runtime, store or execution path. Public compatibility follows the [compatibility policy](../COMPATIBILITY_POLICY.md).
 
 ## 1. First principles and ownership test
 
@@ -197,20 +190,20 @@ Current `READ_ONLY / WRITE`, JSON Schema, ordered complete Tool batch, `AgentLoo
 
 ## 4. Model boundary: terminal status and failure classification
 
-### 4.1 Target protocol
+### 4.1 Terminal response contract
 
-`ModelResponse` must contain a Provider-neutral closed status:
+`ModelResponse` carries a closed, provider-neutral status (see [ModelResponseStatus](../../longo-api/src/main/java/io/github/ohyusu/longo/api/model/ModelResponseStatus.java)):
 
 ```java
 public enum ModelResponseStatus {
-    COMPLETE,    // 只有它允许 Tool dispatch 或 final admission
-    INCOMPLETE,  // output/token/context limit 等，任何 ToolCall 都不得执行
-    REJECTED,    // safety/refusal/malformed protocol 等已知非成功终态
-    UNKNOWN      // adapter 不认识或无法证明的终态，fail closed
+    COMPLETE,
+    INCOMPLETE,
+    REJECTED,
+    UNKNOWN
 }
 ```
 
-Raw provider reason is retained only as bounded evidence, never directly driving Kernel.
+Only COMPLETE permits tool dispatch or final admission. INCOMPLETE covers output or context limits, REJECTED covers a known refusal or invalid response, and UNKNOWN means the adapter cannot establish the terminal outcome. The raw provider reason is retained separately as bounded evidence; the kernel does not use it directly for control.
 
 Reference mapping:
 
@@ -230,11 +223,11 @@ status != COMPLETE
   => no heuristic fallback from raw string
 ```
 
-This fixes the fail-open behavior of an implementation recognizing only `length/max_tokens/max_output_tokens`: no new reason may be mistaken for a complete final answer, nor may a Tool execute with truncated arguments.
+Adapters must map finish reasons explicitly. An unrecognized reason cannot become a final answer, and truncated tool arguments cannot reach a handler.
 
 ### 4.2 Model call failure
 
-`ModelFailureKind.RETRYABLE` must be removed. Retry is Host policy, not external call outcome.
+`ModelFailureKind` describes the outcome of an attempt, not permission to retry. The current enum has two values; the host owns retry decisions.
 
 ```java
 public enum ModelFailureKind {
@@ -259,16 +252,17 @@ Tool describes callable operations and their inputs/outputs. Governance owns cal
 
 ### 5.2 `ToolSpec` describes only model-facing declaration
 
-Target fields:
+The current [ToolSpec](../../longo-api/src/main/java/io/github/ohyusu/longo/api/tool/ToolSpec.java) contains:
 
 ```text
 name
 description
-input JSON schema + dialect
-optional output JSON schema
+inputContract: JsonSchema | FreeForm
+outputSchemaDialect
+optional outputJsonSchema
 ```
 
-These fields do not belong to `ToolSpec`: effect, risk, approval, capability, recovery, compensation, concurrency, timeout.
+The input contract supports JSON Schema or free-form input with an optional grammar; an adapter must reject unsupported forms before dispatch. These execution and policy fields do not belong to `ToolSpec`: effect, risk, approval, capability, recovery, compensation, concurrency, timeout.
 
 ### 5.3 Executable `Tool`
 
@@ -277,6 +271,7 @@ public final class Tool {
     ToolSpec spec();
     EffectKind effectKind();
     Duration timeout();
+    boolean completesRun();
     ToolHandler handler();
 }
 
@@ -285,6 +280,8 @@ public enum EffectKind {
     WRITE
 }
 ```
+
+The listing shows the public accessors, not a complete Java implementation. A successful, admitted text-only result can complete the Run when `completesRun()` is set; UNKNOWN and STOP keep their ordinary meaning. See [Tool](../../longo-api/src/main/java/io/github/ohyusu/longo/api/Tool.java).
 
 Semantic boundaries:
 
@@ -315,7 +312,7 @@ Strong invariants:
 
 ### 6.1 Separate static definition from a single Run
 
-`Agent` retains identity, version, instructions, model, tools, output contract and provider-neutral options. `Agent.metadata` retains only bounded application annotations: it grants no authority and does not enter canonical Agent contract digest. Tool declaration retains only name, description and schema actually projected by all Provider adapters. Provider-specific capabilities must grow through typed option/capability, not pretend support through open metadata. Workspace root identity belongs to Product/application execution binding, not Agent annotations.
+`Agent` retains identity, version, instructions, model, tools, output contract and provider-neutral options. `Agent.metadata` retains only bounded application annotations: it grants no authority and does not enter canonical Agent contract digest. Tool declarations carry the name, description and input/output contracts. Each provider adapter validates whether it can represent the exact contract. Provider-specific capabilities must grow through typed option/capability, not pretend support through open metadata. Workspace root identity belongs to Product/application execution binding, not Agent annotations.
 
 Supply `RunLimits` on each invocation:
 
@@ -329,7 +326,7 @@ It includes hard limits on turns, tool calls, time, input/output characters, tok
 
 ### 6.2 Evolvable ABI
 
-Before 0.1 freeze, convert these growth-heavy aggregates from public record to final class + builder/factory:
+These public types are final classes, rather than records whose canonical constructors expose every field:
 
 - `AgentMessage`;
 - `ModelCapabilities`;
@@ -667,7 +664,7 @@ Resource, Prompt and Agent delegation belong to Harness. Public Java interfaces 
 - Prompt: local template + MCP prompt must prove explicit activation/rendering, without silent promotion to SYSTEM.
 - Agent delegation is not a current public capability; this version does not claim its protocol implementation.
 
-The MCP adapter verifies the `2026-07-28` protocol for stateless request metadata, `server/discover`/version negotiation, distinct Tools/Resources/Prompts authority, deterministic/cacheable listing, `subscriptions/listen` and MRTR `input_required`. Roots, Sampling and Logging were deprecated in that revision; new implementations must not freeze Harness seams based on them. Older-server compatibility belongs only to versioned adapters. MCP Tasks is an independent protocol extension and does not merge with A2A Task or CompileFlow Durable into a generic Task abstraction.
+The current [MCP client](../../integrations/longo-mcp/README.md) implements a bounded Local READ tool profile for the `2026-07-28` stdio protocol. It does not expose Resources/Prompts authority APIs, Tasks, WRITE or durable MRTR recovery. Protocol-level conformance tests cover a broader set of wire behaviors; passing them does not make those capabilities part of the product. Older-server compatibility belongs to versioned adapters. MCP Tasks and A2A Task retain their own protocol meanings and are not CompileFlow Durable operations.
 
 The current opt-in, unpublished `longo-mcp-conformance` uses Java 17 to directly drive a pinned official TypeScript SDK v2 stdio peer, verifying live wire shapes for envelope/discover, three primitive categories, cache, MRTR state integrity and subscription-scoped change. Resource/Prompt interfaces require local/Skill + MCP heterogeneous projection, bounded catalog, next-Step snapshot and interaction/possible-dispatch matrix before freeze.
 
@@ -739,13 +736,13 @@ File and PostgreSQL backends belong to Harness provider modules. Kernel API does
 
 ### 8.14 Provider edge: three support tiers, one semantic owner
 
-CompileFlow freezes only the thin `AgentModel` request/response/stream boundary, not a Universal Provider Runtime. Provider support is divided into:
+Longo defines a small model request, response and streaming interface in `AgentModel`. It does not require applications to adopt a universal provider runtime. Three integration paths are available:
 
 1. Tier A Native Fidelity: direct official SDK use only when correctness/product fidelity evidence exists. First implementation is OpenAI Responses, preserving opaque continuation, stable ToolCall identity, indexed stream and explicit usage.
 2. Tier B Ecosystem Coverage: Spring AI `ChatModel` is an optional long-tail/Java ecosystem bridge; no `ChatClient`, Advisor, ToolCallingAdvisor, Memory or Spring-owned Tool loop.
 3. Tier C Bring Your Own: application implements `AgentModel` directly without either framework.
 
-Official SDKs and Spring AI own transport/mapping mechanics only. Spring AI adapter itself does not retry; to claim exact single-dispatch causality, injected `ChatModel` and underlying provider client must also explicitly disable retries. Tool execution, Session, Context, Governance, Durable, terminal authority and post-dispatch `UNKNOWN` remain owned by CompileFlow. Removing Spring AI reduces Provider coverage only, not Runtime semantics. Dynamic Tool Search belongs to bounded retrieval by Harness `ToolProvider` before Step materialization; do not introduce a second registry through Advisor.
+Official SDKs and Spring AI own transport/mapping mechanics only. Spring AI adapter itself does not retry; to claim exact single-dispatch causality, injected `ChatModel` and underlying provider client must also explicitly disable retries. Longo owns the tool loop, session and context semantics, governance boundaries and classification of terminal and unknown outcomes. CompileFlow Durable owns general persistent execution and occurrence recovery. Removing Spring AI changes adapter coverage, not those execution rules. Dynamic Tool Search belongs to bounded retrieval by Harness `ToolProvider` before Step materialization; do not introduce a second registry through Advisor.
 
 ## 9. Governance: exact invocation
 

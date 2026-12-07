@@ -29,7 +29,7 @@ Discovery 必须确认 2026-07-28 及 Tools 支持。每个请求携带固定版
 
 派发后收到 MRTR `input_required`、Tasks 和 rich/resource 结果部分，明确判为不支持/UNKNOWN/STOP。不创建 input response、自动 URI fetch、synthetic Wait、WRITE binding 或 retry。空客户端 capabilities 也使符合规范的 server 可以拒绝需要本客户端未实现 capabilities 的交互。server-to-client JSON-RPC 请求使连接失败；本客户端从不发送 JSON-RPC 响应。
 
-模块 I/O 请求预算从 handler 接纳开始，包括其自有队列。共同 Kernel 仍是 Run 取消、截止及终止的 authority。该 package 不改变现有 Run 取消、RunStop 及非预期异常语义。其 Tool timeout 合同在已接纳 handler 没有权威结果时保留不确定性并停止自动 continuation；相应跨层回归属于本次交付，而不是额外宽限期假设。
+模块 I/O 请求预算从 handler 接纳开始，包括其自有队列。共同 Kernel 仍是 Run 取消、截止及终止的 authority。该 package 不改变现有 Run 取消、RunStop 及非预期异常语义。其 Tool timeout 合同在已接纳 handler 没有权威结果时保留不确定性并停止自动 continuation。超时不授予额外的等待宽限期。
 
 ## 上限与所有权
 

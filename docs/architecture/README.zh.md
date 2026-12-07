@@ -4,14 +4,14 @@
 
 ## 架构与契约
 
-- [Architecture & Engineering Principles](ARCHITECTURE_PRINCIPLES.zh.md)
-- [Small Kernel 与 Typed Extension Fabric](LONGO_ARCHITECTURE.zh.md)
-- [Kernel Contract](KERNEL_CONTRACT.zh.md)
-- [Harness Contract](HARNESS_CONTRACT.zh.md)
+- [架构与工程原则](ARCHITECTURE_PRINCIPLES.zh.md)
+- [详细架构设计](LONGO_ARCHITECTURE.zh.md)
+- [内核契约](KERNEL_CONTRACT.zh.md)
+- [Harness 契约](HARNESS_CONTRACT.zh.md)
 - [能力组合与事实边界](../reference/CAPABILITY_COMPOSITION.zh.md)
 - [Longo Code 产品与架构](../product/LONGO_CODE.zh.md)
 
-CF 拥有通用持久执行语义；Longo 拥有 Agent、Session、Turn 与 Harness 的领域语义。Host 与产品通过明确的契约接入，不反向改写内核语义。
+Longo 定义 Agent、会话与轮次如何运行，CompileFlow 提供通用持久执行及恢复。宿主和客户端通过公开契约接入，不重新定义执行规则。
 
 ## 工程与运维契约
 
@@ -29,17 +29,15 @@ CF 拥有通用持久执行语义；Longo 拥有 Agent、Session、Turn 与 Harn
 - [运维手册](../reference/OPERATIONS_RUNBOOK.zh.md)
 - [发布流程](../RELEASING.zh.md)
 
-## 三层语义主干与三个工程平面
+## 运行时分层与实现阶段
 
-规范语义主干是 Product → Harness → Causal Kernel；Capability 是实现平面，Governance/Durable
-是正交语义所有者。以下 Definition/Composition/Execution 只是从制品与执行阶段观察系统的工程视图，
-不是再增加三个 Runtime 层：
+运行时分为 Product → Harness → Kernel 三层。集成模块实现具体能力，治理负责策略，Durable 负责持久执行。为了理解应用如何装配和运行，可以再区分三个阶段；它们不是额外的运行时层。
 
-1. Definition Plane：Agent、Model contract、Tool contract、Effect、Budget、typed capability contract 与 Extension descriptor；
-2. Composition Plane：Harness concrete typed seams、resolved Profile、Runtime Generation 与 immutable Step snapshot；
-3. Execution Plane：direct、Harness、Governed 和 CompileFlow Durable host。
+1. 定义：声明 Agent、模型与工具契约、效果、预算以及类型明确的扩展能力。
+2. 装配：解析配置，为当前运行时绑定能力；Harness 在每个步骤开始前固定所选配置。
+3. 执行：直接执行、通过 Harness 执行、启用治理，或通过 CompileFlow Durable 执行。
 
-Definition 不引用某个 Runner 的内部类型。Runner 可以增加保障，但不能重新解释 Agent/Tool 的基本语义。
+定义不依赖某个 Runner 的内部实现。Runner 可以增加保障，但不能改变 Agent 或工具的基本语义。
 
 ## 依赖规则
 

@@ -5,13 +5,13 @@ English | [简体中文](README.zh.md)
 ## Architecture and contracts
 
 - [Architecture & Engineering Principles](ARCHITECTURE_PRINCIPLES.md)
-- [Small Kernel and Typed Extension Fabric](LONGO_ARCHITECTURE.md)
+- [Detailed architecture](LONGO_ARCHITECTURE.md)
 - [Kernel Contract](KERNEL_CONTRACT.md)
 - [Harness Contract](HARNESS_CONTRACT.md)
 - [Capability composition and factual boundaries](../reference/CAPABILITY_COMPOSITION.md)
 - [Longo Code: product and architecture](../product/LONGO_CODE.md)
 
-CF owns general durable execution semantics; Longo owns the domain semantics of Agent, Session, Turn and Harness. Hosts and products integrate through explicit contracts rather than redefining kernel semantics.
+Longo defines how agents, sessions and turns work. CompileFlow supplies general durable execution and recovery. Hosts and clients use the public contracts without redefining the execution rules.
 
 ## Engineering and operations contracts
 
@@ -29,15 +29,15 @@ CF owns general durable execution semantics; Longo owns the domain semantics of 
 - [Operations runbook](../reference/OPERATIONS_RUNBOOK.md)
 - [Releasing](../RELEASING.md)
 
-## Three semantic layers and three engineering planes
+## Runtime layers and implementation stages
 
-The normative semantic spine is Product → Harness → Causal Kernel. Capability is an implementation plane, and Governance/Durable are orthogonal semantic owners. The Definition, Composition and Execution planes below describe the system from the perspective of artifacts and execution phases; they are not three additional Runtime layers.
+The runtime has three layers: Product → Harness → Kernel. Integrations implement capabilities, governance handles policy, and Durable handles persistent execution. To understand how an application is assembled and run, distinguish the following three stages; these are not extra runtime layers.
 
-1. Definition Plane: Agent, Model contract, Tool contract, Effect, Budget, typed capability contracts and Extension descriptors.
-2. Composition Plane: Harness concrete typed seams, resolved Profile, Runtime Generation and immutable Step snapshots.
-3. Execution Plane: direct, Harness, Governed and CompileFlow Durable hosts.
+1. Definition: declare the agent, model and tool contracts, effects, budgets and typed extension capabilities.
+2. Composition: resolve the profile and bind the capabilities for a runtime generation; Harness freezes the selected configuration for each step.
+3. Execution: run directly, through Harness, with governance, or through CompileFlow Durable.
 
-Definition does not reference a particular Runner's internal types. A Runner may add guarantees, but must not reinterpret the fundamental Agent/Tool semantics.
+Definitions do not depend on the implementation of a particular Runner. A Runner can add guarantees but cannot change the basic semantics of an agent or tool.
 
 ## Dependency rules
 

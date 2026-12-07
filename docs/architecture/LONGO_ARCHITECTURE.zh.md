@@ -6,47 +6,34 @@
 
 ## 0. 定位与职责
 
-Longo 0.1 的 Native Agent 由三层组成，分别承担以下职责：
+Longo 将 Agent 的执行规则与应用所需的扩展能力分开。嵌入式 Agent、多轮助手和需要持久恢复的业务流程可以使用相同的执行规则，而不必使用相同的存储或部署方式。
 
-1. **Product**：选择完整 Native Agent、Profile、trust、应用资源和 Runtime Generation；
-2. **Harness**：拥有 Session、Turn、Step、Context、Compaction、Inbox、typed composition 与 immutable Step snapshot；
-3. **Causal Kernel**：process-local、provider-neutral 的 causal safety interpreter。
+| 层次 | 职责 |
+|---|---|
+| Product / Host（产品宿主） | 选择模型、能力、配置和可信应用资源，创建并关闭运行时。 |
+| Harness（运行编排层） | 管理会话、输入、上下文和工具。每一步执行前确定并固定本步使用的配置。 |
+| Kernel（内核） | 执行模型与工具循环，校验输入和结果、保证顺序、检查预算，并区分已知失败和结果未知。 |
 
-Capability Ecosystem 是连接 Harness 的实现平面；Governance 和 CompileFlow Durable 分别是 authority/policy 与 automatic crash recovery 的正交语义所有者。Typed Extension Fabric 是 concrete contract 的组合法则，Extension Package 是 delivery artifact，`HarnessExtension` 是其中一个 typed face，Profile 是 manifest，composition 是 operation；它们都是真实概念，但不是额外 Runtime 层。
+能力模块负责具体实现，例如模型适配、Skills 和 MCP。Governance 提供策略及审批；可选的 CompileFlow Durable 集成通过原流程、Effect 和 Wait 恢复执行。这些职责各自独立，不意味着 Agent 又增加了几层运行时。
 
-> **Product chooses. Harness composes. Kernel guarantees. Capabilities implement. Governance authorizes. Durable recovers.**
+扩展包交付类型化能力，`HarnessExtension` 将这些能力提供给 Harness，但不是通用插件生命周期或服务查找器。内置能力与外部扩展使用同样的接口。协议 SDK 和具体实现依赖留在各自的适配模块，产品协议调用公开的运行时或产品接口。
 
-一句话定义：
-
-> **Small kernel. Open seams. Typed extensions. Deterministic composition.** Kernel 只决定“这个模型终态能否成为下一条权威事实、这个 Tool 是否可能已经产生业务副作用”；Harness 通过 concrete typed seams 冻结当前 Step；Product Host 负责 native 组装与应用 Runtime Generation；Capability Module 负责具体协议/后端；Governance 决定 authority；CompileFlow Durable 只决定一个显式 Process occurrence 如何恢复。
-
-技术定位进一步收窄为：**a correctness-first runtime for reliable autonomous agents on the JVM**。
-第一方产品定位为：**an evidence-driven software engineering agent with deep JVM intelligence**。Kernel/Harness
-分层、Java-native、Session recovery、Sandbox、Permission、Async Tool、Skills、MCP/A2A/ACP、
-Tool Search、checkpoint、compensation、Planner 或 Multi-Agent 都是生态基线，不是单点正确性证据。
-跨 Runtime 比较应使用相同故障注入、oracle 和证据合同。确定性故障场景见
-[Adversarial Reliability Benchmark v1](../reference/ADVERSARIAL_RELIABILITY_BENCHMARK.zh.md)。真实仓库中的
-JVM 工程任务和 Coding quality 由 HarnessBench 独立验证。
-
-核心原则是：**Everything above correctness invariants is extensible, but not everything is a Plugin.** Tool 仍是 Tool，Session 仍是 Session，FileSystem 仍是 FileSystem。Extension Package 可以开放，而 `HarnessExtension` 只是 explicit typed capability objects 的 Harness face，不拥有万能 activation context。Skills、MCP、A2A、Sandbox 属于 Harness 的能力域；ACP 属于 Product 与 Coding Agent 之间的互操作 edge。二者实现都必须留在独立 artifact，不能把 SDK、Docker、浏览器或远端协议塞进 `longo-harness`。Built-in 与第三方能力实现必须通过同一个 typed seam；产品协议则只能调用公开 Product/Runtime surface。Governance 和 Durable 可被 Product/Harness 编排，却不因此失去各自的语义所有权。
-
-运行中的 Step 保留精确执行绑定，新的配置和动态能力只影响后续物化。Native 代码变化需要构造新的 Runtime；Durable 恢复必须找到原部署和语义绑定。
+已经开始执行的 Step 使用为它选定的绑定。配置变更只影响后续步骤。修改运行时代码需要创建新一代运行时；持久恢复则必须找到原部署及绑定。当前支持的能力组合见[能力说明](../reference/CAPABILITY_COMPOSITION.zh.md)，执行正确性与任务效果分别由[可靠性评测](../reference/ADVERSARIAL_RELIABILITY_BENCHMARK.zh.md)及 [HarnessBench](../reference/HARNESSBENCH.zh.md) 验证。
 
 ### 设计约束
 
-- Kernel 维护因果执行、严格终态、工具结果和不确定性；Session 连续性和上下文由 Harness 持有。
-- Tool 描述与可执行绑定分离。READ_ONLY / WRITE 仅表达外部效果边界，不表达确定性、线程安全或可重放性。
-- 未结算的工具不自动重放。Local 解释器与 CF Durable 驱动共享已验证的因果语义，但分别承担执行和恢复责任。
-- 只有真实能力所需的 typed seam 才进入 Harness；不建设通用 activation graph、service locator 或 middleware。
-- Extension 是交付单元，不是领域父接口。能力默认借用，由实际资源 owner 管理其生命周期。
-- Built-in 与外部能力通过同一领域契约接入。Step 组合可动态变化，运行时代码以独立 generation 装配。
-- 扩展契约的公开资格以实际异构消费者、故障语义与发行验证为准。
+- 模型和工具的声明与实际执行绑定分开。READ_ONLY 和 WRITE 仅描述外部影响，不代表确定性、线程安全或可重试性。
+- 内核负责因果执行规则，Harness 负责会话连续性和步骤组合。
+- 外部操作结果未知时，不能直接认定失败。Local 执行与 CompileFlow Durable 必须保留相同含义；能否自动重试取决于恢复契约。
+- 只有实际能力需要时才增加类型明确的扩展接口。不建设万能激活上下文、中间件链或通用注册中心。
+- 除非明确转移所有权，资源由创建它的应用负责关闭。组合能力不意味着接管资源。
+- 优先扩展已有契约，不重复建设运行时、存储或执行路径。公共接口兼容性见[兼容性策略](../COMPATIBILITY_POLICY.zh.md)。
 
 ## 1. 第一性原理与所有权测试
 
 ### 1.1 唯一不可回避的问题
 
-一个 Agent loop 可以删到只剩：
+一个 Agent 的模型与工具循环可以概括为：
 
 ```text
 model terminal response
@@ -55,7 +42,7 @@ model terminal response
   -> next model request or final answer
 ```
 
-但只要 Tool 可能修改外部世界，Runtime 就必须回答：
+如果工具可能修改外部系统，运行时就必须回答这些问题：
 
 - terminal response 是否完整、可信、可用于控制；
 - ToolCall 是否是该 terminal response 的权威组成；
@@ -66,7 +53,7 @@ model terminal response
 - final candidate 是否通过本地契约和最终准入；
 - cancel/deadline/budget 与 terminal response 谁在线性化边界获胜。
 
-这些事实无法提升到 Provider、Session、Policy、Product 或 Durable 后再保持同义，所以属于 Kernel。
+这些问题直接决定下一步能否执行。模型适配器、会话、策略、产品界面和持久执行层都不能替代这部分规则，因此由内核负责。
 
 ### 1.2 所有权判定
 
@@ -215,20 +202,20 @@ lifecycle，不能静默重解释现有 transcript。
 
 ## 4. Model boundary：终态及失败分类
 
-### 4.1 目标协议
+### 4.1 模型终态契约
 
-`ModelResponse` 必须包含 Provider-neutral 的 closed status：
+`ModelResponse` 使用与具体模型服务无关的封闭状态枚举，见 [ModelResponseStatus](../../longo-api/src/main/java/io/github/ohyusu/longo/api/model/ModelResponseStatus.java)：
 
 ```java
 public enum ModelResponseStatus {
-    COMPLETE,    // 只有它允许 Tool dispatch 或 final admission
-    INCOMPLETE,  // output/token/context limit 等，任何 ToolCall 都不得执行
-    REJECTED,    // safety/refusal/malformed protocol 等已知非成功终态
-    UNKNOWN      // adapter 不认识或无法证明的终态，fail closed
+    COMPLETE,
+    INCOMPLETE,
+    REJECTED,
+    UNKNOWN
 }
 ```
 
-raw provider reason 只作为有界 evidence 保存，绝不直接驱动 Kernel。
+只有 COMPLETE 允许派发工具或接纳最终回答。INCOMPLETE 表示输出或上下文达到上限；REJECTED 表示已知的拒绝或无效响应；UNKNOWN 表示适配器无法确认终态。原始结束原因另作有界证据保存，不直接参与内核控制。
 
 参考映射：
 
@@ -248,11 +235,11 @@ status != COMPLETE
   => no heuristic fallback from raw string
 ```
 
-这修复当前实现只识别 `length/max_tokens/max_output_tokens` 的 fail-open：任何新 reason 都不能被误当作完整 final，也不能带着截断参数执行 Tool。
+适配器必须明确映射结束原因。无法识别的原因不能被当成最终回答，截断的工具参数不能进入处理函数。
 
-### 4.2 Model call failure
+### 4.2 模型调用失败
 
-`ModelFailureKind.RETRYABLE` 必须删除。Retry 是宿主策略，不是外部调用结果。
+`ModelFailureKind` 描述一次调用的结果，而不是重试权限。当前枚举只有两个值，能否重试由宿主策略决定。
 
 ```java
 public enum ModelFailureKind {
@@ -278,16 +265,17 @@ Local 执行不承担未启用的恢复策略。
 
 ### 5.2 `ToolSpec` 只描述 model-facing declaration
 
-目标字段：
+当前 [ToolSpec](../../longo-api/src/main/java/io/github/ohyusu/longo/api/tool/ToolSpec.java) 包含：
 
 ```text
 name
 description
-input JSON schema + dialect
-optional output JSON schema
+inputContract: JsonSchema | FreeForm
+outputSchemaDialect
+optional outputJsonSchema
 ```
 
-以下字段不属于 `ToolSpec`：effect、risk、approval、capability、recovery、compensation、concurrency、timeout。
+输入契约支持 JSON Schema 或可选语法约束的自由文本；适配器必须在派发前拒绝不支持的输入形式。以下执行与策略字段不属于 `ToolSpec`：effect、risk、approval、capability、recovery、compensation、concurrency、timeout。
 
 ### 5.3 executable `Tool`
 
@@ -296,6 +284,7 @@ public final class Tool {
     ToolSpec spec();
     EffectKind effectKind();
     Duration timeout();
+    boolean completesRun();
     ToolHandler handler();
 }
 
@@ -304,6 +293,8 @@ public enum EffectKind {
     WRITE
 }
 ```
+
+上面的列表展示公开访问方法，不是完整 Java 实现。如果设置了 `completesRun()`，通过接纳校验的成功纯文本结果可以结束本次 Run；UNKNOWN 和 STOP 仍保留原有含义。详见 [Tool](../../longo-api/src/main/java/io/github/ohyusu/longo/api/Tool.java)。
 
 语义边界：
 
@@ -336,7 +327,7 @@ Disposition: CONTINUE  | STOP
 
 `Agent` 保存 identity、version、instructions、model、tools、output contract 与 provider-neutral options。
 `Agent.metadata` 只保留有界 application annotations：不授予 authority，也不进入 canonical Agent contract
-digest。Tool declaration 只保留所有 Provider adapter 都真实投影的 name、description 与 schema；
+digest。工具声明包含名称、描述及输入输出契约，各模型适配器必须检查能否无损表达该契约；
 Provider 专属能力必须以后以 typed option/capability 增长，不能用开放 metadata 假装支持；
 workspace root identity 属于 Product/application execution binding，不进入 Agent annotations。
 
@@ -352,7 +343,7 @@ runner.start(agent, request, limits)
 
 ### 6.2 可演进 ABI
 
-以下 growth-heavy aggregate 在 0.1 freeze 前必须从 public record 转为 final class + builder/factory：
+以下公共类型已经采用 final class，而不是将所有字段直接暴露在规范构造器中的 record：
 
 - `AgentMessage`；
 - `ModelCapabilities`；
@@ -697,11 +688,7 @@ Resource、Prompt 和 Agent delegation 归属 Harness。公开 Java 接口需由
 - Prompt：local template + MCP prompt，证明 explicit activation/render，不静默升为 SYSTEM；
 - Agent delegation 不属于当前公开能力，不在本版本声明其协议实现。
 
-MCP 适配器按 `2026-07-28` 协议验证 stateless request metadata、`server/discover`/version negotiation、Tools/Resources/Prompts
-三种 authority、deterministic/cacheable listing、`subscriptions/listen` 与 MRTR `input_required`。Roots、
-Sampling、Logging 已在该 revision 弃用，新实现不得据此冻结 Harness seam；兼容旧服务器只能留在
-versioned adapter。MCP Tasks 是独立协议 extension，也不与 A2A Task 或 CompileFlow Durable 合并成
-一个通用 Task abstraction。
+当前 [MCP 客户端](../../integrations/longo-mcp/README.zh.md) 针对 `2026-07-28` stdio 协议实现有界的 Local READ 工具能力。不提供 Resources/Prompts 的权限接口、Tasks、WRITE 或持久 MRTR 恢复。协议一致性测试覆盖更广的通信行为，但通过这些测试并不意味着产品已经支持所有相关能力。旧服务端的兼容性由版本化适配器处理。MCP Tasks 和 A2A Task 保留各自协议语义，不等同于 CompileFlow Durable 的操作。
 
 当前 opt-in、非发布的 `longo-mcp-conformance` 已用 Java 17 直接驱动 pinned 官方
 TypeScript SDK v2 stdio peer，证明 envelope/discover、三类 primitive、cache、MRTR state integrity 与
@@ -779,8 +766,7 @@ primitive，因此只能承诺原子可见性，不能把它表述为断电级�
 
 ### 8.14 Provider edge：三层支持，一个语义 Owner
 
-CompileFlow 只冻结极薄的 `AgentModel` request/response/stream boundary，不建设 Universal Provider
-Runtime。Provider 支持分为：
+Longo 通过 `AgentModel` 定义小型的模型请求、响应及流式接口，不要求应用引入通用的模型运行时。可以通过以下三种方式接入模型：
 
 1. Tier A Native Fidelity：只有 correctness/product fidelity 证据成立时，使用官方 SDK 直连；首个实现是
    OpenAI Responses，保留 opaque continuation、stable ToolCall identity、indexed stream 与 explicit usage；
@@ -789,9 +775,7 @@ Runtime。Provider 支持分为：
 3. Tier C Bring Your Own：应用直接实现 `AgentModel`，不依赖上述任一框架。
 
 官方 SDK 和 Spring AI 都只拥有 transport/mapping mechanics。Spring AI adapter 自身不重试；要声明 exact
-single-dispatch causality，注入的 `ChatModel` 及底层 provider client 也必须显式关闭 retry。Tool execution、
-Session、Context、Governance、Durable、terminal authority 与 post-dispatch `UNKNOWN` 永远由 CompileFlow
-拥有。删除 Spring AI 只能减少 Provider coverage，不能改变 Runtime semantics。Dynamic Tool Search 属于
+single-dispatch causality，注入的 `ChatModel` 及底层 provider client 也必须显式关闭 retry。Longo 负责工具循环、会话与上下文语义、治理边界以及终态和未知结果的分类。CompileFlow Durable 负责通用持久执行与操作恢复。移除 Spring AI 只会减少适配器覆盖范围，不改变这些执行规则。Dynamic Tool Search 属于
 Harness `ToolProvider` 在 Step materialization 前的 bounded retrieval，不能借 Advisor 建立第二 registry。
 
 ## 9. Governance：围绕 exact invocation

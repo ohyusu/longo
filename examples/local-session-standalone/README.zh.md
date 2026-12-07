@@ -31,7 +31,7 @@ python3 scripts/verify_local_package.py --output /absolute/new/local-consumer \
 
 独立的 `local-continuous-direct` 和 `local-continuous-http` 进程执行同一持续观察场景：两个 Session、41 个已完成 Turn、82 次模型调用、41 次实际 Tool 入口，以及两个观察者的 160 次并发读取。32 个显式 snapshot 填满 owner 预算，第 33 个被拒绝而普通 Turn 读取继续。控制进展后旧 output/effect/snapshot 页保持字节完全相同，UNKNOWN 在新 cut 中变为 APPLIED。每个进程将实际固定页证据保存到 `continuous-evidence.json`。有界场景使用原 300 秒 token 生命周期，不证明无限历史保留或跨进程恢复。
 
-`SessionHandle.close()` 是 detach 而非物理 Session 资源关闭。独立 `local-resources` 进程执行原公开 `AgentSession` owner 生命周期并观察实际自有线程，不将 handle detach 当作资源清理。本包不声称任意非协作 handler 终止、进程重启恢复、实时流式传输或 Managed 等价、生产 Profile 资格或完整 H13-A64 验收。Owner 资源清理仍由 `HarnessAgent.close()` 负责。受控模型证明调用及协议行为，而非真实模型任务质量。
+`SessionHandle.close()` 是 detach 而非物理 Session 资源关闭。独立 `local-resources` 进程执行原公开 `AgentSession` owner 生命周期并观察实际自有线程，不将 handle detach 当作资源清理。本包不声称任意非协作 handler 终止、进程重启恢复、实时流式传输或 Managed 等价或生产部署资格。Owner 资源清理仍由 `HarnessAgent.close()` 负责。受控模型证明调用及协议行为，而非真实模型任务质量。
 
 ## 按名称装配 Local 能力
 
