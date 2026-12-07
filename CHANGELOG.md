@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A strict model attempt that reports a charge above its reservation now stops even when
+  the provider returns a retryable failure. Replay preserves the original charge and error
+  evidence. Settled model calls also release pending window and retry timers.
+- Historical session forks now require an accepted final assistant response. A cut ending
+  at a discarded finalization candidate is incomplete and can be recovered.
+- Opening a terminal preserves startup output for the first read. The App Client checks
+  each terminal page against the text delivered and any reported truncation.
+- Event observers can resubscribe or reject asynchronously during replay and live delivery
+  without duplicating the current event or interrupting other observers.
 - Accounted model calls recheck cancellation and deadlines after reserving an attempt.
   If the runtime stops before entering the provider, `ModelAttemptStore.cancelBeforeDispatch`
   records zero usage. Concurrent callers observe the stored outcome.
