@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.release_tag }}
           fetch-depth: 0
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17.0.20+8'
@@ -91,7 +91,7 @@ jobs:
           # Build only the commit whose source and artifacts the verify job reviewed.
           ref: ${{ needs.verify.outputs.verified_commit }}
           fetch-depth: 0
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17.0.20+8'
