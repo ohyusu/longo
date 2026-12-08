@@ -278,20 +278,20 @@
       "zh": "5baa359c8ecbf34621e21d5979e2f0203f50065e9f5d1b3d7b3a6a000780b845"
     },
     "integrations/compileflow/longo-durable/BUSINESS_RECOVERY.md": {
-      "en": "b85353264855e8f0b9e05f262a0c6dfbc9df0fc113ffa8e525825feba4068bf5",
-      "zh": "6f1ec1e47897f1b290c91d54efda81948540f2037b3ef65c58d111413a44e350"
+      "en": "74b7335c3e0bd7eb1aed417871ef0f1044cd7a56abf0ab61fd4cfa6b8fa41f7d",
+      "zh": "8b7f9be6e9415e37c349fdd775c744e2d14634fa7142abf01d42039cd60c86e0"
     },
     "integrations/compileflow/longo-durable/POSTGRES_RECOVERY_DRILL.md": {
-      "en": "a42cec5e3a71dde553a8e063bb9fcb1ffa04b49c1eda5bae5f3b50b882c32260",
-      "zh": "e825ffca9c667b6dc19de5d74bc1b33ab029332751df62a04fa7ac2182f448f6"
+      "en": "ab4fe8ef0ad639b9e7485e2c9e17b18b467e7d465d47db6664e3c6ce878da6e4",
+      "zh": "aeea23d82049b5c9b9d83041755d1c03091a94adf541d68321fc4856349aba8a"
     },
     "integrations/compileflow/longo-durable/README.md": {
-      "en": "0623104b4483659badd958e350f258eba31f144a259af09c9a5019addc0ea6a3",
-      "zh": "5404c4ea6620600b73a2c6baf74c0b26204c5b9364f2717f430a93cecb8313f3"
+      "en": "48a9f3d3db70b60fbd0dd6a5ba49cf90949a7317fabaad11dd1afffbdb6a2c82",
+      "zh": "14f19e57b187524ad17a452cad75c83bfcad3d051b4b36028d0cf60441547e95"
     },
     "integrations/compileflow/longo-durable/SAME_POSTGRESQL_PROFILE.md": {
-      "en": "be5028d61091bac95cd911955f738e3bf53919949a8921906ade42f43eebfdec",
-      "zh": "584b0552fbdc8d1c6b5b4338ae7dce79571d537fd0be6793821f88f9028dea29"
+      "en": "9718082bc9df789b99f8345fa4a4d9f76f8a0f4aecc3de0aafac4c3c8ed9a605",
+      "zh": "0d822a5a23120df7339d87414cdcd7f248bc4d6093b2b12b01e64881935fc6b3"
     },
     "integrations/compileflow/longo-durable/TRANSIENT_MODEL_PROGRESS.md": {
       "en": "841c6ca246cfec0e7bd1e4f0cba44f635cc7573222b6455650ca7fa669e03d65",

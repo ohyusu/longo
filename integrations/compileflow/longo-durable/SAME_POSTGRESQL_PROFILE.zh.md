@@ -30,7 +30,7 @@ try (var app = new PostgresDurableAgentApplication(dataSource, authenticatedScop
 }
 ```
 
-重试时保留原请求 ID、消息 ID 和正文、预算、定义摘要、目标及历史策略。重新调用 `AgentRequest.text()` 会产生不同的消息 ID。Session 忙时 `submit` 拒绝；Run 已提交但暂时没有空闲 Worker 时，执行义务已经保存，不需要额外排队。只有要在忙会话后排队，或明确延后历史选择时，才使用 `client.enqueue(command, expiresAt)`。
+重试时保留原请求 ID、消息 ID 和正文、预算、定义摘要、目标及历史策略。重新调用 `AgentRequest.text()` 会产生不同的消息 ID。Session 忙时 `submit` 拒绝；Run 已提交但暂时没有空闲 Worker 时，执行义务已经保存，不需要额外排队。使用 `client.enqueue(command, expiresAt)` 记录排队输入，不直接创建 Run。会话空闲且输入到达队首后，由推进者按已固定的历史策略选择历史。
 
 `durable.admission` 中的类型描述命令、回执、排队输入、后台任务及通知。定义摘要必须标识确切 `DurableAgentBindingIdentity`，不能使用可变别名。每个 Worker 必须能解析所保留的历史部署。
 

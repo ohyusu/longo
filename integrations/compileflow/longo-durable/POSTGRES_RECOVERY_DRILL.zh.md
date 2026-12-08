@@ -24,13 +24,13 @@
 ## 运行
 
 预先启动一台本次测试专用的 PostgreSQL 17。管理角色需要创建/删除测试数据库、禁止测试
-source 新连接并终止其连接的权限。应用及 migration 依赖由当前两仓配对构建提供。
+source 新连接并终止其连接的权限。应用及迁移依赖由两仓[配套构建](../README.zh.md)提供；构建和演练使用 JDK 21 或更高版本。
 
 ```sh
 export LONGO_RECOVERY_ADMIN_URL=jdbc:postgresql://127.0.0.1:53336/postgres
 export LONGO_RECOVERY_ADMIN_USER=postgres
 export LONGO_RECOVERY_ADMIN_PASSWORD=''
-export LONGO_POSTGRES_BIN=/opt/homebrew/opt/postgresql@17/bin
+export LONGO_POSTGRES_BIN=/absolute/path/to/postgresql-17/bin
 ./mvnw -Pcompileflow-durable,compileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
   -Dtest=PostgresRestoreDrillConformanceTest -Dsurefire.failIfNoSpecifiedTests=false test
