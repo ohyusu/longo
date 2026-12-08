@@ -83,7 +83,7 @@ class GitCheckoutPermissionsTest {
     }
 
     private Path base() throws Exception {
-        Path root = Files.createDirectory(temporary.resolve("destination"));
+        Path root = Files.createDirectory(temporary.toRealPath().resolve("destination"));
         git(root, "init", "-q", "--initial-branch=main");
         Files.writeString(root.resolve("first"), "old");
         Files.writeString(root.resolve("untouched"), "unchanged");
@@ -91,7 +91,7 @@ class GitCheckoutPermissionsTest {
         return root;
     }
     private Path reviewed(Path destination) throws Exception {
-        Path root = Files.createDirectory(temporary.resolve("reviewed"));
+        Path root = Files.createDirectory(temporary.toRealPath().resolve("reviewed"));
         git(root, "init", "-q");
         git(root, "fetch", "--no-tags", destination.toString(), "refs/heads/main");
         git(root, "checkout", "-qb", "longo/task", "FETCH_HEAD");
