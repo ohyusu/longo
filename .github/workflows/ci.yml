@@ -174,7 +174,7 @@ jobs:
       - name: Verify offline build and release contracts
         if: matrix.java == '17' && inputs.full_validation == true
         run: |
-          python3 -m unittest scripts.tests.test_build_contracts scripts.tests.test_maven_wrapper_bootstrap scripts.tests.test_release_artifacts scripts.tests.test_public_api_java_home scripts.tests.test_source_archive scripts.tests.test_release_source_policy scripts.tests.test_desktop_release_workflow scripts.tests.test_typescript_package_sources scripts.tests.test_terminal_product_archive scripts.tests.test_terminal_distribution_promotion
+          python3 -m unittest scripts.tests.test_build_contracts scripts.tests.test_maven_wrapper_bootstrap scripts.tests.test_paired_maven_bootstrap scripts.tests.test_release_artifacts scripts.tests.test_public_api_java_home scripts.tests.test_source_archive scripts.tests.test_release_source_policy scripts.tests.test_desktop_release_workflow scripts.tests.test_typescript_package_sources scripts.tests.test_terminal_product_archive scripts.tests.test_terminal_distribution_promotion
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s evals/code -p 'harnessbench_output_ownership_test.py'
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s evals/code -p 'deepseek_pair_output_ownership_test.py'
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s evals/code -p 'polybench_offline_admission_coverage_test.py'

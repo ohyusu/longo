@@ -33,6 +33,18 @@ archive="https://archive.apache.org/dist/maven/maven-${version%%.*}/$version/bin
 printf 'Maven Central returned HTTP 429. Fetching the pinned distribution from %s\n' "$archive" >&2
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
   --connect-timeout 10 --max-time 120 --output "$mirror/$relative" "$archive"
-(cd "$mirror" && printf '%s  %s\n' "$digest" "$relative" | sha256sum --check --strict)
+# Python is already required by paired source verification. Avoid GNU-specific
+# checksum options, and hash the exact bytes before the wrapper can use them.
+python3 - "$mirror/$relative" "$digest" <<'PYTHON'
+import hashlib
+import sys
+
+with open(sys.argv[1], "rb") as archive:
+    actual = hashlib.sha256()
+    for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+        actual.update(chunk)
+if actual.hexdigest() != sys.argv[2]:
+    sys.exit("Pinned Maven distribution checksum mismatch")
+PYTHON
 # MVNW_REPOURL only selects the wrapper distribution source for this invocation.
 MVNW_REPOURL="file://$mirror" ./mvnw "$@"
