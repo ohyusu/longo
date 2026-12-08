@@ -162,6 +162,22 @@ class SpringAiReplayTest {
         assertThatThrownBy(() -> scope.requireModel("claude-other")).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void ordinaryAssistantCannotRestorePrivateToolRoundEnvelope() {
+        var scope = new SpringAiReplay(SpringAiReplayProtocol.ANTHROPIC_MESSAGES, "anthropic",
+                "claude-fixture", "route-a");
+        var call = new ToolCall(ToolCallId.of("call_1"), "lookup", "{}");
+        var visible = AgentMessage.assistant(MessageId.of("assistant"), "checking", List.of(call));
+        var stored = scope.capture(visible, List.of(
+                new ReasoningPart(PRIVATE_THOUGHT, null, new OpaquePayload("anthropic", "signature", SIGNATURE),
+                        Map.of()), TextPart.of("checking"),
+                ToolCallPart.of(new AssistantMessage.ToolCall("call_1", "function", "lookup", "{}"))));
+        // Even externally restored or edited plain replies cannot acquire private replay authority.
+        var ordinary = AgentMessage.assistantWithContinuation(stored.id(), "checking", List.of(),
+                stored.providerContinuation().orElseThrow());
+        assertThat(scope.restore(ordinary)).isEmpty();
+    }
+
     private static AgentMessage user() {
         return AgentMessage.user(MessageId.of("user"), "Look up the weather");
     }

@@ -401,6 +401,67 @@ class SpringAiModelTest {
     }
 
     @Test
+    void indexedTextCompletionDoesNotRepeatPreview() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(0, "hello", true, ""),
+                indexedText(0, "hello world", false, "stop"));
+        List<ModelStreamEvent> events = new ArrayList<>();
+        var result = SpringAiModel.of(provider).generate(simpleRequest(), context(), events::add)
+                .toCompletableFuture().join();
+        assertThat(result.message().requireTextOnly()).isEqualTo("hello world");
+        assertThat(events).filteredOn(ModelStreamEvent.OutputTextDelta.class::isInstance)
+                .extracting(event -> ((ModelStreamEvent.OutputTextDelta) event).text())
+                .containsExactly("hello", " world");
+    }
+
+    @Test
+    void indexedTextFinalOrderIsIndependentOfArrivalOrder() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(2, "world", true, ""),
+                indexedText(0, "hello ", true, ""),
+                indexedText(2, "world", false, "stop"));
+        var result = SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join();
+        assertThat(result.message().requireTextOnly()).isEqualTo("hello world");
+    }
+
+    @Test
+    void indexedTextSnapshotCannotContradictPreview() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(0, "hello", true, ""),
+                indexedText(0, "different", false, "stop"));
+        assertThatThrownBy(() -> SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    @Test
+    void indexedToolCannotReuseTextPartIdentity() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(3, "checking", true, ""),
+                indexedToolPart(3, "call_1", "{}", false, "tool_calls"));
+        assertThatThrownBy(() -> SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    @Test
+    void privateReasoningCannotArriveAfterTerminalEvidence() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        var late = AssistantMessage.builder()
+                .part(StreamingParts.partial(org.springframework.ai.chat.messages.part.ReasoningPart.of("late"), 1))
+                .build();
+        provider.stream = Flux.just(indexedText(0, "answer", false, "stop"), response(late, "", 1, 1));
+        assertThatThrownBy(() -> SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    private static ChatResponse indexedText(int index, String text, boolean partial, String finishReason) {
+        var part = TextPart.of(text);
+        var output = AssistantMessage.builder()
+                .part(partial ? StreamingParts.partial(part, index) : StreamingParts.complete(part, index)).build();
+        return response(output, finishReason, 1, 1);
+    }
+
+    @Test
     void indexedToolPartUsesCompleteSnapshotWithoutAppendingPreviewTwice() {
         var chatModel = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
         chatModel.stream = Flux.just(indexedToolPart(3, "call_1", "{\"id\":", true, ""),

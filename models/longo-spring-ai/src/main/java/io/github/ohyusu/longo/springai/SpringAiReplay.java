@@ -113,6 +113,9 @@ final class SpringAiReplay {
     }
 
     Optional<AssistantMessage> restore(AgentMessage visible) {
+        if (visible.toolCalls().isEmpty()) {
+            return Optional.empty();
+        }
         var candidate = visible.providerContinuation()
                 .filter(value -> providerId.equals(value.providerId()) && protocolId.equals(value.protocol())
                         && value.modelId().filter(modelId::equals).isPresent());

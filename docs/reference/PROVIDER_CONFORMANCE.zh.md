@@ -66,7 +66,8 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   dispatch 后 fail closed 为 `UNKNOWN`，SDK retry 为 0；未知 option 在 dispatch 前拒绝；
 - 原生 Responses streaming 按 output item/index 投影有界 text/Tool observations，稳定 call ID 与
   Tool ordinal 不从字符串猜测；只有 completed/incomplete/failed terminal event 聚合出的完整 Response
-  可以提交，终态前 EOF 保持 `UNKNOWN`；
+  可以提交，终态前 EOF 保持 `UNKNOWN`；已观察的 Tool identity、类型和参数必须与终态一致，
+  完整参数快照不得替换已有证据，终态后新增事件拒绝；
 - OpenAI blocking text/image/text 顺序和本地 assistant metadata 隔离：实际请求保持原始顺序，
   不把本地 `reasoningContent` 属性提升为 outbound reasoning；
 - OpenAI blocking tool call：response ID、ToolCall ID/name/arguments、finish reason、
@@ -114,7 +115,9 @@ Spring AI 2.1 提供有序 MessagePart 与流式分片元数据。OpenAI 路径�
 已通过同 chunk 并行调用和跨调用交错的固定协议回放。Longo bridge 使用有序 MessagePart 映射 USER/CONTEXT 内容，图片前后的文本不会在桥接层重排。
 本地消息 metadata 不传入 ChatModel，避免旧 reasoning replay key 将本地事实变成 Provider 协议数据。
 带 index 的 ToolCallPart partial 只产生观察事件，必须有对应完整 part 才能进入终态；完整参数不能
-与已观察分片冲突，亦不能被重复累加。未声明 index 的旧式 ChatModel 分片仍按既有兼容合同处理。
+与已观察分片冲突，亦不能被重复累加。TextPart 的 complete snapshot 只补充尚未观察到的后缀，
+最终正文按 part index 组装；同一 index 不得跨类型复用，不能混合有序与无序正文。终态之后禁止任何
+新增内容（包括私有 reasoning），允许仅含 usage 的 trailer。未声明 index 的旧式 ChatModel 分片仍按既有兼容合同处理。
 默认通用 bridge 仍只投影可移植的正文与工具调用。需要私有续接时，宿主必须显式选择已验证的 wire family
 （`OPENAI_CHAT_COMPLETIONS` 或 `ANTHROPIC_MESSAGES`）和精确的 Provider、model、非秘密 route identity。
 第一方 Zhipu 和 Anthropic pack 绑定各自协议、配置模型及 endpoint；这不是跨账户或凭据身份的证明，
