@@ -365,7 +365,9 @@ export function TerminalApp({ controller, syntaxStyle, treeSitterClient, onExit 
           {snapshot.phase === "ready" && snapshot.sessionCompletion === "INCOMPLETE" ? (
             <box flexDirection="column" marginTop={1} borderStyle="double" borderColor="#f59e0b" paddingLeft={1} paddingRight={1}>
               <text fg="#fbbf24"><strong>INCOMPLETE COMMITTED SESSION</strong></text>
-              <text>Use /recover to preserve this history in a new branch. The recovery draft requires your confirmation and tells the agent to inspect the workspace before any write.</text>
+              <text>{snapshot.recoveryPrepared
+                ? "This recovery branch is ready. Submit your recovery instructions here, or use /recover to load the suggested draft."
+                : "Use /recover to preserve this history in a new branch. The recovery draft requires your confirmation and tells the agent to inspect the workspace before any write."}</text>
             </box>
           ) : null}
           {snapshot.phase === "ready"

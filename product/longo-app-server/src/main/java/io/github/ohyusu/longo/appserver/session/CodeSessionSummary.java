@@ -90,8 +90,7 @@ public record CodeSessionSummary(SessionId sessionId, String title, Instant upda
     public CodeSessionSummary withTaskOutcome(CodeTaskOutcome outcome, boolean runtimeCompleted) {
         CodeSessionCompletion projectedCompletion = completion;
         CodeSessionContinuation projectedContinuation = continuation;
-        if (outcome == CodeTaskOutcome.INCOMPLETE || outcome == CodeTaskOutcome.CANCELLED
-                || (outcome == CodeTaskOutcome.UNKNOWN && !runtimeCompleted)) {
+        if (outcome.requiresRecovery(runtimeCompleted)) {
             /*
              * A streamed Assistant prefix is a valid committed message and can
              * therefore look structurally complete after an abrupt Host exit.

@@ -23,7 +23,19 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
       event.currentTarget.href = referenceUrl(current);
     }
   }
-  const [commitMessage, setCommitMessage] = useState("");
+  const [commitDrafts, setCommitDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const preview = state.deliveryPreview;
+  const draftKey = preview?.outcome === "READY"
+    ? JSON.stringify([state.parentScope, preview.scope, preview.sessionId, preview.reviewRef, preview.previewDigest]) : "";
+  const commitMessage = commitDrafts.get(draftKey) ?? "";
+  function setCommitMessage(text: string) {
+    setCommitDrafts(current => {
+      const next = new Map(current);
+      if (text.length > 0) next.set(draftKey, text);
+      else next.delete(draftKey);
+      return next;
+    });
+  }
   const [scope, setScope] = useState(""); const [session, setSession] = useState(""); const [turn, setTurn] = useState("");
   const progress = state.turn === undefined ? undefined : sessionObject(sessionObject(state.turn.turn).progress);
   const originals = state.deliveryIntents.filter(p => p.scope === state.selection?.scope && p.sessionId === state.selection.sessionId);
