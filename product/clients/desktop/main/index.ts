@@ -20,6 +20,7 @@ import {
 } from "@ohyusu/longo-app-client/platform";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { accessSync, constants } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,7 +37,7 @@ import {
   shell,
 } from "electron";
 import type { OpenDialogOptions } from "electron";
-import updater from "electron-updater";
+import type { AppUpdater } from "electron-updater";
 import { DESKTOP_CHANNELS } from "../bridge/channels.js";
 import { bundledProductHostArguments } from "./product-execution-mode.js";
 import { runBoundedCommand } from "./bounded-command.js";
@@ -256,7 +257,8 @@ function sendWorkspaceTransition(transition: WorkspaceTransitionEvent): void {
   mainWindow.webContents.send(DESKTOP_CHANNELS.workspaceTransition, transition);
 }
 
-const { autoUpdater } = updater;
+const loadDesktopModule = createRequire(import.meta.url);
+let configuredUpdater: AppUpdater | undefined;
 protocol.registerSchemesAsPrivileged([{
   scheme: ONBOARDING_SCHEME,
   privileges: {
@@ -297,7 +299,6 @@ async function startDesktop(): Promise<void> {
   configureApplicationMenu();
   activeRendererOrigin = developmentRenderer?.origin;
   registerDesktopBridge();
-  configureUpdater();
   app.on("second-instance", () => {
     if (mainWindow === undefined) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -1214,6 +1215,7 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
   };
   try {
     // Let the updater validate its cached candidate for the selected release.
+    const autoUpdater = getDesktopUpdater();
     await autoUpdater.downloadUpdate();
     // A task or another lifecycle operation may have started during download.
     // Only Java can atomically test idleness and close subsequent admission.
@@ -1243,7 +1245,7 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
     return unsupported("desktop.updateInstallFailed");
   } finally {
     if (!handedOff) {
-      autoUpdater.removeListener("error", installationFailed);
+      configuredUpdater?.removeListener("error", installationFailed);
       release();
     }
   }
@@ -2183,7 +2185,7 @@ function registerDesktopBridge(): void {
     if (updateOperationInFlight) return unsupported("desktop.productRestartBusy");
     updateOperationInFlight = true;
     try {
-      const result = await autoUpdater.checkForUpdates();
+      const result = await getDesktopUpdater().checkForUpdates();
       const version = result?.isUpdateAvailable === true ? result.updateInfo.version : app.getVersion();
       if (!isVersion(version)) return unsupported("desktop.updateVersionInvalid");
       updateAvailable = result?.isUpdateAvailable === true;
@@ -2324,7 +2326,10 @@ function registerDesktopBridge(): void {
   });
 }
 
-function configureUpdater(): void {
+function getDesktopUpdater(): AppUpdater {
+  if (configuredUpdater !== undefined) return configuredUpdater;
+  // Update checks are user initiated. Load the native platform updater on first use.
+  const { autoUpdater } = loadDesktopModule("electron-updater") as typeof import("electron-updater");
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
@@ -2336,6 +2341,8 @@ function configureUpdater(): void {
   autoUpdater.on("update-not-available", () => {
     updateAvailable = false;
   });
+  configuredUpdater = autoUpdater;
+  return autoUpdater;
 }
 
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
