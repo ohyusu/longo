@@ -32,7 +32,7 @@ export LONGO_WORK="$HOME/cfa-read-demo"
 mkdir -p "$LONGO_WORK/releases" "$LONGO_WORK/state"
 export LONGO_MODEL_ENDPOINT='https://api.openai.com/v1'
 export LONGO_MODEL_ID='REPLACE_WITH_YOUR_ENABLED_MODEL_ID'
-# 从你的凭据管理方式设置 LONGO_MODEL_API_KEY；不要把实际 key 写入发布文件。
+# Set LONGO_MODEL_API_KEY using your credential manager; never include the key in release files.
 unzip -p "$LONGO_HOME/lib/io.github.ohyusu.longo.longo-example-managed-0.1.0-alpha.1.jar" \
   managed-starter/read-release.example.json > "$LONGO_WORK/read.json"
 
@@ -44,7 +44,7 @@ s = json.loads(p.read_bytes())
 assert os.environ['LONGO_MODEL_ID'] != 'REPLACE_WITH_YOUR_ENABLED_MODEL_ID'
 s['model']['endpointUri'] = os.environ['LONGO_MODEL_ENDPOINT']
 s['model']['modelId'] = os.environ['LONGO_MODEL_ID']
-# 本 spec 只有字符串、对象和 ASCII 字段/文档 ID；不含 JSON 数值。
+# This spec contains strings, objects and ASCII field/document IDs, with no JSON numbers.
 p.write_bytes(json.dumps(s, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8'))
 PY
 

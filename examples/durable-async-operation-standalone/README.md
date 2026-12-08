@@ -31,7 +31,7 @@ Requires JDK 17+, matching installed CF artifacts and a dedicated PostgreSQL dat
 mvn -o -B -ntp package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
 export ASYNC_EXAMPLE_JDBC_URL='jdbc:postgresql://127.0.0.1:5432/your_dedicated_database'
 export ASYNC_EXAMPLE_JDBC_USER='your_database_user'
-# ASYNC_EXAMPLE_JDBC_PASSWORD 通过受保护环境配置提供。
+# Supply ASYNC_EXAMPLE_JDBC_PASSWORD through the protected environment.
 python3 verify.py
 ```
 

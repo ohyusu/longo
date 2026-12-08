@@ -120,7 +120,7 @@ Maven 依赖体现了这些职责：
 AgentLoopRunner ─ current reducer/boundaries ─ AgentHarness
                               │
                               └─ Durable certified host/lowering
-                                   （CompileFlow 驱动，不调用完整 Agent loop）
+                                   (CompileFlow drives execution, without wrapping the full Agent loop)
 ```
 
 - Direct 和 Harness 使用同一个 `AgentLoopRunner`。Harness 提供项目内部的 `CausalCommitter`，在固定的执行时机读取、保存会话记录。

@@ -120,7 +120,7 @@ The Maven dependencies enforce these boundaries:
 AgentLoopRunner ─ current reducer/boundaries ─ AgentHarness
                               │
                               └─ Durable certified host/lowering
-                                   （CompileFlow 驱动，不调用完整 Agent loop）
+                                   (CompileFlow drives execution, without wrapping the full Agent loop)
 ```
 
 - Direct execution and Harness use the same `AgentLoopRunner`. Harness supplies a first-party `CausalCommitter` to read and save conversation records at defined execution points.

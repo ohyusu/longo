@@ -149,5 +149,5 @@ to the transport's exact process epoch, then call `reattachRuntime()` to read
 current Run facts. There is no remote auth,
 multi-tenant daemon, or public compatibility promise. Publication still
 requires the cross-language golden corpus, transport/race/soak evidence,
-security review, and two first-party consumers documented in
-`docs/reference/APP_SERVER_PROTOCOL.zh.md`.
+security review and the two first-party consumers described in the
+[App Server protocol reference](../../../docs/reference/APP_SERVER_PROTOCOL.md).

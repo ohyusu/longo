@@ -7,7 +7,7 @@
 > 适用范围：第一方 Coding Agent 客户端与宿主之间的 App Protocol 边界，由 stdio 或 WebSocket transport 承载。\
 > 非目标：通用 RPC 框架、MCP/A2A 替代品、多租户服务、Durable Session Server 或 OS sandbox。
 
-当前 AppProtocol 2 在 `session/workspaceReadiness` 返回必填的 `preparationFailure` 空或单元素数组；仅 `NOT_READY` 可携带已核实的当前准备尝试失败。元素绑定原 `operationId`、`attemptId`，原因仅为 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。这不新增 Session 终态，不授权重试，也不证明所有准备阶段的失败均可观察。`initialize` 提交的版本与服务端不匹配时返回 `VERSION_MISMATCH`。command-intent、WebSocket transport 与 Desktop 启动帧独立版本化。
+App Protocol 2 的 `session/workspaceReadiness` 返回必填字段 `preparationFailure`，为空数组或仅含一项。只有 `NOT_READY` 可以包含已核实的本次准备失败，记录原 `operationId` 和 `attemptId`，原因限于 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。它不表示会话已经结束，不允许据此重试，也不代表所有准备失败都能观察到。`initialize` 请求版本不匹配时返回 `VERSION_MISMATCH`。命令意图、WebSocket 传输和 Desktop 启动消息分别管理版本。
 
 ## 1. 产品边界
 
@@ -23,16 +23,9 @@ App Server ── projection/control ──► CodeAgentService ──► AgentR
                                       Code evidence       Runtime truth
 ```
 
-宿主通过 `CodeProductHost` 显式提供 model、policy、Session、workspace、execution backend 和资源
-生命周期。生产入口 `LongoAppServerMain` 只接受系统属性指定的 Host class，或恰好一个
-`ServiceLoader<CodeProductHost>` provider；零个或多个 provider 都在协议启动前 fail closed。Server 不做
-任意 classpath 扫描、不加载插件、不创建第二套 Agent/Tool/Session/Event 状态机。跨语言门禁使用这个
-生产入口和 test-only service，而不是另建 fixture main，因此同时验证真实 Host discovery 与启动器。
+宿主通过 `CodeProductHost` 提供模型、策略、会话、工作区、执行后端及资源生命周期。`LongoAppServerMain` 从系统属性选择宿主类，或通过 `ServiceLoader<CodeProductHost>` 加载唯一实现；实现缺失或存在多个时，在协议启动前拒绝。服务端不扫描任意 classpath 或加载插件，不重复实现 Agent 执行、工具、会话和事件状态。跨语言测试使用正式启动入口及测试专用宿主，验证实际加载和启动行为。
 
-模块在默认 Reactor 中持续测试，但通过 `maven.deploy.skip`、Central exclusion、SBOM exclusion 和
-`scripts/release-modules.txt` 发布白名单明确排除在 0.1 SDK 发布面之外。Web、Desktop 与 Terminal 的
-产品交付资格分别绑定各自候选产物；协议测试和本地 Provider fixture 的结果应按其实际覆盖范围记录。
-在线 Provider、目标平台、签名、公证、长时间资源稳定性与独立安全复核需要各自的验证证据。
+模块参加默认 Maven 构建和测试，但 `maven.deploy.skip`、Central 与 SBOM 排除规则及 `scripts/release-modules.txt` 将它排除在 0.1 SDK 发布范围之外。Web、Desktop 和 Terminal 分别验证实际候选制品。协议及本地模型测试不能替代在线模型服务、目标平台、签名、公证、长期资源稳定性或独立安全审查。
 
 ## 2. 生命周期
 

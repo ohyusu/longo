@@ -14,6 +14,14 @@ Java 启动器通过 `LONGO_EXECUTION_MODE` 选择 `local`（默认）或 `manag
 
 每次界面启动时，SDK 通过 `initializeOrAttach()` 连接同一个 Java Host。`runtime/attach` 只读取已经协商的能力，正在运行的任务通过宿主的目录和快照重新获取。只有宿主明确返回 `NOT_INITIALIZED` 时才进行初始化。因此即使浏览器从未保存初始化信息，或本地存储不可用，仍能恢复界面。Java Host、SDK 和 Web 必须配套升级；如果旧宿主不支持 `runtime/attach`，返回 `METHOD_NOT_FOUND` 时停止连接。
 
+## 会话命令与可携带的任务引用
+
+浏览器在两个按会话创建范围隔离的本地日志中分别保存原 Session 命令和 Git 交付请求。同源的多个页面通过 Web Locks 串行执行每份日志的读取、修改和写入；释放锁后才向原服务发送请求。命令接纳与执行仍由 Java Host 决定，浏览器日志不是会话存储，也不能证明命令成功。
+
+浏览器不支持 Web Locks 时，不能保存新的共享日志记录，但仍可读取已有记录；打开任务引用不需要修改存储时也可以使用。复制或保存引用前重新读取交付日志。版本 1 的任务引用包含确切的 Session 或 Turn 目标及该会话保留的原交付请求，并非新命令。导入时核对目标，拒绝冲突的操作 ID 或审查标识；需要写入时通过交付日志锁处理。导入不会提交交付命令。如果提交说明包含业务信息，请妥善保管引用。
+
+实现见 [session-journal-storage.ts](src/product/session/session-journal-storage.ts)、[session-task-reference.ts](src/product/session/session-task-reference.ts) 和 [session-control-store.ts](src/product/session/session-control-store.ts)。浏览器记录用于辅助恢复丢失响应，实际结果仍查询原 Host 回执。
+
 ## 源码运行测试
 
 使用仓库指定的 Bun 版本，运行以下三项冒烟测试。默认启动当前源码构建的 Java Host，而不是旧版本安装包：

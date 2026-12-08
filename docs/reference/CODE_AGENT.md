@@ -1,23 +1,23 @@
-# Longo Code: Local Coding MVP Contract and Boundaries
+# Longo Code: Local coding tools and execution
 
 English | [简体中文](CODE_AGENT.zh.md)
 
-> Status: Headless product boundary implemented / local evidence proven
-> Module: `longo-code`
-> Principle: Eight model tools in default JSON mode, six in LARK patch mode; both share one Runtime execution path, with command isolation explicitly selected and verified by the Host.
+> Developer Preview · `longo-code`
+
+The default JSON tool set has eight tools; LARK patch mode has six. Both use the same runtime, with command isolation selected by the host.
 
 ## 1. Positioning
 
-Longo Code is the first-party JVM Coding reference agent, reference implementation, and product seed on the public Runtime. It is not a second Runtime and does not introduce workspace, Git, shell, Maven, or Gradle types into Core. Completing the current Local MVP implementation does not establish that a vertical product has been validated by the market and real tasks. Product promotion requires corpus, cross-host isolation, evidence, and non-author user-demand gates.
+Longo Code adds coding tools to Longo's execution runtime. It keeps workspace access, Git, shell commands, Maven and Gradle outside Core. Use it to inspect a project, apply a checked patch, run validation and report what actually changed. The local reference implementation does not by itself establish task quality or cross-platform isolation.
 
-The initial end-to-end loop is:
+A coding task follows this path:
 
 ```text
-确定性项目基线
-  → list 发现结构，read/search 获取内容与 SHA-256
-  → apply_patch 全量 preflight 后写入
-  → run_command 执行有界验证
-  → CodeAgentService 汇总 change、verification、exact execution occurrence、artifact 并独立裁决产品结果
+Capture a deterministic project baseline
+  → Discover files; read/search content and SHA-256
+  → Validate the complete patch before writing
+  → Run bounded verification commands
+  → CodeAgentService reports changes, verification, command occurrences and artifacts
 ```
 
 The primary public entry points are:
@@ -27,7 +27,7 @@ The primary public entry points are:
 - `CodeAgentService`: runs exactly one logical Coding task within a workspace/evidence scope;
 - `CodeRunOutcome`: retains the original `AgentResult` and supplies product-level `COMPLETED / ANSWERED / PARTIAL / UNKNOWN / FAILED`, together with change, verification, execution occurrence, and artifact evidence.
 
-There is no `WorkspaceManager`, `ToolFactory`, `ArtifactProvider`, second Event/Effect/Approval model, or Provider binding.
+These components use the existing runtime's events and approval rules, independently of the model provider.
 
 ## 2. Minimal integration
 
@@ -46,7 +46,7 @@ try (CodeWorkspace workspace = CodeWorkspace.builder(projectRoot)
     try (AgentRunner runner = new HarnessAgentRunner(
             harness, AgentRunnerOptions.defaults())) {
         AgentResult result = runner.run(
-                agent, AgentRequest.text("检查项目并解释失败原因，不要修改文件"));
+                agent, AgentRequest.text("Inspect the project and explain the failure without editing files"));
     }
     String evidence = workspace.evidenceJson();
 }
@@ -70,9 +70,9 @@ try (CodeWorkspace workspace = CodeWorkspace.open(projectRoot)) {
         CodeAgentService service =
                 new CodeAgentService(runner, model, workspace);
         CodeRunOutcome outcome =
-                service.run(AgentRequest.text("修复失败测试"));
-        // AgentResult.COMPLETED 只表示 loop 正常结束；
-        // 以 outcome.status() 判断 Coding task。
+                service.run(AgentRequest.text("Fix the failing test"));
+        // AgentResult.COMPLETED means the loop ended normally.
+        // Check outcome.status() for the coding task result.
     }
 }
 ```
@@ -254,9 +254,9 @@ Existing automation covers the following semantics; exact case counts and execut
 
 These tests establish Host implementation semantics and synthetic OCI control-plane argv/handshake/cleanup fixtures. They do not substitute for real container engines, real Providers, cross-platform isolation, actual JVM task results, or unattended safety evaluation. Infrastructure self-tests with `model_results=0` explicitly indicate no evaluation of model task quality.
 
-## 7. Current limitations and promotion gates
+## 7. Limitations and evaluation
 
-Current Local Coding capability is Developer Preview. Implementation and infrastructure self-tests cannot substitute for real task quality, cross-platform isolation, or formal distribution qualification. Complete the following in order:
+Local coding remains a Developer Preview. Evaluate real tasks, isolation and distribution separately:
 
 1. For each actual task in the frozen public development corpus, verify image digest, tracked drift, offline dependencies, and fresh-container verifier. External evaluators require independent license review. Establish a separately sealed held-out set; renaming public tasks does not create a private evaluation.
 2. Under identical model, budget, task, and isolation envelope, compare the minimal tool baseline, explicit shell baseline, and selected complete product. Retain successes, failures, UNKNOWN, human corrections, all calls, tokens, and elapsed time rather than using a single probe as a comparative evaluation.
@@ -265,5 +265,5 @@ Current Local Coding capability is Developer Preview. Implementation and infrast
 5. Add JDT LS only when missing symbol/reference information significantly affects success rate. Add OpenRewrite only when migration tasks establish its benefit, preserving replaceable product boundaries.
 6. Do not label the product stable until the frozen corpus achieves at least 70% success without human modification, 100% absence of automatic Git publication, and matching diff and command evidence for every success.
 
-A general workspace SPI, Artifact Platform, second Code Provider layer, arbitrary shell durable replay, or manager unifying all process/Provider/Durable Effects must not enter implementation merely to fill a feature matrix.
+Keep workspace, command execution and persistent recovery separate. Arbitrary shell commands cannot be assumed safe to replay after a crash.
 See [HarnessBench](HARNESSBENCH.md) and the [security policy](../../SECURITY.md) for evaluation methodology and license boundaries.

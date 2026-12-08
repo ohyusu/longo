@@ -128,15 +128,15 @@ Headless/CI example:
 export LONGO_PROVIDER=deepseek
 export LONGO_MODEL=deepseek-v4-pro
 export LONGO_DEEPSEEK_REASONING_EFFORT=max
-# 从进程外 secret manager 注入轮换后的密钥；不要写入源码、.env 或命令行参数。
+# Inject the rotated key from an external secret manager; do not put it in source, .env or argv.
 export DEEPSEEK_API_KEY="$(your-secret-manager read deepseek)"
 export LONGO_WORKSPACE="$PWD"
-# 普通交互式产品不需要 VM 或容器。只有明确选择无人值守隔离/评测时，才向产品提供
-# 已存在的外部 OCI engine；产品不会安装、创建或管理 VM。不要使用 mutable tag。
+# Ordinary interactive use needs no VM or container. For unattended isolation or evaluation, supply
+# an existing OCI engine. The product does not provision VMs. Use an immutable image digest.
 # export LONGO_COMMAND_CONTAINER_RUNTIME=/absolute/path/to/docker
 # export LONGO_COMMAND_CONTAINER_IMAGE='registry.example/evaluator@sha256:<64-lowercase-hex>'
 # export LONGO_COMMAND_CONTAINER_PLATFORM=linux/amd64
-# 普通项目省略此项并使用 /workspace；官方 task-image trial 使用：
+# Omit this for ordinary projects using /workspace; the official task-image trial uses:
 # export LONGO_COMMAND_CONTAINER_WORKSPACE_PATH=/testbed
 # export LONGO_ARTIFACT_DIRECTORY=/prepared/task/agent-artifacts
 /path/to/longo-code/longo
@@ -151,9 +151,9 @@ Building requires Maven, Bun 1.3.14, and `unzip`. The `local` distribution gate 
 ```bash
 sh scripts/build-terminal-product-distribution.sh /tmp/longo-code
 sh scripts/verify-terminal-product-distribution.sh
-# 也可仅在全部门禁通过后提升到一个预先存在的父目录：
+# Optionally promote only after all checks pass, under an existing parent directory:
 sh scripts/verify-terminal-product-distribution.sh /absolute/new/longo-code
-# 对已提升且摘要完整的目录生成不可覆盖、解包复验后的交付归档与 .sha256：
+# Archive the promoted, digest-complete directory without overwriting; verify after extraction:
 sh scripts/package-terminal-product-release.sh \
   /absolute/new/longo-code /absolute/new/longo-code-darwin-arm64.tar.gz
 ```

@@ -36,6 +36,14 @@ was never saved or browser storage is unavailable. The first-party Java Host and
 SDK/Web are updated together: this handshake requires `runtime/attach` and stops
 on an older Host's `METHOD_NOT_FOUND`.
 
+## Session commands and portable task references
+
+The browser retains original Session commands and Git delivery intents in two separate, scope-bound journals. When multiple tabs use the same origin, Web Locks serialize each journal's read–modify–write operation. Authority requests run after releasing the lock. The Java Host still decides admission and execution; browser storage is not a Session store or proof of success.
+
+A browser without Web Locks cannot save new shared journal entries. It can still read existing records and open a task reference if that requires no storage change. Copying or saving a reference rereads the delivery journal first. A version-1 reference contains the exact Session or Turn target and that Session's retained original delivery requests, not a new command. Import checks the target and rejects conflicting operation IDs or review identities; any required write is serialized under the delivery lock. It does not submit the imported delivery. Keep references private if their commit messages contain business information.
+
+See [session-journal-storage.ts](src/product/session/session-journal-storage.ts), [session-task-reference.ts](src/product/session/session-task-reference.ts) and [session-control-store.ts](src/product/session/session-control-store.ts). These browser records help recover lost responses; use the original Host's receipts for the outcome.
+
 ## Real source-product smoke
 
 With the repository-pinned Bun version, the three smoke commands launch the current

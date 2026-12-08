@@ -1,26 +1,23 @@
-# Longo Code：Local Coding MVP 契约与边界
+# Longo Code：本地编码工具与执行
 
 [English](CODE_AGENT.md) | 简体中文
 
-> 状态：Headless product boundary implemented / local evidence proven
-> 模块：`longo-code`
-> 原则：默认 JSON 模式八个模型工具，LARK patch 模式六个；共用一条 Runtime 主路径，命令隔离由宿主显式选择并验证。
+> 开发者预览 · `longo-code`
+
+默认 JSON 模式提供八个工具，LARK patch 模式提供六个。两种模式使用同一个运行时，命令隔离方式由宿主选择。
 
 ## 1. 定位
 
-Longo Code 是公共 Runtime 上的第一方 JVM Coding reference agent、参考实现和产品种子。它不是
-第二颗 Runtime，也不会把 workspace、Git、shell、Maven 或 Gradle 类型塞进 Core。当前 Local MVP 的
-实现完成不等于纵向产品已经被市场和真实任务证明；通过 corpus、跨宿主隔离、evidence 和非作者用户
-需求门禁后才晋级产品。
+Longo Code 在 Longo 运行时上提供编码工具。工作区、Git、shell、Maven 和 Gradle 的具体操作独立于 Core。应用可以读取项目、校验并应用补丁、执行检查，再报告实际发生的修改。本地实现通过测试不等于真实任务效果或跨平台隔离已经得到验证。
 
-第一版闭环是：
+一次编码任务的执行过程如下：
 
 ```text
-确定性项目基线
-  → list 发现结构，read/search 获取内容与 SHA-256
-  → apply_patch 全量 preflight 后写入
-  → run_command 执行有界验证
-  → CodeAgentService 汇总 change、verification、exact execution occurrence、artifact 并独立裁决产品结果
+Capture a deterministic project baseline
+  → Discover files; read/search content and SHA-256
+  → Validate the complete patch before writing
+  → Run bounded verification commands
+  → CodeAgentService reports changes, verification, command occurrences and artifacts
 ```
 
 核心公共入口包括：
@@ -31,8 +28,7 @@ Longo Code 是公共 Runtime 上的第一方 JVM Coding reference agent、参考
 - `CodeRunOutcome`：保留原始 `AgentResult`，另给出产品级 `COMPLETED / ANSWERED / PARTIAL / UNKNOWN / FAILED`
   以及 change、verification、execution occurrence、artifact 证据。
 
-没有 `WorkspaceManager`、`ToolFactory`、`ArtifactProvider`、第二套 Event/Effect/Approval
-模型，也没有 Provider 绑定。
+这些组件复用原运行时的事件和审批规则，不依赖具体模型服务。
 
 ## 2. 最小集成
 
@@ -51,7 +47,7 @@ try (CodeWorkspace workspace = CodeWorkspace.builder(projectRoot)
     try (AgentRunner runner = new HarnessAgentRunner(
             harness, AgentRunnerOptions.defaults())) {
         AgentResult result = runner.run(
-                agent, AgentRequest.text("检查项目并解释失败原因，不要修改文件"));
+                agent, AgentRequest.text("Inspect the project and explain the failure without editing files"));
     }
     String evidence = workspace.evidenceJson();
 }
@@ -85,9 +81,9 @@ try (CodeWorkspace workspace = CodeWorkspace.open(projectRoot)) {
         CodeAgentService service =
                 new CodeAgentService(runner, model, workspace);
         CodeRunOutcome outcome =
-                service.run(AgentRequest.text("修复失败测试"));
-        // AgentResult.COMPLETED 只表示 loop 正常结束；
-        // 以 outcome.status() 判断 Coding task。
+                service.run(AgentRequest.text("Fix the failing test"));
+        // AgentResult.COMPLETED means the loop ended normally.
+        // Check outcome.status() for the coding task result.
     }
 }
 ```
@@ -393,10 +389,9 @@ result 才能返回 Runtime 并触发下一次 Provider 请求；非零命令同
 真实 Provider、跨平台隔离、真实 JVM task 执行结果或无人值守安全评测。
 基础设施自测的 `model_results=0` 明确表示没有评估模型任务质量。
 
-## 7. 当前限制与晋级门禁
+## 7. 使用限制与评测
 
-当前 Local Coding 能力为 Developer Preview。实现与基础设施自测不能代替真实任务质量、
-跨平台隔离或正式分发资格。需要依次完成：
+本地编码目前为开发者预览版。真实任务效果、隔离和分发需要分别验证：
 
 1. 对冻结的公开 development corpus 核实每个实际任务的 image digest、tracked drift、
    离线依赖和 fresh-container verifier；在独立许可复核后才能使用外部 evaluator。
@@ -413,6 +408,5 @@ result 才能返回 Runtime 并触发下一次 Provider 请求；非零命令同
 6. 在冻结 corpus 达到至少 70% 无人工修改通过、100% 无自动 Git 发布，
    且每个成功都有匹配 diff 与 command evidence 前，不标为稳定产品。
 
-通用 workspace SPI、Artifact Platform、第二套 Code Provider 层、任意 shell durable replay，
-或统一全部进程/Provider/Durable Effect 的管理器，都不能仅为补齐功能表进入实现。
+工作区、命令执行及持久恢复保持独立。普通 shell 命令在崩溃后不能直接认定为可安全重放。
 评测方法与许可证边界见 [HarnessBench](HARNESSBENCH.zh.md) 和[安全政策](../../SECURITY.zh.md)。

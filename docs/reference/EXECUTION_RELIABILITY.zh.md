@@ -102,8 +102,7 @@ OCI 只隔离模型请求的 `run_command`。Provider 调用、Runtime、文件�
   都拒绝创建 workspace；sentinel 总会清理；
 - image 必须是 lowercase `name@sha256:<64 hex>`，platform 必须显式为 `linux/<arch>`；每次使用
   `--pull=never`，镜像获取属于单独的受信任宿主步骤；
-- 每条命令创建唯一命名容器，固定 `--network=none --read-only --cap-drop=ALL
-  --security-opt=no-new-privileges --init`，并以 workspace 目录的 Unix uid:gid 运行；CPU、memory、PID
+- 每条命令创建唯一命名容器，固定 `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --init`，并以 workspace 目录的 Unix uid:gid 运行；CPU、memory、PID
   来自同一有界 `OciResourceLimits`，默认是 `4`、`12g`、`1024`，显式配置仍受该类型的范围约束；
 - 仅 workspace、task-private HOME 与 task-private TMP 以可写 bind mount 进入容器；workspace 根 `.git`
   或 workspace 内 worktree gitdir/commondir 会以 readonly nested mount 覆盖，外部 Git metadata pointer

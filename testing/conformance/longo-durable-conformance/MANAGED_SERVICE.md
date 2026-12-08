@@ -16,7 +16,7 @@ export LONGO_MANAGED_TEST_URL_B=jdbc:postgresql://127.0.0.1:5432/cfa_managed_tes
 export LONGO_MANAGED_CONTROL_TEST_URL=jdbc:postgresql://127.0.0.1:5432/cfa_managed_control_test
 export LONGO_MANAGED_OBSERVATION_TEST_URL=jdbc:postgresql://127.0.0.1:5432/cfa_managed_observation_test
 export LONGO_PROTOCOL_TEST_USER=postgres
-# 按本地数据库认证设置 LONGO_PROTOCOL_TEST_PASSWORD。
+# Set LONGO_PROTOCOL_TEST_PASSWORD for the local test database.
 export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
 ./mvnw -Pcompileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
