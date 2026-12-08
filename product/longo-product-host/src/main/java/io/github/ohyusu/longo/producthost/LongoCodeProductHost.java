@@ -778,7 +778,8 @@ public class LongoCodeProductHost implements CodeProductHost {
 
     @Override
     public Optional<CodeSessionLineage> sessionLineage(SessionId sessionId, int limit) {
-        return sessionStore().lineage(sessionId, limit);
+        return sessionStore().lineage(sessionId, limit)
+            .map(family -> ProductTaskOutcomeProjection.lineage(family, this::projectSessions));
     }
 
     @Override
@@ -1235,7 +1236,8 @@ public class LongoCodeProductHost implements CodeProductHost {
             current = sessionStore;
             if (current == null) {
                 current = new ProductSessionStore(configuration.sessionDirectory(), configuration.workspace(),
-                        configuration.modelProfile(), productArtifactIngressIfSafe());
+                        configuration.modelProfile(), productArtifactIngressIfSafe(),
+                        (id, tail) -> ProductTaskOutcomeProjection.requiresRecovery(runEvidenceStoreIfSafe(), id, tail));
                 sessionStore = current;
             }
             return current;

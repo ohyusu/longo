@@ -3,6 +3,7 @@ package io.github.ohyusu.longo.producthost;
 import io.github.ohyusu.longo.api.RunLimits;
 import io.github.ohyusu.longo.appserver.session.CodeExecutionEnvironmentKind;
 import io.github.ohyusu.longo.appserver.session.CodeSessionContinuation;
+import io.github.ohyusu.longo.appserver.session.CodeSessionRunEvidence;
 import io.github.ohyusu.longo.harness.session.SessionCursor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -1242,6 +1243,122 @@ class LongoCodeProductHostTest {
             });
         new LongoCodeProductHost(configuration, new ScriptedModel("eager-checkpoint-unused"))
             .prepareSession(recoverySession, CodeRunIntent.RECOVERY);
+    }
+
+    @Test
+    void lineageAndAdmissionAgreeOnRecoveryAfterAnAssistantTextPrefix() throws Exception {
+        var fixture = assistantTail("MODEL_OUTCOME_UNKNOWN");
+        var host = fixture.host();
+        var root = fixture.root();
+        var child = fixture.earlierFork();
+        var lineage = host.sessionLineage(child, 2).orElseThrow();
+        var directory = host.sessions(10);
+        var original = directory.stream().filter(summary -> summary.sessionId().equals(root)).findFirst().orElseThrow();
+        var branch = directory.stream().filter(summary -> summary.sessionId().equals(child)).findFirst().orElseThrow();
+        assertThat(original.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY_REQUIRED);
+        assertThat(original.taskOutcome()).isEqualTo(CodeTaskOutcome.UNKNOWN);
+        assertThat(lineage.selectedSessionId()).isEqualTo(child);
+        assertThat(lineage.rootSessionId()).isEqualTo(root);
+        assertThat(lineage.sessions()).containsExactly(original, branch);
+        var bounded = host.sessionLineage(root, 1).orElseThrow();
+        assertThat(bounded.sessions()).containsExactly(original);
+        assertThat(bounded.totalSessions()).isEqualTo(2);
+        assertThat(bounded.truncated()).isTrue();
+
+        assertThatThrownBy(() -> host.prepareSession(root, CodeRunIntent.NORMAL)).isInstanceOf(IllegalStateException.class);
+        String profile = host.productHostInfo().defaultModelProfileId();
+        assertThat(profile).isNotEmpty();
+        assertThatThrownBy(() -> host.prepareSession(root, CodeRunIntent.NORMAL, profile)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> host.open(CodeTaskRequest.normal(LongoCodeProductHostTest::rejectApproval, root)))
+            .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> host.forkSession(root, SessionId.of("invalid"))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> host.forkSession(root, SessionId.of("invalid-at-tip"), 4, CodeSessionForkModelProfile.INHERIT))
+            .isInstanceOf(IllegalStateException.class);
+        assertThat(host.forkSession(root, SessionId.of("earlier-boundary"), 2, CodeSessionForkModelProfile.INHERIT)
+            .sourceVersion()).isEqualTo(2);
+
+        SessionId recovered = SessionId.of("recovered");
+        host.recoverSession(root, recovered, CodeSessionForkModelProfile.INHERIT);
+        assertThat(host.sessionLineage(recovered, 10).orElseThrow().sessions())
+            .filteredOn(summary -> summary.sessionId().equals(recovered)).singleElement()
+            .satisfies(summary -> assertThat(summary.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY));
+        assertThatThrownBy(() -> host.prepareSession(recovered, CodeRunIntent.NORMAL)).isInstanceOf(IllegalStateException.class);
+        host.prepareSession(recovered, CodeRunIntent.RECOVERY);
+        try (CodeTask task = host.open(CodeTaskRequest.forSession(LongoCodeProductHostTest::rejectApproval, recovered, CodeRunIntent.RECOVERY))) {
+            assertThat(task.start(AgentRequest.text("Continue safely")).await().status()).isEqualTo(CodeRunOutcome.Status.ANSWERED);
+        }
+        assertThatThrownBy(() -> host.prepareSession(recovered, CodeRunIntent.RECOVERY)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> host.recoverSession(root, recovered, CodeSessionForkModelProfile.INHERIT))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("already consumed");
+    }
+
+    @Test
+    void completedRuntimeWithUnknownDeliveryRemainsNormallyContinuableInAWideFamily() {
+        var fixture = assistantTail("COMPLETED");
+        var host = fixture.host();
+        var root = fixture.root();
+        host.prepareSession(root, CodeRunIntent.NORMAL);
+        assertThatThrownBy(() -> host.recoverSession(root, SessionId.of("unnecessary"), CodeSessionForkModelProfile.INHERIT))
+            .isInstanceOf(IllegalStateException.class);
+        for (int i = 0; i < 100; i++) host.forkSession(root, SessionId.of("branch-" + i));
+        var family = host.sessionLineage(root, 512).orElseThrow();
+        assertThat(family.totalSessions()).isEqualTo(102);
+        assertThat(family.sessions()).hasSize(102);
+        assertThat(family.truncated()).isFalse();
+        assertThat(family.sessions().get(0).continuation()).isEqualTo(CodeSessionContinuation.NORMAL);
+        assertThat(family.sessions().get(0).taskOutcome()).isEqualTo(CodeTaskOutcome.UNKNOWN);
+    }
+
+    @Test
+    void previousRunEvidenceCannotBlockANewerCompletedHeadOrAuthorizeItsHistoricalCut() {
+        var fixture = assistantTail("MODEL_OUTCOME_UNKNOWN");
+        var root = fixture.root();
+        var host = fixture.host();
+        Instant at = Instant.parse("2026-08-26T02:00:00Z");
+        RunId later = RunId.of("later-run");
+        host.sessionStore().append(root, 4, List.of(
+                new SessionEntry(5, later, AgentMessage.user(MessageId.of("later-input"), "Continue"), at, Map.of()),
+                new SessionEntry(6, later, AgentMessage.assistant(MessageId.of("later-answer"), "Done", List.of()), at, Map.of())))
+            .toCompletableFuture().join();
+        var current = host.sessionLineage(root, 1).orElseThrow().sessions().get(0);
+        assertThat(current.taskOutcome()).isEqualTo(CodeTaskOutcome.UNAVAILABLE);
+        assertThat(current.continuation()).isEqualTo(CodeSessionContinuation.NORMAL);
+        host.prepareSession(root, CodeRunIntent.NORMAL);
+        assertThat(host.forkSession(root, SessionId.of("from-new-head")).sourceVersion()).isEqualTo(6);
+        assertThatThrownBy(() -> host.forkSession(root, SessionId.of("from-failed-cut"), 4, CodeSessionForkModelProfile.INHERIT))
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    private record AssistantTail(LongoCodeProductHost host, SessionId root, SessionId earlierFork) {}
+
+    private AssistantTail assistantTail(String termination) {
+        Path sessions = runtimeRoot.resolve("assistant-tail");
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(
+                Map.of("LONGO_PROVIDER", "openai", "LONGO_MODEL", "fixture-model", "OPENAI_API_KEY", "fixture-secret",
+                        "LONGO_WORKSPACE", workspace.toString(), "LONGO_SESSION_DIRECTORY", sessions.toString()),
+                workspace);
+        SessionId root = SessionId.of("original");
+        SessionId child = SessionId.of("branch");
+        RunId earlier = RunId.of("completed-run");
+        RunId run = RunId.of("last-run");
+        Instant at = Instant.parse("2026-08-26T01:00:00Z");
+        ProductSessionStore catalog = new ProductSessionStore(sessions, workspace, ProductModelProfile.from(configuration));
+        catalog.prepare(root);
+        catalog.append(root, 0, List.of(
+                new SessionEntry(1, earlier, AgentMessage.user(MessageId.of("first"), "Hello"), at, Map.of()),
+                new SessionEntry(2, earlier, AgentMessage.assistant(MessageId.of("answer"), "Hello", List.of()), at, Map.of()),
+                new SessionEntry(3, run, AgentMessage.user(MessageId.of("question"), "Inspect the file"), at, Map.of()),
+                new SessionEntry(4, run, AgentMessage.assistant(MessageId.of("progress"), "Inspecting", List.of()), at, Map.of())))
+            .toCompletableFuture().join();
+        ScriptedModel model = new ScriptedModel("fixture").enqueue(ModelResponse.completed(
+                AgentMessage.assistant(MessageId.of("recovery-answer"), "Recovered", List.of())));
+        LongoCodeProductHost host = new LongoCodeProductHost(configuration, model);
+        host.forkSession(root, child, 2, CodeSessionForkModelProfile.INHERIT);
+        var terminal = termination.equals("COMPLETED") ? CodeSessionRunEvidence.TerminalType.COMPLETED : CodeSessionRunEvidence.TerminalType.FAILED;
+        new ProductRunEvidenceStore(sessions, workspace).write(new CodeSessionRunEvidence(root, 4, run, at,
+                terminal, Map.of("status", "UNKNOWN", "runtimeTermination", termination,
+                        "artifacts", List.of(), "changeCount", 0, "changeEvidenceTruncated", false), List.of()));
+        return new AssistantTail(host, root, child);
     }
 
     @Test
