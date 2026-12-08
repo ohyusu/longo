@@ -38,16 +38,16 @@
       "zh": "cc517bf86b0c094df3df3c0ff1ec737084e62223f72b10db5372fa0430194e29"
     },
     "docs/architecture/ARCHITECTURE_PRINCIPLES.md": {
-      "en": "a049646ff0ee9922637bde06a85ccfced2e1c5fc566d1c45896e24c9e6c643b6",
-      "zh": "73fdbaf24868c7620cde4dfe158c2b65748e1e02e18b4552c5d3ea34de4a2849"
+      "en": "530099fb8e102d2546acea0eae5fe4343b34b8e53b561b033448e99d733f4955",
+      "zh": "29a979fa5cf246a3c0e4841f76a880ad7d0af5d8fc1d9f248e32802e0c2d02b2"
     },
     "docs/architecture/HARNESS_CONTRACT.md": {
-      "en": "bb389099ab75f25e6cc03a37a0567264e9a3ee43569f3dc6a3ac7389c591896b",
-      "zh": "2a2bc9cf8369b8099725a361693eeb7def3b0392f02d6f87fcfe28c9cb07000a"
+      "en": "a8354e1870600e3c9f7d75502e5e9500bfc2828f3b7d51541cced9692e092df8",
+      "zh": "8ffb725bebb652744ad67bf929747fad746e50613592060d0339d6104eed9f58"
     },
     "docs/architecture/KERNEL_CONTRACT.md": {
-      "en": "ca47017030743de6972c46719e1ea944e9683ea1ae4f00232a2db026879c5e5c",
-      "zh": "d89496d38e9bd2b2d9aaff8d2f8cf11751b40ed3d763034b34d8c5b5975c5e3d"
+      "en": "140dddc773ecfb271d424e239822f24a5f045a336f078d1109d9a8546a486731",
+      "zh": "c7073dfd67d95bb492ac84e1634e3a6962fc1105173cfa32bf1e2368a3d46c84"
     },
     "docs/architecture/KERNEL_FOOTPRINT_BUDGET.md": {
       "en": "5c75d60113dc74a6b2b79871147c92902fac0623746e04570ff01ef0d449be57",
@@ -158,8 +158,8 @@
       "zh": "32d4cf8042f9096ef6dfac1d852bd1d4a0d466c5be0cab409e70e1440122b994"
     },
     "evals/code/provider-meter-host-src/README.md": {
-      "en": "f723336180fc90527849c02e9fab0cbb083fabbfa29b462e2a199a335d66dca3",
-      "zh": "725299734583104368cc70cded79968b1b6c4ac58f098dd3d74f678cddb8deb5"
+      "en": "c7980770b1b409c5929862f1edeff9d8f20ca7e1f732ff034e6040862097cb9e",
+      "zh": "12d25b00c677549fee5c74274650bea72ae6fe9acc07570e226ac6a0d0a02c9f"
     },
     "examples/acp-standalone/README.md": {
       "en": "aad42d42f7840c9b139a713103211997b19c01ba6d8da66c409bc69a793f6925",
@@ -350,8 +350,8 @@
       "zh": "612093dd412a645fce89b510fb862715ae2e26a7c83a2f8e99c71f79c30ced53"
     },
     "sessions/longo-session-file/README.md": {
-      "en": "0f7c6e01bd676b4942f2a4ae785610c654d757fad9b6142d5bbf7ed1f51afdf6",
-      "zh": "90903177e4b32937ab7b461bdfd2ba1cc18e99a027848ace57ff1deb1e32cc3b"
+      "en": "7c6792a6dfce8f069d8ae61926d3dd45dc1ef51d412943a78eaa4e9b31547265",
+      "zh": "d1fe0e3d54d21e2b690763e57c0a4b6989751585738aeb8235b505d03704e343"
     },
     "testing/conformance/longo-durable-conformance/CI_JOB_EXAMPLE.md": {
       "en": "27c82edfe983e162309239b37c7cd9c44cbe5c82f132ebd1d50de7466b1ffa7f",

@@ -97,13 +97,7 @@ Provider-specific features require typed capabilities/options and canonical
 request evidence. Workspace-root identity belongs to the Product/application
 execution binding, not to Agent annotations.
 
-**Durable finalization is an Effect followed by reduction.** A validated final
-candidate is frozen before the external `FinalizationGate` is invoked. The
-gate invocation is a manual-recovery Effect; its closed decision is persisted,
-then a replayable reducer applies `ACCEPT`, `CONTINUE`, or `REJECT` without
-ambient I/O. `CONTINUE` commits the candidate plus runtime-owned feedback and
-returns to a clean next-Step boundary. A timeout or failure cannot fabricate a
-decision.
+**Durable finalization saves the original observation before reduction.** Freeze the validated final candidate before calling the external `FinalizationGate`. Save its decision under the original Effect identity, then apply `ACCEPT`, `CONTINUE` or `REJECT` without new external I/O. `CONTINUE` commits the candidate and runtime-owned feedback before the next Step. Receipt-only reconciliation can recover a retained result or observation without invoking the gate again; missing evidence remains unknown. A timeout or failure cannot fabricate a decision.
 
 ## 6. Engineering law
 

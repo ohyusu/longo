@@ -3,7 +3,7 @@
 [English](HARNESS_CONTRACT.md) | 简体中文
 
 > 状态：规范性
-> 架构来源：[LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
+> 架构来源：[Longo 架构](LONGO_ARCHITECTURE.zh.md)
 
 ## 使命
 
@@ -22,7 +22,7 @@ Kernel **不得**依赖 Harness 或 Extension-delivery 类型。Harness **不得
 Harness **必须**拥有：
 
 1. Session 身份、规范 conversation、乐观 append 与有界历史物化；
-2. 不受限的保留 Session 历史和有界模型请求之间的区别；
+2. 区分受存储容量限制的会话历史与独立受限的模型请求；
 3. 以 `CONTEXT` 而非隐式 `SYSTEM` 权威进行 Context 物化；
 4. 具体类型化能力契约、领域特有组合规则、scope 与 Step 可见性；
 5. 每次 Provider 请求前一个不可变 `HarnessStepSnapshot`；
@@ -31,6 +31,8 @@ Harness **必须**拥有：
 8. 任意 Tool 派发前持久化 assistant ToolCall 意图；
 9. 有序 settlement 持久化和中断尾部结构修复；
 10. Session append 不确定及组合冲突的 fail-closed 处理。
+
+`SessionStore.page` 按固定快照分页，每页 1–100,000 条。`append` 核对预期版本，原子追加连续记录，返回有大小限制的 `SessionCommit`（新 head、原版本及追加条数），而不是完整历史。同一 Session 内消息 ID 重复时，整个追加失败，即使内容完全相同。空批次仍检查预期版本。容量耗尽时拒绝追加，不静默淘汰历史。文件与 PostgreSQL 存储每个 Session 最多 64 MiB、100,000 条记录；内存存储对所有 Session 设置独立的总容量。这些是存储限制，不是模型输入预算。
 
 中断的调用**不得**自动重放。重新打开会话时，Harness 按持久化的 `ToolDispatchPlan` 修复未完成的批次。如果首个未结算调用允许派发，则其所在组内未结算的调用记录为 `TOOL_OUTCOME_UNKNOWN`，后续调用记录为 `TOOL_NOT_STARTED`。如果该调用不允许派发，则剩余调用均记录为 `TOOL_NOT_STARTED`。执行计划缺失或无效时拒绝恢复。修复后停止，不调用模型或工具。已知的远端操作可以通过协议适配器查询或重新订阅；初次发送结果未知时不得盲目重发。
 

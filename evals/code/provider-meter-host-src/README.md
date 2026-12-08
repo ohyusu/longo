@@ -2,8 +2,7 @@
 
 English | [简体中文](README.zh.md)
 
-This opt-in evaluation control counts actual upstream opener admissions. It does
-not establish a monetary fee cap or a qualified five-pair result.
+This optional evaluation proxy counts requests admitted to the upstream service before dispatch. Use it to limit the number of evaluation requests and record usage. The counters do not establish a monetary fee cap or qualify a five-pair comparison.
 
 ## Configuration and ownership
 
@@ -32,7 +31,7 @@ meter behavior is unchanged.
 
 ## Evaluation-only Product composition
 
-`provider-meter-host-src/ProviderMeterProductHost.java` extends the existing
+[ProviderMeterProductHost.java](ProviderMeterProductHost.java) extends the existing
 Product Host through its protected model/capability supplier seam. It is compiled
 during first-party adapter bundling and selected using the existing AppServer
 Host property; it is not installed as a production ServiceLoader implementation.
@@ -129,7 +128,7 @@ HTTP servers. The public gate does not depend on archived private trial reports
 and makes no Provider calls. Contract tests validate admission and accounting;
 they do not certify a historical score or current model quality.
 
-The Java `ProviderMeterHostOracle` can be fresh-compiled alongside the thin Host
+The Java [ProviderMeterHostOracle](ProviderMeterHostOracle.java) can be fresh-compiled alongside the thin Host
 against an actual ProductHost runtime classpath. With no arguments it performs
 profile/compaction construction checks and sends no request. Its optional
 argument is exclusively for an owned loopback fixture; it performs three explicit

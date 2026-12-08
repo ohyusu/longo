@@ -63,7 +63,7 @@ Harness 扩展点保持具体、类型化。不提供通用 middleware onion、`
 
 **注解不是权威。** `Agent.metadata` 是有界应用注解 map，不进入规范 Agent contract digest，不能授予执行权。Tool 声明不暴露开放 metadata map：当前没有 Provider adapter 为其提供端到端语义投影。未来 Provider 特有功能必须使用类型化 capabilities/options 和规范请求证据。工作区根身份属于 Product/application execution binding，而非 Agent 注解。
 
-**Durable finalization 是 Effect 后接归约。** 调用外部 `FinalizationGate` 前冻结已校验的最终 candidate。Gate 调用是 manual-recovery Effect，持久化其封闭 decision；随后可重放 reducer 无环境 I/O 地应用 `ACCEPT`、`CONTINUE` 或 `REJECT`。`CONTINUE` 提交 candidate 与 Runtime-owned feedback 并回到干净的下一 Step 边界。超时或失败不能伪造 decision。
+**Durable 最终结果检查先保存原观察，再应用决定。** 调用外部 `FinalizationGate` 前冻结已校验的候选结果，按原 Effect 标识保存决定，再应用 `ACCEPT`、`CONTINUE` 或 `REJECT`，不发起新的外部 I/O。`CONTINUE` 提交候选结果与运行时反馈，然后开始下一 Step。恢复可以核对原回执，读取已保存结果或观察，不再次调用检查；证据缺失时保持未知。超时或失败不能凭空产生决定。
 
 ## 6. 工程原则
 

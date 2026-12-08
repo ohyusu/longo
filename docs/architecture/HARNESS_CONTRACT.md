@@ -3,7 +3,7 @@
 English | [简体中文](HARNESS_CONTRACT.zh.md)
 
 > Status: Normative
-> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.md)
+> Architecture source: [Longo architecture](LONGO_ARCHITECTURE.md)
 
 ## Mission
 
@@ -36,8 +36,8 @@ The Harness MUST own:
 
 1. Session identity, canonical conversation, optimistic append, and bounded
    history materialization;
-2. the distinction between unbounded retained Session history and a bounded
-   model request;
+2. the distinction between retained Session history, subject to its store's
+   capacity, and the independently bounded model request;
 3. Context materialization with `CONTEXT`, never implicit `SYSTEM`, authority;
 4. concrete typed capability contracts, their domain-specific composition
    rules, scope, and Step visibility;
@@ -50,6 +50,8 @@ The Harness MUST own:
 9. ordered settlement persistence and interrupted-tail structural repair;
 10. fail-closed handling of Session append uncertainty and composition
     conflicts.
+
+`SessionStore.page` reads a fixed snapshot in pages of 1–100,000 entries. `append` compares the expected version and atomically appends contiguous entries; it returns a bounded `SessionCommit` (new head, previous version and appended count), not the full history. Duplicate message IDs in one Session reject the entire append even if their contents are identical. An empty append still checks the expected version. Capacity exhaustion rejects an append instead of silently evicting history. The file and PostgreSQL stores each allow at most 64 MiB and 100,000 entries per Session; the in-memory store has separate aggregate limits across Sessions. These are storage limits, not model input budgets.
 
 An interrupted invocation MUST NOT be replayed automatically. On reopen, Harness uses the persisted `ToolDispatchPlan` to repair the unfinished batch. If the first unresolved call is dispatchable, unresolved calls in its group receive `TOOL_OUTCOME_UNKNOWN`; later calls receive `TOOL_NOT_STARTED`. If that call is not dispatchable, all remaining calls receive `TOOL_NOT_STARTED`. Missing or invalid plans are rejected. Reopen stops after repair, without calling the model or tools. A known remote operation identity may be queried or resubscribed through its protocol adapter; an unknown initial send outcome may not be blindly resent.
 

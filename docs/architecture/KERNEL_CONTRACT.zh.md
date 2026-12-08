@@ -4,7 +4,7 @@
 
 > 状态：规范性
 > 工程原则：[架构与工程原则](ARCHITECTURE_PRINCIPLES.zh.md)
-> 架构来源：[LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
+> 架构来源：[Longo 架构](LONGO_ARCHITECTURE.zh.md)
 
 ## 使命
 
@@ -75,7 +75,7 @@ Kernel **不得**拥有或命名：
 
 `CONTINUE` 不改写 candidate。Runtime 在现有 Run limits 下原子提交该 candidate 及有界的 Runtime-owned feedback，并开始新物化的 Step。
 
-在 Durable Host 中，gate 调用前冻结已校验 candidate。Gate 调用为 manual-recovery Effect，在可重放 reducer 应用前持久化封闭 decision。Gate 对象本身永不持久化。失败、超时或取消使 candidate 保持未决并需要普通 Effect 恢复；归约不执行环境 I/O。
+在 Durable Host 中，调用准入检查前冻结已校验的候选结果。当前实现按原 Effect 标识先保存观察记录，再应用检查决定。恢复时读取原结果，或核对已保存的原观察，不再次调用准入检查。如果两种记录都不存在，结果保持未知。检查对象本身不持久化；超时、失败或取消不能凭空产生决定。归约不发起新的外部 I/O。详见[Durable 一致性验证](../reference/DURABLE_CONFORMANCE.zh.md)。
 
 每个位置最多接纳一个 Host 组合的 gate。Gate 不得改写事实、调用 Tool、替换 binding 或形成 middleware chain。其契约不含策略、审批、风险、guardrail 或 Extension 术语。null、异常、超时或取消均作为 Host boundary failure fail closed。
 
