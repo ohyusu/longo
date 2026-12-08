@@ -17,7 +17,7 @@ DeepSeek Chat Completions 与 Spring AI 的阻塞、流式入口使用运行和�
 |---|---|---|---|
 | USER / CONTEXT 文本 | 支持 | 支持 | 支持 |
 | USER / CONTEXT 嵌入资源、URI 引用 | 图像映射为 image，其余映射为 file；模型/MIME 另做网络资格 | 映射为 Media；具体 ChatModel/Provider 能力另验证 | 请求前拒绝 |
-| 文本与资源的顺序 | 保留有序 parts | 只接受文本在资源之前的形态；资源后再有文本时拒绝 | 请求前拒绝资源 |
+| 文本与资源的顺序 | 保留有序 parts | 以 Spring AI 2.1 MessagePart 保留输入顺序；实际模型/MIME 另验证 | 请求前拒绝资源 |
 | Provider 私有资源 ID | 只接受 OpenAI 身份；不跨 Provider 复用 | 通用桥接无法证明归属，请求前拒绝 | 请求前拒绝 |
 | Tool 结果中的资源 | 保留资源、文本与可选 structured JSON | 文本 Tool-output 协议不承载资源，请求前拒绝 | 文本 Tool-output 协议不承载资源，请求前拒绝 |
 | 纯文本 Tool 结果附带 structured JSON | 保留 ordered parts 与 JSON | 保持既有 JSON 优先投影；原 payload 不改写 | 保持既有 JSON 优先投影；原 payload 不改写 |
@@ -67,6 +67,8 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
 - 原生 Responses streaming 按 output item/index 投影有界 text/Tool observations，稳定 call ID 与
   Tool ordinal 不从字符串猜测；只有 completed/incomplete/failed terminal event 聚合出的完整 Response
   可以提交，终态前 EOF 保持 `UNKNOWN`；
+- OpenAI blocking text/image/text 顺序和本地 assistant metadata 隔离：实际请求保持原始顺序，
+  不把本地 `reasoningContent` 属性提升为 outbound reasoning；
 - OpenAI blocking tool call：response ID、ToolCall ID/name/arguments、finish reason、
   token usage 和 outbound tool definition；
 - OpenAI blocking 并行 ToolCall：两个完整调用的 ID、参数与 wire order 均保留，且
@@ -82,6 +84,10 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   message start/delta 合并 usage；Spring AI 2.1 已将 Anthropic 未缓存、缓存读取和缓存写入
   Token 计入总输入量，Product 不再重复累加，缺失的缓存明细仍不视为已报告的零；
 - Anthropic streaming 多 `tool_use` block：两个 content block 的 ID、参数和顺序均保留；
+- Spring AI scoped continuation：使用真实 SDK 的本地双轮 HTTP/SSE 回放，验证 Anthropic blocking/streaming
+  thinking/signature 与 GLM-compatible Chat Completions reasoning_content 经新建 adapter 精确恢复；
+  拒绝 scope 内不一致的工具数据、未资格化的私有 payload，禁止跨协议、Provider、模型、route 复用，
+  最终普通回答不携带私有续接。该门禁不代替实际模型在线资格验证；
 - OpenAI 超过 1 MiB 的 streaming Tool arguments：真实经过 SDK 与 Spring buffer 后仍被
   adapter 拒绝，不生成可提交响应；adapter unit 另证明重复 argument fragment 不被启发式
   去重、同 ID 异名 fail closed；
@@ -105,9 +111,18 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
 - 打包测试通过本地 SSE 端点执行 `read_file`、提交工具结果、分叉并恢复会话。检查工具轮的私有续接在重启后可用，凭据和最终轮的推理内容不会写入会话。
 
 Spring AI 2.1 提供有序 MessagePart 与流式分片元数据。OpenAI 路径的 `ChunkMerger`
-已通过同 chunk 并行调用和跨调用交错的固定协议回放。Longo 通用 bridge 当前仍使用
-`AssistantMessage.ToolCall` 的可移植投影，不宣称保留全部原始 Provider 事件、专有续接数据或
-任意分片形态。是否启用并行提议仍取决于具体模型和已验证的请求形态；
+已通过同 chunk 并行调用和跨调用交错的固定协议回放。Longo bridge 使用有序 MessagePart 映射 USER/CONTEXT 内容，图片前后的文本不会在桥接层重排。
+本地消息 metadata 不传入 ChatModel，避免旧 reasoning replay key 将本地事实变成 Provider 协议数据。
+带 index 的 ToolCallPart partial 只产生观察事件，必须有对应完整 part 才能进入终态；完整参数不能
+与已观察分片冲突，亦不能被重复累加。未声明 index 的旧式 ChatModel 分片仍按既有兼容合同处理。
+默认通用 bridge 仍只投影可移植的正文与工具调用。需要私有续接时，宿主必须显式选择已验证的 wire family
+（`OPENAI_CHAT_COMPLETIONS` 或 `ANTHROPIC_MESSAGES`）和精确的 Provider、model、非秘密 route identity。
+第一方 Zhipu 和 Anthropic pack 绑定各自协议、配置模型及 endpoint；这不是跨账户或凭据身份的证明，
+需要此隔离的宿主还须将非秘密的账户/租户身份纳入 route identity。不同 scope 只回送可移植历史。
+同 scope 的工具轮保留有界、版本化的私有 envelope，验证正文和工具 ID、名称、参数完全一致后才恢复有序 parts；
+当前仅资格化 Chat Completions 普通 reasoning 和 Anthropic signed/redacted thinking，不把未知 opaque
+payload、part 属性或分片当作可执行终态，也不保留最终普通回答的私有推理。
+Longo Core 不依赖 Spring AI 类型或 SDK 序列化格式。是否启用并行提议仍取决于具体模型和已验证的请求形态；
 升级时重跑协议语料，并通过独立在线门禁验证真实服务。
 OpenAI Responses adapter 由独立模块提供；
 Spring OpenAI corpus 继续作为差分兼容证据，而不是产品必选路径。Runtime 的本地 Tool 执行并发仍由

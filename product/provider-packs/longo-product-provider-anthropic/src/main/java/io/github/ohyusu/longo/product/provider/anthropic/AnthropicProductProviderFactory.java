@@ -8,6 +8,7 @@ import io.github.ohyusu.longo.producthost.provider.ProductProviderUsage;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderConfiguration;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderFactory;
 import io.github.ohyusu.longo.springai.SpringAiModel;
+import io.github.ohyusu.longo.springai.SpringAiReplayProtocol;
 import com.anthropic.client.AnthropicClientAsync;
 import com.anthropic.models.messages.Model;
 import org.springframework.ai.anthropic.AnthropicChatModel;
@@ -48,7 +49,9 @@ public final class AnthropicProductProviderFactory implements ProductProviderFac
             AnthropicChatModel provider = AnthropicChatModel.builder()
                     .anthropicClient(client.sync()).anthropicClientAsync(client).options(options).build();
             AgentModel model = SpringAiModel.builder(provider).id("anthropic:" + configuration.model())
-                    .singlePhysicalAttemptGuaranteed().build();
+                    .singlePhysicalAttemptGuaranteed()
+                    .continuationScope(SpringAiReplayProtocol.ANTHROPIC_MESSAGES, "anthropic",
+                            configuration.model(), baseUrl).build();
             return ProductModelHandle.owned(model, AnthropicProductProviderFactory::usage,
                     new ProductModelCapabilityProfile(0, ProductModelCapabilityProfile.ContextWindowMode.UNKNOWN,
                             ProductModelCapabilityProfile.PromptCacheMode.NONE,

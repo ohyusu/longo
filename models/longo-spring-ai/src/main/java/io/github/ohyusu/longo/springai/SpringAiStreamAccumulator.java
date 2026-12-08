@@ -9,6 +9,9 @@ import io.github.ohyusu.longo.api.model.ModelStreamEvent;
 import io.github.ohyusu.longo.api.model.ModelUsage;
 import io.github.ohyusu.longo.api.tool.ToolCall;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.part.MessagePart;
+import org.springframework.ai.chat.messages.part.StreamingParts;
+import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -30,8 +33,11 @@ final class SpringAiStreamAccumulator {
     private static final long MAX_TOTAL_CHARACTERS = 67_108_864;
     private final ModelCallContext context;
     private final Consumer<ModelStreamEvent> events;
+    private final SpringAiReplay replay;
+    private final SpringAiReplay.StreamParts replayParts;
     private final StringBuilder text = new StringBuilder();
     private final LinkedHashMap<String, PartialToolCall> calls = new LinkedHashMap<>();
+    private final Map<Integer, String> indexedCallIds = new LinkedHashMap<>();
     private long totalCharacters;
     private String responseId;
     private String model;
@@ -41,8 +47,14 @@ final class SpringAiStreamAccumulator {
     private Usage providerUsage;
 
     SpringAiStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events) {
+        this(context, events, null);
+    }
+
+    SpringAiStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events, SpringAiReplay replay) {
         this.context = context;
         this.events = events;
+        this.replay = replay;
+        this.replayParts = replay == null ? null : new SpringAiReplay.StreamParts();
     }
 
     void accept(ChatResponse response) {
@@ -65,6 +77,9 @@ final class SpringAiStreamAccumulator {
                 throw new Failure("Spring AI stream emitted no primary generation");
             }
             AssistantMessage output = candidate.getOutput();
+            if (replayParts != null && SpringAiModel.isPrimaryChoice(output)) {
+                replayParts.accept(output);
+            }
             if (SpringAiModel.isPrimaryChoice(output) && SpringAiModel.isReasoningOnly(output)
                     && output.getText() != null && !output.getText().isEmpty()) {
                 requireOpenForOutput(terminated);
@@ -83,10 +98,15 @@ final class SpringAiStreamAccumulator {
         }
         AssistantMessage output = generation.getOutput();
         String chunk = SpringAiModel.visibleText(output);
-        if (!chunk.isEmpty() || !output.getToolCalls().isEmpty()) requireOpenForOutput(terminated);
-        if (!chunk.isEmpty()) appendVisibleText(chunk);
-        for (AssistantMessage.ToolCall call : output.getToolCalls()) {
-            acceptToolCall(call);
+        if (!chunk.isEmpty()) {
+            requireOpenForOutput(terminated);
+            appendVisibleText(chunk);
+        }
+        for (MessagePart part : output.getParts()) {
+            if (part instanceof ToolCallPart toolPart) {
+                requireOpenForOutput(terminated);
+                acceptToolPart(toolPart);
+            }
         }
     }
 
@@ -96,18 +116,26 @@ final class SpringAiStreamAccumulator {
         }
         List<ToolCall> completedCalls = new ArrayList<>(calls.size());
         for (PartialToolCall call : calls.values()) {
+            if (call.providerPartIndex != null && !call.indexedComplete) {
+                throw new Failure("Spring AI stream ended before an indexed Tool call was complete");
+            }
             if (call.name == null || call.name.isBlank()) {
                 throw new Failure("Spring AI tool call completed without a name");
             }
             events.accept(new ModelStreamEvent.ToolCallDelta(call.index, call.id, call.name, "", true));
             completedCalls.add(new ToolCall(ToolCallId.of(call.id), call.name, call.arguments.toString()));
         }
+        SpringAiModel.requireToolFinishEvidence(finishReason, completedCalls.size());
         AgentMessage message = AgentMessage.assistant(SpringAiModel.localMessageId(context), text.toString(),
                 completedCalls);
         Optional<String> providerResponseId = Optional
             .ofNullable(responseId)
             .filter(value -> !value.isBlank());
         String effectiveFinishReason = SpringAiModel.normalizeFinishReason(finishReason);
+        if (replay != null && !completedCalls.isEmpty()
+                && ModelResponseStatus.fromFinishReason(effectiveFinishReason) == ModelResponseStatus.COMPLETE) {
+            message = replay.capture(message, replayParts.finish());
+        }
         Map<String, String> metadata = new LinkedHashMap<>();
         if (model != null && !model.isBlank()) {
             metadata.put("spring-ai.model", model);
@@ -168,7 +196,16 @@ final class SpringAiStreamAccumulator {
         emitTextDeltas(chunk);
     }
 
-    private void acceptToolCall(AssistantMessage.ToolCall incoming) {
+    private void acceptToolPart(ToolCallPart part) {
+        AssistantMessage.ToolCall incoming = part.toolCall();
+        SpringAiModel.requireFunctionCall(incoming);
+        Integer partIndex = StreamingParts.partIndex(part);
+        boolean partial = StreamingParts.isPartial(part);
+        if ((part.attributes().containsKey(StreamingParts.PART_INDEX_ATTRIBUTE) || partial)
+                && (partIndex == null || partIndex < 0)) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI emitted an invalid Tool part index");
+        }
         String id;
         try {
             id = SpringAiModel.requireProviderToolCallId(incoming.id());
@@ -182,9 +219,20 @@ final class SpringAiStreamAccumulator {
             if (calls.size() >= MAX_TOOL_CALLS) {
                 throw new Failure("Spring AI stream exceeds 4096 tool calls");
             }
-            call = new PartialToolCall(calls.size(), id);
+            call = new PartialToolCall(calls.size(), id, partIndex);
             calls.put(key, call);
             reserveCharacters(id.length());
+        }
+        if (!java.util.Objects.equals(call.providerPartIndex, partIndex)) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI changed the index of an observed Tool call");
+        }
+        if (partIndex != null) {
+            String previous = indexedCallIds.putIfAbsent(partIndex, id);
+            if ((previous != null && !previous.equals(id)) || call.indexedComplete) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI reused a completed or conflicting Tool part index");
+            }
         }
         String incomingName = incoming.name();
         if (incomingName != null && !incomingName.isBlank()) {
@@ -201,6 +249,16 @@ final class SpringAiStreamAccumulator {
             }
         }
         String incomingArguments = incoming.arguments() == null ? "" : incoming.arguments();
+        if (partIndex != null && !partial) {
+            // Spring AI 2.1 supplies the complete arguments, not another delta.
+            // The preview can be a prefix, but must never contradict execution.
+            if (!incomingArguments.startsWith(call.arguments.toString())) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI completed Tool arguments contradict their observed fragments");
+            }
+            incomingArguments = incomingArguments.substring(call.arguments.length());
+            call.indexedComplete = true;
+        }
         if (incomingArguments.isEmpty()) {
             return;
         }
@@ -269,12 +327,15 @@ final class SpringAiStreamAccumulator {
     private static final class PartialToolCall {
         private final int index;
         private final String id;
+        private final Integer providerPartIndex;
+        private boolean indexedComplete;
         private final StringBuilder arguments = new StringBuilder();
         private String name;
 
-        private PartialToolCall(int index, String id) {
+        private PartialToolCall(int index, String id, Integer providerPartIndex) {
             this.index = index;
             this.id = id;
+            this.providerPartIndex = providerPartIndex;
         }
     }
 }

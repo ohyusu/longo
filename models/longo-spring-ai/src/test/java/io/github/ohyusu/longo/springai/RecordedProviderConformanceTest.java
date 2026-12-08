@@ -1,6 +1,8 @@
 package io.github.ohyusu.longo.springai;
 
 import org.springframework.ai.chat.model.ChatModel;
+import io.github.ohyusu.longo.api.content.MessageContent;
+import io.github.ohyusu.longo.api.content.ResourceDescriptor;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
@@ -91,6 +93,53 @@ class RecordedProviderConformanceTest {
                 .contains("same provider-visible prompt")
                 .doesNotContain("local-message-a", "local-message-b", "private-marker-a", "private-marker-b",
                         "compileflow.message.id", "compileflow.local.marker");
+        }
+    }
+
+    @Test
+    void openAiWirePreservesTextImageTextPartOrder() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(jsonResponse("""
+                    {"id":"chatcmpl_order","object":"chat.completion","created":1,"model":"gpt-5-mini",
+                    "choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}
+                    """));
+            var options = OpenAiChatOptions.builder().baseUrl(server.url("/v1").toString())
+                    .apiKey("recorded-test-key").model("gpt-5-mini").maxRetries(0).build();
+            var model = blocking(OpenAiChatModel.builder().options(options).build());
+            AgentMessage input = AgentMessage.user(MessageId.of("user"), List.of(
+                    MessageContent.text("before-image"),
+                    MessageContent.resource(ResourceDescriptor.embedded("image/png", new byte[] {1, 2, 3})),
+                    MessageContent.text("after-image")));
+            model.generate(new ModelRequest(List.of(input), List.of(), Map.of()), context(), ignored -> {})
+                    .toCompletableFuture().join();
+            String body = server.takeRequest().getBody().readUtf8();
+            assertThat(body).contains("before-image", "data:image/png;base64,AQID", "after-image");
+            assertThat(body.indexOf("before-image")).isLessThan(body.indexOf("data:image/png;base64,AQID"));
+            assertThat(body.indexOf("data:image/png;base64,AQID")).isLessThan(body.indexOf("after-image"));
+        }
+    }
+
+    @Test
+    void openAiWireDoesNotInterpretLocalAssistantMetadataAsProviderReasoning() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(jsonResponse("""
+                    {"id":"chatcmpl_metadata","object":"chat.completion","created":1,"model":"gpt-5-mini",
+                    "choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}
+                    """));
+            var options = OpenAiChatOptions.builder().baseUrl(server.url("/v1").toString())
+                    .apiKey("recorded-test-key").model("gpt-5-mini").maxRetries(0).build();
+            var model = blocking(OpenAiChatModel.builder().options(options).build());
+            AgentMessage local = AgentMessage.builder(MessageId.of("local_assistant"), MessageRole.ASSISTANT)
+                    .text("previous visible answer")
+                    .metadata(Map.of("reasoningContent", "private-local-metadata-canary"))
+                    .build();
+            var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("user_1"), "first"),
+                    local, AgentMessage.user(MessageId.of("user_2"), "next")), List.of(), Map.of());
+            model.generate(request, context(), ignored -> {}).toCompletableFuture().join();
+            assertThat(server.takeRequest().getBody().readUtf8()).contains("previous visible answer")
+                    .doesNotContain("private-local-metadata-canary", "reasoning_content");
         }
     }
 
