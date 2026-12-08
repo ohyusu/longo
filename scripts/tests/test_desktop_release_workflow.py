@@ -76,7 +76,7 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                 app.mkdir(parents=True)
                 launcher = app / "launch"
                 launcher.write_text("#!/bin/sh\nexit 0\n")
-                launcher.chmod(0o755)
+                launcher.chmod(0o775)
                 (app / "current").symlink_to("launch")
                 env = dict(os.environ, RUNNER_OS=os_name, RUNNER_ARCH=arch)
                 subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command],
@@ -84,10 +84,10 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                 dest = self.root / os_name
                 dest.mkdir()
                 archive = self.root / f"longo-code-{os_name}-{arch}.tar.gz"
-                subprocess.run(["tar", "-xzf", str(archive), "-C", str(dest)], check=True)
+                subprocess.run(["tar", "-xzpf", str(archive), "-C", str(dest)], check=True)
                 restored = dest / bundle
                 self.assertEqual((restored / "launch").read_bytes(), launcher.read_bytes())
-                self.assertTrue(os.access(restored / "launch", os.X_OK))
+                self.assertEqual((restored / "launch").stat().st_mode, launcher.stat().st_mode)
                 self.assertEqual(os.readlink(restored / "current"), "launch")
                 self.assertFalse((dest / "builder-debug.yml").exists())
                 subprocess.run([str(restored / "current")], check=True)

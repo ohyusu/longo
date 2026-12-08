@@ -102,7 +102,7 @@ Terminal archives include the verified node-licenses inventory and license texts
 
 Run Desktop platform evidence explicitly on the three native runners. Ordinary changes verify the shared UI and shell without building installers for every platform. For signed installers, create the tagged release first and dispatch the [Desktop workflow](../.github/workflows/desktop-platform.yml) on that tag with `publish_installers=true`. See the [Desktop release guide](../product/clients/desktop/README.md#release-boundary).
 
-Each passing unpacked application is available as `longo-code-<OS>-<ARCH>.tar.gz` for 30 days. Extract the archive with `tar -xzf` to preserve executable permissions and symbolic links.
+Each passing unpacked application is available as `longo-code-<OS>-<ARCH>.tar.gz` for 30 days. Extract the archive with `tar -xzpf` to preserve executable permissions and symbolic links.
 
 | Platform | Public artifacts | Protected inputs |
 |---|---|---|
