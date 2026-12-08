@@ -24,7 +24,7 @@ class WorkspaceResourceReadyModeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ADD_EXECUTABLE", "REMOVE_EXECUTABLE", "UNCHANGED", "IGNORE_FILEMODE"})
+    @ValueSource(strings = {"ADD_EXECUTABLE", "REMOVE_EXECUTABLE", "UNCHANGED", "IGNORE_FILEMODE", "ROOT_NOT_PRIVATE"})
     void originalReadyPublicationRespectsTheAdmittedFileModePolicy(String scenario) throws Exception {
         var factory = new WorkspaceResourceAdmissionTest();
         factory.temporary = temporary;
@@ -66,10 +66,14 @@ class WorkspaceResourceReadyModeTest {
             AtomicInteger executes = new AtomicInteger();
             AtomicInteger observations = new AtomicInteger();
             var workerFacts = new java.util.concurrent.atomic.AtomicReference<String>("");
-            Path changed = plan.executionWorkspace().resolve(
+            boolean rootNotPrivate = scenario.equals("ROOT_NOT_PRIVATE");
+            Path changed = rootNotPrivate ? plan.targetRepositoryRoot() : plan.executionWorkspace().resolve(
                     scenario.equals("REMOVE_EXECUTABLE") ? "script.sh" : "tracked.txt");
-            String changedMode = scenario.equals("REMOVE_EXECUTABLE") || scenario.equals("UNCHANGED")
-                    ? "rw-------" : "rwx------";
+            String changedMode = switch (scenario) {
+                case "REMOVE_EXECUTABLE", "UNCHANGED" -> "rw-------";
+                case "ROOT_NOT_PRIVATE" -> "rwxr-xr-x";
+                default -> "rwx------";
+            };
             var checked = new WorkspaceResourceExecution.FixedWorker() {
                 public WorkspaceResourceExecution.RuntimeBinding binding() {
                     return worker.binding();
@@ -109,7 +113,7 @@ class WorkspaceResourceReadyModeTest {
             assertEquals(WorkspaceResourceExecution.Outcome.SNAPSHOT_IMPORTED, imported.outcome(),
                     () -> imported.diagnostic() + " " + workerFacts.get());
             var result = execution.advance(committed);
-            boolean reject = scenario.equals("ADD_EXECUTABLE") || scenario.equals("REMOVE_EXECUTABLE");
+            boolean reject = rootNotPrivate || scenario.equals("ADD_EXECUTABLE") || scenario.equals("REMOVE_EXECUTABLE");
             assertEquals(reject ? WorkspaceResourceExecution.Outcome.RECONCILE : WorkspaceResourceExecution.Outcome.READY,
                     result.outcome(), () -> result.diagnostic().toString());
             assertEquals(PosixFilePermissions.fromString(changedMode), Files.getPosixFilePermissions(changed));
@@ -119,8 +123,8 @@ class WorkspaceResourceReadyModeTest {
                     WorkspaceResourceDocuments.object(metadata, "resourceRelation"), "workspacePreparation");
             if (reject) {
                 assertNotEquals("READY", readiness);
-                assertTrue(Files.isExecutable(changed) == scenario.equals("ADD_EXECUTABLE"));
-                String originalMode = scenario.equals("REMOVE_EXECUTABLE") ? "rwx------" : "rw-------";
+                assertEquals(rootNotPrivate || scenario.equals("ADD_EXECUTABLE"), Files.isExecutable(changed));
+                String originalMode = rootNotPrivate || scenario.equals("REMOVE_EXECUTABLE") ? "rwx------" : "rw-------";
                 Files.setPosixFilePermissions(changed, PosixFilePermissions.fromString(originalMode));
                 assertEquals(WorkspaceResourceExecution.Outcome.READY, execution.advance(committed).outcome());
             } else {

@@ -1,7 +1,7 @@
 package io.github.ohyusu.longo.producthost.session;
 
 import java.io.*;
-import java.nio.channels.FileChannel;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -188,7 +188,7 @@ final class GitResourceObjects {
     static CheckoutReceipt materialize(WorkspaceResourcePlan plan, ClosureReceipt expected) throws IOException {
         if (!expected.baseCommit().equals(plan.sourceBaseCommit())) throw GitResourceFiles.failure("import-receipt-mismatch");
         Path root = plan.targetRepositoryRoot(); Path git = plan.targetGitDirectory();
-        GitResourceFiles.canonicalDirectory(root); GitResourceFiles.canonicalDirectory(git);
+        requirePrivateCheckoutRoot(root); GitResourceFiles.canonicalDirectory(git);
         GitResourceSourceInspector.requireStorage(git);
         requireInitialized(plan);
         requireTargetObjectLayout(plan, expected.objectCount(), false);
@@ -218,14 +218,13 @@ final class GitResourceObjects {
                     } else {
                         try (InputStream raw = reader.open(entry.objectId(), Constants.OBJ_BLOB).openStream();
                                 InputStream input = checkoutStream(raw, entry.mode(), plan.checkoutPolicySnapshot());
-                                OutputStream output = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                                OutputStream output = createCheckoutFile(path, entry.mode())) {
                             byte[] buffer = new byte[32 * 1024]; long count = 0; int read;
                             while ((read = input.read(buffer)) != -1) {
                                 budget.tick(); count += read;
                                 if (count > entry.size() * 2) throw GitResourceFiles.failure("checkout-size-mismatch"); output.write(buffer, 0, read);
                             }
                         }
-                        Files.setPosixFilePermissions(path, PosixFilePermissions.fromString(entry.mode().equals(FileMode.EXECUTABLE_FILE) ? "rwx------" : "rw-------"));
                     }
                     var cacheEntry = new DirCacheEntry(entry.path()); cacheEntry.setFileMode(entry.mode()); cacheEntry.setObjectId(entry.objectId());
                     cacheEntry.setLength(Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).size());
@@ -250,7 +249,7 @@ final class GitResourceObjects {
 
     /** Content verification only. Call in an isolated worker JVM after the original writer has settled. */
     static void verifyReady(WorkspaceResourcePlan plan, ClosureReceipt imported, CheckoutReceipt checkout) throws IOException {
-        GitResourceFiles.canonicalDirectory(plan.targetRepositoryRoot()); GitResourceFiles.canonicalDirectory(plan.targetGitDirectory());
+        requirePrivateCheckoutRoot(plan.targetRepositoryRoot()); GitResourceFiles.canonicalDirectory(plan.targetGitDirectory());
         GitResourceFiles.canonicalDirectory(plan.executionWorkspace());
         requireInitialized(plan); GitResourceSourceInspector.requireStorage(plan.targetGitDirectory());
         requireTargetObjectLayout(plan, imported.objectCount(), true);
@@ -398,6 +397,22 @@ final class GitResourceObjects {
     private static void requireWorkspace(List<Entry> entries, String relative) throws IOException {
         if (!relative.equals(".") && entries.stream().noneMatch(entry -> entry.path().startsWith(relative + "/"))) throw GitResourceFiles.failure("workspace-not-in-base-tree");
     }
+
+    private static OutputStream createCheckoutFile(Path path, FileMode mode) throws IOException {
+        // Apply the checkout's creation mask atomically, inside its owner-only root.
+        var requested = PosixFilePermissions.fromString(mode.equals(FileMode.EXECUTABLE_FILE) ? "rwxrwxrwx" : "rw-rw-rw-");
+        return Channels.newOutputStream(Files.newByteChannel(path,
+                Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
+                PosixFilePermissions.asFileAttribute(requested)));
+    }
+
+    private static void requirePrivateCheckoutRoot(Path root) throws IOException {
+        GitResourceFiles.canonicalDirectory(root);
+        if (!Files.getPosixFilePermissions(root, LinkOption.NOFOLLOW_LINKS).equals(PosixFilePermissions.fromString("rwx------"))) {
+            throw GitResourceFiles.failure("target-checkout-root-not-private");
+        }
+    }
+
     private static void createParents(Path root, Path path, GitResourceFiles.Budget budget) throws IOException {
         if (path.equals(root)) return;
         createParents(root, path.getParent(), budget);

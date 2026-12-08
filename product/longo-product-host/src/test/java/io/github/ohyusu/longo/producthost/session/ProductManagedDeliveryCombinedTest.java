@@ -12,6 +12,7 @@ import io.github.ohyusu.longo.producthost.delivery.*;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
 import io.github.ohyusu.longo.producthost.workspace.*;
 import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -42,7 +43,12 @@ class ProductManagedDeliveryCombinedTest {
             var seed = original.plan(); Path source = seed.sourceRepositoryRoot();
             git(source, "init", "-b", "main"); git(source,"config","user.name","Combined Delivery"); git(source,"config","user.email","delivery@example.invalid");
             String before = "class A { int value=1; }\n", after = "class A { int value=2; }\n";
-            Files.writeString(source.resolve("workspace/A.java"), before); git(source,"add","--all"); git(source,"commit","-m","base");
+            Path sourceFile = source.resolve("workspace/A.java");
+            Path sourceScript = source.resolve("workspace/check.sh");
+            Files.writeString(sourceFile, before);
+            Files.createFile(sourceScript, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxrwxrwx")));
+            Files.writeString(sourceScript, "#!/bin/sh\nexit 0\n");
+            git(source,"add","--all"); git(source,"commit","-m","base");
             // Keep a real free-volume guard for this 32 MiB fixture without reserving 5% of the host disk.
             var budget = new WorkspaceResourcePlan.MaterializationBudget(32L<<20,64L<<20,10000,8L<<20,128L<<20,30,10000,20000,1L<<30,new BigDecimal("0.001"),1);
             var snapshot = GitResourceWorkerLauncher.inspectSource(jdk(),classpath(),userHome(),source,source.resolve("workspace"),budget);
@@ -57,6 +63,11 @@ class ProductManagedDeliveryCombinedTest {
             assertEquals(WorkspaceResourceExecution.Outcome.SNAPSHOT_IMPORTED,imported.outcome(),
                     () -> "Snapshot import failed at " + temporary + ": " + imported);
             assertEquals(WorkspaceResourceExecution.Outcome.READY,preparation.advance(committed).outcome());
+            assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(plan.targetRepositoryRoot()));
+            var regularPermissions = Files.getPosixFilePermissions(sourceFile);
+            var executablePermissions = Files.getPosixFilePermissions(sourceScript);
+            assertEquals(regularPermissions, Files.getPosixFilePermissions(plan.executionWorkspace().resolve("A.java")));
+            assertEquals(executablePermissions, Files.getPosixFilePermissions(plan.executionWorkspace().resolve("check.sh")));
             git(plan.targetRepositoryRoot(),"config","user.name","Combined Delivery"); git(plan.targetRepositoryRoot(),"config","user.email","delivery@example.invalid");
             Files.writeString(plan.executionWorkspace().resolve("A.java"), after);
 
@@ -103,6 +114,8 @@ class ProductManagedDeliveryCombinedTest {
             assertEquals(AppProtocol.GitTargetHandoffStatus.CONFIRMED,result.targetHandoff().status(),result.toString());
             assertEquals(receipt.commitOid(),git(source,"rev-parse","HEAD")); assertEquals(receipt.treeOid(),git(source,"rev-parse","HEAD^{tree}"));
             assertEquals(after,Files.readString(source.resolve("workspace/A.java"))); assertEquals("",git(source,"status","--porcelain"));
+            assertEquals(regularPermissions, Files.getPosixFilePermissions(sourceFile));
+            assertEquals(executablePermissions, Files.getPosixFilePermissions(sourceScript));
             git(source,"fsck","--full","--strict"); assertEquals(2,Files.readAllLines(count).size(),"Exactly one reviewed and one target verifier command");
             boolean shouldPass = mode.equals("passed") || mode.equals("tampered");
             var expectedStatus = shouldPass ? AppProtocol.GitTargetVerificationStatus.PASSED
