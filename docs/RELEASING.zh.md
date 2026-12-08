@@ -102,6 +102,8 @@ Terminal 归档包含已验证的 node-licenses 清单及许可证文本，另�
 
 按需在三个原生运行器执行 Desktop 平台验证。普通改动只需验证共享界面及外壳，不必每次为所有平台生成安装包。需要签名安装包时，先创建带标签的 release，再针对该 tag 触发 [Desktop 工作流](../.github/workflows/desktop-platform.yml)，设置 `publish_installers=true`。见 [Desktop 发布指南](../product/clients/desktop/README.zh.md#发布边界)。
 
+通过验证的解包应用会保留 30 天，文件名为 `longo-code-<OS>-<ARCH>.tar.gz`。用 `tar -xzpf` 解压可以保留可执行权限和符号链接。
+
 | 平台 | 公开制品 | 受保护输入 |
 |---|---|---|
 | macOS | 已签名并公证的 DMG、ZIP、latest-mac.yml | MACOS_CSC_LINK、MACOS_CSC_KEY_PASSWORD、APPLE_API_KEY、APPLE_API_KEY_ID、APPLE_API_ISSUER |

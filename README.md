@@ -31,7 +31,7 @@ Order A-1 is paid.
 
 ## Build an agent
 
-Use `longo-api` and `longo-core` for embedded execution, then choose a model adapter such as `longo-openai` or `longo-deepseek`. The quickstart build installs the core artifacts in your local Maven repository; build the selected adapter separately if needed. Their Maven group is `io.github.ohyusu.longo`. See the [module layout](docs/architecture/PACKAGE_LAYOUT.md) and [standalone application](examples/managed-application-standalone/README.md) for dependency and application examples.
+Use `longo-api` and `longo-core` for embedded execution, then choose a model adapter such as `longo-openai` or `longo-deepseek`. The quickstart build installs the core artifacts in your local Maven repository; build the selected adapter separately if needed. Their Maven group is `io.github.ohyusu.longo`. Follow [Connect your first model](docs/guides/FIRST_MODEL.md) for a complete standalone Maven project, model setup and result handling. For additional modules and service deployment, see the [module layout](docs/architecture/PACKAGE_LAYOUT.md) and [standalone application](examples/managed-application-standalone/README.md).
 
 Given an `AgentModel model`, define an agent with one read-only tool:
 
@@ -63,6 +63,10 @@ Agent agent = Agent.builder()
 try (AgentRunner runner = AgentRunners.create()) {
     AgentResult result = runner.run(
         agent, AgentRequest.text("What is the status of A-1?"));
+    if (result.termination() != RunTermination.COMPLETED) {
+        throw new IllegalStateException(result.termination().name());
+    }
+    System.out.println(result.text());
 }
 ```
 

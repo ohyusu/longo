@@ -69,6 +69,7 @@ def navigation_failures(root: Path, documents: dict[str, str]) -> list[str]:
     failures = []
     root = root.resolve()
     anchors = {path: heading_anchors(text) for path, text in documents.items()}
+    links = {path: set() for path in documents}
     for path, text in sorted(documents.items()):
         for number, line in prose_lines(text):
             # pair_contents independently validates the reciprocal language link.
@@ -98,9 +99,27 @@ def navigation_failures(root: Path, documents: dict[str, str]) -> list[str]:
                 prefix = f"{path}:{number}"
                 if path.endswith(".zh.md") != relative.endswith(".zh.md"):
                     failures.append(f"{prefix}: cross-language document link {raw}")
+                    continue
                 fragment = unquote(url.fragment)
                 if fragment and not SOURCE_LINE.fullmatch(fragment) and fragment not in anchors[relative]:
                     failures.append(f"{prefix}: missing document heading {raw}")
+                    continue
+                links[path].add(relative)
+
+    # Language switches and code samples cannot make a page discoverable in
+    # its own language. Every maintained page needs a reader-facing path.
+    for home in ("README.md", "README.zh.md"):
+        if home not in documents:
+            continue
+        seen = {home}
+        pending = [home]
+        while pending:
+            for target in links[pending.pop()] - seen:
+                seen.add(target)
+                pending.append(target)
+        for path in sorted(documents.keys() - seen):
+            if path.endswith(".zh.md") == home.endswith(".zh.md"):
+                failures.append(f"{path}: no navigation path from {home}")
     return failures
 
 

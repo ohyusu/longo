@@ -133,11 +133,11 @@ jobs:
             target/local-sandbox-evidence.json
           if-no-files-found: error
           retention-days: 14
-      - name: Verify combined product Provider protocols without paid models
+      - name: Verify Provider protocols and task admission without paid models
         shell: bash
         run: >-
           ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test
-          -Dtest=ProductProviderRuntimeTest
+          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks
           -Dsurefire.failIfNoSpecifiedTests=false
       - name: Select the JDK bundled with the Local Desktop distribution
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -195,12 +195,24 @@ jobs:
         if: ${{ env.PUBLISH_INSTALLERS == 'true' && runner.os == 'Linux' }}
         working-directory: product/clients/desktop
         run: bash ../../../scripts/run-linux-desktop-evidence.sh package:linux
+      - name: Archive the tested unpacked application
+        if: ${{ env.PUBLISH_INSTALLERS != 'true' }}
+        working-directory: product/clients/desktop/release
+        shell: bash
+        run: |
+          shopt -s nullglob
+          bundles=(mac*/"Longo Code.app" *-unpacked)
+          if [[ ${#bundles[@]} -ne 1 || ! -d "${bundles[0]}" || -L "${bundles[0]}" ]]; then
+            echo "Expected one unpacked Desktop application under release/" >&2
+            exit 1
+          fi
+          tar -czf "../longo-code-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" "${bundles[0]}"
       - name: Upload unpacked clean-room evidence
         if: ${{ env.PUBLISH_INSTALLERS != 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: longo-code-${{ runner.os }}-${{ runner.arch }}
-          path: product/clients/desktop/release/
+          path: product/clients/desktop/longo-code-${{ runner.os }}-${{ runner.arch }}.tar.gz
+          archive: false
           if-no-files-found: error
           retention-days: 30
       - name: Upload installable release assets

@@ -60,14 +60,14 @@ python3 scripts/verify-documentation.py
 python3 scripts/verify-documentation-localization.py --report
 ```
 
-The localization manifest records a digest of each reviewed edition. The verifier requires full bilingual coverage, reciprocal language links, matching section structure and fenced examples, same-language page links with valid heading anchors, and acknowledged edits to recorded pairs. After reviewing both versions together, record only the pair you reviewed:
+The localization manifest records a digest of each reviewed edition. The verifier requires full bilingual coverage, reciprocal language links, matching section structure and fenced examples, same-language page links with valid heading anchors, a navigation path from each language's root README to every maintained page, and acknowledged edits to recorded pairs. After reviewing both versions together, record only the pair you reviewed:
 
 ```bash
 python3 scripts/verify-documentation-localization.py --record docs/architecture/README.md
 python3 scripts/verify-documentation-localization.py
 ```
 
-A matching digest only shows that the reviewed text has not changed. Before recording a pair, compare both editions with the relevant code, tests and contracts. Run the examples when the change affects their instructions.
+A matching digest only shows that the reviewed text has not changed. Before recording a pair, compare both editions with the relevant code, tests and contracts. Run the examples when the change affects their instructions. The [first-model tutorial](guides/FIRST_MODEL.md) has an executable regression check in CI: it compiles the exact Maven and Java examples and runs against an owned loopback fixture, including a truncated response. Run `python3 scripts/verify-first-model-guide.py` locally after changing that tutorial (JDK 17+, Maven; use `--offline` with a prepared cache).
 
 For a complete bilingual release check:
 

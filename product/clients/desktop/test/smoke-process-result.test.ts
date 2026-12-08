@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { describe, test } from "node:test";
-import { collectSmokeProcessResult } from "../scripts/smoke-process-result.js";
+import { collectSmokeProcessResult, startupMetricSummary } from "../scripts/smoke-process-result.js";
 
 function run(source: string) {
   return spawn(process.execPath, ["-e", source], {
@@ -21,6 +21,21 @@ function inheritedOutput(delay: number) {
 }
 
 describe("Packaged Desktop process evidence", () => {
+  test("reports measured startup phases from both line endings without echoing other child output", () => {
+    const output = [
+      "[desktop-perf] startup-app-ready-ms=18.5",
+      "[desktop-smoke] product-launched",
+      "[desktop-perf] startup-java-host-ready-ms=384",
+      "[desktop-perf] startup-renderer-loaded-ms=diagnostic",
+      "[desktop-perf] cold-start-ms=1099.1 unrelated text",
+      "[desktop-perf] cold-start-ms=1100.7",
+    ].join("\r\n");
+    const expected = "startup-app-ready-ms=18.5 startup-java-host-ready-ms=384 cold-start-ms=1100.7";
+    assert.equal(startupMetricSummary(output), expected);
+    assert.equal(startupMetricSummary(output.replaceAll("\r\n", "\n")), expected);
+    assert.equal(startupMetricSummary("ordinary process output"), "");
+  });
+
   test("retains terminal evidence even after the owner exit event", async () => {
     const child = inheritedOutput(150);
     const observations: string[] = [];

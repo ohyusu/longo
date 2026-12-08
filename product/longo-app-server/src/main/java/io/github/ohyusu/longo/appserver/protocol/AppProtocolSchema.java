@@ -2,7 +2,10 @@ package io.github.ohyusu.longo.appserver.protocol;
 
 import java.lang.reflect.Modifier;
 import java.util.HexFormat;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
@@ -227,12 +230,29 @@ public final class AppProtocolSchema {
      * @return lowercase SHA-256 of the exact generated wire schema
      */
     public static String sha256() {
-        try {
-            return HexFormat
-                .of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(jsonSchema().getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        return sha256(jsonSchema());
+    }
+
+    /**
+     * Returns the fingerprint generated from this artifact's compiled records.
+     * Loose development classes and JARs without a build-time digest derive it directly.
+     *
+     * @return lowercase SHA-256 of this runtime's wire schema
+     */
+    public static String runtimeSha256() {
+        URL owner = AppProtocolSchema.class.getResource("AppProtocolSchema.class");
+        if (owner == null || !"jar".equals(owner.getProtocol())) {
+            return sha256();
+        }
+        // Resolve relative to the defining JAR, not an independently searched classpath resource.
+        try (InputStream input = new URL(owner, "app-protocol.sha256").openStream()) {
+            byte[] digest = input.readNBytes(33);
+            if (digest.length != 32) throw new IllegalStateException("Invalid bundled app protocol fingerprint");
+            return HexFormat.of().formatHex(digest);
+        } catch (FileNotFoundException absent) {
+            return sha256();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read the bundled app protocol fingerprint", failure);
         }
     }
 
@@ -435,10 +455,15 @@ public final class AppProtocolSchema {
     /**
      * Command-line generator used by maintainers and drift tests.
      *
-     * @param args exactly one repository-root path
+     * @param args a repository-root path, or --write-fingerprint and the output file
      * @throws IOException when generated artifacts cannot be written
      */
     public static void main(String[] args) throws IOException {
+        if (args.length == 2 && "--write-fingerprint".equals(args[0])) {
+            // Always derive from the current classes, including after an incremental build.
+            Files.write(Path.of(args[1]), HexFormat.of().parseHex(sha256()));
+            return;
+        }
         if (args.length != 1) {
             throw new IllegalArgumentException("Expected one repository-root argument");
         }

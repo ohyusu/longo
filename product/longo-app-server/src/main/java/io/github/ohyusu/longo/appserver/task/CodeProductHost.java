@@ -98,6 +98,14 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     }
 
     /**
+     * Checks whether the Host supports the requested approval posture before a new task or its
+     * brief is prepared. An input already committed by the Host is reconciled before this check.
+     *
+     * @param approvalPolicy approval posture requested for the new run
+     */
+    default void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {}
+
+    /**
      * Opens one task and binds exact-call approvals to the client protocol.
      * Implementations configure the model, Runner policy/capabilities, Session
      * store and workspace; the app server never invents those authorities.
