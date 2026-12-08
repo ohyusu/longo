@@ -6,6 +6,8 @@ import type {
   JsonValue,
   RunInputReceipt,
   SessionCompletion,
+  SessionForkModelProfile,
+  SessionForkResult,
   SessionLineageResult,
   SessionListResult,
   SessionSummary,
@@ -162,6 +164,10 @@ export class TerminalViewProjection {
   private sessionVersion: number | undefined;
   private snapshotValue: TerminalSnapshot = INITIAL;
   private readonly sequences = new Map<string, number>();
+
+  get committedSessionVersion(): number | undefined {
+    return this.sessionVersion;
+  }
 
   snapshot(): TerminalSnapshot {
     return this.snapshotValue;
@@ -354,15 +360,11 @@ export class TerminalViewProjection {
   }
 
   branchedSession(
-    targetSessionId: string,
-    sourceSessionId: string,
+    result: SessionForkResult,
     sourceVersion: number,
-    profile: "INHERIT" | "CURRENT",
-    provider: string,
-    model: string,
-    reasoningEffort: string,
-    maxOutputTokens: number,
+    profile: SessionForkModelProfile,
   ): TerminalSnapshot {
+    const { targetSessionId, sourceSessionId, provider, model, reasoningEffort, maxOutputTokens } = result;
     const mode = profile === "CURRENT" ? "current" : "inherited";
     const boundary = sourceVersion === -1
       ? "latest committed tip"
@@ -370,6 +372,7 @@ export class TerminalViewProjection {
     const effort = reasoningEffort ? `:${reasoningEffort}` : "";
     return this.replaceWithoutSessionPicker({
       sessionId: targetSessionId,
+      sessionCompletion: "COMPLETED",
       recoveryPrepared: false,
       deliveryRecoveryPrepared: false,
       diagnostic: bounded(

@@ -6,6 +6,7 @@ import type {
   ProjectTaskSearchResult,
   RunStartParams,
   SessionForkModelProfile,
+  SessionForkResult,
   SessionSummary,
   SessionTranscriptResult,
   WorkspaceDiffResult,
@@ -244,6 +245,11 @@ export class TerminalController {
       if (query.trim() && searchable) await this.searchSessionCatalog();
     } catch (cause) {
       if (!this.currentPickerRequest(request, snapshot)) return;
+      if (cause instanceof AppRemoteError) {
+        this.projection.diagnostic(`Session directory read failed: ${cause.message}`);
+        this.notify();
+        return;
+      }
       this.fail(cause);
       throw cause;
     }
@@ -364,6 +370,11 @@ export class TerminalController {
       this.notify();
     } catch (cause) {
       if (!this.currentPickerRequest(request, snapshot)) return;
+      if (cause instanceof AppRemoteError) {
+        this.projection.diagnostic(`Session lineage read failed: ${cause.message}`);
+        this.notify();
+        return;
+      }
       this.fail(cause);
       throw cause;
     }
@@ -460,16 +471,6 @@ export class TerminalController {
       });
       if (!this.sameView(snapshot) || this.sessionId !== sourceSessionId) return undefined;
       this.sessionId = result.targetSessionId;
-      this.projection.branchedSession(
-        result.targetSessionId,
-        result.sourceSessionId,
-        -1,
-        profile,
-        result.provider,
-        result.model,
-        result.reasoningEffort,
-        result.maxOutputTokens,
-      );
       this.projection.recoveryPrepared(sourceSessionId, result.targetSessionId, result.sourceVersion);
       await this.hydrateSelectedSession(result.targetSessionId);
       if (this.sessionId !== result.targetSessionId || !this.projection.snapshot().recoveryPrepared) return undefined;
@@ -565,37 +566,40 @@ export class TerminalController {
     }
     const sourceSessionId = this.sessionId;
     const targetSessionId = resolveTerminalSessionId("");
+    let result: SessionForkResult;
     try {
-      const result = await this.client.forkSession({
-        sourceSessionId,
-        targetSessionId,
-        sourceVersion,
-        modelProfile: profile,
-      });
-      this.sessionId = result.targetSessionId;
-      if (sourceVersion !== -1) {
-        this.projection.selectedSession(this.sessionId);
-        await this.hydrateSelectedSession(this.sessionId);
-      }
-      this.projection.branchedSession(
-        result.targetSessionId,
-        result.sourceSessionId,
-        sourceVersion,
-        profile,
-        result.provider,
-        result.model,
-        result.reasoningEffort,
-        result.maxOutputTokens,
-      );
-      this.notify();
-      return true;
+      result = await this.client.forkSession({ sourceSessionId, targetSessionId, sourceVersion, modelProfile: profile });
     } catch (cause) {
+      if (!this.sameView(snapshot)) return false;
       this.projection.diagnostic(
         `Session fork failed: ${cause instanceof Error ? cause.message : String(cause)}`,
       );
       this.notify();
       return false;
     }
+
+    if (!this.sameView(snapshot)) return false;
+    const reuseHistory = sourceVersion === -1 && this.projection.committedSessionVersion === result.sourceVersion;
+    this.sessionId = result.targetSessionId;
+    if (!reuseHistory) this.projection.selectedSession(this.sessionId);
+    const branch = this.projection.branchedSession(result, sourceVersion, profile);
+    if (!reuseHistory) {
+      try {
+        if (await this.hydrateSelectedSession(this.sessionId) === undefined) return false;
+        this.projection.diagnostic(branch.diagnostic);
+      } catch (cause) {
+        if (cause instanceof AppProtocolViolation || cause instanceof AppTransportClosed) {
+          this.fail(cause);
+        } else {
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          this.projection.diagnostic(`Branch ${result.targetSessionId} created; history refresh failed: ${reason}. Retry /history`);
+          this.notify();
+        }
+        return true;
+      }
+    }
+    this.notify();
+    return true;
   }
 
   async refreshSessionTranscript(): Promise<boolean> {

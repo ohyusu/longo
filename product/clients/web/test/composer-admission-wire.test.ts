@@ -174,14 +174,16 @@ for (const type of ["steer", "queue"] as const) {
   });
 }
 
-test("a new fork opens after its exact lineage is found on a later directory page", async () => {
+test("a fork returns its exact target from a later directory page without taking navigation", async () => {
   const host = new AdmissionHost();
   host.sessions.set(SESSION, session(SESSION, "NORMAL"));
   const { runtime } = await open(host, SESSION);
-  expect(await runtime.actions.forkSession!(SESSION)).toBe(true);
+  expect(runtime.actions.sessionHistoricalFork).toBe(false);
+  const target = await runtime.actions.forkSession!(SESSION);
   const fork = host.requests.filter(request => request.method === "session/fork");
   expect(fork).toHaveLength(1);
-  expect(runtime.projection.getSnapshot().selectedSessionId).toBe(fork[0]!.params.targetSessionId);
+  expect(target).toBe(fork[0]!.params.targetSessionId);
+  expect(runtime.projection.getSnapshot().selectedSessionId).toBe(SESSION);
 });
 
 test.each(["RECOVERY", "RECOVERY_REQUIRED"] as const)("sending to an older task preserves its %s continuation after a directory refresh", async (continuation) => {

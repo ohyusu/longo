@@ -507,6 +507,34 @@ describe("TerminalApp", () => {
     expect(starts).toEqual(["Check this change again"]);
   });
 
+  test("keeps instructions typed while the recovery branch is being prepared", async () => {
+    let release!: (draft: string) => void;
+    const starts: string[] = [];
+    const rendered = await renderDeliverySnapshot(terminalSnapshot(), { width: 100, height: 35 }, {
+      recoverSession: () => new Promise<string>(resolve => { release = resolve; }),
+      start: async prompt => { starts.push(prompt); return true; },
+    });
+    await rendered.waitForFrame(frame => frame.includes("Describe the coding task"));
+    await act(async () => {
+      await rendered.mockInput.typeText("/recover");
+      rendered.mockInput.pressEnter();
+      await rendered.flush();
+    });
+    expect(release).toBeFunction();
+    await rendered.renderOnce();
+    const editor = rendered.renderer.root.findDescendantById("longo-composer-editor")!;
+    await act(async () => {
+      await rendered.mockMouse.click(editor.x + 2, editor.y);
+      await rendered.mockInput.typeText("Inspect the last test first");
+      await rendered.flush();
+    });
+    expect(rendered.renderer.currentFocusedEditor?.plainText).toBe("Inspect the last test first");
+    await act(async () => { release("Suggested recovery draft"); await rendered.flush(); });
+    expect(rendered.renderer.currentFocusedEditor?.plainText).toBe("Inspect the last test first");
+    await act(async () => { rendered.mockInput.pressEnter(); await rendered.flush(); });
+    expect(starts).toEqual(["Inspect the last test first"]);
+  });
+
   test("preserves multiline steering and sanitized paste before exact submission", async () => {
     const snapshot = { ...terminalSnapshot(), phase: "running" as const, authoritativeFinal: "" };
     const steering: string[] = [];

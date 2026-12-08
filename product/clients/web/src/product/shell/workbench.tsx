@@ -1475,18 +1475,16 @@ export function Workbench({
     return accepted;
   }, [actions, beginSessionNavigation, discardPendingWorktree, i18n, notices, persistDraftBeforeNavigation,
     projection.selectedSessionId, switchingSessionId]);
-  const restoreAndSelectSession = useCallback(async (sessionId: string): Promise<boolean> => {
-    const archiveSession = actions.archiveSession;
-    if (archiveSession === undefined) return false;
-    // The click owns navigation before restore waits on the Host. A later
-    // selection or new-task action must not be replaced by its late result.
+  const latestSelectSession = useRef(selectSession);
+  const selectAfterMutation = useCallback(async (sessionId: string, changed: () => Promise<string | undefined>) => {
     const generation = beginSessionNavigation();
     pendingComposerFocusSessionId.current = null;
     setSwitchingSessionId(sessionId);
     try {
-      const restored = await archiveSession(sessionId, false);
-      if (!restored || generation !== sessionSelectionGeneration.current) return false;
-      const selection = selectSession(sessionId);
+      const target = await changed();
+      if (target === undefined || generation !== sessionSelectionGeneration.current) return false;
+      // Drafts can change while the Host is creating or restoring the task.
+      const selection = latestSelectSession.current(target);
       const selectionGeneration = sessionSelectionGeneration.current;
       return await selection && selectionGeneration === sessionSelectionGeneration.current;
     } finally {
@@ -1494,7 +1492,12 @@ export function Workbench({
         setSwitchingSessionId((current) => current === sessionId ? "" : current);
       }
     }
-  }, [actions, beginSessionNavigation, selectSession]);
+  }, [beginSessionNavigation]);
+  const restoreAndSelectSession = useCallback((id: string): Promise<boolean> =>
+    selectAfterMutation(id, async () => await actions.archiveSession?.(id, false) ? id : undefined),
+  [actions, selectAfterMutation]);
+  const forkAndSelectSession = useCallback((id: string, version?: number): Promise<boolean> =>
+    selectAfterMutation(id, async () => actions.forkSession?.(id, version)), [actions, selectAfterMutation]);
   const searchCommandCenterTasks = useCallback(
     (query: string) => actions.searchProjectTasks(query, false),
     [actions],
@@ -2074,9 +2077,10 @@ export function Workbench({
 
   // Navigation must persist the latest committed draft. Keep its handlers current
   // without rebuilding the entire task directory for each Composer keystroke.
-  const railNavigation = useRef({ selectSession, restoreAndSelectSession, openProject, createManagedWorktree });
+  const railNavigation = useRef({ restoreAndSelectSession, openProject, createManagedWorktree });
   useLayoutEffect(() => {
-    railNavigation.current = { selectSession, restoreAndSelectSession, openProject, createManagedWorktree };
+    latestSelectSession.current = selectSession;
+    railNavigation.current = { restoreAndSelectSession, openProject, createManagedWorktree };
   }, [selectSession, restoreAndSelectSession, openProject, createManagedWorktree]);
   const taskRail = useMemo(() => (
     <Suspense fallback={(
@@ -2103,13 +2107,13 @@ export function Workbench({
       onSearchProjectTasks={actions.searchProjectTasks}
       selectedSessionId={projection.selectedSessionId}
       {...(selectedSessionAttention === undefined ? {} : { selectedSessionAttention })}
-      onSelect={(sessionId) => void railNavigation.current.selectSession(sessionId)}
+      onSelect={(sessionId) => void latestSelectSession.current(sessionId)}
       {...(actions.prefetchSession === undefined
         ? {} : { onPrefetch: actions.prefetchSession })}
       switchingSessionId={switchingSessionId}
       onNew={() => void registry.execute("session.new")}
       {...(actions.renameSession === undefined ? {} : { onRename: actions.renameSession })}
-      {...(actions.forkSession === undefined ? {} : { onFork: actions.forkSession })}
+      {...(actions.forkSession === undefined ? {} : { onFork: forkAndSelectSession })}
       {...(actions.archiveSession === undefined ? {} : {
         onArchive: actions.archiveSession,
         onRestoreAndSelect: (sessionId: string) => railNavigation.current.restoreAndSelectSession(sessionId),
@@ -2146,7 +2150,7 @@ export function Workbench({
       } : {})}
       onOpenSettings={() => openSettings()}
     /></Suspense>
-  ), [actions, i18n, loadMoreSessionDirectory, managedWorktreesSupported, openSettings, platform.host,
+  ), [actions, forkAndSelectSession, i18n, loadMoreSessionDirectory, managedWorktreesSupported, openSettings, platform.host,
     projection.sessions, projection.archivedSessions, projection.sessionDirectory, projection.selectedSessionId,
     projection.productHost, projection.projects, recentProjects, registry, selectedSessionAttention,
     sessionDirectoryLoading, switchingSessionId, workspaceTransitioning, worktreeCreating]);
@@ -2442,8 +2446,8 @@ export function Workbench({
               mode={productState.preferences.transcriptMode}
               onOpenOutput={openTimelineOutput}
               onOpenReview={openReviewDiff}
-              {...(actions.forkSession !== undefined && selectedActiveTask === undefined ? {
-                onBranchFromVersion: actions.forkSession,
+              {...(actions.sessionHistoricalFork && actions.forkSession !== undefined && selectedActiveTask === undefined ? {
+                onBranchFromVersion: forkAndSelectSession,
               } : {})}
               {...(historyHasMore ? { onLoadEarlier: loadEarlierSessionHistory } : {})}
               loadingEarlier={historyLoading}
@@ -2546,7 +2550,7 @@ export function Workbench({
             setCompactPane(undefined);
           }}
           {...(actions.renameSession === undefined ? {} : { onRename: actions.renameSession })}
-          {...(actions.forkSession === undefined ? {} : { onFork: actions.forkSession })}
+          {...(actions.forkSession === undefined ? {} : { onFork: forkAndSelectSession })}
           {...(actions.archiveSession === undefined ? {} : {
             onArchive: actions.archiveSession,
             onRestoreAndSelect: async (sessionId: string) => {

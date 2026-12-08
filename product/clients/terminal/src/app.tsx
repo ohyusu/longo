@@ -108,7 +108,7 @@ export function TerminalApp({ controller, syntaxStyle, treeSitterClient, onExit 
         setControlPending(true);
         void controller.recoverSession(profile)
           .then((draft) => {
-            if (draft !== undefined) {
+            if (draft !== undefined && composerValueRef.current === "") {
               composerValueRef.current = draft;
               setComposerValue(draft);
               setComposerEpoch((current) => current + 1);
@@ -838,6 +838,7 @@ function Composer({
         {notice || `Enter submit · Shift+Enter/Ctrl+J newline · ${value.length}/${MAX_COMPOSER_CHARACTERS}`}
       </text>
       <textarea
+        id="longo-composer-editor"
         ref={editorRef}
         width="100%"
         flexGrow={1}

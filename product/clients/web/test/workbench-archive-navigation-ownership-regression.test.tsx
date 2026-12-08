@@ -1,15 +1,23 @@
 import { createAppRuntime } from "./runtime-fixtures/create-legacy-runtime";
 import { resolvePlatformBridge } from "@/platform/platform-bridge";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { ComposerPanel } from "@/product/composer/composer-panel";
 import { Workbench } from "@/product/shell/workbench";
 import { ProjectionProvider } from "@/projection/react/projection-context";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // Keep the actual Workbench, SessionRail, archived search, command registry,
 // history actions and fixture projection. Only unrelated presentation is quiet.
-vi.mock("@/foundation/timeline/agent-timeline", () => ({ AgentTimeline: () => <div /> }));
+vi.mock("@/foundation/timeline/agent-timeline", () => ({
+  AgentTimeline: <T extends { kind: string; sessionVersion?: number },>({ items, renderRow }: {
+    items: readonly T[]; renderRow: (row: T) => ReactNode;
+  }) => {
+    const committed = items.find(row => row.kind === "assistant" && row.sessionVersion !== undefined);
+    return <div data-testid="committed-turn">{committed && renderRow(committed)}</div>;
+  },
+}));
 vi.mock("@/product/composer/composer-panel", () => ({
   ComposerPanel: ({ draft, onDraftChange }: ComponentProps<typeof ComposerPanel>) => (
     <button onClick={() => onDraftChange({
@@ -231,4 +239,68 @@ test("a history entry for an unavailable task keeps the address on the visible t
   expect(app.runtime.projection.getSnapshot().selectedSessionId).toBe(app.later.id);
   expect(new URL(window.location.href).searchParams.get("session")).toBe(app.later.id);
   expect(new URL(window.location.href).searchParams.get("fixture")).toBe("changes-ready");
+});
+
+test.each(["open", "select another task", "draft save fails"] as const)(
+  "forking from the task menu respects navigation when %s", async (nextAction) => {
+    const runtime = await createAppRuntime({ host: "browser" });
+    const initial = runtime.projection.getSnapshot();
+    const source = initial.sessions.find(item => item.continuation === "NORMAL" && item.phase === "completed")!;
+    const other = initial.sessions.find(item => item.id !== source.id)!;
+    expect(await runtime.actions.selectSession(source.id)).toBe(true);
+    const receipt = gate();
+    const forkSession = vi.fn(async (id: string, version?: number) => {
+      await receipt.promise;
+      return runtime.actions.forkSession!(id, version);
+    });
+    const saveProductState = vi.fn(async (...args: Parameters<typeof runtime.actions.saveProductState>) =>
+      nextAction === "draft save fails" ? undefined : runtime.actions.saveProductState(...args));
+    const actions = { ...runtime.actions, forkSession, saveProductState };
+    render(<ProjectionProvider store={runtime.projection}>
+      <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
+    </ProjectionProvider>);
+    await waitFor(() => expect(document.querySelector("main")?.getAttribute("data-product-state-ready")).toBe("true"));
+    await waitFor(() => expect(row(source.id)).toBeDefined());
+    const menu = await within(row(source.id)).findByRole("button", { name: /任务操作|Task actions/iu });
+    await userEvent.click(menu);
+    await userEvent.click(await screen.findByRole("menuitem", { name: /创建任务分支|Branch task/iu }));
+    expect(forkSession).toHaveBeenCalledTimes(1);
+    if (nextAction === "select another task") {
+      selectRow(other.id);
+      await waitFor(() => expect(runtime.projection.getSnapshot().selectedSessionId).toBe(other.id));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Edit test draft" }));
+    }
+    await act(async () => { receipt.resolve(true); await forkSession.mock.results[0]!.value; });
+    const branch = runtime.projection.getSnapshot().sessions.find(item => item.forkedFromSessionId === source.id)!;
+    expect(branch).toBeDefined();
+    const visible = nextAction === "open" ? branch.id : nextAction === "select another task" ? other.id : source.id;
+    await waitFor(() => expect(runtime.projection.getSnapshot().selectedSessionId).toBe(visible));
+    expect(new URL(window.location.href).searchParams.get("session")).toBe(visible);
+    if (nextAction !== "select another task") {
+      expect(saveProductState.mock.calls.some(([state]) => state.sessionId === source.id
+        && state.draft.parts.some(part => part.type === "text" && part.text.startsWith("one")))).toBe(true);
+    }
+  }, 10_000,
+);
+
+
+test.each([false, true])("the committed turn uses the Host's historical fork capability (%s)", async supported => {
+  const runtime = await createAppRuntime({ host: "browser" });
+  const source = runtime.projection.getSnapshot().selectedSessionId;
+  const forkSession = vi.fn(runtime.actions.forkSession!);
+  const actions = { ...runtime.actions, forkSession, sessionHistoricalFork: supported };
+  render(<ProjectionProvider store={runtime.projection}>
+    <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
+  </ProjectionProvider>);
+  const turn = await screen.findByTestId("committed-turn");
+  const name = /从这里创建任务分支|Branch task from here/iu;
+  if (supported) {
+    await userEvent.click(within(turn).getByRole("button", { name }));
+    expect(forkSession).toHaveBeenCalledExactlyOnceWith(source, 6);
+    await waitFor(() => expect(new URL(window.location.href).searchParams.get("session"))
+      .toBe(runtime.projection.getSnapshot().sessions.find(item => item.forkedFromSessionId === source)?.id));
+  } else {
+    expect(within(turn).queryByRole("button", { name })).toBeNull();
+  }
 });

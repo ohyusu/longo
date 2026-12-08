@@ -1000,6 +1000,64 @@ class ProductSessionStoreTest {
         assertThat(catalog.sessions(100)).extracting(CodeSessionSummary::sessionId).containsExactly(replacement);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void retainsTheVisibleTaskTitleWhenRecoveringAnInterruptedSession(boolean withoutTitleSidecar) throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path directory = root.resolve("sessions");
+        SessionId source = SessionId.of("interrupted");
+        SessionId target = SessionId.of("recovered");
+        ProductSessionStore catalog = catalog(directory, workspace);
+        catalog.append(source, 0, List.of(entry(1, AgentMessage.user(MessageId.of("start"), "Original objective"))))
+                .toCompletableFuture().join();
+        catalog.rename(source, "Release checklist").orElseThrow();
+        catalog.recover(source, target, CodeSessionForkModelProfile.INHERIT);
+
+        if (withoutTitleSidecar) {
+            Files.deleteIfExists(dataPath(directory, target).getParent().resolve("title.json"));
+        } else {
+            assertThat(dataPath(directory, target).getParent().resolve("title.json")).exists();
+        }
+        ProductSessionStore reopened = catalog(directory, workspace);
+        assertThat(reopened.lineage(target, 10).orElseThrow().sessions()).extracting(CodeSessionSummary::title)
+                .containsExactly("Release checklist", "Release checklist");
+        assertThat(reopened.titleGenerationSeed(target)).isEmpty();
+        assertThat(reopened.compareAndSetGeneratedTitle(target, "Original objective", "New generated name")).isFalse();
+        assertThat(reopened.searchProjectTasks(new CodeProjectTaskSearchQuery("Release checklist", 10, false)).matches())
+                .singleElement().satisfies(match -> assertThat(match.session().sessionId()).isEqualTo(target));
+        assertThat(reopened.sessions(10)).singleElement().satisfies(summary -> {
+            assertThat(summary.sessionId()).isEqualTo(target);
+            assertThat(summary.title()).isEqualTo("Release checklist");
+        });
+        reopened.rename(target, "Verify release").orElseThrow();
+        reopened.recover(source, target, CodeSessionForkModelProfile.INHERIT);
+        assertThat(reopened.sessions(10)).singleElement().extracting(CodeSessionSummary::title).isEqualTo("Verify release");
+    }
+
+    @Test
+    void selectsTheNewestRecoveryGenerationWhenJournalTimestampsAreEqual() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace"));
+        Path directory = root.resolve("sessions");
+        ProductSessionStore catalog = catalog(directory, workspace);
+        SessionId source = SessionId.of("root-task");
+        SessionId middle = SessionId.of("z-first-recovery");
+        SessionId newest = SessionId.of("a-second-recovery");
+        catalog.append(source, 0, List.of(entry(1, AgentMessage.user(MessageId.of("start"), "Start this task"))))
+                .toCompletableFuture().join();
+        catalog.recover(source, middle, CodeSessionForkModelProfile.INHERIT);
+        catalog.append(middle, 1, List.of(entry(2, AgentMessage.user(MessageId.of("retry"), "Resume this task"))))
+                .toCompletableFuture().join();
+        catalog.recover(middle, newest, CodeSessionForkModelProfile.INHERIT);
+        FileTime sameTime = FileTime.from(Instant.parse("2026-08-09T10:00:00Z"));
+        Files.setLastModifiedTime(dataPath(directory, middle), sameTime);
+        Files.setLastModifiedTime(dataPath(directory, newest), sameTime);
+
+        assertThat(catalog(directory, workspace).sessions(10)).singleElement().satisfies(summary -> {
+            assertThat(summary.sessionId()).isEqualTo(newest);
+            assertThat(summary.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY);
+        });
+    }
+
     @Test
     void keepsTheTaskDirectoryAvailableWhenARecoverySourceIsMissing() throws Exception {
         Path workspace = Files.createDirectory(root.resolve("workspace-orphaned-recovery"));
