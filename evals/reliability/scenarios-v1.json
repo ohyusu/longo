@@ -273,7 +273,7 @@
       "id": "provider-continuation-integrity",
       "status": "AUTOMATED",
       "invariant": "Provider-private continuation is opaque, identity-bound state rather than generic conversation metadata.",
-      "oracle": "OpenAI stateless replay sends no previous_response_id and preserves persisted Tool-call/output identity; matching or model-agnostic private continuation is preserved, while incompatible private state is withheld without mutating the Session fact.",
+      "oracle": "OpenAI stateless replay preserves persisted Tool-call and output identity without sending previous_response_id. The Product preserves compatible private continuations on the same route, including the provider-omitted marker. It withholds mismatched or unscoped private state and preserves the original Session fact.",
       "evidence": [
         {
           "module": "longo-openai",
@@ -288,7 +288,10 @@
           "test": "ProviderContinuationIsolationProjectorTest",
           "methods": [
             "withholdsIncompatiblePrivateContinuationWithoutMutatingSessionFact",
-            "preservesMatchingAndModelAgnosticContinuationExactly"
+            "preservesMatchingAndProviderOmittedContinuationExactly",
+            "sameModelDifferentRouteAndLegacyStateAreWithheldInsteadOfRebound",
+            "preservesPlainRepliesWithCompatibleOrAbsentContinuation",
+            "omitsIncompatiblePrivateContinuationFromTheEffectivePlainReply"
           ]
         }
       ]

@@ -62,12 +62,13 @@ import {
 import { planHostRestart } from "./host-restart-policy.js";
 import { runHostConfigurationTransition, stopHostOwner } from "./host-configuration-transition.js";
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
-import { observeSmokeComposerInput, readSmokeComposerInput } from "./smoke-composer-input.js";
+import { observeSmokeComposerInput, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
 import { smokeSessionSelectionExpression } from "./smoke-session-selection.js";
 import {
   boundedDiagnostic,
   reportNativeDiagnostic,
+  smokeReadinessExpression,
   smokeRenderedTextExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
@@ -3331,16 +3332,6 @@ async function clickSmokeButton(label: RegExp, action: string): Promise<void> {
   })()`) ?? Promise.resolve(false), action, 15_000);
 }
 
-async function withSmokeInput(window: BrowserWindow, send: (client: Electron.Debugger) => Promise<void>): Promise<void> {
-  const client = window.webContents.debugger;
-  client.attach("1.3");
-  try {
-    await send(client);
-  } finally {
-    if (client.isAttached()) client.detach();
-  }
-}
-
 async function enterSmokePrompt(text: string, action: string): Promise<void> {
   const window = mainWindow;
   if (window === undefined || window.isDestroyed()) throw new Error(`${action} has no active Renderer`);
@@ -3799,11 +3790,7 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     }
     await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
     // A separate key press submits the draft after its trusted text input was observed.
-    await withSmokeInput(window, async (client) => {
-      const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
-      await client.sendCommand("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" });
-      await client.sendCommand("Input.dispatchKeyEvent", { ...enter, type: "keyUp" });
-    });
+    await sendSmokeComposerEnter(window.webContents);
     await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
       "window.__longoComposerInput.some((event) => event.type === 'keydown' && event.key === 'Enter' && event.trusted && event.inComposer)",
     ), "cross-project Composer Enter");
@@ -3916,30 +3903,7 @@ async function waitForSmokeRenderer(
   try {
     const rendered = await mainWindow?.webContents.executeJavaScript(smokeRenderedTextExpression());
     if (typeof rendered === "string") visibleText = boundedDiagnostic(rendered);
-    const diagnostics = await mainWindow?.webContents.executeJavaScript(`(() => ({
-      completion: [...document.querySelectorAll('[data-task-completion]')].map((element) => ({
-        outcome: element.getAttribute('data-task-completion'),
-        readiness: element.getAttribute('data-completion-readiness'),
-        presentation: element.getAttribute('data-completion-presentation'),
-      })),
-      recoveryButtons: [...document.querySelectorAll('button')]
-        .filter((button) => /^(Continue task|继续任务)$/u.test(button.textContent?.trim() ?? ''))
-        .map((button) => ({ visible: button instanceof HTMLElement && button.offsetParent !== null, disabled: button instanceof HTMLButtonElement && button.disabled })),
-      timelineRecoveryActions: document.querySelectorAll('[data-timeline-recovery-action]').length,
-      reviewSurface: document.querySelector('[data-review-surface]') !== null,
-      composer: (() => {
-        const editor = document.querySelector('[data-composer-input="true"][contenteditable="true"]');
-        const selection = document.getSelection();
-        return {
-          ready: document.querySelector('main[data-product-state-ready="true"]') !== null,
-          focusedDocument: document.hasFocus(),
-          focusedEditor: editor !== null && document.activeElement === editor,
-          characters: editor instanceof HTMLElement ? editor.innerText.trim().length : null,
-          caretInEditor: editor !== null && selection !== null && selection.rangeCount === 1
-            && selection.isCollapsed && editor.contains(selection.anchorNode),
-        };
-      })(),
-    }))()`);
+    const diagnostics = await mainWindow?.webContents.executeJavaScript(smokeReadinessExpression);
     if (diagnostics !== undefined) readinessDiagnostic = `; readiness: ${JSON.stringify(diagnostics)}`;
   } catch {
     // A mechanical Shadow DOM renderer can invalidate the richer diagnostic
