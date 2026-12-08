@@ -69,6 +69,7 @@ public final class ZhipuProductProviderFactory implements ProductProviderFactory
                 .build();
             AgentModel model = SpringAiModel.builder(provider).id("zhipu:" + configuration.model())
                     .singlePhysicalAttemptGuaranteed()
+                    .executionSettings("timeout=" + configuration.modelTimeout())
                     .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu",
                             configuration.model(), options.getBaseUrl()).build();
             return ProductModelHandle.owned(model, ZhipuProductProviderFactory::usage,

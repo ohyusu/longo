@@ -13977,6 +13977,9 @@ public final class io.github.ohyusu.longo.springai.SpringAiModel$Builder {
   public io.github.ohyusu.longo.springai.SpringAiModel$Builder continuationScope(io.github.ohyusu.longo.springai.SpringAiReplayProtocol, java.lang.String, java.lang.String, java.lang.String);
     descriptor: (Lio/github/ohyusu/longo/springai/SpringAiReplayProtocol;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/ohyusu/longo/springai/SpringAiModel$Builder;
 
+  public io.github.ohyusu.longo.springai.SpringAiModel$Builder executionSettings(java.lang.String);
+    descriptor: (Ljava/lang/String;)Lio/github/ohyusu/longo/springai/SpringAiModel$Builder;
+
   public io.github.ohyusu.longo.springai.SpringAiModel build();
     descriptor: ()Lio/github/ohyusu/longo/springai/SpringAiModel;
 }
