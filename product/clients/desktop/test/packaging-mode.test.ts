@@ -47,10 +47,11 @@ describe("Desktop packaging mode", () => {
       new URL("../scripts/prepare-packaging.ts", import.meta.url),
       "utf8",
     );
-    assert.match(
-      preparation,
-      /product\/clients\/typescript"\)\);/u,
-    );
+    assert.match(preparation, /const sdkRoot = join\(projectRoot, "product\/clients\/typescript"\)/u);
+    const sdkSteps = preparation.split("\n").filter(line => line.endsWith("], sdkRoot);"));
+    assert.equal(sdkSteps.length, 2);
+    assert.match(sdkSteps[0]!, /\["install", "--frozen-lockfile", "--ignore-scripts"/u);
+    assert.match(sdkSteps[1]!, /\["run", "check"\]/u);
     assert.match(preparation, /productRoot, "--host-only"/u);
     assert.match(
       preparation,
