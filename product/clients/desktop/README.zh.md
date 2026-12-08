@@ -116,3 +116,5 @@ LONGO_EXECUTION_MODE 选择 local（默认）或 managed。Managed 还需设置 
 视觉检查时，在 http://127.0.0.1:4173 启动共享 Vite 界面，再执行 `bun start:fixture` 或 `bun start:fixture approval-long`。使用真实 Electron 窗口及 preload 打开既有测试界面，不启动第二运行时。开发测试入口不修改工作区或产品配置，安装版完全忽略它。
 
 打包冒烟检查冷启动、空闲或活动 Host 故障、活动 Run 中界面崩溃、macOS 后台保留，以及从其他项目重新打开原任务而不新增模型调用。流式生成时 Java 崩溃必须保留 RECOVERY_REQUIRED，只有用户明确操作才准备恢复分支。测试还在没有系统 JDK 或 Node 时运行打包的 `longo code --web --no-open`，检查共享界面、本地 CSP、一次性启动会话及重放拒绝。真实签名应用的凭据升级及安装包仍需各原生平台单独验证，源码或未签名测试不能代替。
+
+冷启动从 Electron 主模块开始计时，到 Java 支撑的界面首次报告就绪为止。每行 `[desktop-startup]` 对应一个场景，各阶段的毫秒数都从同一起点累计。发行要求 p95 不超过 5,000 毫秒，单次最长不超过 7,500 毫秒。Linux 和 Windows 各测 7 次，macOS 测 8 次，按最近秩算法，本轮最慢的一次就是 p95。
