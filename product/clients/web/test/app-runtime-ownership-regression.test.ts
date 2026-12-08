@@ -133,7 +133,10 @@ test.each(["default", "first", "later", "absent"] as const)("startup resolves th
     const expected = { default: first.sessionId, first: first.sessionId, later: later.sessionId, absent: "" }[kind];
     expect(runtime.projection.getSnapshot().selectedSessionId).toBe(expected);
     expect(opens).toEqual(expected ? [expected] : []);
-    const missing = expect.objectContaining({ titleCopy: { key: "notification.linkedTaskUnavailable" } });
+    const missing = expect.objectContaining({
+      titleCopy: { key: "session.switchFailed" },
+      detailCopy: { key: "notification.sessionMissing" },
+    });
     if (kind === "absent") {
       expect(runtime.notices.getSnapshot()).toContainEqual(missing);
       expect(window.location.search).toBe("?tab=work");

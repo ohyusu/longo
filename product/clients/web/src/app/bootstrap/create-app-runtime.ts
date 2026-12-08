@@ -426,7 +426,7 @@ async function initializeConnectedRuntime(
     } else {
       sessionProjections.newTask();
       if (sessionNavigationId() === bootstrap.initialSessionId) writeSessionNavigation("", "replace");
-      controller.diagnosticCopy("notification.linkedTaskUnavailable", "notification.linkedTaskCheckProject");
+      controller.diagnosticCopy("session.switchFailed", "notification.sessionMissing");
     }
   } else if (startupSessions[0] !== undefined) {
     sessionProjections.selectSession(startupSessions[0].sessionId);
@@ -1618,7 +1618,7 @@ async function initializeConnectedRuntime(
           if (!result.renamed) {
             controller.diagnosticCopy(
               "notification.sessionRenameFailed",
-              "notification.sessionRenameMissing",
+              "notification.sessionMissing",
             );
             await refreshSessions();
             return false;
@@ -1647,7 +1647,7 @@ async function initializeConnectedRuntime(
           if (!result.found && !desiredStateReached) {
             controller.diagnosticCopy(
               "notification.sessionArchiveFailed",
-              "notification.sessionArchiveMissing",
+              "notification.sessionMissing",
             );
             return false;
           }
@@ -1674,7 +1674,7 @@ async function initializeConnectedRuntime(
               "notification.sessionDeleteFailed",
               result.deleted
                 ? "notification.sessionDeleteRetry"
-                : "notification.sessionDeleteMissing",
+                : "notification.sessionMissing",
             );
             return false;
           }

@@ -1,5 +1,4 @@
 import { runtimeFailureMessagesZh } from "./runtime-failure-messages-zh";
-const missingTaskMessage = "这个任务已不在当前项目中；任务列表已刷新。";
 const changedFileCount = "{count} 个文件 · +{additions} −{deletions}";
 
 export const productMessagesZh = {
@@ -44,7 +43,7 @@ export const productMessagesZh = {
   "session.rename.saving": "正在保存…",
   "session.rename.failed": "名称没有保存，请检查连接后重试。",
   "notification.sessionRenameFailed": "未能保存任务名称",
-  "notification.sessionRenameMissing": missingTaskMessage,
+  "notification.sessionMissing": "找不到这个任务。请确认项目是否正确，或查看已归档的任务。",
   "notification.sessionRenameRetry": "这次更名没有完成，当前名称保持不变。请重试。",
   "session.fork.action": "创建任务分支",
   "session.fork.detail": "从当前已确认记录开始独立任务；原任务保持不变。",
@@ -73,10 +72,8 @@ export const productMessagesZh = {
   "session.delete.confirm": "永久删除",
   "session.delete.deleting": "正在删除…",
   "notification.sessionArchiveFailed": "未能更新任务归档状态",
-  "notification.sessionArchiveMissing": missingTaskMessage,
   "notification.sessionArchiveRetry": "任务记录没有被删除，当前归档状态保持不变。请重试。",
   "notification.sessionDeleteFailed": "未能删除任务",
-  "notification.sessionDeleteMissing": missingTaskMessage,
   "notification.sessionDeleteRetry": "任务仍然保留在本机，请重试。",
   "notification.sessionDeleteCleanupPending": "任务已删除，清理尚未完成",
   "notification.sessionDeleteCleanupPendingDetail": "任务已从列表永久移除；部分本机文件将在下次操作时继续安全清理。",
@@ -1289,8 +1286,6 @@ export const productMessagesZh = {
   "notification.windowsLocalSandboxUnavailable": "此任务需要本地命令沙箱，Windows 原生版本暂不支持。请在配有受支持沙箱的 macOS 或 Linux 系统上运行此任务。",
   "notification.historyLoadFailed": "无法加载更早的任务记录",
   "notification.historyLoadRetry": "当前记录保持不变。请稍后重试。",
-  "notification.linkedTaskUnavailable": "无法打开链接中的任务",
-  "notification.linkedTaskCheckProject": "请确认打开的是正确的项目，或在已归档的任务中查找。",
   "notification.sessionDirectoryLoadFailed": "无法加载更早的任务",
   "notification.sessionDirectoryLoadRetry": "当前任务列表保持不变，请重试。",
   "notification.approvalSubmitting": "批准决定正在提交",

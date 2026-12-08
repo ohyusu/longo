@@ -4,7 +4,6 @@ import type { ProductMessageKey, ProductSingularMessageKey } from "./product-mes
 const switchProject = "Switch project";
 const unchangedTaskList = "The current task list is unchanged. Try again.";
 const newTask = "New task";
-const missingTaskMessage = "This task is no longer in the current project. The task list was refreshed.";
 const readyToReview = "Ready to review";
 const checksFailed = "Checks failed";
 const completed = "Completed";
@@ -61,7 +60,7 @@ export const productMessagesEn = {
   "session.rename.saving": "Saving…",
   "session.rename.failed": "The name was not saved. Check the connection and try again.",
   "notification.sessionRenameFailed": "Could not save the task name",
-  "notification.sessionRenameMissing": missingTaskMessage,
+  "notification.sessionMissing": "This task could not be found. Check the project and its archived tasks.",
   "notification.sessionRenameRetry": "The rename did not complete. The current name is unchanged; try again.",
   "session.fork.action": "Branch task",
   "session.fork.detail": "Start an independent task from the confirmed history while leaving the original unchanged.",
@@ -90,10 +89,8 @@ export const productMessagesEn = {
   "session.delete.confirm": "Delete permanently",
   "session.delete.deleting": "Deleting…",
   "notification.sessionArchiveFailed": "Could not update the task archive",
-  "notification.sessionArchiveMissing": missingTaskMessage,
   "notification.sessionArchiveRetry": "No task history was deleted. The archive state is unchanged; try again.",
   "notification.sessionDeleteFailed": "Could not delete the task",
-  "notification.sessionDeleteMissing": missingTaskMessage,
   "notification.sessionDeleteRetry": "The task is still retained on this device; try again.",
   "notification.sessionDeleteCleanupPending": "Task deleted; cleanup is still pending",
   "notification.sessionDeleteCleanupPendingDetail": "The task was permanently removed from the list. Longo will safely retry cleanup of remaining local files on the next operation.",
@@ -1306,8 +1303,6 @@ export const productMessagesEn = {
   "notification.windowsLocalSandboxUnavailable": "This task requires a local command sandbox. The native Windows host does not provide one. Use a macOS or Linux host with a supported sandbox.",
   "notification.historyLoadFailed": "Could not load earlier task history",
   "notification.historyLoadRetry": "The current history is unchanged. Try again later.",
-  "notification.linkedTaskUnavailable": "Could not open the linked task",
-  "notification.linkedTaskCheckProject": "Check that you opened the right project, or look in archived tasks.",
   "notification.sessionDirectoryLoadFailed": "Could not load earlier tasks",
   "notification.sessionDirectoryLoadRetry": unchangedTaskList,
   "notification.approvalSubmitting": "Submitting approval decision",
