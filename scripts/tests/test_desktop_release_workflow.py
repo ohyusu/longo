@@ -54,9 +54,40 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                 self.assertEqual(version, "21")
                 self.assertIn("        shell: bash\n", step)
                 provider_checked = True
-            if "bun run package:" in step:
+            if "bun run package:" in step or "run-linux-desktop-evidence.sh package:" in step:
                 self.assertTrue(provider_checked)
                 self.assertEqual(version, "17")
+
+    def test_linux_profile_is_scoped_and_cleaned_up_after_packaging(self):
+        commands = self.root / "bin"
+        commands.mkdir()
+        for name, body in {
+            "uname": 'echo "$TEST_ARCH"',
+            "sudo": 'test "$1" = apparmor_parser || exit 98\ncat >"$TEST_ROOT/$2.profile"',
+            "xvfb-run": ('test -s "$TEST_ROOT/--add.profile" && test ! -e "$TEST_ROOT/--remove.profile" || exit 97\n'
+                         'echo "$*" >"$TEST_ROOT/display-arguments"\nexit "$TEST_EXIT"'),
+        }.items():
+            command = commands / name
+            command.write_text("#!/bin/sh\n" + body + "\n")
+            command.chmod(0o700)
+        executable = ROOT / "scripts/run-linux-desktop-evidence.sh"
+        cases = (("x86_64", "linux-unpacked", "package:dir", 19),
+                 ("aarch64", "linux-arm64-unpacked", "package:linux", 0))
+        for arch, directory, package, code in cases:
+            with self.subTest(arch=arch, package=package):
+                env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
+                           TEST_ROOT=str(self.root), TEST_ARCH=arch, TEST_EXIT=str(code))
+                result = subprocess.run(["bash", str(executable), package], cwd=self.root,
+                                        env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                profile = (self.root / "--add.profile").read_text()
+                self.assertIn(f'"{self.root.resolve()}/release/{directory}/longo-code"', profile)
+                self.assertIn("    userns,\n", profile)
+                self.assertEqual((self.root / "--remove.profile").read_text(), profile)
+                self.assertEqual((self.root / "display-arguments").read_text().strip(),
+                                 f"--auto-servernum bun run {package}")
+                for output in ("--add.profile", "--remove.profile", "display-arguments"):
+                    (self.root / output).unlink()
 
     def test_managed_product_build_rejects_java_17(self):
         original = self.workflow.read_bytes()

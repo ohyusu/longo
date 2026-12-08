@@ -442,7 +442,7 @@ class AdmissionWire implements AppByteTransport {
     } else if (request.method === "run/start") {
       if (this.nextStartError !== undefined) {
         this.send({ jsonrpc: "2.0", id: request.id, error: this.nextStartError });
-        this.nextStartError = undefined;
+        delete this.nextStartError;
         return;
       }
       const key = JSON.stringify([id, p.inputId]);
