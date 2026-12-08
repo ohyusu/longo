@@ -64,6 +64,19 @@ class DocumentationLinksTest(unittest.TestCase):
         self.assertIn(module, DOC.maintained_markdown())
         self.assertTrue(any("examples/consumer/README.md" in error for error in DOC.local_link_failures()))
 
+    def test_standalone_readme_links_work_outside_the_checkout(self):
+        package = "product/clients/typescript/"
+        readme = self.write(package + "README.md", "[other edition](README.zh.md)")
+        self.write(package + "README.zh.md", "中文")
+        self.assertEqual([], DOC.local_link_failures())
+        readme.write_text("[reference](../../../docs/target.txt)")
+        self.assertTrue(DOC.local_link_failures())
+        hosted = "https://github.com/ohyusu/longo/blob/main/docs/"
+        readme.write_text(f"[reference]({hosted}target.txt#L2)")
+        self.assertEqual([], DOC.local_link_failures())
+        readme.write_text(f"[reference]({hosted}missing.txt)")
+        self.assertTrue(DOC.local_link_failures())
+
     def test_current_terminology(self):
         self.source.write_text("CodeTaskFactory")
         self.assertTrue(DOC.terminology_failures())

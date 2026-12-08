@@ -10,7 +10,7 @@ This entry point accepts only `mode: "PREVIEW"` and does not establish productio
 
 ## 1. Build the standalone distribution
 
-With an existing distribution, start directly at section 2; execution requires neither Maven nor repository source. To rebuild from source, first install the same-version in-house CF artifacts (TBBPM, Durable runtime/PostgreSQL and reactor dependencies) according to the [Durable build prerequisites](../../integrations/compileflow/longo-durable/README.md). Formal release qualification has not yet been obtained; do not assume these snapshot artifacts are published in a public repository.
+With an existing distribution, start directly at section 2; execution requires neither Maven nor repository source. To rebuild from source, first install the same-version in-house CF artifacts (TBBPM, Durable runtime/PostgreSQL and reactor dependencies) according to the [Durable build prerequisites](https://github.com/ohyusu/longo/blob/main/integrations/compileflow/longo-durable/README.md). Formal release qualification has not yet been obtained; do not assume these snapshot artifacts are published in a public repository.
 
 Requires JDK 21+, Maven 3.9+, Python 3, POSIX shell and `unzip`. Run the following commands from the repository root; the output directory must not exist. Source may compile with Java 17, but publication and runtime checks require actual JDK 21 or later.
 

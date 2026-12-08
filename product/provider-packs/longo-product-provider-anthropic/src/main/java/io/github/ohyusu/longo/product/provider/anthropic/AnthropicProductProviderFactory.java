@@ -50,6 +50,7 @@ public final class AnthropicProductProviderFactory implements ProductProviderFac
                     .anthropicClient(client.sync()).anthropicClientAsync(client).options(options).build();
             AgentModel model = SpringAiModel.builder(provider).id("anthropic:" + configuration.model())
                     .singlePhysicalAttemptGuaranteed()
+                    .executionSettings("timeout=" + configuration.modelTimeout())
                     .continuationScope(SpringAiReplayProtocol.ANTHROPIC_MESSAGES, "anthropic",
                             configuration.model(), baseUrl).build();
             return ProductModelHandle.owned(model, AnthropicProductProviderFactory::usage,

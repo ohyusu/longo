@@ -494,6 +494,7 @@ async function initializeConnectedRuntime(
   // Diff and history until a replacement is ready to display.
   let sessionRequestGeneration = 0;
   let sessionLoadGeneration = 0;
+  let pendingSessionSelection: number | undefined;
   let transcriptWindow: {
     readonly sessionId: string;
     readonly snapshotVersion: number;
@@ -1436,8 +1437,12 @@ async function initializeConnectedRuntime(
         if (requestedSessionDiffId === sessionId) requestedSessionDiffId = "";
       },
       prefetchSession: prefetchTranscript,
+      cancelPendingSessionSelection: () => {
+        if (pendingSessionSelection === sessionRequestGeneration) sessionRequestGeneration++;
+      },
       selectSession: async (id) => {
         const generation = ++sessionRequestGeneration;
+        pendingSessionSelection = generation;
         try {
           // A Host-admitted task can already be selected or running before its first catalog summary.
           if (!knownSessions.has(id) && selectedProjection.getSnapshot().selectedSessionId !== id
@@ -1460,6 +1465,8 @@ async function initializeConnectedRuntime(
             cause instanceof Error ? cause.message : "Session hydration error",
           );
           return false;
+        } finally {
+          if (pendingSessionSelection === generation) pendingSessionSelection = undefined;
         }
       },
       newSession: () => {

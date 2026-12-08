@@ -1,9 +1,12 @@
 package io.github.ohyusu.longo.springai;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
-import com.anthropic.models.messages.Model;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.ToolCallId;
@@ -15,9 +18,8 @@ import io.github.ohyusu.longo.api.model.ModelTool;
 import io.github.ohyusu.longo.api.tool.ToolCall;
 import io.github.ohyusu.longo.api.tool.ToolResult;
 import io.github.ohyusu.longo.api.tool.ToolResultFact;
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
+
+import com.anthropic.models.messages.Model;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.Test;
@@ -30,15 +32,81 @@ import org.springframework.ai.chat.messages.part.OpaquePayload;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SpringAiReplayTest {
     private static final String PRIVATE_THOUGHT = "private-replay-reasoning";
     private static final String SIGNATURE = "opaque-signed-thinking-fixture";
     private static final String SCHEMA = "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}";
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Test
+    void qualifiedExecutionUsesTheCapturedProviderOptionsWhenHostDefaultsChange() {
+        var limit = new AtomicInteger(64);
+        var observed = new AtomicReference<ChatOptions>();
+        ChatOptions liveDefaults = (ChatOptions) Proxy.newProxyInstance(ChatOptions.class.getClassLoader(),
+                new Class<?>[]{ChatOptions.class}, (proxy, method, args) -> {
+                    var options = OpenAiChatOptions.builder().apiKey("fixture").model("glm-fixture")
+                            .maxTokens(limit.get()).build();
+                    return method.invoke(options, args);
+                });
+        var provider = new ChatModel() {
+            @Override public ChatOptions getOptions() { return liveDefaults; }
+            @Override public ChatResponse call(Prompt prompt) {
+                observed.set(prompt.getOptions());
+                return new ChatResponse(List.of(new Generation(new AssistantMessage("done"))));
+            }
+        };
+        var builder = SpringAiModel.builder(provider).invocationMode(SpringAiInvocationMode.BLOCKING)
+                .executor(Runnable::run)
+                .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu", "glm-fixture", "local")
+                .executionSettings("transport-v1");
+        var first = builder.build();
+        limit.set(128);
+        var second = builder.build();
+        assertThat(first.executionScope()).isNotEqualTo(second.executionScope());
+        first.generate(request(List.of(user())), context("first"), ignored -> {}).toCompletableFuture().join();
+        assertThat(observed.get()).isInstanceOf(OpenAiChatOptions.class);
+        assertThat(observed.get().getMaxTokens()).isEqualTo(64);
+        second.generate(request(List.of(user())), context("second"), ignored -> {}).toCompletableFuture().join();
+        assertThat(observed.get().getMaxTokens()).isEqualTo(128);
+    }
+
+    @Test
+    void qualifiedScopeBindsSamplingDefaultsSeparatelyFromTheDeclaredSettings() {
+        var options = OpenAiChatOptions.builder().apiKey("fixture").model("glm-fixture").temperature(0.1).build();
+        var warmer = options.mutate().temperature(0.8).build();
+        var first = SpringAiModel.builder(OpenAiChatModel.builder().options(options).build())
+                .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu", "glm-fixture", "local")
+                .executionSettings("transport-v1").build();
+        var second = SpringAiModel.builder(OpenAiChatModel.builder().options(warmer).build())
+                .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu", "glm-fixture", "local")
+                .executionSettings("transport-v1").build();
+        assertThat(second.executionScope()).isNotEqualTo(first.executionScope());
+    }
+
+    @Test
+    void customDispatchCodeNeedsAnExplicitIdentityForCrossInstanceAccounting() {
+        var provider = OpenAiChatModel.builder().options(OpenAiChatOptions.builder()
+                .apiKey("fixture").model("glm-fixture").build()).build();
+        var builder = SpringAiModel.builder(provider)
+                .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu", "glm-fixture", "local")
+                .optionsFactory((request, tools) -> ChatOptions.builder().model("glm-fixture").build());
+        assertThat(builder.build().executionScope()).isNotEqualTo(builder.build().executionScope());
+        var configured = builder.executionSettings("options-v1").build();
+        assertThat(builder.build().executionScope()).isEqualTo(configured.executionScope());
+        assertThat(builder.executionSettings("options-v2").build().executionScope()).isNotEqualTo(configured.executionScope());
+    }
 
     @ParameterizedTest
     @EnumSource(SpringAiInvocationMode.class)
@@ -62,7 +130,7 @@ class SpringAiReplayTest {
             // message or cache is needed to resume a saved exchange.
             var resumed = SpringAiModel.builder(AnthropicChatModel.builder().options(options).build())
                     .invocationMode(mode).continuationScope(SpringAiReplayProtocol.ANTHROPIC_MESSAGES, "anthropic", "claude-fixture", route).build();
-            assertThat(resumed.executionScope()).isEqualTo(first.executionScope());
+            assertThat(resumed.executionScope()).isNotEqualTo(first.executionScope());
             AgentMessage reply = resumed.generate(request(List.of(user(), assistant, toolResult(assistant))),
                     context("second"), ignored -> {}).toCompletableFuture().join().message();
             assertThat(reply.requireTextOnly()).isEqualTo("done");
@@ -115,7 +183,7 @@ class SpringAiReplayTest {
             assertThat(assistant.providerContinuation()).isPresent();
             var resumed = SpringAiModel.builder(OpenAiChatModel.builder().options(options).build())
                     .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu", "glm-fixture", route).build();
-            assertThat(resumed.executionScope()).isEqualTo(first.executionScope());
+            assertThat(resumed.executionScope()).isNotEqualTo(first.executionScope());
             AgentMessage reply = resumed.generate(request(List.of(user(), assistant, toolResult(assistant))),
                     context("second"), ignored -> {}).toCompletableFuture().join().message();
             assertThat(reply.requireTextOnly()).isEqualTo("done");

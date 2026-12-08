@@ -13,6 +13,12 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+REPOSITORY_BLOB = "https://github.com/ohyusu/longo/blob/main/"
+# These README pairs also ship at the root of standalone distributions.
+PACKAGED_README_DIRS = {
+    "examples/local-session-standalone", "examples/longo-example-managed",
+    "packaging/managed", "product/clients/typescript",
+}
 LINE_SUFFIX = re.compile(r"^(.*):(-?\d+)(?:-(-?\d+))?$")
 LINE_FRAGMENT = re.compile(r"^L(-?\d+)(?:-L?(-?\d+))?$")
 RETIRED_TERMS = {
@@ -72,19 +78,25 @@ def local_link_failures() -> list[str]:
     failures: list[str] = []
     for source in maintained_markdown():
         text = source.read_text(encoding="utf-8")
+        packaged = (source.name in {"README.md", "README.zh.md"}
+                    and source.parent.relative_to(ROOT).as_posix() in PACKAGED_README_DIRS)
         for match in LINK.finditer(text):
             raw_target = match.group(1).strip()
-            if raw_target.startswith(("https://", "http://", "mailto:")):
+            hosted = packaged and raw_target.startswith(REPOSITORY_BLOB)
+            if not hosted and raw_target.startswith(("https://", "http://", "mailto:")):
                 continue
             line = text.count("\n", 0, match.start()) + 1
             prefix = f"{source.relative_to(ROOT)}:{line}"
             try:
-                target_text, position = link_target(raw_target)
+                target_text, position = link_target(raw_target.removeprefix(REPOSITORY_BLOB) if hosted else raw_target)
                 if not target_text and position is None:
                     continue
                 if Path(target_text).is_absolute():
                     raise ValueError("local link must be repository-relative")
-                target = (source.parent / target_text).resolve() if target_text else source.resolve()
+                base = ROOT if hosted else source.parent
+                target = (base / target_text).resolve() if target_text else source.resolve()
+                if packaged and not hosted and not target.is_relative_to(source.parent):
+                    raise ValueError("relative link leaves the standalone package")
                 if not target.is_relative_to(ROOT.resolve()):
                     raise ValueError("local link escapes the repository")
                 if local_archive(target.relative_to(ROOT.resolve())):

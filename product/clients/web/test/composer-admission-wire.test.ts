@@ -165,6 +165,16 @@ for (const type of ["steer", "queue"] as const) {
   });
 }
 
+test("a new fork opens after its exact lineage is found on a later directory page", async () => {
+  const host = new AdmissionHost();
+  host.sessions.set(SESSION, session(SESSION, "NORMAL"));
+  const { runtime } = await open(host, SESSION);
+  expect(await runtime.actions.forkSession!(SESSION)).toBe(true);
+  const fork = host.requests.filter(request => request.method === "session/fork");
+  expect(fork).toHaveLength(1);
+  expect(runtime.projection.getSnapshot().selectedSessionId).toBe(fork[0]!.params.targetSessionId);
+});
+
 test.each(["RECOVERY", "RECOVERY_REQUIRED"] as const)("sending to an older task preserves its %s continuation after a directory refresh", async (continuation) => {
   const host = new AdmissionHost();
   host.sessions.set("a-newer-task", session("a-newer-task", "NORMAL"));
@@ -467,9 +477,10 @@ class AdmissionWire implements AppByteTransport {
         beforeVersion: items.length > 0 ? items.length + 1 : 0, items, hasMore: false, nextBeforeVersion: 0 });
     } else if (request.method === "task/brief/read") this.reply(request, brief(id));
     else if (request.method === "session/input/list") this.reply(request, { sessionId: id, items: [] });
-    else if (request.method === "session/recover") {
+    else if (request.method === "session/recover" || request.method === "session/fork") {
       const target = p.targetSessionId as string, source = p.sourceSessionId as string;
-      const summary = session(target, "RECOVERY", "Recovered task", source);
+      const summary = request.method === "session/recover" ? session(target, "RECOVERY", "Recovered task", source)
+        : session(target, "NORMAL", "Forked task", source);
       this.host.sessions.set(target, summary);
       this.reply(request, { sourceSessionId: source, targetSessionId: target, sourceVersion: 2,
         provider: "fixture", model: "fixture", reasoningEffort: "", maxOutputTokens: 1_024, createdAt: WHEN });
@@ -566,7 +577,7 @@ function initializationResult(): InitializeResult {
       ...DEFAULT_CLIENT_CAPABILITIES,
       planRuns: false, projectCatalog: false, sessionList: true,
       sessionRename: true, sessionArchive: false, sessionDelete: false,
-      sessionLineage: false, sessionFork: false, sessionModelProfileFork: false,
+      sessionLineage: false, sessionFork: true, sessionModelProfileFork: false,
       sessionHistoricalFork: false, sessionRecovery: false, deliveryRecovery: false,
       sessionTranscript: true, sessionInputs: true, sessionRunEvidence: true,
       productState: true, taskBrief: false, gitDelivery: false,

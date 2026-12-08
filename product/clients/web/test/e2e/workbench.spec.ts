@@ -1721,6 +1721,24 @@ test("focuses Composer after an explicit new-task action", async ({ page }) => {
   await expect(page.locator("[data-run-usage]")).toHaveCount(0);
 });
 
+test("Back past an archived task keeps the visible selection across Forward and reload", async ({ page }) => {
+  await page.goto("/?fixture=delivery-ready");
+  await expect(page).toHaveURL(/session=session-current/u);
+  const current = page.locator('[data-session-id="session-current"]');
+  const previous = page.locator('[data-session-id="session-previous"]');
+  await previous.getByRole("button").first().click();
+  await expect(previous).toHaveAttribute("data-session-selected", "true");
+  await current.getByRole("button", { name: /任务操作/u }).click();
+  await page.getByRole("menuitem", { name: /归档任务/u }).click();
+  await expect(current).toHaveCount(0);
+  for (const visit of [() => page.goBack(), () => page.goForward(), () => page.reload()]) {
+    await visit();
+    await expect(page).toHaveURL(/session=session-previous/u);
+    await expect(previous).toHaveAttribute("data-session-selected", "true");
+    await expect(page.locator("h1")).toHaveText("审查 Artifact 分页边界");
+  }
+});
+
 test("does not turn browser history restoration into a new focus claim", async ({ page }) => {
   await page.goto("/?fixture=changes-ready");
 

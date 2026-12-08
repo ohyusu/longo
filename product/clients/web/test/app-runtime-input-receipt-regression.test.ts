@@ -380,9 +380,17 @@ test("terminal aggregate: an unchanged inbox adopts the authoritative pending in
   }, true);
 });
 
-test("the displayed task keeps its Changes after an unavailable task was requested", async () => {
+test.each(["missing", "canceled"] as const)("the displayed task keeps its Changes after %s navigation", async (outcome) => {
   await withRunningRuntime(async (runtime, transport) => {
-    expect(await runtime.actions.selectSession("unavailable-task")).toBe(false);
+    if (outcome === "missing") {
+      expect(await runtime.actions.selectSession("unavailable-task")).toBe(false);
+    } else {
+      const opening = runtime.actions.selectSession(SESSION);
+      await bounded(transport.heldSessionOpen.promise);
+      runtime.actions.cancelPendingSessionSelection!();
+      transport.releaseSessionOpen();
+      expect(await bounded(opening)).toBe(false);
+    }
     expect(runtime.projection.getSnapshot().selectedSessionId).toBe(SESSION);
     expect(await bounded(runtime.actions.ensureSessionDiff!())).toBe(true);
     expect(transport.requests.filter(request => request.method === "workspace/diff")).toHaveLength(1);
