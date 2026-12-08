@@ -833,7 +833,18 @@ function runPackagedApp(
 ): Promise<AppResult> {
   return new Promise((resolvePromise, rejectPromise) => {
     const timeoutMs = smokeTimeoutMs(environment);
-    const child = spawn(executable, [
+    const mode = environment.LONGO_DESKTOP_SMOKE;
+    const intentionalLinuxCrash = process.platform === "linux"
+      && (mode === "renderer-crash" || mode === "active-run-crash");
+    // Large Chromium cores can keep the kernel waiting for the system collector.
+    // Keep ELF crash notes and the real fault/exit status for these synthetic crashes.
+    const command = intentionalLinuxCrash ? "/bin/sh" : executable;
+    const prefix = intentionalLinuxCrash ? [
+      "-ec", 'if [ -e /proc/self/coredump_filter ]; then printf "0\\n" > /proc/self/coredump_filter; fi; exec "$@"',
+      "desktop-crash-smoke", executable,
+    ] : [];
+    const child = spawn(command, [
+      ...prefix,
       `--user-data-dir=${smokeUserData}`,
       // This is an isolated, disposable profile containing no user secrets.
       // Avoid touching macOS Keychain from repeatedly rebuilt ad-hoc smoke
