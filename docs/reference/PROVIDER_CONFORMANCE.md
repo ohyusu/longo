@@ -77,6 +77,13 @@ The common `ProviderContinuation` ownership includes provider, protocol, exact m
 
 Private continuation ownership and physical-attempt identity are separate contracts. `AgentModel.executionScope()` binds known nonsecret execution configuration, including the endpoint and fixed adapter settings, to original calls, Harness Steps and Durable bindings. A different route cannot adopt an old Run/Turn accounting outcome even when the request has no continuation. Decorators and detached evidence readers preserve the same scope. Borrowed models without a qualified route are instance-scoped; unscoped application models retain their original identity and require correct logical model binding by the host. A new scope cannot invent ownership of old accounting evidence.
 
+For Spring AI, a route alone permits private continuation after reconstruction.
+It leaves model-call accounting tied to the original adapter instance. To
+recover an old accounting result, declare the same route and the same
+`executionSettings` identity for the borrowed model's configuration. The default options factory
+binds the portable chat defaults separately. A change to the output ceiling
+or to an explicitly identified SDK timeout creates a new accounting scope.
+
 Native DeepSeek binds its normalized actual HTTP endpoint. The first-party OpenAI pack explicitly configures the endpoint and `continuationScope(baseUrl)`. A borrowed SDK adapter without scope permits private continuation only within that instance. Exact recovery across reconstruction requires a trusted nonsecret route identity.
 
 OpenAI sends portable history on scope mismatch; the direct DeepSeek adapter rejects a mismatched continuation. DeepSeek Product Host projects away mismatched ordinary-answer private state. For tool turns it retains portable calls and results plus a distinct local `deepseek.reasoning-content-withheld/1` marker, sending an empty reasoning field. It neither fabricates reasoning nor changes the original Session. This fallback is not exact continuation; the real provider may reject a request that lacks original reasoning. Existing Spring AI private envelopes can be read with their original exact route hash; new ones also retain the common field. First-party endpoint fingerprints do not establish account or tenant isolation, and must not be derived from keys or guessed account identity. The host maintains the Durable binding's endpoint and account contract.

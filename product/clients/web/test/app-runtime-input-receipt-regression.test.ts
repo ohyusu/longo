@@ -380,6 +380,49 @@ test("terminal aggregate: an unchanged inbox adopts the authoritative pending in
   }, true);
 });
 
+test.each(["missing", "canceled"] as const)("the displayed task keeps its Changes after %s navigation", async (outcome) => {
+  await withRunningRuntime(async (runtime, transport) => {
+    if (outcome === "missing") {
+      expect(await runtime.actions.selectSession("unavailable-task")).toBe(false);
+    } else {
+      const opening = runtime.actions.selectSession(SESSION);
+      await bounded(transport.heldSessionOpen.promise);
+      runtime.actions.cancelPendingSessionSelection!();
+      transport.releaseSessionOpen();
+      expect(await bounded(opening)).toBe(false);
+    }
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(SESSION);
+    expect(await bounded(runtime.actions.ensureSessionDiff!())).toBe(true);
+    expect(transport.requests.filter(request => request.method === "workspace/diff")).toHaveLength(1);
+    expect(runtime.projection.getSnapshot().changes.map(change => change.path)).toEqual(["README.md"]);
+  }, true);
+});
+
+test("a delayed diff cannot populate the new task after leaving the visible task", async () => {
+  await withRunningRuntime(async (runtime, transport) => {
+    const requested = deferred<void>();
+    const release = deferred<void>();
+    const write = transport.write.bind(transport);
+    vi.spyOn(transport, "write").mockImplementation(async bytes => {
+      if ((JSON.parse(new TextDecoder().decode(bytes)) as WireRequest).method === "workspace/diff") {
+        requested.resolve();
+        await release.promise;
+      }
+      return write(bytes);
+    });
+    const diff = runtime.actions.ensureSessionDiff!();
+    try {
+      await bounded(requested.promise);
+      runtime.actions.newSession();
+    } finally {
+      release.resolve();
+    }
+    expect(await bounded(diff)).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe("");
+    expect(runtime.projection.getSnapshot().changes).toEqual([]);
+  });
+});
+
 test("navigation reopens a Host-observed running task before its first directory summary", async () => {
   await withRunningRuntime(async (runtime, transport) => {
     runtime.actions.newSession();
@@ -681,6 +724,12 @@ class InputTransport implements AppByteTransport {
       if (this.historyEnabled) this.historyReads.push(request);
       else this.reply(request, { sessionId: SESSION, found: true, snapshotVersion: 1, beforeSequence: 2,
         items: [], hasMore: false, nextBeforeSequence: 0 });
+    } else if (request.method === "workspace/diff") {
+      this.reply(request, { runId: RUN, cursor: 0, nextCursor: -1, totalEntries: 1, truncated: false, entries: [{
+        path: "README.md", baselineDigest: "a".repeat(64), digest: "b".repeat(64), additions: 1, deletions: 0,
+        patchUri: `artifact://${"c".repeat(32)}`, patchDigest: "d".repeat(64), patchBytes: 50, patchAvailable: true,
+        unavailableReasonCode: "", unavailableReason: "",
+      }] });
     } else if (request.method === "run/start") {
       this.currentRunId = ++this.runStarts === 1 ? RUN : `${RUN}-${this.runStarts}`;
       this.sequence = 0;

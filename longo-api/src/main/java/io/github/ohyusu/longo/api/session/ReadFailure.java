@@ -19,7 +19,8 @@ public final class ReadFailure extends RuntimeException {
         /** The authority returned an error declaration for this read. */ AUTHORITY_ERROR,
         /** The borrowed Session handle has been detached locally. */ DETACHED,
         /** The owning access implementation has been closed. */ CLOSED,
-        /** The read exceeded its configured response-byte limit. */ BYTE_LIMIT
+        /** The read exceeded its configured response-byte limit. */ BYTE_LIMIT,
+        /** The fixed observation page exceeded the caller's maximum number of items. */ ITEM_LIMIT
     }
 
     /**

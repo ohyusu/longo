@@ -148,4 +148,4 @@ current Run facts. There is no remote auth,
 multi-tenant daemon, or public compatibility promise. Publication still
 requires the cross-language golden corpus, transport/race/soak evidence,
 security review and the two first-party consumers described in the
-[App Server protocol reference](../../../docs/reference/APP_SERVER_PROTOCOL.md).
+[App Server protocol reference](https://github.com/ohyusu/longo/blob/main/docs/reference/APP_SERVER_PROTOCOL.md).

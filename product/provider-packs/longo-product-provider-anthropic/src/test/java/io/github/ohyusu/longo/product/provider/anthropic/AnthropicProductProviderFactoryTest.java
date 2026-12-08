@@ -1,36 +1,66 @@
 package io.github.ohyusu.longo.product.provider.anthropic;
 
-import io.github.ohyusu.longo.api.identity.MessageId;
-import io.github.ohyusu.longo.api.identity.RunId;
-import io.github.ohyusu.longo.api.identity.TurnId;
-import io.github.ohyusu.longo.api.message.AgentMessage;
-import io.github.ohyusu.longo.api.model.ModelCallContext;
-import io.github.ohyusu.longo.api.model.ModelExecutionException;
-import io.github.ohyusu.longo.api.model.ModelRequest;
-import io.github.ohyusu.longo.api.model.ModelResponse;
-import io.github.ohyusu.longo.api.model.ModelResponseStatus;
-import io.github.ohyusu.longo.api.model.ModelUsage;
-import io.github.ohyusu.longo.producthost.provider.ProductModelHandle;
-import io.github.ohyusu.longo.producthost.provider.ProductModelCapabilityProfile;
-import io.github.ohyusu.longo.producthost.provider.ProductProviderConfiguration;
-import io.github.ohyusu.longo.producthost.provider.ProductProviderFactory;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import okhttp3.mockwebserver.MockResponse;
-import okhttp3.mockwebserver.MockWebServer;
-import okhttp3.mockwebserver.SocketPolicy;
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+
+import io.github.ohyusu.longo.api.identity.MessageId;
+import io.github.ohyusu.longo.api.identity.RunId;
+import io.github.ohyusu.longo.api.identity.TurnId;
+import io.github.ohyusu.longo.api.message.AgentMessage;
+import io.github.ohyusu.longo.api.model.AgentModel;
+import io.github.ohyusu.longo.api.model.ModelAttemptCost;
+import io.github.ohyusu.longo.api.model.ModelAttemptPolicy;
+import io.github.ohyusu.longo.api.model.ModelCallContext;
+import io.github.ohyusu.longo.api.model.ModelExecutionException;
+import io.github.ohyusu.longo.api.model.ModelRequest;
+import io.github.ohyusu.longo.api.model.ModelResponse;
+import io.github.ohyusu.longo.api.model.ModelResponseStatus;
+import io.github.ohyusu.longo.api.model.ModelUsage;
+import io.github.ohyusu.longo.core.model.AccountedAgentModel;
+import io.github.ohyusu.longo.core.model.InMemoryModelAttemptStore;
+import io.github.ohyusu.longo.producthost.provider.ProductModelCapabilityProfile;
+import io.github.ohyusu.longo.producthost.provider.ProductModelHandle;
+import io.github.ohyusu.longo.producthost.provider.ProductProviderConfiguration;
+import io.github.ohyusu.longo.producthost.provider.ProductProviderFactory;
+
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.SocketPolicy;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AnthropicProductProviderFactoryTest {
+    @Test
+    void bindsEffectiveSettingsAcrossModelReconstruction() {
+        var factory = new AnthropicProductProviderFactory();
+        var config = new ProductProviderConfiguration("claude-fixture", "first", Optional.empty(), Duration.ofSeconds(10), 128);
+        try (var first = factory.create(config);
+                var rotated = factory.create(new ProductProviderConfiguration(config.model(), "rotated",
+                        config.baseUrl(), config.modelTimeout(), config.maxOutputTokens()));
+                var shorterOutput = factory.create(new ProductProviderConfiguration(config.model(), "first",
+                        config.baseUrl(), config.modelTimeout(), 64));
+                var shorterTimeout = factory.create(new ProductProviderConfiguration(config.model(), "first",
+                        config.baseUrl(), Duration.ofSeconds(5), config.maxOutputTokens()))) {
+            var original = first.model().executionScope();
+            assertThat(original).isPresent().isEqualTo(rotated.model().executionScope());
+            assertThat(shorterOutput.model().executionScope()).isNotEqualTo(original);
+            assertThat(shorterTimeout.model().executionScope()).isNotEqualTo(original);
+        }
+    }
+
     @Test
     void servicePackSuppliesOnlyTheSpringAnthropicBridge() {
         assertThat(ServiceLoader.load(ProductProviderFactory.class))
@@ -103,9 +133,26 @@ class AnthropicProductProviderFactoryTest {
                     data: {"type":"message_stop"}
 
                     """));
-            try (var handle = new AnthropicProductProviderFactory().create(configuration(server))) {
-                var result = handle.model().generate(request(), accountedContext(), ignored -> {})
+            var factory = new AnthropicProductProviderFactory();
+            var config = configuration(server);
+            var clock = Clock.systemUTC();
+            var ledger = new InMemoryModelAttemptStore(clock);
+            var policy = new ModelAttemptPolicy("test", ModelAttemptPolicy.CostMode.ESTIMATED, true,
+                    Duration.ofSeconds(8), 1, Set.of());
+            var logical = new ModelCallContext(RunId.of("run"), TurnId.of("turn"),
+                    clock.instant().plusSeconds(8), () -> false);
+            Function<AgentModel, AccountedAgentModel> account = model ->
+                    new AccountedAgentModel(model, ledger, policy, ignored -> new ModelAttemptCost(BigDecimal.ZERO, false), clock);
+            try (var handle = factory.create(config);
+                    var same = factory.create(config);
+                    var changed = factory.create(new ProductProviderConfiguration(config.model(), config.apiKey(),
+                            config.baseUrl(), config.modelTimeout(), 64))) {
+                var result = account.apply(handle.model()).generate(request(), logical, ignored -> {})
                         .toCompletableFuture().get(8, TimeUnit.SECONDS);
+                assertThat(account.apply(same.model()).generate(request(), logical, ignored -> {})
+                        .toCompletableFuture().get(8, TimeUnit.SECONDS)).isEqualTo(result);
+                assertThatThrownBy(() -> account.apply(changed.model()).generate(request(), logical, ignored -> {})
+                        .toCompletableFuture().join()).hasRootCauseInstanceOf(IllegalStateException.class);
                 assertThat(result.message().requireTextOnly()).isEqualTo("answer");
                 assertThat(result.usage().inputTokens()).isEqualTo(100);
                 assertThat(handle.usageNormalizer().normalize(result)).satisfies(usage -> {
@@ -117,7 +164,7 @@ class AnthropicProductProviderFactoryTest {
                 assertThat(sent).isNotNull();
                 assertThat(sent.getPath()).isEqualTo("/v1/messages");
                 assertThat(sent.getHeader("Authorization")).isEqualTo("Bearer fixture-key");
-                assertThat(sent.getBody().readUtf8()).doesNotContain("fixture-key");
+                assertThat(sent.getBody().readUtf8()).doesNotContain("fixture-key").contains("\"max_tokens\":512");
                 assertThat(server.getRequestCount()).isEqualTo(1);
             }
         }

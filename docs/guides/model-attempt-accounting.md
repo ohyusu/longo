@@ -86,3 +86,15 @@ execution scope from API keys. Endpoint identity is not proof of account or
 tenant identity. The Managed release/binding contract separately retains
 declared endpoint, account and credential-slot identity. Old unscoped attempt
 evidence is not silently rebound to a newly scoped adapter.
+
+Spring AI can resume a private tool round on the same declared route. To
+recover an accounted result after reconstructing a borrowed `ChatModel`, also
+supply `SpringAiModel.Builder.executionSettings` with a stable, non-secret
+identity for the settings your host owns. Include any provider-specific
+defaults, transport settings, custom options factory and failure classifier.
+Without both declarations, accounting is scoped to the current adapter
+instance. The bridge binds invocation mode and model capabilities. Its default
+options factory also binds portable chat defaults, including output tokens and
+sampling. The Anthropic
+and Zhipu product packs supply their SDK timeout. Keep the original adapter
+version alongside evidence written under an earlier Spring AI scope format.

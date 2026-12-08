@@ -194,8 +194,7 @@ final class SessionEntryWriter {
         optionalContent(descriptor.name(), 1024);
         if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
             field("data");
-            // The current immutable carrier offers only a bounded defensive-copy accessor.
-            binary(embedded.data());
+            binary(embedded);
         } else if (descriptor instanceof ResourceDescriptor.Reference reference) {
             field("uri");
             exact(reference.uri().toString(), SessionEntryCodec.MAX_ENTRY_BYTES);
@@ -381,14 +380,15 @@ final class SessionEntryWriter {
         return false;
     }
 
-    private void binary(byte[] bytes) {
-        if (bytes.length > 16_777_216) {
+    private void binary(ResourceDescriptor.Embedded resource) {
+        int length = resource.byteLength();
+        if (length > 16_777_216) {
             throw failed();
         }
         beforeValue();
-        add(2L + 4L * ((bytes.length + 2L) / 3L));
+        add(2L + 4L * ((length + 2L) / 3L));
         if (json != null) {
-            json.writeBinary(Base64Variants.MIME_NO_LINEFEEDS, bytes, 0, bytes.length);
+            json.writeBinary(Base64Variants.MIME_NO_LINEFEEDS, resource.data(), 0, length);
         }
     }
 

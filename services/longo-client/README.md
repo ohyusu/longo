@@ -38,7 +38,7 @@ A handle borrows access to a Session. Closing the handle/client or cancelling a 
 
 Observation methods return strict immutable values. Unknown required states or variants fail the read and do not change an earlier receipt. `SnapshotPageRef.first(snapshot, collection)` retains the manifest's complete fixed cut. `OutputCursor.first(turn)` and `EffectCursor.first(turn)` retain scope/revision/view identity; a later `observedAt` does not change that prefix. Advance cursors only through `next(page)`; opaque tokens are never decoded. `EventCursor.after(snapshot)` starts at the server-issued tail, and later pages retain coverage without assuming event sequence equals revision.
 
-`PageReadLimits` specifies local receive limits. It does not request server-side page truncation: a larger server page fails locally without advancing a cursor. Content requires an explicit `ContentReadOptions` byte bound and a `PublicMaterialRef`; the client checks exact schema, kind, digest and declared length when present. Resource locators are not fetched implicitly.
+`PageReadLimits` specifies local receive limits. It does not request server-side page truncation: a larger server page fails locally without advancing the cursor. A response that exceeds the byte budget yields `BYTE_LIMIT`. A complete page that exceeds the item budget yields `ITEM_LIMIT`. Content requires an explicit `ContentReadOptions` byte bound and a `PublicMaterialRef`; the client checks exact schema, kind, digest and declared length when present. Resource locators are not fetched implicitly.
 
 ### Continuing event reads after a client restart
 

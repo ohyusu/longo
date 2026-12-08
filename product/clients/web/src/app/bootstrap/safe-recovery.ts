@@ -8,7 +8,7 @@ export interface SafeRecoverySession {
 export interface SafeRecoveryDependencies {
   readonly recover: (sourceSessionId: string, targetSessionId: string) => Promise<unknown>;
   readonly refreshSessions: () => Promise<void>;
-  readonly session: (sessionId: string) => SafeRecoverySession | undefined;
+  readonly session: (sessionId: string) => Promise<SafeRecoverySession | undefined>;
   readonly select: (sessionId: string) => Promise<void>;
   readonly start: (sessionId: string) => Promise<void>;
 }
@@ -31,7 +31,7 @@ export async function safelyResumeInterruptedTask({
   readonly dependencies: SafeRecoveryDependencies;
 }): Promise<string> {
   const targetSessionId = createSessionId(sourceSessionId);
-  const existing = dependencies.session(targetSessionId);
+  const existing = await dependencies.session(targetSessionId);
   if (existing !== undefined) {
     if (existing.forkedFromSessionId !== sourceSessionId) {
       throw new Error("The recovery target already exists with different lineage");
@@ -42,13 +42,13 @@ export async function safelyResumeInterruptedTask({
     await dependencies.start(targetSessionId);
     return targetSessionId;
   }
-  const source = dependencies.session(sourceSessionId);
+  const source = await dependencies.session(sourceSessionId);
   if (source?.continuation !== "RECOVERY_REQUIRED") {
     throw new Error("The selected task no longer requires recovery");
   }
   await dependencies.recover(sourceSessionId, targetSessionId);
   await dependencies.refreshSessions();
-  const target = dependencies.session(targetSessionId);
+  const target = await dependencies.session(targetSessionId);
   if (target?.continuation !== "RECOVERY"
     || target.forkedFromSessionId !== sourceSessionId) {
     throw new Error("The recovery task was not published with a consumable one-shot boundary");
