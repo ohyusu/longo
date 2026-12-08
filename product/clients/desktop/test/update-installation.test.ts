@@ -66,6 +66,12 @@ function fixture() {
     javaHost: host as typeof host | undefined,
     javaHostEndpoints: new WeakMap([[host, endpoint]]),
     busy: false,
+    updaterLoads: 0,
+    loadDesktopModule: (name: string) => {
+      assert.equal(name, "electron-updater");
+      ctx.updaterLoads += 1;
+      return { autoUpdater };
+    },
     autoUpdater,
     supported: (value: unknown): Result => ({ supported: true, value }),
     unsupported: (reason: string): Result => ({ supported: false, reason }),
@@ -99,10 +105,10 @@ function fixture() {
     declaration("requestIdleHostShutdown", idle),
     declaration("isVersion"),
     declaration("installAvailableUpdate"),
-    declaration("configureUpdater"),
+    "let configuredUpdater;",
+    declaration("getDesktopUpdater"),
     declaration("registerDesktopBridge"),
     "registerDesktopBridge();",
-    "configureUpdater();",
   ].join("\n");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -115,6 +121,21 @@ function fixture() {
   };
   return { ctx, calls, download, host, endpoint, invoke };
 }
+
+test("loads and configures the platform updater once on the first packaged update action", async () => {
+  const f = fixture();
+  assert.equal(f.ctx.updaterLoads, 0);
+  f.ctx.app.isPackaged = false;
+  assert.equal((await f.invoke(DESKTOP_CHANNELS.checkUpdate)).supported, false);
+  assert.equal(f.ctx.updaterLoads, 0);
+
+  f.ctx.app.isPackaged = true;
+  assert.equal((await f.invoke(DESKTOP_CHANNELS.checkUpdate)).supported, true);
+  assert.equal((await f.invoke(DESKTOP_CHANNELS.checkUpdate)).supported, true);
+  assert.equal(f.ctx.updaterLoads, 1);
+  assert.equal(f.ctx.autoUpdater.listenerCount("update-available"), 1);
+  assert.equal(f.ctx.autoUpdater.listenerCount("update-not-available"), 1);
+});
 
 for (const [available, remoteVersion, expectedVersion] of [
   [false, "3.0.0", "4.0.0"],

@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { DESKTOP_CHANNELS } from "../bridge/channels.js";
 
 contextBridge.exposeInMainWorld("longoOnboarding", Object.freeze({
+  platform: process.platform,
   load: () => ipcRenderer.invoke(DESKTOP_CHANNELS.getProductConfiguration),
   listModels: (input: ProductModelCatalogInput) =>
     ipcRenderer.invoke(DESKTOP_CHANNELS.listProductProviderModels, input),

@@ -223,3 +223,35 @@ test("a failed delivery journal write preserves the other tab's original and off
   expect(second.deliveryCommit).not.toHaveBeenCalled();
   expect(fixture(storage).store.getSnapshot().deliveryIntents).toEqual([original]);
 });
+
+test.each(["scope", "sessionId", "previewDigest"] as const)("commit message drafts stay with the reviewed delivery when %s changes", async field => {
+  const first = { ...session, previewDigest: "c".repeat(64) };
+  const second = { ...first, [field]: field === "previewDigest" ? "e".repeat(64) : "another" };
+  let target = first;
+  const workspaceReview = async () => ({ scope: target.scope, sessionId: target.sessionId, reviewRef, files: [],
+    verification: { status: "VERIFIED", kind: "TEST", turnId: turnTarget.turnId } });
+  const deliveryPreview = async () => ({ ...target, reviewRef, outcome: "READY", files: [], branch: "main",
+    headOid: "a".repeat(40), treeOid: "b".repeat(40), suggestedMessage: target === first ? "Deliver A" : "Deliver B" });
+  const deliveryCommit = vi.fn(async (params: SessionDeliveryCommitParams) => unconfirmed(params));
+  const { client } = sessionClient({ workspaceReview, deliveryPreview, deliveryCommit });
+  const store = new SessionControlStore(client, sessionAuthority, "parent", intentStorage(), () => {});
+  vi.spyOn(store, "observe").mockReturnValue(() => {});
+  render(<ProductI18nProvider locale="en-US"><SessionWorkbench store={store} /></ProductI18nProvider>);
+  async function preview(next: typeof first) {
+    target = next;
+    await act(async () => {
+      await store.select({ scope: next.scope, sessionId: next.sessionId });
+      await store.reviewWorkspace();
+      await store.previewDelivery();
+    });
+  }
+  const input = () => screen.getByRole("textbox", { name: "Commit message" }) as HTMLInputElement;
+  await preview(first);
+  fireEvent.change(input(), { target: { value: "Message for A only" } });
+  await preview(second);
+  expect(input().value).toBe("");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Commit reviewed changes" })); });
+  expect(deliveryCommit.mock.calls[0]?.[0]).toMatchObject({ ...second, message: "Deliver B" });
+  await preview(first);
+  expect(input().value).toBe("Message for A only");
+});

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +44,7 @@ class RestrictedJcsContractTest {
     @Test
     void typedValuesUseCanonicalLiteralsAndBase64WithoutBeanBinding() {
         RestrictedJcs.Value value = RestrictedJcs.object(Map.of("a", RestrictedJcs.bool(true), "b",
-                RestrictedJcs.bool(false), "c", RestrictedJcs.base64(() -> new byte[] {'a'})));
+                RestrictedJcs.bool(false), "c", RestrictedJcs.base64(1, () -> new byte[] {'a'})));
         assertThat(RestrictedJcs.encode(value, 1024))
             .isEqualTo("{\"a\":true,\"b\":false,\"c\":\"YQ==\"}".getBytes(StandardCharsets.UTF_8));
     }
@@ -93,6 +94,26 @@ class RestrictedJcsContractTest {
         assertThat(expected).hasSize(12);
         assertThat(RestrictedJcs.encode(value, 12)).isEqualTo(expected);
         assertThatThrownBy(() -> RestrictedJcs.encode(value, 11)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void base64RequestsBytesOnlyWhenItsQuotedValueFitsTheRemainingBudget() {
+        var reads = new AtomicInteger();
+        var value = RestrictedJcs.base64(2, () -> {
+            reads.incrementAndGet();
+            return new byte[] {1, 2};
+        });
+        var array = RestrictedJcs.array(List.of(RestrictedJcs.string("x"), value));
+        assertThatThrownBy(() -> RestrictedJcs.encode(array, 10)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(reads).hasValue(0);
+        assertThat(RestrictedJcs.encode(array, 12)).isEqualTo("[\"x\",\"AQI=\"]".getBytes(StandardCharsets.US_ASCII));
+        assertThat(reads).hasValue(1);
+    }
+
+    @Test
+    void base64RejectsBytesThatDoNotMatchTheirDeclaredLength() {
+        var value = RestrictedJcs.base64(3, () -> new byte[] {1, 2});
+        assertThatThrownBy(() -> RestrictedJcs.encode(value, 6)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static RestrictedJcs.Value nestedArrays(int containers) {

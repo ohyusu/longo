@@ -158,6 +158,7 @@ const INITIAL: TerminalSnapshot = Object.freeze({
  * verification outcomes; those remain App Protocol facts verified by the client.
  */
 export class TerminalViewProjection {
+  private sessionVersion: number | undefined;
   private snapshotValue: TerminalSnapshot = INITIAL;
   private readonly sequences = new Map<string, number>();
 
@@ -239,24 +240,20 @@ export class TerminalViewProjection {
 
   selectedSession(
     sessionId: string,
-    completion: SessionCompletion | "NEW" = "NEW",
+    summary?: SessionSummary,
   ): TerminalSnapshot {
-    if (sessionId === this.snapshotValue.sessionId) {
-      return this.replaceWithoutSessionPicker({
-        sessionId,
-        sessionCompletion: completion,
-        recoveryPrepared: false,
-        deliveryRecoveryPrepared: false,
-        diagnostic: "",
-      });
-    }
-    return this.replaceForSession({
+    const sameSession = sessionId === this.snapshotValue.sessionId;
+    const deliveryRecoveryPrepared = sameSession && this.snapshotValue.deliveryRecoveryPrepared
+      && summary?.completion === "COMPLETED" && this.sessionVersion === summary.messageCount;
+    this.sessionVersion = summary?.messageCount;
+    const selection = {
       sessionId,
-      sessionCompletion: completion,
-      recoveryPrepared: false,
-      deliveryRecoveryPrepared: false,
+      sessionCompletion: summary?.completion ?? "NEW" as const,
+      recoveryPrepared: summary?.continuation === "RECOVERY",
+      deliveryRecoveryPrepared,
       diagnostic: "",
-    });
+    };
+    return sameSession ? this.replaceWithoutSessionPicker(selection) : this.replaceForSession(selection);
   }
 
   restoredSession(
@@ -264,6 +261,7 @@ export class TerminalViewProjection {
     snapshotVersion: number,
     items: readonly SessionTranscriptItem[],
     hasMore: boolean,
+    summary?: SessionSummary,
   ): TerminalSnapshot {
     let conversation: readonly TerminalConversationItem[] = Object.freeze([]);
     let conversationTruncated = hasMore;
@@ -329,18 +327,27 @@ export class TerminalViewProjection {
         intent.occurredAt,
       ));
     }
-    const completion = sessionCompletion(snapshotVersion, items, hasMore);
+    const sameVersion = sessionId === this.snapshotValue.sessionId && this.sessionVersion === snapshotVersion;
+    this.sessionVersion = snapshotVersion;
+    const previous = this.snapshotValue.sessionCompletion;
+    const completion = summary?.completion ?? (sameVersion && (previous === "INCOMPLETE" || previous === "COMPLETED")
+      ? previous : sessionCompletion(snapshotVersion, items, hasMore));
+    const recoveryPrepared = summary === undefined
+      ? sameVersion && this.snapshotValue.recoveryPrepared && completion === "INCOMPLETE"
+      : summary.continuation === "RECOVERY";
     const suffix = hasMore ? "; older visible items are available" : "";
+    const recoveryHint = recoveryPrepared ? "; recovery branch ready"
+      : completion === "INCOMPLETE" ? "; recovery is required before continuing" : "";
     return this.replaceForSession({
       sessionId,
       sessionCompletion: completion,
-      recoveryPrepared: false,
-      deliveryRecoveryPrepared: false,
+      recoveryPrepared,
+      deliveryRecoveryPrepared: sameVersion && this.snapshotValue.deliveryRecoveryPrepared && completion === "COMPLETED",
       conversation,
       conversationTruncated,
       activities,
       diagnostic: bounded(
-        `Restored ${conversation.length} committed messages and ${activities.length} Tool operations from snapshot ${snapshotVersion}${suffix}${completion === "INCOMPLETE" ? "; recovery is required before continuing" : ""}`,
+        `Restored ${conversation.length} committed messages and ${activities.length} Tool operations from snapshot ${snapshotVersion}${suffix}${recoveryHint}`,
       ),
     });
   }
@@ -373,7 +380,9 @@ export class TerminalViewProjection {
   recoveryPrepared(
     sourceSessionId: string,
     targetSessionId: string,
+    sourceVersion: number,
   ): TerminalSnapshot {
+    this.sessionVersion = sourceVersion;
     return this.replaceWithoutSessionPicker({
       sessionId: targetSessionId,
       sessionCompletion: "INCOMPLETE",
@@ -383,6 +392,11 @@ export class TerminalViewProjection {
         `Prepared recovery branch ${targetSessionId} from incomplete Session ${sourceSessionId}; review the recovery draft before submitting`,
       ),
     });
+  }
+
+  inputAlreadyCommitted(): TerminalSnapshot {
+    this.sessionVersion = undefined;
+    return this.replace({ recoveryPrepared: false, deliveryRecoveryPrepared: false, diagnostic: "Input was already committed" });
   }
 
   deliveryRecoveryPrepared(): TerminalSnapshot {
@@ -658,13 +672,15 @@ export class TerminalViewProjection {
     terminal: TerminalRunEventProjector,
     deliveryEvidence?: TerminalDeliveryEvidence,
     transcript?: SessionTranscriptResult,
+    summary?: SessionSummary,
   ): TerminalSnapshot {
+    this.sessionVersion = transcript?.snapshotVersion;
     const finalText = terminal.finalText ?? "";
     const next: Omit<Partial<TerminalSnapshot>, "approval"> = {
       phase: "ready",
       ...(transcript === undefined ? {} : {
         sessionCompletion: transcript.found
-          ? sessionCompletion(transcript.snapshotVersion, transcript.items, transcript.hasMore)
+          ? summary?.completion ?? sessionCompletion(transcript.snapshotVersion, transcript.items, transcript.hasMore)
           : "NEW",
       }),
       recoveryPrepared: false,

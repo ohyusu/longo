@@ -71,6 +71,14 @@ describe("TerminalApp", () => {
     expect(parseForkCommand("/fork --unknown")).toBeUndefined();
   });
 
+  test("shows the complete task refusal in an 80-column terminal", async () => {
+    const diagnostic = "Task not started. This Windows host does not provide the required command sandbox. Use a macOS or Linux host with a supported sandbox.";
+    const rendered = await renderDeliverySnapshot({ ...terminalSnapshot(), diagnostic }, { width: 80, height: 24 });
+    const frame = await rendered.waitForFrame((candidate) => candidate.includes("READY"), { maxPasses: 30 });
+    expect(frame.replace(/\s+/gu, " ")).toContain(diagnostic);
+    expect(frame).toContain("/new");
+  });
+
   test("renders the protocol-owned identities and authoritative-final distinction", async () => {
     const rendered = await renderDeliverySnapshot(completedDeliverySnapshot());
     const frame = await rendered.waitForFrame(
@@ -928,7 +936,7 @@ function completedDeliverySnapshot(): TerminalSnapshot {
   };
 }
 
-async function renderDeliverySnapshot(snapshot: TerminalSnapshot) {
+async function renderDeliverySnapshot(snapshot: TerminalSnapshot, size = { width: 110, height: 48 }) {
   const controller: TerminalAppController = {
     subscribe: () => () => undefined,
     getSnapshot: () => snapshot,
@@ -968,7 +976,7 @@ async function renderDeliverySnapshot(snapshot: TerminalSnapshot) {
       treeSitterClient={treeSitter}
       onExit={() => undefined}
     />,
-    { width: 110, height: 48 },
+    size,
   );
   destroy = () => rendered.renderer.destroy();
   await act(async () => {

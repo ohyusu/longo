@@ -4,12 +4,13 @@ import { DesktopCredentialStoreAccessError } from "./secure-credential-store.js"
 export async function launchWithCredentialRecovery<T>(
   launch: () => Promise<T>,
   recover: (failure: DesktopCredentialStoreAccessError) => Promise<boolean>,
+  retry = launch,
 ): Promise<T | undefined> {
   try {
     return await launch();
   } catch (cause) {
     if (!(cause instanceof DesktopCredentialStoreAccessError)) throw cause;
     if (!await recover(cause)) return undefined;
-    return launch();
+    return retry();
   }
 }

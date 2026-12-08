@@ -138,8 +138,8 @@
       "zh": "ee6065d867215018cc11c0c1a458455e81c9df491c4848ee4b6acf8608b1da73"
     },
     "docs/reference/PRODUCT_HOST.md": {
-      "en": "3a7968fe61b70e8862012e55176c03fcf509437245d1060324cf2bf047366c2b",
-      "zh": "ff9b177086ed7040f4b6b358c3873b9b73c6ecd5c15d3de5576d5134730378e7"
+      "en": "cf737cb735bb288acd671ff09d5bfef925e9bd631f8b24944b24ce0a08e655f7",
+      "zh": "193aa3cc7a8dee5f44661cd265c977cde6cab00217ebdc453a14aae7bf7cd3f1"
     },
     "docs/reference/PROVIDER_CONFORMANCE.md": {
       "en": "6d032a7b0350948aa74ae279189dbb54e0bd1f77f79f3ad4792bb7a05c97ae33",
@@ -310,16 +310,16 @@
       "zh": "d1260bfa1d049241f4d1ea3c931ffec4d7bc43c77827db4c5f89a9cb09854e74"
     },
     "product/clients/desktop/README.md": {
-      "en": "0a0edc64f6daed9891ddaa5c52236522ae7585e32149e0752f16d60850747c0d",
-      "zh": "d997ffc504792006f8e2d50324248245ef93c82dce82bb5acf9a494eef78a61b"
+      "en": "5411fe3033a888c51078cf651c5e8b1fdfbff486d46747e34c2401a7def618bc",
+      "zh": "d054f5248def9aff45dd66707868e4a889e11f695df2cf2a77781440f559e585"
     },
     "product/clients/desktop/packaging/README.md": {
       "en": "531dcd6ba3e888dacad557084fff5cd367cf7da61f343451f9fa4ce9e59c3c66",
       "zh": "cd175bf34dedcc57ef0e544fafb1904b715fc4da5a46647d2a9b2235651182d9"
     },
     "product/clients/terminal/README.md": {
-      "en": "b5275352fdf79cfe613b1bed1166d932e465f9e812562fd3a7c9b5e6f132ec57",
-      "zh": "ae7b66f538a57045e8a2941f7e15a968d6caaa2d86bf7790ce197e0d818f37a5"
+      "en": "a9d499c52ce7a17d4e8b4c0bf3a95df4faa6dc1557c0e7cde66b09979155aeda",
+      "zh": "5390207d7a569dfa4c68b0926c400fcd832a0254ee69a9ba841f9c61cbb72872"
     },
     "product/clients/typescript/README.md": {
       "en": "012f0e8e61ec479dc4a00b60033c2bd921b0114910bfe995675bb44d5b3afcf0",

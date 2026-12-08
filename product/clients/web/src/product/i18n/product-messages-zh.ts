@@ -1,5 +1,4 @@
 import { runtimeFailureMessagesZh } from "./runtime-failure-messages-zh";
-const missingTaskMessage = "这个任务已不在当前项目中；任务列表已刷新。";
 const changedFileCount = "{count} 个文件 · +{additions} −{deletions}";
 
 export const productMessagesZh = {
@@ -44,7 +43,7 @@ export const productMessagesZh = {
   "session.rename.saving": "正在保存…",
   "session.rename.failed": "名称没有保存，请检查连接后重试。",
   "notification.sessionRenameFailed": "未能保存任务名称",
-  "notification.sessionRenameMissing": missingTaskMessage,
+  "notification.sessionMissing": "找不到这个任务。请确认项目是否正确，或查看已归档的任务。",
   "notification.sessionRenameRetry": "这次更名没有完成，当前名称保持不变。请重试。",
   "session.fork.action": "创建任务分支",
   "session.fork.detail": "从当前已确认记录开始独立任务；原任务保持不变。",
@@ -73,10 +72,8 @@ export const productMessagesZh = {
   "session.delete.confirm": "永久删除",
   "session.delete.deleting": "正在删除…",
   "notification.sessionArchiveFailed": "未能更新任务归档状态",
-  "notification.sessionArchiveMissing": missingTaskMessage,
   "notification.sessionArchiveRetry": "任务记录没有被删除，当前归档状态保持不变。请重试。",
   "notification.sessionDeleteFailed": "未能删除任务",
-  "notification.sessionDeleteMissing": missingTaskMessage,
   "notification.sessionDeleteRetry": "任务仍然保留在本机，请重试。",
   "notification.sessionDeleteCleanupPending": "任务已删除，清理尚未完成",
   "notification.sessionDeleteCleanupPendingDetail": "任务已从列表永久移除；部分本机文件将在下次操作时继续安全清理。",
@@ -1397,8 +1394,8 @@ export const productMessagesZh = {
 
 export type ProductMessageKey = keyof typeof productMessagesZh;
 
-// Chinese uses the same translation for one and many. Keep the keys shared with the English singular catalog.
-const singularMessageKeys = [
+// Require an explicit English singular translation for every key in this list.
+export const singularMessageKeys = [
   "session.time.minutes",
   "session.time.hours",
   "session.time.days",
@@ -1439,6 +1436,3 @@ const singularMessageKeys = [
 ] as const satisfies readonly ProductMessageKey[];
 
 export type ProductSingularMessageKey = typeof singularMessageKeys[number];
-export const productSingularMessagesZh = Object.fromEntries(
-  singularMessageKeys.map(key => [key, productMessagesZh[key]]),
-) as Pick<typeof productMessagesZh, ProductSingularMessageKey>;

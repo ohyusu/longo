@@ -474,6 +474,7 @@ try {
     ...cleanRoomBaseEnvironment(jvmUserHome),
     LONGO_WORKSPACE: workspace,
     LONGO_SESSION_DIRECTORY: sessions,
+    LONGO_CONFIG_DIRECTORY: join(smokeRoot, "onboarding-configuration"),
     LONGO_PRODUCT_STATE_FILE: join(stateRoot, "onboarding-ui.json"),
     LONGO_DESKTOP_SMOKE: "onboarding",
   });
@@ -622,12 +623,8 @@ try {
   if (projectSwitchTitleProviderRequests > 1) {
     throw new Error(`Project task switch smoke duplicated its cancellable title turn; received ${String(projectSwitchTitleProviderRequests)}`);
   }
-  await assertCredentialAbsent(smokeRoot, PLACEHOLDER_CREDENTIAL, [
-    result.output, onboardingResult.output, restartResult.output, rendererCrashResult.output,
-    windowCloseResult?.output ?? "", ownerExitResult.output, activeRunCrashResult.output,
-    activeHostCrashResult.output, projectTaskSwitchResult.output, browserHostDiagnostic,
-  ]);
-  const coldStartSamples = [
+  const coldStartResults = [
+    configuredColdStartResult,
     result,
     restartResult,
     rendererCrashResult,
@@ -636,10 +633,16 @@ try {
     activeRunCrashResult,
     activeHostCrashResult,
     projectTaskSwitchResult,
-  ].map((sample) => exactPerformanceMetric(sample.output, "cold-start-ms"));
+  ];
+  const coldStartOutputs = coldStartResults.map((sample) => sample.output);
+  await assertCredentialAbsent(smokeRoot, PLACEHOLDER_CREDENTIAL, [
+    ...coldStartOutputs, onboardingResult.output, browserHostDiagnostic,
+  ]);
+  const coldStartSamples = coldStartOutputs.map((output) => exactPerformanceMetric(output, "cold-start-ms"));
   const packagedColdStartP95Ms = percentile(coldStartSamples, 0.95);
   const packagedColdStartMaxMs = Math.max(...coldStartSamples);
-  if (coldStartSamples.length < 6
+  const expectedSampleCount = process.platform === "darwin" ? 9 : 8;
+  if (coldStartSamples.length !== expectedSampleCount
       || packagedColdStartP95Ms > PACKAGED_COLD_START_P95_BUDGET_MS
       || packagedColdStartMaxMs > PACKAGED_COLD_START_MAX_BUDGET_MS) {
     throw new Error(
@@ -700,13 +703,13 @@ function cleanRoomBaseEnvironment(jvmUserHome: string): NodeJS.ProcessEnv {
   }
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
-    // Each scenario selects a Provider explicitly or exercises saved configuration.
-    // Ambient selection would bypass the Java configuration read in Desktop.
-    if (value !== undefined && ![
+    // Each scenario owns its configuration, execution mode and test credentials.
+    const name = key.toUpperCase();
+    if (value !== undefined && !name.startsWith("LONGO_") && ![
       "JAVA_HOME", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
       "NODE", "NODE_OPTIONS", "NODE_PATH", "PATH",
-      "LONGO_PROVIDER", "LONGO_MODEL",
-    ].includes(key.toUpperCase())) environment[key] = value;
+      "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY", "ZHIPU_API_KEY", "ANTHROPIC_API_KEY",
+    ].includes(name)) environment[key] = value;
   }
   environment.JAVA_HOME = process.platform === "win32"
     ? "C:\\longo\\missing-system-jdk"
@@ -857,7 +860,8 @@ async function runPackagedApp(
   const result = await collectSmokeProcessResult(child, timeoutMs, MAX_OUTPUT_BYTES, onOutput);
   const timings = startupMetricSummary(result.output);
   if (timings.length > 0) {
-    process.stdout.write(`[desktop-startup] ${mode === "1" ? "normal" : mode} ${timings}\n`);
+    const normalMode = environment.LONGO_PROVIDER === undefined ? "saved-configuration" : "normal";
+    process.stdout.write(`[desktop-startup] ${mode === "1" ? normalMode : mode} ${timings}\n`);
   }
   return result;
 }

@@ -20,6 +20,7 @@ import {
 } from "@ohyusu/longo-app-client/platform";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { accessSync, constants } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,7 +37,7 @@ import {
   shell,
 } from "electron";
 import type { OpenDialogOptions } from "electron";
-import updater from "electron-updater";
+import type { AppUpdater } from "electron-updater";
 import { DESKTOP_CHANNELS } from "../bridge/channels.js";
 import { bundledProductHostArguments } from "./product-execution-mode.js";
 import { runBoundedCommand } from "./bounded-command.js";
@@ -256,7 +257,8 @@ function sendWorkspaceTransition(transition: WorkspaceTransitionEvent): void {
   mainWindow.webContents.send(DESKTOP_CHANNELS.workspaceTransition, transition);
 }
 
-const { autoUpdater } = updater;
+const loadDesktopModule = createRequire(import.meta.url);
+let configuredUpdater: AppUpdater | undefined;
 protocol.registerSchemesAsPrivileged([{
   scheme: ONBOARDING_SCHEME,
   privileges: {
@@ -297,7 +299,6 @@ async function startDesktop(): Promise<void> {
   configureApplicationMenu();
   activeRendererOrigin = developmentRenderer?.origin;
   registerDesktopBridge();
-  configureUpdater();
   app.on("second-instance", () => {
     if (mainWindow === undefined) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -337,7 +338,8 @@ async function startDesktop(): Promise<void> {
     }
     const workspace = workspaceSelection.path;
     activeWorkspace = workspace;
-    if (await productOnboardingRequired()) {
+    const product = await prepareProductStartup();
+    if (product.onboardingRequired) {
       const onboardingAccepted = await showOnboarding();
       if (DESKTOP_SMOKE_MODE === "onboarding") {
         app.quit();
@@ -376,7 +378,9 @@ async function startDesktop(): Promise<void> {
       smokeTrace("startup-surface-loaded");
       smokeMetric("startup-surface-ready-ms", performance.now() - smokeProcessStartedAt);
       const host = await launchWithCredentialRecovery(
-        () => launchJavaHost(workspace), recoverDesktopCredential,
+        () => launchJavaHost(workspace, product.configuration),
+        recoverDesktopCredential,
+        () => launchJavaHost(workspace),
       );
       if (host === undefined) {
         app.quit();
@@ -701,8 +705,9 @@ interface JavaHostInstance {
 async function spawnJavaHost(
   launch: JavaHostLaunch,
   workspace: string,
+  configuration?: ProductConfigurationView,
 ): Promise<ChildProcessWithoutNullStreams> {
-  const environment = await javaHostProcessEnvironment(workspace);
+  const environment = await javaHostProcessEnvironment(workspace, configuration);
   return spawn(launch.executable, launch.arguments, {
     cwd: workspace,
     // Give the POSIX Product Host tree its own group so Electron can reap Java
@@ -726,8 +731,11 @@ function withHostCleanupFailure(cause: unknown, cleanupFailure: unknown): Aggreg
   );
 }
 
-async function launchJavaHost(workspace: string): Promise<JavaHostInstance> {
-  const child = await spawnJavaHost(resolveJavaHostLaunch(), workspace);
+async function launchJavaHost(
+  workspace: string,
+  configuration?: ProductConfigurationView,
+): Promise<JavaHostInstance> {
+  const child = await spawnJavaHost(resolveJavaHostLaunch(), workspace, configuration);
   javaHost = child;
   smokeTrace("product-launched");
   const diagnostics = new JavaHostDiagnostics();
@@ -898,9 +906,13 @@ async function showOnboarding(): Promise<boolean> {
     }
   }
   if (DESKTOP_SMOKE_MODE === "onboarding") {
+    const expectedIntro = process.platform === "win32" ? "introWindows" : "intro";
     const ready = await window.webContents.executeJavaScript(`Boolean(
       window.longoOnboarding
       && document.querySelector('#setup-form')
+      && document.querySelector('#setup-intro')?.dataset.i18n === ${JSON.stringify(expectedIntro)}
+      && document.querySelector('#api-key')?.getAttribute('aria-describedby')?.split(' ').includes('setup-intro')
+        === ${process.platform === "win32"}
       && document.querySelector('input[value="deepseek-flash"]')
       && document.querySelector('input[value="deepseek-v4-flash"]')
       && document.querySelector('input[value="deepseek-v4-pro"]')
@@ -983,22 +995,31 @@ async function showOnboarding(): Promise<boolean> {
   return accepted;
 }
 
-async function productOnboardingRequired(): Promise<boolean> {
+interface ProductStartup {
+  readonly onboardingRequired: boolean;
+  readonly configuration?: ProductConfigurationView;
+}
+
+async function prepareProductStartup(): Promise<ProductStartup> {
   // Provider smoke owns a deterministic hydration barrier and deliberately
   // performs its configuration read from the Onboarding Renderer.
-  if (isProviderOnboardingSmoke()) return true;
-  if (productEnvironmentConfiguration() !== undefined) return false;
+  if (isProviderOnboardingSmoke()) return { onboardingRequired: true };
+  if (productEnvironmentConfiguration() !== undefined) return { onboardingRequired: false };
   // The direct Java Host development fallback cannot persist Product
   // configuration. Keep that explicit environment-driven path usable.
-  if (resolveConfigurationLaunch("show", []) === undefined) return false;
+  if (resolveConfigurationLaunch("show", []) === undefined) return { onboardingRequired: false };
   const configuration = await getProductConfiguration();
   if (configuration.supported && configuration.value !== null
-    && configuration.value.credentialConfigured) return false;
+    && configuration.value.credentialConfigured) {
+    // Java has already selected this launch's Provider and model. Read the key
+    // at spawn time, but avoid a second configuration JVM before the Host starts.
+    return { onboardingRequired: false, configuration: configuration.value };
+  }
   // Reuse the startup decision as the first Renderer hydration result. This
   // avoids launching a second short-lived Java configuration process while
   // keeping the Onboarding Renderer free of Product authority.
   initialOnboardingConfiguration = configuration;
-  return true;
+  return { onboardingRequired: true };
 }
 
 function onboardingUrl(): string {
@@ -1160,14 +1181,15 @@ async function restartProduct(
       },
       change: changeConfiguration ?? (async () => supported(undefined)),
       restart: async () => {
-        if (changeConfiguration !== undefined && await productOnboardingRequired()) {
+        const product = changeConfiguration === undefined ? undefined : await prepareProductStartup();
+        if (product?.onboardingRequired) {
           mainWindow?.hide();
           if (!await showOnboarding()) {
             app.quit();
             return supported(undefined);
           }
         }
-        const host = await launchJavaHost(workspace);
+        const host = await launchJavaHost(workspace, product?.configuration);
         if (mainWindow !== undefined) await loadJavaRenderer(mainWindow, host, navigation?.sessionId);
         if (changeConfiguration !== undefined) mainWindow?.show();
         return supported(undefined);
@@ -1214,6 +1236,7 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
   };
   try {
     // Let the updater validate its cached candidate for the selected release.
+    const autoUpdater = getDesktopUpdater();
     await autoUpdater.downloadUpdate();
     // A task or another lifecycle operation may have started during download.
     // Only Java can atomically test idleness and close subsequent admission.
@@ -1243,7 +1266,7 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
     return unsupported("desktop.updateInstallFailed");
   } finally {
     if (!handedOff) {
-      autoUpdater.removeListener("error", installationFailed);
+      configuredUpdater?.removeListener("error", installationFailed);
       release();
     }
   }
@@ -1324,8 +1347,7 @@ async function getProductConfiguration(): Promise<PlatformResult<ProductConfigur
       model: decoded.model as ProductConfigurationView["model"],
       reasoningEffort,
       baseUrl,
-      credentialConfigured: environmentCredentialConfigured(provider, baseUrl)
-        || await desktopCredentialStore(provider, baseUrl).has(provider),
+      credentialConfigured: await hasProductCredential(provider, baseUrl),
     });
   } catch {
     return unsupported("desktop.productConfigSecureReadFailed");
@@ -1382,6 +1404,11 @@ async function productProviderCredential(provider: ProductProvider, baseUrl?: st
 
 function environmentCredentialConfigured(provider: ProductProvider, baseUrl?: string): boolean {
   return environmentCredential(process.env, provider, baseUrl) !== undefined;
+}
+
+async function hasProductCredential(provider: ProductProvider, baseUrl?: string): Promise<boolean> {
+  return environmentCredentialConfigured(provider, baseUrl)
+    || await desktopCredentialStore(provider, baseUrl).has(provider);
 }
 
 async function configuredCredentialEndpoint(provider: ProductProvider): Promise<string | undefined> {
@@ -1571,8 +1598,18 @@ async function javaHostCredentialEnvironment(
   return credentialEnvironment;
 }
 
-async function javaHostProcessEnvironment(workspace: string): Promise<NodeJS.ProcessEnv> {
+async function javaHostProcessEnvironment(
+  workspace: string,
+  selected?: ProductConfigurationView,
+): Promise<NodeJS.ProcessEnv> {
   let configuration = productEnvironmentConfiguration();
+  if (configuration === undefined && selected !== undefined) {
+    // A credential can be removed while the startup surface opens.
+    configuration = {
+      ...selected,
+      credentialConfigured: await hasProductCredential(selected.provider, selected.baseUrl),
+    };
+  }
   if (configuration === undefined) {
     const configured = await getProductConfiguration();
     if (!configured.supported) throw new Error(configured.reason);
@@ -2183,7 +2220,7 @@ function registerDesktopBridge(): void {
     if (updateOperationInFlight) return unsupported("desktop.productRestartBusy");
     updateOperationInFlight = true;
     try {
-      const result = await autoUpdater.checkForUpdates();
+      const result = await getDesktopUpdater().checkForUpdates();
       const version = result?.isUpdateAvailable === true ? result.updateInfo.version : app.getVersion();
       if (!isVersion(version)) return unsupported("desktop.updateVersionInvalid");
       updateAvailable = result?.isUpdateAvailable === true;
@@ -2324,7 +2361,10 @@ function registerDesktopBridge(): void {
   });
 }
 
-function configureUpdater(): void {
+function getDesktopUpdater(): AppUpdater {
+  if (configuredUpdater !== undefined) return configuredUpdater;
+  // Update checks are user initiated. Load the native platform updater on first use.
+  const { autoUpdater } = loadDesktopModule("electron-updater") as typeof import("electron-updater");
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
@@ -2336,6 +2376,8 @@ function configureUpdater(): void {
   autoUpdater.on("update-not-available", () => {
     updateAvailable = false;
   });
+  configuredUpdater = autoUpdater;
+  return autoUpdater;
 }
 
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {

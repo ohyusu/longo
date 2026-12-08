@@ -98,7 +98,7 @@
 - 默认 Host command 仅继承 `JAVA_HOME`、`LANG`、`LC_ALL`、`PATH` 以及隔离的 HOME/TMPDIR 设置，
   不继承 Provider 密钥；启用 OCI boundary 后 workload 只继承 `LANG/LC_ALL` 与容器内固定 HOME/TMP；
 - 自定义 endpoint 默认必须为 HTTPS，只有 loopback 测试可使用 HTTP；
-- 每个宿主最多同时运行 1 个任务和 1 个工具调用。未配置 OCI 容器时，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。在 Windows 上需要配置 OCI，或者在信任命令的情况下显式选择完整权限。需要恢复命令执行时，必须使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
+- 每个宿主最多同时运行 1 个任务和 1 个工具调用。未配置 OCI 容器时，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。OCI 后端要求宿主使用 POSIX 文件系统。在原生 Windows 上，当前 alpha 会在首次模型请求前拒绝需要本地沙箱的任务。要支持命令执行恢复，需在受支持的宿主上使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
 
 该模块通过显式 `managed-product` profile 装配与回归，不在默认 SDK Reactor 中。它与 App Server、Terminal 一样不进入当前 Maven Central SDK 发布面；具体制品与 SBOM 范围由对应发布清单决定。
 

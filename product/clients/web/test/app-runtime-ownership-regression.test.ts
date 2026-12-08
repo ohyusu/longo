@@ -126,13 +126,29 @@ function pagedNavigationFixture(nextPage?: () => Promise<DirectoryPage>) {
 test.each(["default", "first", "later", "absent"] as const)("startup resolves the active directory for %s navigation", async (kind) => {
   const { transport, first, later, pageReads, opens } = pagedNavigationFixture();
   const requested = kind === "later" ? later.sessionId : kind === "absent" ? "session-unavailable" : first.sessionId;
+  const originalUrl = window.location.href;
   try {
+    if (kind !== "default") window.history.replaceState(null, "", "?tab=work&session=" + requested);
     const runtime = await bounded(createAppRuntime({ host: "browser", ...(kind === "default" ? {} : { initialSessionId: requested }) }));
-    const expected = kind === "later" ? later.sessionId : first.sessionId;
+    const expected = { default: first.sessionId, first: first.sessionId, later: later.sessionId, absent: "" }[kind];
     expect(runtime.projection.getSnapshot().selectedSessionId).toBe(expected);
-    expect(opens).toEqual([expected]);
+    expect(opens).toEqual(expected ? [expected] : []);
+    const missing = expect.objectContaining({
+      titleCopy: { key: "session.switchFailed" },
+      detailCopy: { key: "notification.sessionMissing" },
+    });
+    if (kind === "absent") {
+      expect(runtime.notices.getSnapshot()).toContainEqual(missing);
+      expect(window.location.search).toBe("?tab=work");
+    } else {
+      expect(runtime.notices.getSnapshot()).not.toContainEqual(missing);
+      if (kind !== "default") expect(sessionNavigationId()).toBe(requested);
+    }
     expect(pageReads).toEqual(kind === "later" || kind === "absent" ? ["", "opaque-page-two"] : [""]);
-  } finally { await releaseFixture(transport); }
+  } finally {
+    window.history.replaceState(null, "", originalUrl);
+    await releaseFixture(transport);
+  }
 });
 
 test("an exact search or history selection loads its directory page before opening and retaining it", async () => {
