@@ -3331,21 +3331,60 @@ async function clickSmokeButton(label: RegExp, action: string): Promise<void> {
   })()`) ?? Promise.resolve(false), action, 15_000);
 }
 
+async function withSmokeInput(window: BrowserWindow, send: (client: Electron.Debugger) => Promise<void>): Promise<void> {
+  const client = window.webContents.debugger;
+  client.attach("1.3");
+  try {
+    await send(client);
+  } finally {
+    if (client.isAttached()) client.detach();
+  }
+}
+
 async function enterSmokePrompt(text: string, action: string): Promise<void> {
   const window = mainWindow;
   if (window === undefined || window.isDestroyed()) throw new Error(`${action} has no active Renderer`);
+  // DOM focus alone can succeed inside a hidden BrowserWindow without routing native text to the editor.
+  window.show();
+  window.focus();
   window.webContents.focus();
+  await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
+    "document.visibilityState === 'visible' && document.hasFocus()",
+  ), `${action} native input foreground`, 5_000);
+  const selector = JSON.stringify(
+    'main[data-product-state-ready="true"] [data-composer-draft-identity^="new:"] [data-composer-input="true"][contenteditable="true"]',
+  );
   await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector('[data-composer-input="true"]');
-    if (!(editor instanceof HTMLElement)) return false;
+    const editor = document.querySelector(${selector});
+    if (!(editor instanceof HTMLElement) || !editor.isContentEditable || !document.hasFocus()) return false;
     editor.focus();
-    return document.activeElement === editor;
-  })()`), `${action} Composer focus`);
-  await window.webContents.insertText(text);
-  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector('[data-composer-input="true"]');
-    return editor instanceof HTMLElement && editor.innerText.includes(${JSON.stringify(text)});
-  })()`), `${action} Composer input`);
+    const selection = document.getSelection();
+    if (document.activeElement !== editor || !selection || editor.innerText.trim() !== '') return false;
+    // A GUI runner can focus an empty contenteditable without placing a text caret.
+    selection.collapse(editor.firstElementChild ?? editor, 0);
+    return selection.rangeCount === 1 && selection.isCollapsed && editor.contains(selection.anchorNode);
+  })()`), `${action} Composer caret`);
+  await window.webContents.executeJavaScript(observeSmokeComposerInput);
+  try {
+    // Route the edit inside the selected frame and verify its input event independently.
+    const accepted = await window.webContents.executeJavaScript(`(() => {
+      const editor = document.querySelector(${selector});
+      const selection = document.getSelection();
+      if (!(editor instanceof HTMLElement) || !editor.isContentEditable || document.activeElement !== editor
+          || editor.innerText.trim() !== '' || !editor.contains(selection?.anchorNode ?? null)) return false;
+      return document.execCommand('insertText', false, ${JSON.stringify(text)});
+    })()`, true);
+    if (accepted !== true) throw new Error(`${action} Composer rejected the browser editing command`);
+    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+      const editor = document.querySelector(${selector});
+      const trustedInput = window.__longoComposerInput.some((event) => event.trusted && event.inComposer
+        && (event.type === 'beforeinput' || event.type === 'input'));
+      return trustedInput && editor instanceof HTMLElement && editor.innerText === ${JSON.stringify(text)};
+    })()`), `${action} Composer input`);
+  } catch (cause) {
+    smokeTrace(`composer-events:${await window.webContents.executeJavaScript(readSmokeComposerInput).catch(() => "unavailable")}`);
+    throw cause;
+  }
 }
 
 async function clickSmokeSelector(selector: string, action: string): Promise<void> {
@@ -3758,29 +3797,16 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     if (sourceWorkspace === undefined || targetWorkspace === sourceWorkspace) {
       throw new Error("project task switch smoke requires two distinct canonical workspaces");
     }
-    // Electron requires the containing native window to be focused before
-    // sendInputEvent; webContents.focus alone is insufficient for a hidden smoke.
-    window.show();
-    window.focus();
-    window.webContents.focus();
-    await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
-      "document.visibilityState === 'visible' && document.hasFocus()",
-    ), "cross-project native input foreground", 5_000);
-    await window.webContents.executeJavaScript(observeSmokeComposerInput);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector('[contenteditable="true"][role="textbox"]');
-      if (!(editor instanceof HTMLElement)) return false;
-      editor.focus();
-      return document.activeElement === editor && editor.getAttribute('data-composer-input') === 'true';
-    })()`), "cross-project task Composer focus");
-    await window.webContents.insertText("Verify exact task resume across local projects.");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector('[data-composer-input="true"]');
-      return editor instanceof HTMLElement && editor.innerText.includes('Verify exact task resume across local projects.');
-    })()`), "cross-project task entry");
-    // Submit on a separate native input event, after the editor update.
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "ENTER" });
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "ENTER" });
+    await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
+    // A separate key press submits the draft after its trusted text input was observed.
+    await withSmokeInput(window, async (client) => {
+      const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      await client.sendCommand("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" });
+      await client.sendCommand("Input.dispatchKeyEvent", { ...enter, type: "keyUp" });
+    });
+    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+      "window.__longoComposerInput.some((event) => event.type === 'keydown' && event.key === 'Enter' && event.trusted && event.inComposer)",
+    ), "cross-project Composer Enter");
     smokeTrace("project-switch-task-sent");
     try {
       await waitForSmokeText("Cross-project task resume is verified.", 20_000);
@@ -3901,6 +3927,18 @@ async function waitForSmokeRenderer(
         .map((button) => ({ visible: button instanceof HTMLElement && button.offsetParent !== null, disabled: button instanceof HTMLButtonElement && button.disabled })),
       timelineRecoveryActions: document.querySelectorAll('[data-timeline-recovery-action]').length,
       reviewSurface: document.querySelector('[data-review-surface]') !== null,
+      composer: (() => {
+        const editor = document.querySelector('[data-composer-input="true"][contenteditable="true"]');
+        const selection = document.getSelection();
+        return {
+          ready: document.querySelector('main[data-product-state-ready="true"]') !== null,
+          focusedDocument: document.hasFocus(),
+          focusedEditor: editor !== null && document.activeElement === editor,
+          characters: editor instanceof HTMLElement ? editor.innerText.trim().length : null,
+          caretInEditor: editor !== null && selection !== null && selection.rangeCount === 1
+            && selection.isCollapsed && editor.contains(selection.anchorNode),
+        };
+      })(),
     }))()`);
     if (diagnostics !== undefined) readinessDiagnostic = `; readiness: ${JSON.stringify(diagnostics)}`;
   } catch {
