@@ -35,7 +35,8 @@ require_once "native sandbox raw JUnit upload" "            product/longo-code/t
 require_once "native sandbox evidence artifact" "          name: longo-local-sandbox-\${{ runner.os }}-\${{ runner.arch }}"
 require_once "packaged Desktop command" "        run: bun run package:dir"
 require_once "Linux packaged Desktop command" "        run: bash ../../../scripts/run-linux-desktop-evidence.sh package:dir"
-require_once "unpacked evidence path" "          path: product/clients/desktop/release/"
+require_once "unpacked evidence archive" '          path: product/clients/desktop/longo-code-${{ runner.os }}-${{ runner.arch }}.tar.gz'
+require_once "unwrapped native archive" "          archive: false"
 require_once "release evidence retention" "          retention-days: 30"
 require_once "signed macOS release command" "        run: bun run package:mac"
 require_once "signed Windows release command" "        run: bun run package:win"
