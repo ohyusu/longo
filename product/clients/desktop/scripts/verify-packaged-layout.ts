@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import {
   MANAGED_SBOM_COMPONENTS,
+  productRuntimeCdsDirectory,
   requirePackagedExecutionMode,
 } from "../../../../scripts/product-execution-mode.js";
 import { constants } from "node:fs";
 import { access, readFile, readdir } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractFile, listPackage } from "@electron/asar";
 import {
@@ -25,6 +26,7 @@ if (arguments_.some((argument) => argument !== "--local-directory")) {
 const layout = packagedLayout(desktopRoot);
 const resourcesRoot = layout.resourcesRoot;
 const productRoot = join(resourcesRoot, "product");
+const cdsRoot = join(productRoot, "runtime/jre", productRuntimeCdsDirectory(process.platform));
 const appArchive = join(resourcesRoot, "app.asar");
 const desktopSupplyChainRoot = join(resourcesRoot, "desktop-supply-chain");
 const electronExecutable = layout.electronExecutable;
@@ -39,7 +41,7 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/u.test(productVersion)) {
 }
 const required = [
   join(productRoot, "runtime/jre/bin", java),
-  join(productRoot, "runtime/jre/lib/server/classes.jsa"),
+  join(cdsRoot, "classes.jsa"),
   join(productRoot, `runtime/lib/longo-web-${productVersion}.jar`),
   join(productRoot, "runtime/bin/longo-web"),
   join(productRoot, "SHA256SUMS"),
@@ -71,7 +73,7 @@ for (const path of [
 }
 try {
   await access(
-    join(productRoot, "runtime/jre/lib/server/classes_nocoops.jsa"),
+    join(cdsRoot, "classes_nocoops.jsa"),
     constants.F_OK,
   );
   throw new Error(
@@ -116,7 +118,10 @@ if (process.platform !== "win32") {
 await verifyProductChecksums(productRoot);
 await verifyJavaSbom(join(productRoot, "JAVA-SBOM.cdx.json"));
 
-const archiveEntries = new Set(listPackage(appArchive, { isPack: false }));
+// ASAR lists native paths. Compare portable names and convert back for ASAR reads.
+const archiveEntries = new Set(
+  listPackage(appArchive, { isPack: false }).map((entry) => entry.split(sep).join("/")),
+);
 await verifyDesktopSbom(
   join(desktopSupplyChainRoot, "DESKTOP-SBOM.cdx.json"),
   appArchive,
@@ -210,7 +215,7 @@ function verifyPackagedCredentialMode(
   archive: string,
   expectedLocalDirectory: boolean,
 ): void {
-  const main = extractFile(archive, "dist/main.js").toString("utf8");
+  const main = extractFile(archive, join("dist", "main.js")).toString("utf8");
   const actual = compiledCredentialMode(main);
   if (actual !== (expectedLocalDirectory ? "local-directory" : "release")) {
     throw new Error(
@@ -281,7 +286,7 @@ async function verifyDesktopSbom(
     if (!entry.startsWith("/node_modules/") || !entry.endsWith("/package.json"))
       continue;
     const manifest = JSON.parse(
-      extractFile(archive, entry.slice(1)).toString(),
+      extractFile(archive, normalize(entry.slice(1))).toString(),
     ) as { name?: unknown; version?: unknown };
     if (
       typeof manifest.name !== "string" ||

@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
+import { productRuntimeCdsDirectory } from "../../../../scripts/product-execution-mode.js";
 
 describe("Desktop distribution footprint", () => {
+  test("uses the CDS directory of each platform's linked JVM", () => {
+    assert.equal(productRuntimeCdsDirectory("win32"), "bin/server");
+    assert.equal(productRuntimeCdsDirectory("darwin"), "lib/server");
+    assert.equal(productRuntimeCdsDirectory("linux"), "lib/server");
+  });
+
   test("ships only the CDS archive reachable by every bounded product launcher", () => {
     const build = source("../../../../scripts/build-terminal-product-distribution.ts");
     const terminal = source("../../terminal/src/args.ts");

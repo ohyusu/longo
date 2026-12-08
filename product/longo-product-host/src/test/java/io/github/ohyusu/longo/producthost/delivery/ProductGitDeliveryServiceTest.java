@@ -263,6 +263,24 @@ class ProductGitDeliveryServiceTest {
     }
 
     @Test
+    void commitsALiteralBracketedPathAndPreservesAMatchingStagedSibling() throws Exception {
+        String reviewedPath = "src/[id].java";
+        Fixture fixture = fixture("before\n", "reviewed\n", true, true, reviewedPath);
+        Path repository = fixture.repository();
+        Files.writeString(repository.resolve("src/i.java"), "independent\n");
+        git(repository, "add", "--", "src/i.java");
+
+        var preview = fixture.service().preview(fixture.previewParams());
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitDeliveryPreviewOutcome.READY);
+        var receipt = commit(fixture, "Commit the bracketed filename");
+
+        assertThat(git(repository, "diff-tree", "--no-commit-id", "--name-only", "-r", receipt.commitOid()).strip())
+                .isEqualTo(reviewedPath);
+        assertThat(git(repository, "diff", "--cached", "--name-only").strip()).isEqualTo("src/i.java");
+        assertThat(git(repository, "show", ":src/i.java")).isEqualTo("independent\n");
+    }
+
+    @Test
     void turnsPostPreviewDriftIntoKnownStaleWithoutCreatingACommit() throws Exception {
         Fixture fixture = fixture("class A { int value = 1; }\n", "class A { int value = 2; }\n", true);
         AppProtocol.GitDeliveryPreviewResult preview = fixture.service.preview(fixture.previewParams());
@@ -277,6 +295,38 @@ class ProductGitDeliveryServiceTest {
         assertThat(result.outcome()).isEqualTo(AppProtocol.GitDeliveryCommitOutcome.STALE);
         assertThat(result.reasonCode()).isEqualTo("git.workspace-drifted");
         assertThat(git(fixture.repository, "rev-parse", "HEAD").strip()).isEqualTo(originalHead);
+    }
+
+    @Test
+    void blocksDeliveryWhileAStashConflictRemainsInTheIndex() throws Exception {
+        Fixture fixture = fixture("before\n", "reviewed\n", true);
+        Path repository = fixture.repository();
+        Path sibling = repository.resolve("conflicted.txt");
+        Files.writeString(sibling, "original\n");
+        git(repository, "add", "--", "conflicted.txt");
+        git(repository, "commit", "-m", "Add sibling");
+        Files.writeString(sibling, "stashed\n");
+        git(repository, "stash", "push", "--", "conflicted.txt");
+        Files.writeString(sibling, "concurrent\n");
+        git(repository, "add", "--", "conflicted.txt");
+        git(repository, "commit", "-m", "Modify sibling");
+        var original = fixture.service().preview(fixture.previewParams());
+        assertThat(original.outcome()).isEqualTo(AppProtocol.GitDeliveryPreviewOutcome.READY);
+
+        assertThatThrownBy(() -> git(repository, "stash", "apply")).isInstanceOf(IllegalStateException.class);
+        String unmerged = git(repository, "ls-files", "--unmerged");
+        assertThat(unmerged).contains("conflicted.txt");
+        var preview = fixture.service().preview(fixture.previewParams());
+        assertThat(preview.outcome()).isEqualTo(AppProtocol.GitDeliveryPreviewOutcome.UNAVAILABLE);
+        assertThat(preview.reasonCode()).isEqualTo("git.conflicts-present");
+        var result = fixture.service().commit(new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(),
+                fixture.sessionId().value(), fixture.runId().value(), original.headOid(), original.treeOid(),
+                original.previewDigest(), "Reviewed change"));
+
+        assertThat(result.outcome()).isEqualTo(AppProtocol.GitDeliveryCommitOutcome.STALE);
+        assertThat(result.reasonCode()).isEqualTo("git.conflicts-present");
+        assertThat(git(repository, "rev-parse", "HEAD").strip()).isEqualTo(original.headOid());
+        assertThat(git(repository, "ls-files", "--unmerged")).isEqualTo(unmerged);
     }
 
     @Test
@@ -527,14 +577,19 @@ class ProductGitDeliveryServiceTest {
 
     private Fixture fixture(String headContent, String currentContent, boolean cleanBaseline, boolean admitted)
             throws Exception {
+        return fixture(headContent, currentContent, cleanBaseline, admitted, "src/OrderService.java");
+    }
+
+    private Fixture fixture(String headContent, String currentContent, boolean cleanBaseline, boolean admitted,
+            String reviewedPath) throws Exception {
         Path repository = Files.createTempDirectory(temporary, "repository-");
         git(repository, "init", "-b", "main");
         git(repository, "config", "user.name", "Longo Test");
         git(repository, "config", "user.email", "longo@example.invalid");
         Files.createDirectories(repository.resolve("src"));
-        Path file = repository.resolve("src/OrderService.java");
+        Path file = repository.resolve(reviewedPath);
         Files.writeString(file, headContent);
-        git(repository, "add", "--", "src/OrderService.java");
+        git(repository, "--literal-pathspecs", "add", "--", reviewedPath);
         git(repository, "commit", "-m", "baseline");
 
         String baseline = cleanBaseline ? sha256(headContent) : sha256("preexisting local content\n");
@@ -546,7 +601,7 @@ class ProductGitDeliveryServiceTest {
 
         SessionId sessionId = SessionId.of("session-git-delivery");
         RunId runId = RunId.of("run-git-delivery");
-        CodeWorkspaceDiffEntry diff = new CodeWorkspaceDiffEntry("src/OrderService.java", baseline, current, -1, -1, "",
+        CodeWorkspaceDiffEntry diff = new CodeWorkspaceDiffEntry(reviewedPath, baseline, current, -1, -1, "",
                 "", 0, false, CodeWorkspaceDiffEntry.ARTIFACT_RETENTION_FAILED,
                 "Authoritative patch artifact could not be retained");
         Map<String, Object> verification = Map.of("required", true, "relation", admitted ? "CURRENT" : "STALE", "kind",
@@ -564,8 +619,8 @@ class ProductGitDeliveryServiceTest {
                 new CodeSessionRunEvidence(sessionId, 2, runId, Instant.now(),
                         CodeSessionRunEvidence.TerminalType.COMPLETED, data, List.of(diff)));
         ProductDeliveryRecoveryStore recoveryStore = new ProductDeliveryRecoveryStore(stateDirectory, repository);
-        CodeDeliveryRecoveryState recoveryState = new CodeDeliveryRecoveryState(Map.of("src/OrderService.java", baseline),
-                Map.of("src/OrderService.java", current), "f".repeat(64));
+        CodeDeliveryRecoveryState recoveryState = new CodeDeliveryRecoveryState(Map.of(reviewedPath, baseline),
+                Map.of(reviewedPath, current), "f".repeat(64));
         recoveryStore.write(sessionId, recoveryState);
         return new Fixture(repository, evidenceStore, recoveryStore, recoveryState, sessionId, runId,
                 new ProductGitDeliveryService(repository, evidenceStore, Optional.empty(), AppProtocol.GitDeliveryTargetKind.LOCAL));

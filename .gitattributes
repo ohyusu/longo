@@ -1,10 +1,13 @@
-# The Windows Maven launcher intentionally uses CRLF line endings.
-mvnw.cmd whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+# Keep shell launchers and build inputs identical on all checkout platforms.
+* text=auto eol=lf
+
+# The Windows Maven launcher is stored with its original CRLF line endings.
+mvnw.cmd -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 
 # Preserve license text copied verbatim from upstream packages.
-packaging/licenses/** -whitespace
-product/longo-web/src/main/resources/web/node-licenses/** -whitespace
+packaging/licenses/** -text -whitespace
+product/longo-web/src/main/resources/web/node-licenses/** -text -whitespace
 
 # The Web build verifies these generated chunks. The JSON fixture has a pinned byte digest.
 product/longo-web/src/main/resources/web/assets/*.js -whitespace
-longo-protocol/src/test/resources/error-contract/unknown-noncanonical-wrapper.json -whitespace
+longo-protocol/src/test/resources/error-contract/unknown-noncanonical-wrapper.json -text -whitespace

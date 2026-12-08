@@ -42,6 +42,22 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Desktop release workflow verified:", result.stdout)
 
+    def test_matrix_uses_bash_for_provider_profiles_and_bundles_the_local_jdk(self):
+        matrix = self.workflow.read_text().split("  packaged-clean-room:\n", 1)[1].split("  publish-release:\n", 1)[0]
+        java_steps = re.split(r"^      - ", matrix, flags=re.MULTILINE)
+        version = None
+        provider_checked = False
+        for step in java_steps:
+            if "actions/setup-java@" in step:
+                version = re.search(r"java-version: '(\d+)'", step).group(1)
+            if "-Dtest=ProductProviderRuntimeTest" in step:
+                self.assertEqual(version, "21")
+                self.assertIn("        shell: bash\n", step)
+                provider_checked = True
+            if "bun run package:" in step:
+                self.assertTrue(provider_checked)
+                self.assertEqual(version, "17")
+
     def test_managed_product_build_rejects_java_17(self):
         original = self.workflow.read_bytes()
         selected = b"          java-version: '21'"
@@ -110,6 +126,34 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                             "      - name: Prepare Apple notarization key\n        if: ",
                             "      - name: Prepare Apple notarization key\n        if: true || ")
         self.assertIn("notarization", self.assert_rejected().stderr)
+
+    def test_publisher_requires_each_windows_installers_own_blockmap(self):
+        step = self.workflow.read_text().split("      - name: Verify and checksum public assets\n", 1)[1]
+        script = step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+        assets = self.root / "release-assets"
+        assets.mkdir()
+        for name in ("latest-mac.yml", "latest.yml", "latest-linux.yml", "app.dmg",
+                     "app.zip", "app.zip.blockmap", "app.AppImage", "app.deb",
+                     "app.exe", "app.exe.blockmap", "app-arm64.exe"):
+            (assets / name).write_text("fixture\n")
+
+        blockmap = assets / "app-arm64.exe.blockmap"
+        for state in ("missing", "empty", "symlink", "complete"):
+            with self.subTest(state=state):
+                blockmap.unlink(missing_ok=True)
+                if state == "symlink":
+                    blockmap.symlink_to("app.exe.blockmap")
+                elif state != "missing":
+                    blockmap.write_bytes(b"arm64 map" if state == "complete" else b"")
+                checked = subprocess.run(["bash", "-c", script], cwd=self.root,
+                                         text=True, capture_output=True)
+                if state == "complete":
+                    self.assertEqual(checked.returncode, 0, checked.stderr)
+                    self.assertIn("app-arm64.exe.blockmap", (assets / "SHA256SUMS").read_text())
+                else:
+                    self.assertNotEqual(checked.returncode, 0, checked.stdout)
+                    self.assertIn("app-arm64.exe.blockmap", checked.stderr)
+                    self.assertFalse((assets / "SHA256SUMS").exists())
 
     def test_release_upload_cannot_replace_existing_assets(self):
         self.replace_in_job("publish-release", "gh release upload ", "gh release upload --clobber ")
