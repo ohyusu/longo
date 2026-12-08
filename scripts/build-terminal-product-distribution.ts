@@ -11,6 +11,7 @@ import {
   productBuildProfile,
   productExecutionManifest,
   productExecutionMode,
+  productRuntimeCdsDirectory,
   productRuntimeModules,
   productRuntimeClasses,
   productSbomComponents,
@@ -182,7 +183,7 @@ try {
   // Every shipped launcher bounds the heap at 4 GiB, so HotSpot always uses
   // compressed object pointers on the supported x64/arm64 targets. Retain the
   // archive it actually maps and do not ship the unreachable no-oops variant.
-  const cdsRoot = join(output, "runtime/jre/lib/server");
+  const cdsRoot = join(output, "runtime/jre", productRuntimeCdsDirectory(process.platform));
   await access(join(cdsRoot, "classes.jsa"));
   await rm(join(cdsRoot, "classes_nocoops.jsa"), { force: true });
   if (process.platform !== "win32") {

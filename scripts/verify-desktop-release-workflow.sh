@@ -127,7 +127,7 @@ require_once "macOS updater manifest" "          test -f release-assets/latest-m
 require_once "Windows updater manifest" "          test -f release-assets/latest.yml"
 require_once "Linux updater manifest" "          test -f release-assets/latest-linux.yml"
 require_once "macOS zip asset" '          test "$(find release-assets -maxdepth 1 -type f -name '\''*.zip'\'' | wc -l)" -ge 1'
-require_once "Windows blockmap asset" '          test "$(find release-assets -maxdepth 1 -type f -name '\''*.blockmap'\'' | wc -l)" -ge 1'
+require_once "Windows installer blockmap" '            if [[ -L "$installer.blockmap" || ! -f "$installer.blockmap" || ! -s "$installer.blockmap" ]]; then'
 require_once "Linux deb asset" '          test "$(find release-assets -maxdepth 1 -type f -name '\''*.deb'\'' | wc -l)" -ge 1'
 
 printf 'Desktop release workflow verified: publication=manual runners=3 signed=macos,windows installers=3 updater-manifests=3 oidc-provenance=yes existing-release=yes\n'
