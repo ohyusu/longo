@@ -28,6 +28,11 @@ public record ProviderContinuation(String providerId, Optional<String> modelId, 
     /**
      * Creates an unscoped legacy or application-defined envelope. Absence of a
      * route fingerprint is not evidence of authorization to replay on any route.
+     *
+     * @param providerId stable Provider identity
+     * @param modelId optional exact model identity
+     * @param protocol continuation protocol/version identity
+     * @param payload opaque Provider-private payload
      */
     public ProviderContinuation(String providerId, Optional<String> modelId, String protocol, String payload) {
         this(providerId, modelId, protocol, payload, Optional.empty());
