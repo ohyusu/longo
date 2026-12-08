@@ -510,6 +510,7 @@ class ExecutionReliabilityTest {
     void interruptAfterDispatchProducesUnknownEvidence() throws Exception {
         AtomicReference<ToolResult> result = new AtomicReference<>();
         AtomicReference<Throwable> failure = new AtomicReference<>();
+        Path childPid = root.resolve("sleeping-child.pid");
         CountDownLatch dispatched = new CountDownLatch(1);
         try (CodeWorkspace workspace = CodeWorkspace
             .builder(root)
@@ -522,7 +523,7 @@ class ExecutionReliabilityTest {
             .build()) {
             Thread caller = new Thread(() -> {
                 try {
-                    result.set(invoke(tool(workspace, "run_command"), Map.of("argv", javaCommand("sleep"))));
+                    result.set(invoke(tool(workspace, "run_command"), Map.of("argv", javaCommand("sleep", childPid.toString()))));
                 } catch (Throwable thrown) {
                     failure.set(thrown);
                 }
@@ -530,14 +531,97 @@ class ExecutionReliabilityTest {
             caller.start();
             try {
                 assertThat(dispatched.await(5, TimeUnit.SECONDS)).isTrue();
+                ProcessHandle child = awaitFixtureProcess(childPid);
+                assertThat(child.isAlive()).isTrue();
                 caller.interrupt();
                 caller.join(5_000);
+                assertThat(child.isAlive()).isFalse();
 
                 assertThat(caller.isAlive()).isFalse();
                 assertThat(failure.get()).isNull();
                 assertThat(result.get().outcome()).isEqualTo(ToolResult.Outcome.UNKNOWN);
                 assertThat(result.get().errorCode()).isEqualTo("code.command-interrupted-outcome-unknown");
-                assertThat(workspace.evidenceJson()).contains("INTERRUPTED_AFTER_DISPATCH", "\"interrupted\":true");
+                var command = JSON.readTree(workspace.evidenceJson()).get("commands").get(0);
+                assertThat(command.get("settlement").get("dispatchStatus").stringValue()).isEqualTo("DISPATCHED");
+                assertThat(command.get("interrupted").booleanValue()).isTrue();
+                boolean complete = command.get("stdout").get("captureComplete").booleanValue()
+                        && command.get("stderr").get("captureComplete").booleanValue();
+                assertThat(command.get("settlement").get("reason").stringValue())
+                    .isEqualTo(complete ? "INTERRUPTED_AFTER_DISPATCH" : "CAPTURE_FAILED");
+            } finally {
+                caller.interrupt();
+                caller.join(5_000);
+            }
+        }
+    }
+
+    @Test
+    void interruptAfterBothStreamsSettleRetainsBothOutputArtifacts() throws Exception {
+        assertInterruptedSettlement(false);
+    }
+
+    @Test
+    void interruptWithAnIncompleteStderrCapturePreservesTheCaptureFailure() throws Exception {
+        assertInterruptedSettlement(true);
+    }
+
+    private void assertInterruptedSettlement(boolean failStderr) throws Exception {
+        var result = new AtomicReference<ToolResult>();
+        var failure = new AtomicReference<Throwable>();
+        var commandThread = new AtomicReference<Thread>();
+        var stdoutRead = new CountDownLatch(1);
+        var publications = new AtomicInteger();
+        try (CodeWorkspace workspace = CodeWorkspace.builder(root).artifactDirectory(root.resolve("artifacts"))
+            .faultInjector((point, index) -> {
+                if (point == FaultPoint.STDOUT_READ && index == 1) {
+                    stdoutRead.countDown();
+                }
+                if (failStderr && point == FaultPoint.STDERR_READ && index == 0) {
+                    // The fixture writes stderr first. Its stdout proves the unread stderr bytes were emitted.
+                    try {
+                        if (!stdoutRead.await(5, TimeUnit.SECONDS)) throw new IOException("Fixture stdout was not read");
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(interrupted);
+                    }
+                    throw new IOException("Fixture stderr capture failed");
+                }
+                if (point == FaultPoint.ARTIFACT_BEFORE_FORCE && publications.incrementAndGet() == 2) {
+                    // stdout and stderr capture have both settled before the second output artifact is published.
+                    commandThread.get().interrupt();
+                }
+            }).build()) {
+            Thread caller = new Thread(() -> {
+                commandThread.set(Thread.currentThread());
+                try {
+                    result.set(invoke(tool(workspace, "run_command"), Map.of("argv", javaCommand("settlement-output"))));
+                } catch (Throwable thrown) {
+                    failure.set(thrown);
+                }
+            }, "command-interruption-test");
+            caller.start();
+            try {
+                caller.join(10_000);
+                assertThat(caller.isAlive()).isFalse();
+                assertThat(failure.get()).isNull();
+                assertThat(result.get().outcome()).isEqualTo(ToolResult.Outcome.UNKNOWN);
+                assertThat(result.get().errorCode()).isEqualTo("code.command-interrupted-outcome-unknown");
+                var command = JSON.readTree(workspace.evidenceJson()).get("commands").get(0);
+                assertThat(command.get("interrupted").booleanValue()).isTrue();
+                assertThat(command.get("settlement").get("reason").stringValue())
+                    .isEqualTo(failStderr ? "CAPTURE_FAILED" : "INTERRUPTED_AFTER_DISPATCH");
+                assertThat(command.get("stdout").get("captureComplete").booleanValue()).isTrue();
+                String stdout = command.get("stdout").get("artifact").stringValue();
+                assertThat(new String(workspace.readArtifact(stdout, 0, 65_536).bytes(), StandardCharsets.UTF_8))
+                    .endsWith("fixture-stdout");
+                assertThat(command.get("stderr").get("captureComplete").booleanValue()).isEqualTo(!failStderr);
+                String stderr = command.get("stderr").get("artifact").stringValue();
+                String retained = new String(workspace.readArtifact(stderr, 0, 65_536).bytes(), StandardCharsets.UTF_8);
+                if (failStderr) {
+                    assertThat(retained).isEmpty();
+                } else {
+                    assertThat(retained).endsWith("fixture-stderr");
+                }
             } finally {
                 caller.interrupt();
                 caller.join(5_000);

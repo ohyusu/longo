@@ -9,6 +9,10 @@ import io.github.ohyusu.longo.api.model.ModelStreamEvent;
 import io.github.ohyusu.longo.api.model.ModelUsage;
 import io.github.ohyusu.longo.api.tool.ToolCall;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.part.MessagePart;
+import org.springframework.ai.chat.messages.part.StreamingParts;
+import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -18,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 
 /**
@@ -27,11 +32,18 @@ final class SpringAiStreamAccumulator {
     private static final int MAX_TEXT_CHARACTERS = 4_194_304;
     private static final int MAX_ARGUMENT_CHARACTERS = 1_048_576;
     private static final int MAX_TOOL_CALLS = 4_096;
+    private static final int MAX_INDEXED_PARTS = 8_192;
     private static final long MAX_TOTAL_CHARACTERS = 67_108_864;
     private final ModelCallContext context;
     private final Consumer<ModelStreamEvent> events;
-    private final StringBuilder text = new StringBuilder();
+    private final SpringAiReplay replay;
+    private final SpringAiReplay.StreamParts replayParts;
+    private final StringBuilder legacyText = new StringBuilder();
+    private final TreeMap<Integer, IndexedText> indexedText = new TreeMap<>();
+    private final Map<Integer, Class<?>> indexedPartKinds = new LinkedHashMap<>();
+    private int visibleCharacters;
     private final LinkedHashMap<String, PartialToolCall> calls = new LinkedHashMap<>();
+    private final Map<Integer, String> indexedCallIds = new LinkedHashMap<>();
     private long totalCharacters;
     private String responseId;
     private String model;
@@ -41,8 +53,14 @@ final class SpringAiStreamAccumulator {
     private Usage providerUsage;
 
     SpringAiStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events) {
+        this(context, events, null);
+    }
+
+    SpringAiStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events, SpringAiReplay replay) {
         this.context = context;
         this.events = events;
+        this.replay = replay;
+        this.replayParts = replay == null ? null : new SpringAiReplay.StreamParts();
     }
 
     void accept(ChatResponse response) {
@@ -60,11 +78,33 @@ final class SpringAiStreamAccumulator {
         }
         captureResponseMetadata(response);
         boolean terminated = finishReason != null;
+        Generation generation = SpringAiModel.primaryGeneration(response).orElse(null);
+        if (generation != null && generation.getMetadata() != null) {
+            String candidate = generation.getMetadata().getFinishReason();
+            if (candidate != null && !candidate.isBlank() && !"_UNKNOWN".equalsIgnoreCase(candidate.trim())) {
+                finishReason = consistentMetadata(finishReason, SpringAiModel.normalizeFinishReason(candidate),
+                        "finish reason");
+            }
+        }
         for (Generation candidate : response.getResults()) {
             if (candidate == null || candidate.getOutput() == null) {
                 throw new Failure("Spring AI stream emitted no primary generation");
             }
             AssistantMessage output = candidate.getOutput();
+            if (SpringAiModel.isPrimaryChoice(output)) {
+                for (MessagePart part : output.getParts()) {
+                    if (part instanceof TextPart value && value.text().isEmpty() && value.payload() == null
+                            && !part.attributes().containsKey(StreamingParts.PART_INDEX_ATTRIBUTE)
+                            && !StreamingParts.isPartial(part)) {
+                        continue;
+                    }
+                    requireOpenForOutput(terminated);
+                    registerPartIndex(part);
+                }
+                if (replayParts != null) {
+                    replayParts.accept(output);
+                }
+            }
             if (SpringAiModel.isPrimaryChoice(output) && SpringAiModel.isReasoningOnly(output)
                     && output.getText() != null && !output.getText().isEmpty()) {
                 requireOpenForOutput(terminated);
@@ -72,21 +112,14 @@ final class SpringAiStreamAccumulator {
                         Map.of("characters", Integer.toString(output.getText().length()))));
             }
         }
-        Generation generation = SpringAiModel.primaryGeneration(response).orElse(null);
         if (generation == null) return;
-        if (generation.getMetadata() != null) {
-            String candidate = generation.getMetadata().getFinishReason();
-            if (candidate != null && !candidate.isBlank() && !"_UNKNOWN".equalsIgnoreCase(candidate.trim())) {
-                finishReason = consistentMetadata(finishReason, SpringAiModel.normalizeFinishReason(candidate),
-                        "finish reason");
-            }
-        }
         AssistantMessage output = generation.getOutput();
-        String chunk = SpringAiModel.visibleText(output);
-        if (!chunk.isEmpty() || !output.getToolCalls().isEmpty()) requireOpenForOutput(terminated);
-        if (!chunk.isEmpty()) appendVisibleText(chunk);
-        for (AssistantMessage.ToolCall call : output.getToolCalls()) {
-            acceptToolCall(call);
+        acceptVisibleText(output);
+        for (MessagePart part : output.getParts()) {
+            if (part instanceof ToolCallPart toolPart) {
+                requireOpenForOutput(terminated);
+                acceptToolPart(toolPart);
+            }
         }
     }
 
@@ -96,18 +129,26 @@ final class SpringAiStreamAccumulator {
         }
         List<ToolCall> completedCalls = new ArrayList<>(calls.size());
         for (PartialToolCall call : calls.values()) {
+            if (call.providerPartIndex != null && !call.indexedComplete) {
+                throw new Failure("Spring AI stream ended before an indexed Tool call was complete");
+            }
             if (call.name == null || call.name.isBlank()) {
                 throw new Failure("Spring AI tool call completed without a name");
             }
             events.accept(new ModelStreamEvent.ToolCallDelta(call.index, call.id, call.name, "", true));
             completedCalls.add(new ToolCall(ToolCallId.of(call.id), call.name, call.arguments.toString()));
         }
-        AgentMessage message = AgentMessage.assistant(SpringAiModel.localMessageId(context), text.toString(),
+        SpringAiModel.requireToolFinishEvidence(finishReason, completedCalls.size());
+        AgentMessage message = AgentMessage.assistant(SpringAiModel.localMessageId(context), assembledText(),
                 completedCalls);
         Optional<String> providerResponseId = Optional
             .ofNullable(responseId)
             .filter(value -> !value.isBlank());
         String effectiveFinishReason = SpringAiModel.normalizeFinishReason(finishReason);
+        if (replay != null && !completedCalls.isEmpty()
+                && ModelResponseStatus.fromFinishReason(effectiveFinishReason) == ModelResponseStatus.COMPLETE) {
+            message = replay.capture(message, replayParts.finish());
+        }
         Map<String, String> metadata = new LinkedHashMap<>();
         if (model != null && !model.isBlank()) {
             metadata.put("spring-ai.model", model);
@@ -159,16 +200,116 @@ final class SpringAiStreamAccumulator {
         return candidate;
     }
 
-    private void appendVisibleText(String chunk) {
-        reserveCharacters(chunk.length());
-        if ((long) text.length() + chunk.length() > MAX_TEXT_CHARACTERS) {
-            throw new Failure("Spring AI streamed text exceeds 4 MiB");
+    private Integer registerPartIndex(MessagePart part) {
+        Integer index = StreamingParts.partIndex(part);
+        if ((part.attributes().containsKey(StreamingParts.PART_INDEX_ATTRIBUTE) || StreamingParts.isPartial(part))
+                && (index == null || index < 0)) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI emitted an invalid part index");
         }
-        text.append(chunk);
-        emitTextDeltas(chunk);
+        if (index != null) {
+            Class<?> previous = indexedPartKinds.putIfAbsent(index, part.getClass());
+            if ((previous != null && previous != part.getClass()) || indexedPartKinds.size() > MAX_INDEXED_PARTS) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI reused a typed part index or exceeded the part limit");
+            }
+        }
+        return index;
     }
 
-    private void acceptToolCall(AssistantMessage.ToolCall incoming) {
+    private void acceptVisibleText(AssistantMessage output) {
+        String projected = SpringAiModel.visibleText(output);
+        boolean hasIndexedText = output.getParts().stream().anyMatch(part -> part instanceof TextPart
+                && StreamingParts.partIndex(part) != null);
+        if (!hasIndexedText) {
+            if (!projected.isEmpty()) {
+                appendLegacyText(projected);
+            }
+            return;
+        }
+        // A legacy reasoning projection must not be bypassed by interpreting the
+        // underlying indexed text as public output.
+        if (!projected.equals(output.getText())) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI legacy reasoning projection conflicts with indexed text");
+        }
+        for (MessagePart part : output.getParts()) {
+            if (part instanceof TextPart value) {
+                Integer index = StreamingParts.partIndex(value);
+                if (index == null) {
+                    if (!value.text().isEmpty()) {
+                        appendLegacyText(value.text());
+                    }
+                    continue;
+                }
+                acceptIndexedText(index, value);
+            }
+        }
+    }
+
+    private void appendLegacyText(String value) {
+        if (!indexedText.isEmpty()) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI mixed indexed and unindexed visible text");
+        }
+        reserveVisibleCharacters(value.length());
+        legacyText.append(value);
+        emitTextDeltas(value);
+    }
+
+    private void acceptIndexedText(int index, TextPart part) {
+        if (!legacyText.isEmpty()) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI mixed indexed and unindexed visible text");
+        }
+        IndexedText slot = indexedText.computeIfAbsent(index, ignored -> new IndexedText());
+        if (slot.complete) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI changed a completed text part");
+        }
+        String addition = part.text();
+        if (!StreamingParts.isPartial(part)) {
+            if (!addition.startsWith(slot.text.toString())) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI completed text contradicts its observed fragments");
+            }
+            addition = addition.substring(slot.text.length());
+            slot.complete = true;
+        }
+        reserveVisibleCharacters(addition.length());
+        slot.text.append(addition);
+        emitTextDeltas(addition);
+    }
+
+    private void reserveVisibleCharacters(int count) {
+        if ((long) visibleCharacters + count > MAX_TEXT_CHARACTERS) {
+            throw new Failure("Spring AI streamed text exceeds 4 MiB");
+        }
+        reserveCharacters(count);
+        visibleCharacters += count;
+    }
+
+    private String assembledText() {
+        if (indexedText.isEmpty()) {
+            return legacyText.toString();
+        }
+        StringBuilder result = new StringBuilder(visibleCharacters);
+        for (IndexedText slot : indexedText.values()) {
+            result.append(slot.text);
+        }
+        return result.toString();
+    }
+
+    private static final class IndexedText {
+        private final StringBuilder text = new StringBuilder();
+        private boolean complete;
+    }
+
+    private void acceptToolPart(ToolCallPart part) {
+        AssistantMessage.ToolCall incoming = part.toolCall();
+        SpringAiModel.requireFunctionCall(incoming);
+        Integer partIndex = StreamingParts.partIndex(part);
+        boolean partial = StreamingParts.isPartial(part);
         String id;
         try {
             id = SpringAiModel.requireProviderToolCallId(incoming.id());
@@ -182,9 +323,20 @@ final class SpringAiStreamAccumulator {
             if (calls.size() >= MAX_TOOL_CALLS) {
                 throw new Failure("Spring AI stream exceeds 4096 tool calls");
             }
-            call = new PartialToolCall(calls.size(), id);
+            call = new PartialToolCall(calls.size(), id, partIndex);
             calls.put(key, call);
             reserveCharacters(id.length());
+        }
+        if (!java.util.Objects.equals(call.providerPartIndex, partIndex)) {
+            conflictingEvidence = true;
+            throw new Failure("Spring AI changed the index of an observed Tool call");
+        }
+        if (partIndex != null) {
+            String previous = indexedCallIds.putIfAbsent(partIndex, id);
+            if ((previous != null && !previous.equals(id)) || call.indexedComplete) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI reused a completed or conflicting Tool part index");
+            }
         }
         String incomingName = incoming.name();
         if (incomingName != null && !incomingName.isBlank()) {
@@ -201,6 +353,16 @@ final class SpringAiStreamAccumulator {
             }
         }
         String incomingArguments = incoming.arguments() == null ? "" : incoming.arguments();
+        if (partIndex != null && !partial) {
+            // Spring AI 2.1 supplies the complete arguments, not another delta.
+            // The preview can be a prefix, but must never contradict execution.
+            if (!incomingArguments.startsWith(call.arguments.toString())) {
+                conflictingEvidence = true;
+                throw new Failure("Spring AI completed Tool arguments contradict their observed fragments");
+            }
+            incomingArguments = incomingArguments.substring(call.arguments.length());
+            call.indexedComplete = true;
+        }
         if (incomingArguments.isEmpty()) {
             return;
         }
@@ -269,12 +431,15 @@ final class SpringAiStreamAccumulator {
     private static final class PartialToolCall {
         private final int index;
         private final String id;
+        private final Integer providerPartIndex;
+        private boolean indexedComplete;
         private final StringBuilder arguments = new StringBuilder();
         private String name;
 
-        private PartialToolCall(int index, String id) {
+        private PartialToolCall(int index, String id, Integer providerPartIndex) {
             this.index = index;
             this.id = id;
+            this.providerPartIndex = providerPartIndex;
         }
     }
 }

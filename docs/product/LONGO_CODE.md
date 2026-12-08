@@ -38,4 +38,6 @@ Desktop uses the Longo user data directory by default; an absolute path can be s
 
 See the [project README](../../README.md) for launch and build instructions. Model credentials are managed by the Host; clients do not own runtime secrets or authority. Secure storage and sandbox capabilities must be verified independently on each operating system. See the [threat model](../reference/THREAT_MODEL.md).
 
+On native Windows, the current alpha cannot start a task with the default approval policy. The Java Host opens its command sandbox before the first model call. The local sandbox supports macOS and Linux; the optional OCI runner also requires a POSIX host filesystem. Packaged smoke checks onboarding, renderer startup and Java process cleanup before attempting task submission. See the [Windows job in Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml) for a specific build.
+
 Longo Code remains a Developer Preview. Source execution, model effectiveness, signed installers and production deployment qualification are distinct acceptance scopes. The current version does not promise arbitrary remote workspaces, every model/tool combination or automated production delivery. Distribution and platform support depend on actual verification; see the [release criteria](../reference/RELEASE_CRITERIA.md).

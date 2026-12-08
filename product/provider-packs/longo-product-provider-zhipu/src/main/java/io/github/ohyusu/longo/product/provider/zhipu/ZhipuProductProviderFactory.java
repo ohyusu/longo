@@ -8,6 +8,7 @@ import io.github.ohyusu.longo.producthost.provider.ProductProviderConfiguration;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderFactory;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderUsage;
 import io.github.ohyusu.longo.springai.SpringAiModel;
+import io.github.ohyusu.longo.springai.SpringAiReplayProtocol;
 import com.openai.client.OpenAIClientAsync;
 import com.openai.client.okhttp.OpenAIOkHttpClientAsync;
 import java.net.URI;
@@ -67,7 +68,9 @@ public final class ZhipuProductProviderFactory implements ProductProviderFactory
                 .openAiClient(client.sync())
                 .build();
             AgentModel model = SpringAiModel.builder(provider).id("zhipu:" + configuration.model())
-                    .singlePhysicalAttemptGuaranteed().build();
+                    .singlePhysicalAttemptGuaranteed()
+                    .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu",
+                            configuration.model(), options.getBaseUrl()).build();
             return ProductModelHandle.owned(model, ZhipuProductProviderFactory::usage,
                     ProductModelCapabilityProfile.unknown(), client::close);
         } catch (RuntimeException | Error failure) {

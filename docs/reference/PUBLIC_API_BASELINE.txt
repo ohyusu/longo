@@ -13925,8 +13925,24 @@ public final class io.github.ohyusu.longo.springai.SpringAiModel$Builder {
   public io.github.ohyusu.longo.springai.SpringAiModel$Builder singlePhysicalAttemptGuaranteed();
     descriptor: ()Lio/github/ohyusu/longo/springai/SpringAiModel$Builder;
 
+  public io.github.ohyusu.longo.springai.SpringAiModel$Builder continuationScope(io.github.ohyusu.longo.springai.SpringAiReplayProtocol, java.lang.String, java.lang.String, java.lang.String);
+    descriptor: (Lio/github/ohyusu/longo/springai/SpringAiReplayProtocol;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/ohyusu/longo/springai/SpringAiModel$Builder;
+
   public io.github.ohyusu.longo.springai.SpringAiModel build();
     descriptor: ()Lio/github/ohyusu/longo/springai/SpringAiModel;
+}
+
+type io.github.ohyusu.longo.springai.SpringAiReplayProtocol
+public final class io.github.ohyusu.longo.springai.SpringAiReplayProtocol extends java.lang.Enum<io.github.ohyusu.longo.springai.SpringAiReplayProtocol> {
+  public static final io.github.ohyusu.longo.springai.SpringAiReplayProtocol OPENAI_CHAT_COMPLETIONS;
+    descriptor: Lio/github/ohyusu/longo/springai/SpringAiReplayProtocol;
+  public static final io.github.ohyusu.longo.springai.SpringAiReplayProtocol ANTHROPIC_MESSAGES;
+    descriptor: Lio/github/ohyusu/longo/springai/SpringAiReplayProtocol;
+  public static io.github.ohyusu.longo.springai.SpringAiReplayProtocol[] values();
+    descriptor: ()[Lio/github/ohyusu/longo/springai/SpringAiReplayProtocol;
+
+  public static io.github.ohyusu.longo.springai.SpringAiReplayProtocol valueOf(java.lang.String);
+    descriptor: (Ljava/lang/String;)Lio/github/ohyusu/longo/springai/SpringAiReplayProtocol;
 }
 
 module longo-session-codec io.github.ohyusu.longo.session.codec

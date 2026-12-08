@@ -4,6 +4,12 @@
 
 Longo Code Desktop 使用 Electron 运行共享 Web 界面。它启动本地 Java Host，收到有大小限制的启动消息后建立连接。Electron 管理窗口、凭据和进程生命周期；任务及 Agent 执行由 Java 负责。
 
+## Windows alpha 支持范围
+
+当前默认审批策略无法在 Windows 原生环境启动任务。Java Host 在第一次模型调用前创建命令沙箱；本地沙箱支持 macOS 和 Linux，可选 OCI 后端也需要 POSIX 宿主文件系统。
+
+打包测试在提交任务前检查首次设置、界面启动及 Java 进程退出。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
+
 ## 源码快速入门
 
 安装 JDK 21+、Bun 1.3.14、Node.js 22.12.0+，并[构建配套 CompileFlow 依赖](../../../integrations/compileflow/README.zh.md)。Node 用于运行固定版本的 Electron 安装程序及命令行工具。Local 和 Managed 源码启动器都使用完整产品 Maven 依赖。在 macOS 或 Linux 上，从仓库根目录运行：

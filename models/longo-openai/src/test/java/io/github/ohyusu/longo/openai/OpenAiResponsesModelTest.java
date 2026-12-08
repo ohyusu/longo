@@ -80,6 +80,45 @@ class OpenAiResponsesModelTest {
     }
 
     @Test
+    void rejectsContentAfterTerminalResponse() throws Exception {
+        String terminal = JSON.writeValueAsString(JSON.readTree(
+                textResponse("resp_terminal", "msg_terminal", "answer", 7, 3)));
+        String body = "data: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":" + terminal
+                + "}\n\n"
+                + """
+                data: {"type":"response.output_text.delta","content_index":0,"delta":"late","item_id":"msg_terminal","logprobs":[],"output_index":0,"sequence_number":2}
+
+                data: [DONE]
+
+                """;
+        server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body));
+        List<ModelStreamEvent> events = new ArrayList<>();
+        var streaming = OpenAiResponsesModel.builder(client, "gpt-native").streaming(true).build();
+        assertThatThrownBy(() -> streaming.generate(orderLookupRequest(), context(), events::add)
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+        assertThat(events).noneMatch(event -> event instanceof ModelStreamEvent.OutputTextDelta delta
+                && delta.text().equals("late"));
+    }
+
+    @Test
+    void completedResponseCannotReplaceObservedToolIdentity() throws Exception {
+        server.enqueue(streamingResponseWithDeferredToolName(
+                functionResponse("resp_conflict", "different_call", "lookup", "{\"id\":\"A-1\"}")));
+        var streaming = OpenAiResponsesModel.builder(client, "gpt-native").streaming(true).build();
+        assertThatThrownBy(() -> streaming.generate(orderLookupRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    @Test
+    void completedResponseCannotReplaceObservedToolArguments() throws Exception {
+        server.enqueue(streamingResponseWithDeferredToolName(
+                functionResponse("resp_conflict", "call_stream", "lookup", "{\"id\":\"B-2\"}")));
+        var streaming = OpenAiResponsesModel.builder(client, "gpt-native").streaming(true).build();
+        assertThatThrownBy(() -> streaming.generate(orderLookupRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    @Test
     void classifiesCancellationAfterDispatchAsUnknown() {
         RuntimeException failure = OpenAiFailures.dispatched(new AgentCancellationException("cancelled"), Instant.EPOCH);
 

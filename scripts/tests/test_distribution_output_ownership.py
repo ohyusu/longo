@@ -194,6 +194,19 @@ class DistributionOutputOwnershipTest(unittest.TestCase):
         self.assertEqual(b"foreign output\n", (output / "sentinel.txt").read_bytes())
         self.assertEqual([], list(self.temporary.iterdir()))
 
+    def test_version_probe_reports_maven_output_and_exit_code(self) -> None:
+        self.write_executable(self.project / "mvnw", """#!/bin/sh
+printf '%s\\n' 'Model could not resolve its parent'
+printf '%s\\n' 'Mirror unavailable' >&2
+exit 41
+""")
+
+        result = self.run_cli(PRODUCT, self.caller / "bundle", "build-failure")
+
+        self.assertNotEqual(0, result.returncode)
+        for detail in ("exit code 41", "Model could not resolve its parent", "Mirror unavailable"):
+            self.assertIn(detail, result.stderr)
+
     def test_product_build_failure_before_output_creation_leaves_no_output(self) -> None:
         output = self.caller / "bundle"
 

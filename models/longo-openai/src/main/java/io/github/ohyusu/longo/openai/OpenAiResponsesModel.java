@@ -179,6 +179,9 @@ public final class OpenAiResponsesModel implements AgentModel {
                             : event.isIncomplete()
                             ? event.asIncomplete().response()
                             : event.isFailed() ? event.asFailed().response() : null;
+                    if (terminalResponse[0] != null && terminal == null) {
+                        throw new IllegalArgumentException("OpenAI emitted an event after terminal provider evidence");
+                    }
                     Response observed = terminal != null
                             ? terminal
                             : event.isCreated()
@@ -205,6 +208,9 @@ public final class OpenAiResponsesModel implements AgentModel {
                         }
                         if (terminalResponse[0] != null && !terminalResponse[0].equals(terminal)) {
                             throw new IllegalArgumentException("OpenAI stream returned conflicting terminal snapshots");
+                        }
+                        if (event.isCompleted()) {
+                            projector.verifyTerminal(terminal);
                         }
                         terminalResponse[0] = terminal;
                     }

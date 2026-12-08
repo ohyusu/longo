@@ -4,6 +4,7 @@ import io.github.ohyusu.longo.appserver.protocol.AppSessionProtocol;
 
 import io.github.ohyusu.longo.api.session.*;
 import io.github.ohyusu.longo.api.identity.ToolCallId;
+import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.tool.*;
 import io.github.ohyusu.longo.code.execution.*;
 import io.github.ohyusu.longo.code.workspace.*;
@@ -14,6 +15,9 @@ import java.time.*;
 import java.time.temporal.ChronoUnit;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.code.evidence.CodeDigests;
+import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
+import io.github.ohyusu.longo.producthost.delivery.ProductDeliveryEvidenceSource;
+import io.github.ohyusu.longo.producthost.delivery.ProductGitDeliveryService;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
 import io.github.ohyusu.longo.producthost.configuration.ProductModelProfile;
 import io.github.ohyusu.longo.session.file.SessionStorageKey;
@@ -24,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -69,6 +74,65 @@ class ManagedSessionWorkspaceServiceTest {
             assertEquals(f.plan.sourceBaseCommit(),git(f.plan.targetRepositoryRoot(),"rev-parse","HEAD"));
             Files.writeString(f.plan.executionWorkspace().resolve("hello.txt"),"later change\n");
             assertThrows(RuntimeException.class,()->service.preview(new AppSessionProtocol.SessionDeliveryPreviewParams(f.session().scope(),f.session().sessionId(),review.reviewRef())).toCompletableFuture().join());
+        }
+    }
+
+    @ParameterizedTest @CsvSource({ "true, operation", "false, operation", "false, parent", "false, tree", "false, message" })
+    void onlyTheOriginalDeliveryCanAdoptOrAdvanceItsSourceCommit(boolean observe, String changed) throws Exception {
+        try (var f = fixture()) {
+            var qualified = qualifiedCommands(f, 1).get(0);
+            var access = turnObservations(f, ref -> terminal(qualified, TurnView.Termination.Reason.COMPLETED));
+            var service = service(f, access, (s, a) -> {});
+            var review = service.review(f.session()).toCompletableFuture().join();
+            var file = review.files().get(0);
+            var entry = new CodeWorkspaceDiffEntry(file.path(), file.baselineDigest(), file.currentDigest(),
+                    -1, -1, "", "", 0, false, CodeWorkspaceDiffEntry.DIFF_UNAVAILABLE, "Original review");
+            var facts = new ProductDeliveryEvidenceSource.Evidence(List.of(entry), Optional.empty(),
+                    review.verification().kind(), review.verification().commandDigest(), review.workspaceDigest());
+            var source = new ProductGitDeliveryService(f.plan.executionWorkspace(), (owner, run) -> Optional.of(facts),
+                    Optional.empty(), AppProtocol.GitDeliveryTargetKind.MANAGED);
+            var owner = ProductSessionIdentity.alias(f.session()).value();
+            var run = review.reviewRef().substring(7);
+            Path repository = f.plan.targetRepositoryRoot();
+            git(repository, "config", "user.name", "Reviewed Change");
+            git(repository, "config", "user.email", "review@example.invalid");
+            var preview = source.preview(new AppProtocol.GitDeliveryPreviewParams(owner, run));
+            assertEquals(AppProtocol.GitDeliveryPreviewOutcome.READY, preview.outcome(), preview.toString());
+            var params = new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(), owner, run,
+                    preview.headOid(), preview.treeOid(), preview.previewDigest(), "Ship reviewed change");
+            // Stop after the real reviewed source ref update and before opening the managed target handoff.
+            var receipt = source.commit(params).receipt().get(0);
+            git(repository, "commit", "--allow-empty", "-m", "later change");
+            var head = git(repository, "rev-parse", "HEAD");
+            var exact = new AppSessionProtocol.SessionDeliveryCommitParams(f.session().scope(), f.session().sessionId(),
+                    review.reviewRef(), params.operationId(), params.expectedHeadOid(), params.expectedTreeOid(), params.previewDigest(), params.message());
+            var reopened = service(f, access, (s, a) -> {});
+            var recovered = reopened.commit(exact, true).toCompletableFuture().join();
+            assertEquals(receipt.commitOid(), recovered.receipt().get(0).commitOid());
+            assertEquals(receipt.operationId(), recovered.receipt().get(0).operationId());
+            assertEquals(head, recovered.currentHeadOid());
+
+            var other = new AppSessionProtocol.SessionDeliveryCommitParams(exact.scope(), exact.sessionId(), exact.reviewRef(),
+                    changed.equals("operation") ? UUID.randomUUID().toString() : exact.operationId(),
+                    changed.equals("parent") ? head : exact.expectedHeadOid(),
+                    changed.equals("tree") ? "0".repeat(40) : exact.expectedTreeOid(),
+                    exact.previewDigest(), changed.equals("message") ? "Different message" : exact.message());
+            var evidence = ManagedSessionProductHost.reviewEvidence(f.original.store(), f.plan.sourceRepositoryRoot().resolve(f.plan.sourceWorkspaceRelative()));
+            var verifierIntent = evidence.deliveryOperationDirectory(ProductSessionIdentity.alias(f.session()),
+                    RunId.of(run), other.operationId()).resolve("verification-intent.json");
+            AppSessionProtocol.SessionDeliveryCommitResult response;
+            try {
+                response = reopened.commit(other, observe).toCompletableFuture().join();
+            } finally {
+                assertFalse(Files.exists(verifierIntent), "Conflicting request opened a new target verification intent");
+            }
+            assertEquals(AppProtocol.GitDeliveryCommitOutcome.STALE, response.outcome());
+            assertEquals(other.operationId(), response.operationId());
+            assertEquals("git.original-delivery-conflict", response.reasonCode());
+            assertTrue(response.receipt().isEmpty());
+            assertFalse(response.deliveryComplete());
+            assertEquals(head, git(repository, "rev-parse", "HEAD"));
+            assertEquals(receipt.parentOid(), git(f.plan.sourceRepositoryRoot(), "rev-parse", "HEAD"));
         }
     }
 

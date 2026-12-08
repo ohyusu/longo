@@ -1,20 +1,23 @@
 package io.github.ohyusu.longo.producthost.delivery;
 
+import static io.github.ohyusu.longo.producthost.delivery.GitDeliveryProcess.MAX_COMMAND_OUTPUT;
+import static io.github.ohyusu.longo.producthost.delivery.GitDeliveryProcess.MAX_HASH_BYTES;
+
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocolLimits;
 import io.github.ohyusu.longo.appserver.store.GitDeliveryService;
 import io.github.ohyusu.longo.appserver.store.TaskBriefStore;
-import io.github.ohyusu.longo.appserver.session.CodeSessionRunEvidence;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import io.github.ohyusu.longo.code.evidence.CodeUnifiedPatch;
 import io.github.ohyusu.longo.code.execution.GitProcessBoundary;
 import io.github.ohyusu.longo.harness.session.SessionId;
+import io.github.ohyusu.longo.producthost.delivery.GitDeliveryProcess.GitResult;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
-import java.io.ByteArrayOutputStream;
+import io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFiles;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -24,7 +27,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,10 +41,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -62,9 +60,6 @@ import java.util.function.Supplier;
  * repository truth without putting internal ids in the user's commit message.</p>
  */
 public final class ProductGitDeliveryService implements GitDeliveryService {
-    private static final Duration GIT_TIMEOUT = Duration.ofSeconds(15);
-    private static final int MAX_COMMAND_OUTPUT = 2 * 1_024 * 1_024;
-    private static final long MAX_HASH_BYTES = 256L * 1_024 * 1_024;
     private static final int MAX_RECONCILE_COMMITS = 256;
     private static final ConcurrentHashMap<Path, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
     private final AppProtocol.GitDeliveryTargetKind targetKind;
@@ -304,11 +299,16 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     private AppProtocol.GitDeliveryPreviewResult readyPreview(AppProtocol.GitDeliveryPreviewParams params,
             ProductDeliveryEvidenceSource.Evidence evidence) {
         rejectRepositoryOperation();
-        String branch = requireTextGit(Map.of(), "git.branch-unavailable", "Could not identify the current branch", "symbolic-ref",
-                "--quiet", "--short", "HEAD");
+        String branchRef = currentBranchRef();
+        if (!branchRef.startsWith("refs/heads/")) {
+            throw unavailable("git.branch-unavailable", "Could not identify the current local branch");
+        }
+        String branch = branchRef.substring("refs/heads/".length());
         String head = requireOid("git.head-unavailable", "Could not identify the current Git HEAD", "rev-parse",
                 "--verify", "HEAD^{commit}");
-        if (!git("diff", "--name-only", "--diff-filter=U", "-z", "HEAD", "--").bytesEmpty()) {
+        GitResult unmerged = git("ls-files", "--unmerged", "-z", "--");
+        requireSuccess(unmerged, "git.status-failed", "Could not inspect the Git index for unresolved conflicts");
+        if (!unmerged.bytesEmpty()) {
             throw unavailable("git.conflicts-present", "Resolve Git conflicts before committing this task");
         }
 
@@ -393,8 +393,9 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                     "git.commit-object-failed", "Git could not create the commit object");
         }
         String commitOid = written.text().strip();
-        GitResult updated = git("update-ref", "-m", "compileflow delivery " + params.operationId(), "HEAD", commitOid,
-                params.expectedHeadOid());
+        String branchRef = "refs/heads/" + preview.branch();
+        GitResult updated = git("update-ref", "--no-deref", "-m", "compileflow delivery " + params.operationId(),
+                branchRef, commitOid, params.expectedHeadOid());
         if (!updated.success()) {
             Optional<AppProtocol.GitCommitReceipt> reconciled =
                     findOperationReceipt(params.operationId(), params.sessionId(), params.runId());
@@ -402,7 +403,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                 return committedResult(AppProtocol.GitDeliveryCommitOutcome.COMMITTED, params, reconciled.orElseThrow());
             }
             String head = currentHead();
-            if (updated.knownFailure() && head.equals(params.expectedHeadOid())) {
+            if (updated.knownFailure() && git("rev-parse", "--verify", branchRef).text().strip().equals(params.expectedHeadOid())) {
                 return knownFailure(AppProtocol.GitDeliveryCommitOutcome.NOT_COMMITTED, params, head,
                         "git.ref-update-rejected", "Git rejected the branch update; no commit was applied");
             }
@@ -410,7 +411,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
                     "The commit was dispatched, but its exact branch update could not be confirmed");
         }
 
-        synchronizeIndex(preview.files());
+        synchronizeIndex(branchRef, params.expectedHeadOid(), commitOid);
         AppProtocol.GitCommitReceipt receipt = parseCommit(commitOid)
             .flatMap(commit -> receipt(commit, params.sessionId(), params.runId()))
             .orElseGet(() -> new AppProtocol.GitCommitReceipt(params.operationId(), params.sessionId(), params.runId(),
@@ -498,8 +499,15 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             return pushFailure(AppProtocol.GitPushOutcome.STALE, params, params.expectedRemoteOid(),
                     "git.push-target-changed", "The Push target changed after the preview was created");
         }
-        GitResult dispatched =
-                git("push", "--porcelain", target.endpoint(), params.expectedLocalOid() + ":" + target.remoteRef());
+        // An exact lease also permits forced updates. Only use it for a creation or a proven fast-forward.
+        if (!params.expectedRemoteOid().isEmpty()
+                && !git("merge-base", "--is-ancestor", params.expectedRemoteOid(), params.expectedLocalOid()).success()) {
+            return pushFailure(AppProtocol.GitPushOutcome.NOT_PUSHED, params, params.expectedRemoteOid(),
+                    "git.push-not-fast-forward", "The reviewed update cannot be proven to fast-forward the remote branch");
+        }
+        String lease = "--force-with-lease=" + target.remoteRef() + ":" + params.expectedRemoteOid();
+        GitResult dispatched = git("push", "--porcelain", lease, target.endpoint(),
+                params.expectedLocalOid() + ":" + target.remoteRef());
         RemoteObservation observed = observeRemote(target);
         if (observed.available() && params.expectedLocalOid().equals(observed.oid())) {
             AppProtocol.GitPushReceipt receipt = pushReceipt(params.sessionId(), params.runId(), target,
@@ -510,8 +518,11 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             return pushFailure(AppProtocol.GitPushOutcome.NOT_PUSHED, params, observed.available() ? observed.oid() : "",
                     "git.push-not-dispatched", "Git could not start the Push; no Push was dispatched");
         }
-        if (observed.available() && params.expectedRemoteOid().equals(observed.oid())
-                && dispatched.rejectedRef(target.remoteRef())) {
+        if (observed.available() && dispatched.rejectedRef(target.remoteRef())) {
+            if (!params.expectedRemoteOid().equals(observed.oid())) {
+                return pushFailure(AppProtocol.GitPushOutcome.STALE, params, observed.oid(), "git.push-preview-stale",
+                        "The remote branch changed after the Push preview was created");
+            }
             return pushFailure(AppProtocol.GitPushOutcome.NOT_PUSHED, params, observed.oid(), "git.push-rejected",
                     "Git rejected the non-force Push; the remote branch was not changed");
         }
@@ -923,22 +934,73 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         return identity;
     }
 
-    private boolean synchronizeIndex(List<AppProtocol.GitDeliveryFile> files) {
-        List<String> command = new ArrayList<>(List.of("reset", "-q", "HEAD", "--"));
-        files.stream().map(AppProtocol.GitDeliveryFile::path).map(this::repositoryPath).forEach(command::add);
-        return git(command.toArray(String[]::new)).success();
+    private String currentBranchRef() {
+        GitResult result = git("symbolic-ref", "--quiet", "HEAD");
+        return result.success() ? result.text().strip() : "";
+    }
+
+    /** The native transaction holds HEAD until the index writer has exited, including after Host termination. */
+    private void synchronizeIndex(String branchRef, String parent, String commit) {
+        Path directory;
+        try {
+            directory = Files.createTempDirectory("longo-git-index-").toAbsolutePath();
+        } catch (IOException unavailable) {
+            return; // The source commit is already published.
+        }
+        Path hook = directory.resolve("reference-transaction");
+        Path binding = directory.resolve("original");
+        try {
+            OwnerPrivateStateFiles.ownerOnlyDirectory(directory);
+            String disabledHooks = File.separatorChar == '\\' ? "NUL" : "/dev/null";
+            Files.writeString(binding, String.join("\n", branchRef, parent, commit, disabledHooks) + "\n",
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+            // A fixed Product callback in a private directory, scoped to this verify-only Git process.
+            Files.writeString(hook, """
+                    #!/bin/sh
+                    test "$1" = prepared || exit 0
+                    {
+                        IFS= read -r branch && IFS= read -r parent && IFS= read -r commit && IFS= read -r disabled
+                    } < "${0%/*}/original" || exit 1
+                    active=$(git -c "core.hooksPath=$disabled" symbolic-ref --quiet HEAD) || exit 1
+                    test "$active" = "$branch" || exit 1
+                    exec git -c "core.hooksPath=$disabled" read-tree -i -m "$parent" "$commit"
+                    """, StandardCharsets.US_ASCII, StandardOpenOption.CREATE_NEW);
+            if (!hook.toFile().setExecutable(true, true)) return;
+            byte[] verify = ("start\nverify HEAD " + commit + "\nprepare\nabort\n").getBytes(StandardCharsets.US_ASCII);
+            git(Map.of(), verify, "-c", "core.hooksPath=" + directory, "update-ref", "--stdin");
+        } catch (IOException unavailable) {
+            // Index synchronization is best effort after successful ref publication.
+        } finally {
+            try {
+                Files.deleteIfExists(hook);
+                Files.deleteIfExists(binding);
+                Files.deleteIfExists(directory);
+            } catch (IOException ignored) { }
+        }
     }
 
     private Optional<AppProtocol.GitCommitReceipt> findOperationReceipt(String operationId, String sessionId,
             String runId) {
-        return recentCommits()
-            .stream()
-            .map(this::parseCommit)
-            .flatMap(Optional::stream)
+        String head = currentHead();
+        Optional<AppProtocol.GitCommitReceipt> current = head.isEmpty() ? Optional.empty()
+                : operationReceipt(recentCommits(head), operationId, sessionId, runId);
+        if (current.isPresent()) {
+            return current;
+        }
+        // An original may still be published on a local branch after the user checks out another one.
+        // Exclude the already inspected ancestry. Never infer a delivery from a dangling object or a remote ref.
+        List<String> other = head.isEmpty() ? recentCommits("--branches") : recentCommits("--branches", "--not", head);
+        return operationReceipt(other, operationId, sessionId, runId);
+    }
+
+    private Optional<AppProtocol.GitCommitReceipt> operationReceipt(List<String> commits, String operationId,
+            String sessionId, String runId) {
+        String session = sha256(sessionId);
+        String run = sha256(runId);
+        return commits.stream().map(this::parseCommit).flatMap(Optional::stream)
             .filter(commit -> commit.operationId().equals(operationId)
-                    && commit.sessionSha256().equals(sha256(sessionId)) && commit.runSha256().equals(sha256(runId)))
-            .findFirst()
-            .flatMap(commit -> receipt(commit, sessionId, runId));
+                    && commit.sessionSha256().equals(session) && commit.runSha256().equals(run))
+            .findFirst().flatMap(commit -> receipt(commit, sessionId, runId));
     }
 
     private Optional<AppProtocol.GitCommitReceipt> findRunReceipt(String sessionId, String runId) {
@@ -977,8 +1039,10 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         return head.isEmpty() ? List.of() : recentCommits(head);
     }
 
-    private List<String> recentCommits(String head) {
-        GitResult result = git("rev-list", "--max-count=" + MAX_RECONCILE_COMMITS, head);
+    private List<String> recentCommits(String... revisions) {
+        List<String> args = new ArrayList<>(List.of("rev-list", "--max-count=" + MAX_RECONCILE_COMMITS));
+        args.addAll(Arrays.asList(revisions));
+        GitResult result = git(args.toArray(String[]::new));
         if (!result.success()) {
             return List.of();
         }
@@ -1187,171 +1251,19 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         command.add("-C");
         command.add(directory.toString());
         command.addAll(Arrays.asList(arguments));
-        Process process = null;
-        Set<ProcessHandle> owned = new LinkedHashSet<>();
-        GitResult result = GitResult.notStarted("Git command could not start");
-        boolean interrupted = false;
-        ExecutorService readers = Executors.newFixedThreadPool(3, runnable -> {
-            Thread thread = new Thread(runnable, "longo-product-git");
-            thread.setDaemon(true);
-            return thread;
-        });
-        try {
+        return GitDeliveryProcess.run(() -> {
             ProcessBuilder builder = new ProcessBuilder(command);
             GitProcessBoundary.isolate(builder);
             GitProcessBoundary.applyInternalOverrides(builder, environment);
-            process = builder.start();
-            owned.add(process.toHandle());
-            Process running = process;
-            Future<Captured> stdout = readers.submit(() -> drain(running.getInputStream(), MAX_HASH_BYTES));
-            Future<Captured> stderr = readers.submit(() -> drain(running.getErrorStream(), MAX_COMMAND_OUTPUT));
-            Future<?> stdin = readers.submit(() -> {
-                try (OutputStream output = running.getOutputStream()) {
-                    if (input != null) {
-                        output.write(input);
-                    }
-                }
-                return null;
-            });
-            if (!awaitGit(process, owned)) {
-                result = GitResult.failed("Git command timed out");
-            } else {
-                Captured capturedOut = stdout.get(1, TimeUnit.SECONDS);
-                Captured capturedErr = stderr.get(1, TimeUnit.SECONDS);
-                stdin.get(1, TimeUnit.SECONDS);
-                result = capturedOut.truncated() || capturedErr.truncated()
-                        ? GitResult.failed("Git command output exceeded its byte budget")
-                        : new GitResult(process.exitValue(), capturedOut.bytes(), capturedErr.text(), true);
+            // Reviewed paths are exact filenames, including Git pathspec characters such as brackets.
+            builder.environment().put("GIT_LITERAL_PATHSPECS", "1");
+            if ("merge-base".equals(arguments[0])) {
+                // Prove parentage from actual commits, including in checkouts with local history overlays.
+                builder.environment().put("GIT_NO_REPLACE_OBJECTS", "1");
+                builder.environment().put("GIT_GRAFT_FILE", File.separatorChar == '\\' ? "NUL" : "/dev/null");
             }
-        } catch (InterruptedException failure) {
-            interrupted = true;
-            result = GitResult.failed("Git command was interrupted");
-        } catch (Exception failure) {
-            result = process == null ? GitResult.notStarted(failure.getClass().getSimpleName())
-                    : GitResult.failed(failure.getClass().getSimpleName());
-        } finally {
-            try {
-                if (process != null && owned.stream().anyMatch(ProcessHandle::isAlive)) {
-                    if (result.exitCode() >= 0) {
-                        result = result.uncertain("Git command left a running child process");
-                    }
-                    if (!terminate(process, owned)) {
-                        result = result.uncertain("Git process cleanup could not be confirmed");
-                    }
-                }
-            } catch (RuntimeException failure) {
-                result = result.uncertain("Git process cleanup could not be confirmed: "
-                        + failure.getClass().getSimpleName());
-            }
-            readers.shutdownNow();
-            if (!awaitReaders(readers)) {
-                result = result.uncertain("Git stream cleanup could not be confirmed");
-            }
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        return result;
-    }
-
-    private static boolean awaitGit(Process process, Set<ProcessHandle> owned) throws InterruptedException {
-        long deadline = System.nanoTime() + GIT_TIMEOUT.toNanos();
-        while (true) {
-            rememberDescendants(owned);
-            long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) {
-                return false;
-            }
-            if (process.waitFor(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(50)), TimeUnit.NANOSECONDS)) {
-                return true;
-            }
-        }
-    }
-
-    private static void rememberDescendants(Set<ProcessHandle> owned) {
-        for (ProcessHandle handle : List.copyOf(owned)) {
-            owned.addAll(handle.descendants().toList());
-        }
-    }
-
-    private static Captured drain(InputStream input, long maximum) throws IOException {
-        ByteArrayOutputStream retained = new ByteArrayOutputStream((int) Math.min(maximum, 64 * 1_024));
-        byte[] buffer = new byte[16 * 1_024];
-        long observed = 0;
-        int read;
-        try (input) {
-            while ((read = input.read(buffer)) >= 0) {
-                if (read == 0) {
-                    continue;
-                }
-                observed += read;
-                int remaining = (int) Math.min(Integer.MAX_VALUE, maximum - retained.size());
-                if (remaining > 0) {
-                    retained.write(buffer, 0, Math.min(read, remaining));
-                }
-            }
-        }
-        return new Captured(retained.toByteArray(), observed > maximum);
-    }
-
-    private static boolean terminate(Process process, Set<ProcessHandle> owned) {
-        boolean interrupted = Thread.interrupted();
-        try {
-            rememberDescendants(owned);
-            owned.forEach(ProcessHandle::destroy);
-            try {
-                process.waitFor(200, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException failure) {
-                interrupted = true;
-            }
-            // Keep the original handles: descendants can outlive and be reparented away from Git.
-            rememberDescendants(owned);
-            owned.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            for (ProcessHandle handle : owned) {
-                while (handle.isAlive()) {
-                    long remaining = deadline - System.nanoTime();
-                    if (remaining <= 0) {
-                        return false;
-                    }
-                    try {
-                        handle.onExit().get(remaining, TimeUnit.NANOSECONDS);
-                    } catch (InterruptedException failure) {
-                        interrupted = true;
-                    } catch (Exception failure) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    private static boolean awaitReaders(ExecutorService readers) {
-        boolean interrupted = Thread.interrupted();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
-        try {
-            while (!readers.isTerminated()) {
-                long remaining = deadline - System.nanoTime();
-                if (remaining <= 0) {
-                    return false;
-                }
-                try {
-                    return readers.awaitTermination(remaining, TimeUnit.NANOSECONDS);
-                } catch (InterruptedException failure) {
-                    interrupted = true;
-                }
-            }
-            return true;
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
+            return builder;
+        }, input);
     }
 
     private static List<String> nulStrings(byte[] bytes) {
@@ -1439,53 +1351,6 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
 
         private static RemoteObservation unavailable(String reasonCode, String explanation) {
             return new RemoteObservation(false, "", reasonCode, explanation);
-        }
-    }
-
-    private record Captured(byte[] bytes, boolean truncated) {
-        private String text() {
-            return new String(bytes, StandardCharsets.UTF_8);
-        }
-    }
-
-    private record GitResult(int exitCode, byte[] bytes, String stderr, boolean started) {
-        private static GitResult failed(String stderr) {
-            return new GitResult(-1, new byte[0], stderr, true);
-        }
-
-        private static GitResult notStarted(String stderr) {
-            return new GitResult(-1, new byte[0], stderr, false);
-        }
-
-        private GitResult uncertain(String reason) {
-            return new GitResult(-1, new byte[0], (exitCode < 0 ? stderr + "; " : "") + reason, started);
-        }
-
-        private boolean knownFailure() {
-            return !started || exitCode > 0;
-        }
-
-        private boolean rejectedRef(String remoteRef) {
-            if (!knownFailure() || !started) {
-                return false;
-            }
-            return text().lines().anyMatch(line -> {
-                String[] fields = line.split("\t", -1);
-                return fields.length == 3 && fields[0].equals("!") && fields[1].endsWith(":" + remoteRef)
-                        && (fields[2].startsWith("[rejected]") || fields[2].startsWith("[remote rejected]"));
-            });
-        }
-
-        private boolean success() {
-            return exitCode == 0;
-        }
-
-        private String text() {
-            return new String(bytes, StandardCharsets.UTF_8);
-        }
-
-        private boolean bytesEmpty() {
-            return bytes.length == 0;
         }
     }
 

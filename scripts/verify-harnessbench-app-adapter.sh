@@ -26,8 +26,8 @@ command -v "$python_bin" >/dev/null 2>&1 || {
     echo "Python 3 is required for HarnessBench" >&2
     exit 1
 }
-command -v mvn >/dev/null 2>&1 || {
-    echo "Maven is required for the real App Protocol fixture" >&2
+command -v java >/dev/null 2>&1 || {
+    echo "Java is required for the real App Protocol fixture" >&2
     exit 1
 }
 
@@ -36,31 +36,32 @@ bun install --frozen-lockfile --ignore-scripts --registry=https://registry.npmjs
 ./node_modules/.bin/tsc --noEmit -p "$project_root/evals/code/tsconfig.json"
 
 cd "$project_root"
-# exec:java below runs one selected module and resolves its reactor siblings
-# from the local Maven repository. Install the exact current reactor bytes so
-# this product-path gate cannot silently execute stale dependency jars.
+# Resolve this checkout's fixture before entering the benchmark's isolated home.
+# The subprocess stdout then contains only the actual App Server protocol.
 "$project_root/mvnw" -B -ntp -q -pl :longo-app-server -am -DskipTests install
+classpath_file=$verification_root/app-server-test-classpath
+"$project_root/mvnw" -B -ntp -q -pl :longo-app-server -DincludeScope=test \
+    -Dmdep.outputFile="$classpath_file" \
+    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath
 
-adapter_argv=$("$python_bin" - "$project_root" <<'PY'
+adapter_argv=$("$python_bin" - "$project_root" "$classpath_file" <<'PY'
 import json
+import os
 import sys
+from pathlib import Path
 
 root = sys.argv[1]
+target = Path(root) / "product/longo-app-server/target"
+classpath = os.pathsep.join([str(target / "test-classes"), str(target / "classes"),
+                             Path(sys.argv[2]).read_text().strip()])
 print(json.dumps([
     "bun", root + "/evals/code/app_protocol_adapter.ts",
-    "--runtime-command", "mvn",
+    "--runtime-command", "java",
     "--runtime-cwd", root,
-    "--runtime-arg", "-q",
-    "--runtime-arg", "-Dstyle.color=never",
-    "--runtime-arg", "-Djansi.force=false",
-    "--runtime-arg", "-pl",
-    "--runtime-arg", ":longo-app-server",
-    "--runtime-arg", "-Dexec.classpathScope=test",
-    "--runtime-arg", "-Dexec.mainClass=io.github.ohyusu.longo.appserver.LongoAppServerMain",
-    "--runtime-arg", "-Dexec.cleanupDaemonThreads=false",
     "--runtime-arg", "-Dlongo.runtime.version=harnessbench-app-smoke",
     "--runtime-arg", "-Dlongo.golden.scenario=patch",
-    "--runtime-arg", "exec:java",
+    "--runtime-arg", "-cp", "--runtime-arg", classpath,
+    "--runtime-arg", "io.github.ohyusu.longo.appserver.LongoAppServerMain",
     "--auto-approve-profile", "trusted-fixture-selftest",
 ], separators=(",", ":")))
 PY

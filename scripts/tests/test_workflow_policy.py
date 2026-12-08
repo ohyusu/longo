@@ -80,6 +80,22 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn("default: false", provider)
         self.assertNotIn("secrets: inherit", provider)
 
+    def test_extended_reactor_retries_downloads_without_replaying_tests(self):
+        core = job_blocks((WORKFLOWS / "ci.yml").read_text())["core"]
+        steps = re.split(r"(?m)^      - ", core)[1:]
+        reactor = [step for step in steps if step.startswith("name: Verify reactor\n")]
+        self.assertEqual(len(reactor), 1)
+        step = reactor[0]
+        self.assertIn("if: matrix.java != '17'", step)
+        command = step.split("        run: >-\n", 1)[1].split()
+        self.assertEqual(command, [
+            "./mvnw", "-B", "-ntp",
+            "-Daether.connector.http.retryHandler.count=5",
+            "-Daether.connector.http.retryHandler.interval=15000",
+            "-Daether.connector.http.retryHandler.intervalMax=120000",
+            "verify",
+        ])
+
     def test_automatic_runs_do_not_cancel_explicit_or_scheduled_validation(self):
         ci = (WORKFLOWS / "ci.yml").read_text()
         security = (WORKFLOWS / "security.yml").read_text()

@@ -31,6 +31,7 @@ public final class ProductGitDeliveryRouter implements GitDeliveryService {
     private final Optional<TaskBriefStore> taskBriefStore;
     private final Optional<OrdinaryRecovery> recovery;
     private final Path localWorkspace;
+    private final boolean originalSession;
     private final Map<Path, ProductGitDeliveryService> services = new ConcurrentHashMap<>();
 
     public ProductGitDeliveryRouter(Function<SessionId, ProductExecutionEnvironment> environments,
@@ -45,6 +46,7 @@ public final class ProductGitDeliveryRouter implements GitDeliveryService {
         this.recovery = Objects.requireNonNull(recoveryStore, "recoveryStore")
                 .map(store -> new OrdinaryRecovery(sessions, evidenceStore, store));
         this.localWorkspace = Objects.requireNonNull(localWorkspace, "localWorkspace");
+        this.originalSession = false;
     }
 
     /** Original Session assembly; no Local transcript or Local recovery store is consulted. */
@@ -53,6 +55,7 @@ public final class ProductGitDeliveryRouter implements GitDeliveryService {
         this.environments=Objects.requireNonNull(environments);
         this.deliveryEvidence=Objects.requireNonNull(deliveryEvidence);
         this.localWorkspace=Objects.requireNonNull(localWorkspace);this.taskBriefStore=Optional.empty();this.recovery=Optional.empty();
+        this.originalSession = true;
     }
 
     /** Trusted managed delivery assembly; structural plan data alone cannot create this execution authority. */
@@ -98,7 +101,8 @@ public final class ProductGitDeliveryRouter implements GitDeliveryService {
                 if(result.deliveryComplete())recovery.ifPresent(value -> result.receipt().forEach(value::retire));return result;
             }
         }
-        var observed=service(environment).reconcile(params);
+        var observed=originalReceipt(params, service(environment).reconcile(params));
+        if (observed.outcome() == AppProtocol.GitDeliveryCommitOutcome.STALE) return observed;
         if(!observed.receipt().isEmpty()){
             var receipt=observed.receipt().get(0);Facts facts=observe(environment,receipt);
             if(facts.complete())return completeRecovery(environment,project(observed,facts));
@@ -109,20 +113,32 @@ public final class ProductGitDeliveryRouter implements GitDeliveryService {
         var ready=readiness(environment,params.expectedHeadOid());
         if(!ready.ready())return failure(AppProtocol.GitDeliveryCommitOutcome.NOT_COMMITTED,params,params.expectedHeadOid(),ready.reasonCode(),ready.explanation());
         AppProtocol.GitDeliveryCommitResult source;
-        source=managedDelivery.commitSource(environment,params,()->service(environment).commit(params));
+        source=originalReceipt(params, managedDelivery.commitSource(environment,params,()->service(environment).commit(params)));
         if(source.receipt().isEmpty())return source;
         return completeRecovery(environment,project(source,apply(environment,params,source.receipt().get(0))));
     }
 
     @Override public AppProtocol.GitDeliveryCommitResult reconcile(AppProtocol.GitDeliveryCommitParams params) {
         ProductExecutionEnvironment environment=environment(params.sessionId());
-        var source=service(environment).reconcile(params);
+        var source=originalReceipt(params, service(environment).reconcile(params));
         if(source.receipt().isEmpty())return source;
         if(environment.kind()==ProductExecutionEnvironment.Kind.LOCAL)return completeRecovery(environment,source);
         Facts facts;
         try{facts=managedDelivery==null?observe(environment,source.receipt().get(0)):managedDelivery.reconcile(environment,source.receipt().get(0));}
         catch(RuntimeException unavailable){facts=observe(environment,source.receipt().get(0));}
         return completeRecovery(environment,project(source,facts));
+    }
+
+    private AppProtocol.GitDeliveryCommitResult originalReceipt(AppProtocol.GitDeliveryCommitParams params,
+            AppProtocol.GitDeliveryCommitResult source) {
+        if (!originalSession || source.receipt().isEmpty()) return source;
+        // Generic Git delivery can report any prior commit of the run. An Original Session resumes its exact operation.
+        var receipt = source.receipt().get(0);
+        if (receipt.operationId().equals(params.operationId()) && receipt.parentOid().equals(params.expectedHeadOid())
+                && receipt.treeOid().equals(params.expectedTreeOid()) && receipt.message().equals(params.message().strip()))
+            return source;
+        return failure(AppProtocol.GitDeliveryCommitOutcome.STALE, params, source.currentHeadOid(),
+                "git.original-delivery-conflict", "The retained commit does not match this original delivery request");
     }
 
     private AppProtocol.GitDeliveryCommitResult completeRecovery(ProductExecutionEnvironment environment,AppProtocol.GitDeliveryCommitResult result){

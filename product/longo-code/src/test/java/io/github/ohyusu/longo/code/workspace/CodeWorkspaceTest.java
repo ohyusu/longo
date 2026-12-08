@@ -2024,6 +2024,12 @@ public class CodeWorkspaceTest {
                 System.out.write(System.in.readAllBytes());
                 return;
             }
+            if (arguments[0].equals("settlement-output")) {
+                System.err.print("fixture-stderr");
+                System.err.flush();
+                System.out.print("fixture-stdout");
+                return;
+            }
             if (arguments[0].equals("sleep-and-write")) {
                 Thread.sleep(2_000);
                 Files.writeString(Path.of(arguments[1]), "late", StandardCharsets.UTF_8);
@@ -2130,6 +2136,7 @@ public class CodeWorkspaceTest {
                 return;
             }
             if (arguments[0].equals("sleep")) {
+                if (arguments.length > 1) signal(Path.of(arguments[1]), Long.toString(ProcessHandle.current().pid()));
                 Thread.sleep(10_000);
             }
         }

@@ -49,6 +49,7 @@ Web、Desktop 和 Terminal 使用相同的包导出接口。在产品客户端�
 ```ts
 import {
   LongoAppClient,
+  plainPromptSubmission,
   spawnAppServer,
 } from "@ohyusu/longo-app-client";
 
@@ -62,34 +63,29 @@ const client = new LongoAppClient(transport, {
   clientVersion: "my-longo-host/0.1.0",
 });
 
-await client.initialize();
-const run = await client.startRun({
-  prompt: "Fix the failing test and verify the focused module.",
-  inputId: crypto.randomUUID(),
-  sessionId: "",
-  intent: "NORMAL",
-  approvalPolicy: "REQUEST_APPROVAL",
-  metadata: {},
-});
-
-// A Host that advertises parallelRuns can run independent Sessions
-// concurrently. Events and terminal values stay keyed by Java-issued Run ID.
-const parallel = await client.startRun({
-  prompt: "Audit the persistence boundary in parallel.",
-  inputId: crypto.randomUUID(),
-  sessionId: "",
-  intent: "NORMAL",
-  approvalPolicy: "AUTO_REVIEW",
-  metadata: {},
-});
-const [terminal, parallelTerminal] = await Promise.all([
-  client.waitForTerminal(run.runId),
-  client.waitForTerminal(parallel.runId),
-]);
-await client.shutdown();
+try {
+  await client.initialize();
+  const run = await client.startRun({
+    prompt: plainPromptSubmission("Reply with a one-sentence greeting."),
+    inputId: crypto.randomUUID(),
+    sessionId: "",
+    intent: "NORMAL",
+    approvalPolicy: "REQUEST_APPROVAL",
+    metadata: {},
+  });
+  if (run.outcome === "STARTED") {
+    const terminal = await client.waitForTerminal(run.runId);
+    console.log(terminal.finalText);
+  }
+  await client.shutdown();
+} finally {
+  await client.close();
+}
 ```
 
-每次 start 都需要 `NORMAL` 或 `RECOVERY`。不得对任意 Session 发送 `RECOVERY`：先调用受 capability 门控的 `recoverSession(...)`，再精确一次使用返回目标。Java Host 在构建 Provider 前拒绝不完整的普通 continuation、非恢复目标、已消费的恢复分支及已完成边界的恢复。
+新任务使用新的 inputId。重试同一提交时，保留原标识及参数。ALREADY_COMMITTED 指向原 Run，不会产生新的终态事件。宿主声明 parallelRuns 时，独立会话可以并发执行，但不超过 maxActiveRuns。
+
+普通任务使用 NORMAL。恢复中断任务时，先调用 recoverSession(...)，再使用 RECOVERY 启动返回的目标。宿主声明 deliveryRecovery 且已完成会话仍有待核验的工作区时，可以使用 DELIVERY_RECOVERY。
 
 通过 `onEvent` 观察审批请求；Host 必须展示精确请求并调用 `respondApproval`。接收事件不等于有权编造或扩大操作。客户端协议违规会关闭其拥有的进程，并拒绝所有等待中的请求/run waiter。
 

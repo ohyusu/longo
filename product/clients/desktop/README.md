@@ -4,6 +4,17 @@ English | [简体中文](README.zh.md)
 
 Longo Code Desktop runs the shared Web interface in Electron. It starts the local Java Host, reads a bounded startup message and connects the renderer to that Host. Electron manages windows, credentials and process lifecycle; Java owns tasks and Agent execution.
 
+## Windows alpha support
+
+The default approval policy cannot start a task on native Windows. Before making
+the first model call, the bundled Java Host opens a command sandbox. The local
+sandbox supports macOS and Linux, and the optional OCI runner requires a POSIX
+host filesystem.
+
+The packaged smoke checks onboarding, Renderer startup and Java process cleanup
+before it submits a task. For results from a specific build, see the Windows job
+in [Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml).
+
 ## Source quickstart
 
 Use JDK 21+, Bun 1.3.14 and Node.js 22.12.0+ and [build the paired CompileFlow dependencies](../../../integrations/compileflow/README.md). Node runs the pinned Electron installer and command-line tools. The source launcher builds the full product Maven graph for both Local and Managed modes. On macOS or Linux, start from the repository root:
