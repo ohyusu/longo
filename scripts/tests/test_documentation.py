@@ -77,6 +77,13 @@ class DocumentationLinksTest(unittest.TestCase):
         readme.write_text(f"[reference]({hosted}missing.txt)")
         self.assertTrue(DOC.local_link_failures())
 
+    def test_current_repository_absolute_links_are_checked_outside_packages(self):
+        hosted = "https://github.com/ohyusu/longo/blob/main/docs/"
+        self.assertEqual([], self.failures(hosted + "target.txt#L2"))
+        self.assertTrue(self.failures(hosted + "missing.txt"))
+        self.assertTrue(self.failures(hosted + "target.txt#L9"))
+        self.assertEqual([], self.failures("https://github.com/ohyusu/longo/blob/v0.1/docs/missing.txt"))
+
     def test_current_terminology(self):
         self.source.write_text("CodeTaskFactory")
         self.assertTrue(DOC.terminology_failures())

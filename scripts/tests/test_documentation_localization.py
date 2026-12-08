@@ -94,6 +94,36 @@ class LocalizationTest(unittest.TestCase):
         self.register()
         self.assertTrue(any("missing document heading" in e for e in DOC.verify(self.root, self.data)))
 
+    def test_hosted_current_document_links_require_matching_language_and_anchor(self):
+        hosted = "https://github.com/ohyusu/longo/blob/main/docs/guide/"
+        self.write("docs/guide/README.md", "# Guide\n\nEnglish | [简体中文](README.zh.md)\n\n## Details\n")
+        self.write("docs/guide/README.zh.md", "# 指南\n\n[English](README.md) | 简体中文\n\n## 细节\n")
+        DOC.record(self.root, self.data, "docs/guide/README.md")
+        for target, error in (("README.md#details", "cross-language document link"),
+                              ("README.zh.md#details", "missing document heading"),
+                              ("README.zh.md#细节", None)):
+            with self.subTest(target=target):
+                self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n\n"
+                           + f"[指南]({hosted}{target})\n")
+                self.register()
+                errors = DOC.verify(self.root, self.data)
+                if error:
+                    self.assertTrue(any(error in item for item in errors), errors)
+                else:
+                    self.assertEqual([], errors)
+
+    def test_hosted_links_do_not_replace_checkout_navigation(self):
+        hosted = "https://github.com/ohyusu/longo/blob/main/docs/README"
+        self.write("README.md", "# Home\n\nEnglish | [简体中文](README.zh.md)\n\n"
+                   + f"[Docs]({hosted}.md)\n")
+        self.write("README.zh.md", "# 首页\n\n[English](README.md) | 简体中文\n\n"
+                   + f"[文档]({hosted}.zh.md)\n")
+        self.register()
+        DOC.record(self.root, self.data, "README.md")
+        self.assertEqual(["docs/README.md: no navigation path from README.md",
+                          "docs/README.zh.md: no navigation path from README.zh.md"],
+                         DOC.verify(self.root, self.data))
+
     def test_literal_links_are_not_navigation(self):
         example = "\n\n" + "`[English](README.md)`" + "\n\n" + "```md\n[English](README.md)\n```\n"
         self.write("docs/README.md", "# English\n\nEnglish | [简体中文](README.zh.md)\n" + example)

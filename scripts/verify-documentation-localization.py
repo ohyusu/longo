@@ -23,6 +23,7 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$")
 LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)\)")
 INLINE_CODE = re.compile(r"(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)")
 SOURCE_LINE = re.compile(r"L[0-9]+(?:-L?[0-9]+)?")
+REPOSITORY_BLOB_PATH = "/ohyusu/longo/blob/main/"
 
 
 def prose_lines(text: str):
@@ -65,7 +66,7 @@ def heading_anchors(text: str) -> set[str]:
 
 
 def navigation_failures(root: Path, documents: dict[str, str]) -> list[str]:
-    """Check inline local links between paired documents, not shared source links."""
+    """Check links between paired documents and checkout-local navigation."""
     failures = []
     root = root.resolve()
     anchors = {path: heading_anchors(text) for path, text in documents.items()}
@@ -85,9 +86,14 @@ def navigation_failures(root: Path, documents: dict[str, str]) -> list[str]:
                 except ValueError:
                     # General link validation owns malformed non-document targets.
                     continue
-                if url.scheme or url.netloc or url.path.startswith("/"):
+                hosted = (url.scheme == "https" and url.netloc == "github.com"
+                          and url.path.startswith(REPOSITORY_BLOB_PATH))
+                if hosted:
+                    target = root / unquote(url.path.removeprefix(REPOSITORY_BLOB_PATH))
+                elif url.scheme or url.netloc or url.path.startswith("/"):
                     continue
-                target = (root / path).parent / unquote(url.path) if url.path else root / path
+                else:
+                    target = (root / path).parent / unquote(url.path) if url.path else root / path
                 target = target.resolve()
                 if not target.is_relative_to(root):
                     continue
@@ -104,7 +110,10 @@ def navigation_failures(root: Path, documents: dict[str, str]) -> list[str]:
                 if fragment and not SOURCE_LINE.fullmatch(fragment) and fragment not in anchors[relative]:
                     failures.append(f"{prefix}: missing document heading {raw}")
                     continue
-                links[path].add(relative)
+                # A hosted main link may leave the current source release.
+                # Keep checkout-local reachability independent of those links.
+                if not hosted:
+                    links[path].add(relative)
 
     # Language switches and code samples cannot make a page discoverable in
     # its own language. Every maintained page needs a reader-facing path.
