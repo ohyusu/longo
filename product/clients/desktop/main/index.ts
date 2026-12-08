@@ -899,9 +899,13 @@ async function showOnboarding(): Promise<boolean> {
     }
   }
   if (DESKTOP_SMOKE_MODE === "onboarding") {
+    const expectedIntro = process.platform === "win32" ? "introWindows" : "intro";
     const ready = await window.webContents.executeJavaScript(`Boolean(
       window.longoOnboarding
       && document.querySelector('#setup-form')
+      && document.querySelector('#setup-intro')?.dataset.i18n === ${JSON.stringify(expectedIntro)}
+      && document.querySelector('#api-key')?.getAttribute('aria-describedby')?.split(' ').includes('setup-intro')
+        === ${process.platform === "win32"}
       && document.querySelector('input[value="deepseek-flash"]')
       && document.querySelector('input[value="deepseek-v4-flash"]')
       && document.querySelector('input[value="deepseek-v4-pro"]')

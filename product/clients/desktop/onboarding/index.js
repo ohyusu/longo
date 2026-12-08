@@ -6,6 +6,7 @@ import {
 } from "./i18n.js";
 
 const bridge = window.longoOnboarding;
+const intro = document.querySelector("#setup-intro");
 const form = document.querySelector("#setup-form");
 const providerChoices = [...document.querySelectorAll('input[name="provider"]')];
 const modelChoices = [...document.querySelectorAll('input[name="model"]')];
@@ -44,6 +45,7 @@ let modelDirectoryBusy = false;
 let modelDirectoryStatusKey = "";
 
 if (!bridge || typeof bridge.continueOffline !== "function"
+  || !(intro instanceof HTMLElement)
   || !(form instanceof HTMLFormElement)
   || !(customModel instanceof HTMLInputElement)
   || !(customModelField instanceof HTMLElement)
@@ -76,6 +78,11 @@ if (!(advancedSettingsSummary instanceof HTMLElement)) {
   document.documentElement.lang = locale;
   document.body.textContent = onboardingCopy(locale, "bridgeUnavailable");
   throw new Error("Onboarding summary is unavailable");
+}
+
+if (bridge.platform === "win32") {
+  intro.dataset.i18n = "introWindows";
+  apiKey.setAttribute("aria-describedby", "setup-intro key-help");
 }
 
 const statusText = () => statusState.kind === "copy"
