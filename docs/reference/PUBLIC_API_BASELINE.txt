@@ -2106,6 +2106,9 @@ public final class io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt ex
   public io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt(io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation, io.github.ohyusu.longo.api.model.ModelAttemptStore$Outcome, java.util.Optional<io.github.ohyusu.longo.api.model.ModelResponse>, java.math.BigDecimal, java.util.Optional<java.time.Instant>, java.util.Optional<io.github.ohyusu.longo.api.model.ModelAttemptStore$FailureDecision>);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Reservation;Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Outcome;Ljava/util/Optional;Ljava/math/BigDecimal;Ljava/util/Optional;Ljava/util/Optional;)V
 
+  public java.lang.String accountedFailureCode();
+    descriptor: ()Ljava/lang/String;
+
   public final java.lang.String toString();
     descriptor: ()Ljava/lang/String;
 
@@ -2235,6 +2238,9 @@ type io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation
 public final class io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation extends java.lang.Record {
   public io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity, java.lang.String, io.github.ohyusu.longo.api.model.ModelAttemptPolicy, io.github.ohyusu.longo.api.model.ModelAttemptCost, java.math.BigDecimal, java.time.Instant);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;Ljava/lang/String;Lio/github/ohyusu/longo/api/model/ModelAttemptPolicy;Lio/github/ohyusu/longo/api/model/ModelAttemptCost;Ljava/math/BigDecimal;Ljava/time/Instant;)V
+
+  public boolean exceedsStrictCostBound(io.github.ohyusu.longo.api.model.ModelUsage);
+    descriptor: (Lio/github/ohyusu/longo/api/model/ModelUsage;)Z
 
   public final java.lang.String toString();
     descriptor: ()Ljava/lang/String;

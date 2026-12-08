@@ -39,6 +39,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import javax.sql.DataSource;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -50,6 +52,7 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
     private final int timeoutSeconds;
     private final boolean managed;
     private final JsonMapper json = JsonMapper.builder().build();
+    private final ObjectWriter chargeWriter = json.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
 
     /**
      * Creates a Model-attempt ledger for one authorized tenant.
@@ -192,7 +195,7 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
                         && attempt.acceptedAt().orElseThrow().equals(physical.observedAt())) accepted = attempt;
                 if (attempt.outcome() == Outcome.KNOWN_FAILURE
                         && attempt.failure().orElseThrow().observedAt().equals(physical.observedAt())
-                        && physical.failureCode().filter(attempt.failure().orElseThrow().errorCode()::equals).isPresent()) accepted = attempt;
+                        && physical.failureCode().filter(attempt.accountedFailureCode()::equals).isPresent()) accepted = attempt;
             }
             if (accepted == null) throw new IllegalStateException("Logical selection requires original accepted physical evidence");
             long characters = physical.response().map(AgentModelBudget::outputCharacters).orElse(0L);
@@ -512,7 +515,7 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
 
     @Override
     public Attempt respond(Identity id, ModelResponse response) {
-        byte[] bytes = json.writeValueAsBytes(AgentObservationCodec.encodeResponse(response));
+        byte[] bytes = chargeWriter.writeValueAsBytes(AgentObservationCodec.encodeResponse(response));
         if (bytes.length > 16777216) {
             throw new IllegalArgumentException("Response evidence exceeds 16 MiB");
         }
@@ -671,7 +674,7 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
         if (chargeId == null || chargeId.isBlank() || chargeId.length() > 512) {
             throw new IllegalArgumentException("Invalid charge identity");
         }
-        byte[] bytes = json.writeValueAsBytes(AgentObservationCodec.encodeUsage(usage));
+        byte[] bytes = chargeWriter.writeValueAsBytes(AgentObservationCodec.encodeUsage(usage));
         if (bytes.length > 4096) {
             throw new IllegalArgumentException("Usage evidence exceeds bound");
         }
@@ -690,10 +693,11 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
             check.setInt(7, id.number());
             try (ResultSet row = check.executeQuery()) {
                 row.next();
-                if (row.getLong(4) > 0) {
+                long chargeVersions = row.getLong(3);
+                if (row.getLong(4) > 0 || (chargeVersions > 0 && containsLegacyCharge(c, id, chargeId, bytes, response))) {
                     return;
                 }
-                if (row.getLong(3) >= 16 || (row.getLong(3) == 0 && row.getLong(2) >= 256)) {
+                if (chargeVersions >= 16 || (chargeVersions == 0 && row.getLong(2) >= 256)) {
                     throw new IllegalStateException("Attempt usage evidence bound exhausted");
                 }
             }
@@ -708,6 +712,36 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
             insert.setBytes(8, response);
             insert.executeUpdate();
         }
+    }
+
+    // Earlier writers hashed JSON object keys in JVM iteration order. Match those immutable rows
+    // before charging another version, including when the charge is already at its version limit.
+    private boolean containsLegacyCharge(Connection connection, Identity id, String chargeId, byte[] usage,
+            byte[] response) throws SQLException {
+        try (PreparedStatement query = statement(connection,
+                "SELECT usage,response FROM cfa_model_usage_evidence WHERE tenant=? AND run_id=? AND call_id=? "
+                        + "AND attempt_no=? AND charge_id=? AND octet_length(usage)=? "
+                        + "AND COALESCE(octet_length(response),-1)=?")) {
+            identity(query, id);
+            query.setString(5, chargeId);
+            query.setInt(6, usage.length);
+            query.setInt(7, response == null ? -1 : response.length);
+            query.setFetchSize(1);
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    if (sameChargeDocument(usage, rows.getBytes(1))
+                            && (response == null || sameChargeDocument(response, rows.getBytes(2)))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
+    private boolean sameChargeDocument(byte[] canonical, byte[] stored) {
+        return Arrays.equals(canonical, stored)
+                || Arrays.equals(canonical, chargeWriter.writeValueAsBytes(json.readValue(stored, Map.class)));
     }
 
     private Optional<Attempt> find(Connection c, Identity id) throws SQLException {
