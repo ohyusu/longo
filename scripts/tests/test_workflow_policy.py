@@ -196,6 +196,18 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertTrue(violations(text.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-32-core", 1)))
         self.assertTrue(violations(text.replace("  pull_request:", "  pull_request_target:", 1)))
 
+    def test_paired_archive_includes_the_xml_paths_from_the_verified_manifest(self):
+        body = job_blocks((WORKFLOWS / "compileflow-upstream.yml").read_text())["process-and-durable"]
+        steps = re.split(r"(?m)^      - ", body)
+        verify = next(step for step in steps if "--output target/paired-source-evidence.json" in step)
+        upload = next(step for step in steps if "name: Preserve CompileFlow integration evidence" in step)
+        self.assertIn("id: verified_evidence", verify)
+        self.assertIn("echo 'reports<<EOF'", verify)
+        self.assertIn("jq -er '.evidence[].reports[].path' target/paired-source-evidence.json", verify)
+        self.assertIn('} >> "$GITHUB_OUTPUT"', verify)
+        self.assertIn("${{ steps.verified_evidence.outputs.reports }}", upload.split("path: |", 1)[1])
+        self.assertIn("if: always()", upload)
+
     def test_tagged_source_is_packaged_uploaded_and_attested(self):
         candidate = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())["candidate"]
         steps = re.split(r"(?m)^      - ", candidate)
