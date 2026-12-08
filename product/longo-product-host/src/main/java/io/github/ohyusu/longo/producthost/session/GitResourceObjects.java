@@ -89,9 +89,11 @@ final class GitResourceObjects {
                     if (!ancestry.isMergedInto(ancestry.parseCommit(ObjectId.fromString(authority.expectedOldOid())),
                             ancestry.parseCommit(ObjectId.fromString(authority.reviewedCommitOid())))) throw GitResourceFiles.failure("delivery-not-fast-forward");
                 }
-                // Reserve checkout and current destination before any destination write, then charge imported objects while streaming.
+                // Reserve checkout and current destination before testing creation modes or importing objects.
                 budget.reserve(GitResourceFiles.bytes(authority.destinationRepositoryRoot()) + 65536, authority.destinationRepositoryRoot());
                 for (Entry file : newFiles) budget.reserve(Math.addExact(Math.multiplyExact(file.size(), 2), 8192), authority.destinationRepositoryRoot());
+                GitCheckoutPermissions.inspect(authority.reviewedRepositoryRoot(), authority.destinationRepositoryRoot(),
+                        oldFiles, newFiles, plan.checkoutPolicySnapshot(), budget);
                 facts.put("phase", "OBJECT_IMPORT_STARTED"); facts.put("objectImportStarted", true);
                 try (var inserter = destination.newObjectInserter()) {
                     if (!expected.sameClosure(walk(source, authority.reviewedCommitOid(), budget, inserter, authority.destinationRepositoryRoot())))
@@ -108,12 +110,15 @@ final class GitResourceObjects {
                 DirCache index = DirCache.lock(destination, null);
                 try {
                     requireIndex(index, oldFiles);
+                    var permissions = GitCheckoutPermissions.inspect(authority.reviewedRepositoryRoot(), authority.destinationRepositoryRoot(),
+                            oldFiles, newFiles, plan.checkoutPolicySnapshot(), budget);
                     var checkout = new DirCacheCheckout(destination, ObjectId.fromString(oldTree), index, ObjectId.fromString(expected.baseTree()));
                     checkout.setFailOnConflict(true);
                     facts.put("phase", "CHECKOUT_STARTED"); facts.put("checkoutStarted", true);
-                    if (!checkout.checkout()) throw GitResourceFiles.failure("delivery-checkout-incomplete");
+                    if (!GitResourceEnvironment.install().checkout(checkout, permissions)) throw GitResourceFiles.failure("delivery-checkout-incomplete");
                     facts.put("phase", "CHECKOUT_COMPLETED"); facts.put("checkoutCompleted", true);
                     requireClean(destination, newFiles, plan.checkoutPolicySnapshot(), budget);
+                    permissions.verify();
                     GitResourceFiles.forceTree(authority.destinationRepositoryRoot());
                     requireHead(destination, authority.destinationRef(), authority.expectedOldOid());
                     var ref = destination.updateRef(authority.destinationRef());
@@ -127,13 +132,17 @@ final class GitResourceObjects {
                     GitResourceFiles.forceTree(authority.destinationGitCommonDirectory());
                     requireHead(destination, authority.destinationRef(), authority.reviewedCommitOid());
                     requireClean(destination, newFiles, plan.checkoutPolicySnapshot(), budget);
+                    permissions.verify();
                     budget.actual(authority.destinationRepositoryRoot());
                     facts.put("destinationHead", authority.reviewedCommitOid()); facts.put("destinationTree", expected.baseTree());
                     facts.put("destinationClean", true); facts.put("phase", "CONFIRMED");
                     return new DeliveryReceipt(facts);
                 } finally { index.unlock(); }
             }
-        } catch (Exception failure) { throw new DeliveryFailure(failure, facts); }
+        } catch (Exception failure) {
+            if (failure instanceof GitCheckoutPermissions.ProbeCleanupFailure) facts.put("phase", "PERMISSIONS_PROBE_CLEANUP_UNCONFIRMED");
+            throw new DeliveryFailure(failure, facts);
+        }
     }
 
     private static void requireHead(Repository repository, String branch, String commit) throws IOException {
