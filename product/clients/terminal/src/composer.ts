@@ -3,11 +3,6 @@ import { stripAnsiSequences } from "@opentui/core";
 /** Matches the App Protocol content ceiling for run and control text. */
 export const MAX_COMPOSER_CHARACTERS = 262_144;
 
-export interface ComposerSelection {
-  readonly start: number;
-  readonly end: number;
-}
-
 export interface PreparedComposerPaste {
   readonly text: string;
   readonly truncated: boolean;
@@ -53,19 +48,18 @@ export function boundComposerText(
 
 export function prepareComposerPaste(
   current: string,
-  selection: ComposerSelection | null,
+  selectedText: string,
   pasted: string,
   maximum = MAX_COMPOSER_CHARACTERS,
 ): PreparedComposerPaste {
-  const selectedCharacters = validSelectionLength(current, selection);
-  const retainedCharacters = Math.max(0, current.length - selectedCharacters);
+  const retainedCharacters = current.length - selectedText.length;
   const availableCharacters = Math.max(0, maximum - retainedCharacters);
   return boundComposerText(sanitizeComposerPaste(pasted), availableCharacters);
 }
 
 export function prepareComposerPasteBytes(
   current: string,
-  selection: ComposerSelection | null,
+  selectedText: string,
   bytes: Uint8Array,
   kind: "text" | "binary" | "unknown" | undefined,
   maximum = MAX_COMPOSER_CHARACTERS,
@@ -87,7 +81,7 @@ export function prepareComposerPasteBytes(
   }
   return Object.freeze({
     accepted: true,
-    ...prepareComposerPaste(current, selection, decoded, maximum),
+    ...prepareComposerPaste(current, selectedText, decoded, maximum),
   });
 }
 
@@ -100,19 +94,6 @@ export function singleLineComposerCommand(value: string): string | undefined {
   if (value.includes("\n") || value.includes("\r")) return undefined;
   const command = value.trim();
   return command.startsWith("/") ? command : undefined;
-}
-
-function validSelectionLength(
-  current: string,
-  selection: ComposerSelection | null,
-): number {
-  if (selection === null
-    || !Number.isSafeInteger(selection.start)
-    || !Number.isSafeInteger(selection.end)) return 0;
-  const start = Math.min(selection.start, selection.end);
-  const end = Math.max(selection.start, selection.end);
-  if (start < 0 || end > current.length) return 0;
-  return end - start;
 }
 
 function decodeReencodedPasteControls(value: string): string {

@@ -153,10 +153,11 @@ final class SessionHttpTransport {
 
     static URI checkedAuthority(URI uri) {
         Objects.requireNonNull(uri, "authority");
-        boolean loopback = uri.getHost() != null && List.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost());
-        if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+        String host = uri.getHost();
+        boolean loopback = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
+        if (host == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                 || !(uri.getPath().isEmpty() || uri.getPath().equals("/"))
-                || !("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()) && loopback)) {
+                || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()) && loopback)) {
             throw new IllegalArgumentException("A trusted HTTPS authority or loopback HTTP authority is required");
         }
         return uri;

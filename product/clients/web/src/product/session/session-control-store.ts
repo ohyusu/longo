@@ -80,6 +80,7 @@ export class SessionControlStore {
   private contentRead: SessionContentRead | undefined;
   private observationGeneration = 0;
   private refreshGeneration = -1;
+  private referenceOpenGeneration = 0;
   constructor(private readonly client: LongoSessionClient, authority: SessionAuthorityInfo, parentScope: string,
     private readonly storage: SessionIntentStorage, private readonly navigate: (ref: TurnTargetParams | SessionTargetParams) => void) {
     this.storageKey = `compileflow.original-session-intents.v1.${sessionOpaque(parentScope)}`;
@@ -123,10 +124,12 @@ export class SessionControlStore {
     }
   };
   async openReference(text: string): Promise<void> {
+    const selection = this.state.selection;
+    let generation = this.referenceOpenGeneration;
+    const current = () => generation === this.referenceOpenGeneration && this.state.selection === selection;
     try {
       if (this.state.busy) throw new Error("Wait for the current Session operation");
       const { ref, deliveryIntents: incoming } = parseTaskReference(text);
-      const selection = this.state.selection;
       const inspect = () => {
         const stored = this.readStoredDeliveries();
         const merged = mergeDeliveries(stored, incoming);
@@ -134,20 +137,21 @@ export class SessionControlStore {
           deliveryIntents: mergeDeliveries(this.state.deliveryIntents, merged) };
       };
       let observed = inspect();
+      generation = ++this.referenceOpenGeneration;
       if (observed.needsWrite) {
         const imported = await withSessionJournalLock(this.storage, this.deliveryStorageKey, () => {
-          if (this.state.busy || this.state.selection !== selection) return undefined;
+          if (this.state.busy || !current()) return undefined;
           const latest = inspect();
           // A competing tab may have persisted the same originals while we waited.
           if (latest.needsWrite) this.storage.setItem(this.deliveryStorageKey, JSON.stringify(latest.deliveryIntents));
           return latest;
         });
-        if (imported === undefined) return;
+        if (imported === undefined || !current()) return;
         observed = imported;
       }
       this.publish({ deliveryIntents: observed.deliveryIntents });
-      if (!this.state.busy && this.state.selection === selection) await this.select(ref);
-    } catch (cause) { this.publish({ diagnostic: message(cause) }); }
+      if (!this.state.busy && current()) await this.select(ref);
+    } catch (cause) { if (current()) this.publish({ diagnostic: message(cause) }); }
   }
   /** Explicit refresh keeps its content wait; periodic observation only waits for authority facts. */
   async refresh(): Promise<void> {

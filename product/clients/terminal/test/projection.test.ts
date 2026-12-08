@@ -170,8 +170,8 @@ describe("TerminalViewProjection", () => {
       { steer: true, followUp: true },
     );
     projection.running("run-1", "Exercise live controls");
-    projection.controlSubmitted("steer", "Do not change the public API", "accepted");
-    projection.controlSubmitted("followUp", "Run integration tests", "queued");
+    projection.controlSubmitted("STEERING", "Do not change the public API", "accepted");
+    projection.controlSubmitted("FOLLOW_UP", "Run integration tests", "queued");
 
     const activities = projection.snapshot().activities;
     expect(projection.snapshot().steerAvailable).toBeTrue();

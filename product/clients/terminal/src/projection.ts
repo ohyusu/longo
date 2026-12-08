@@ -4,6 +4,7 @@ import type {
   ApprovalGrantSummary,
   ApprovalOutcome,
   JsonValue,
+  RunInputReceipt,
   SessionCompletion,
   SessionLineageResult,
   SessionListResult,
@@ -647,15 +648,15 @@ export class TerminalViewProjection {
   }
 
   controlSubmitted(
-    kind: "steer" | "followUp",
+    placement: RunInputReceipt["placement"],
     text: string,
     acknowledgementReason: string,
   ): TerminalSnapshot {
-    const label = kind === "steer" ? "STEERING ACCEPTED" : "FOLLOW-UP QUEUED";
+    const steering = placement === "STEERING";
     const activity: TerminalActivity = Object.freeze({
       id: `ui-control-${this.snapshotValue.revision + 1}`,
-      type: `ui/${kind}`,
-      title: label,
+      type: steering ? "ui/steer" : "ui/followUp",
+      title: steering ? "STEERING ACCEPTED" : "FOLLOW-UP QUEUED",
       detail: bounded(
         `${text} · ${acknowledgementReason} · accepted does not prove Runtime consumption`,
       ),

@@ -91,7 +91,6 @@ public final class AppServerRuntime {
     private static final String TASK_MODEL_PROFILE_METADATA = "compileflow.product.task.model-profile";
     private static final String TASK_REQUEST_METADATA_DIGEST = "compileflow.product.task.request-metadata-sha256";
     private static final String TASK_ADMISSION_DIGEST = "compileflow.product.task.admission-sha256";
-    private static final String CONTROL_DISPLAY_PREVIEW_METADATA = "compileflow.runtime.control.display-preview";
     private static final Set<String> RESTORED_ARTIFACT_FIELDS =
             Set.of("uri", "stream", "toolCallId", "digest", "sizeBytes", "truncated");
     private final String runtimeVersion;
@@ -1251,7 +1250,7 @@ public final class AppServerRuntime {
         }
         String displayText = prompt
             .map(CodeSessionInputPrompt::prompt)
-            .map(AppServerRuntime::taskBriefObjective)
+            .map(CodePromptResolution::displayObjective)
             .orElseGet(item.message()::requireTextOnly);
         InputPreview preview = InputPreview.from(displayText.isEmpty() ? "[No visible text]" : displayText);
         return new AppProtocol.SessionInputItem(item.message().id().value(), item.targetRunId().value(),
@@ -1300,7 +1299,7 @@ public final class AppServerRuntime {
         AgentMessage message = initialUserMessage(prompt, inputId, params);
         session.ifPresent(value -> host.prepareSession(value, intent, params.modelProfileId()));
         session.ifPresent(value -> taskBriefStore.ifPresent(store -> store.ensure(value.value(),
-                taskBriefObjective(params.prompt()))));
+                CodePromptResolution.displayObjective(params.prompt()))));
         evictTerminalRuns();
         ApprovalBroker broker =
                 new ApprovalBroker(negotiated.approvalRequests(), sessionApprovalGrants, params.sessionId());
@@ -1457,46 +1456,7 @@ public final class AppServerRuntime {
             AppProtocol.ProductPromptSubmission prompt) {
         CodePromptResolution resolution = Objects.requireNonNull(host.resolvePrompt(prompt, context.sessionId(),
                 context.intent()), "CodeProductHost returned no prompt resolution");
-        return userMessage(resolution, inputId, prompt);
-    }
-
-    private static AgentMessage userMessage(CodePromptResolution prompt, MessageId messageId,
-            AppProtocol.ProductPromptSubmission submittedPrompt) {
-        Map<String, String> metadata = new LinkedHashMap<>(prompt.messageMetadata());
-        String displayPreview = taskBriefObjective(submittedPrompt);
-        int codePoints = displayPreview.codePointCount(0, displayPreview.length());
-        if (codePoints > 1_024) {
-            displayPreview = displayPreview.substring(0, displayPreview.offsetByCodePoints(0, 1_024));
-        }
-        metadata.put(CONTROL_DISPLAY_PREVIEW_METADATA, displayPreview);
-        return AgentMessage
-            .builder(Objects.requireNonNull(messageId, "messageId"), MessageRole.USER)
-            .text(prompt.text())
-            .metadata(metadata)
-            .build();
-    }
-
-    private static String taskBriefObjective(AppProtocol.ProductPromptSubmission prompt) {
-        StringBuilder objective = new StringBuilder();
-        for (AppProtocol.ProductPromptPart part : prompt.parts()) {
-            if (part.kind() == AppProtocol.ProductPromptPartKind.TEXT) {
-                objective.append(part.text());
-            } else {
-                objective.append('[').append(part.referenceLabel()).append(']');
-            }
-        }
-        for (AppProtocol.ProductPromptAttachment attachment : prompt.attachments()) {
-            objective.append(" [").append(attachment.label()).append(']');
-        }
-        String collapsed = objective.toString().replaceAll("\\s+", " ").trim();
-        if (collapsed.length() <= 8_192) {
-            return collapsed;
-        }
-        int end = 8_191;
-        if (Character.isHighSurrogate(collapsed.charAt(end - 1)) && Character.isLowSurrogate(collapsed.charAt(end))) {
-            end--;
-        }
-        return collapsed.substring(0, end) + "…";
+        return resolution.controlMessage(inputId, prompt);
     }
 
     public static AgentMessage initialUserMessage(CodePromptResolution prompt, MessageId messageId,

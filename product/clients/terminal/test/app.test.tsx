@@ -3,6 +3,7 @@ import { SyntaxStyle } from "@opentui/core";
 import { MockTreeSitterClient } from "@opentui/core/testing";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
+import { MAX_COMPOSER_CHARACTERS } from "../src/composer.js";
 import { inspectApprovalArguments } from "../src/approval-inspection.js";
 import {
   parseArtifactCommand,
@@ -449,6 +450,61 @@ describe("TerminalApp", () => {
       await Promise.resolve();
     });
     expect(revocations).toBe(1);
+  });
+
+  test.each([
+    ["wide Chinese character", "商", 2],
+    ["combining character", "e\u0301", 1],
+  ] as const)("preserves unselected text when replacing a %s at the paste limit", async (_, selected, endColumn) => {
+    const rendered = await renderDeliverySnapshot(terminalSnapshot());
+    const editor = rendered.renderer.currentFocusedEditor!;
+    await act(async () => {
+      editor.setText(selected + "Z");
+      editor.setSelection(0, endColumn);
+      expect(editor.getSelectedText()).toBe(selected);
+      await rendered.mockInput.pasteBracketedText("x".repeat(MAX_COMPOSER_CHARACTERS));
+    });
+    expect(editor.plainText.endsWith("Z")).toBeTrue();
+    expect(editor.plainText.length).toBe(MAX_COMPOSER_CHARACTERS);
+  });
+
+  test.each(["steer", "followUp"] as const)("keeps the next draft when a %s receipt arrives after completion", async (kind) => {
+    let snapshot: TerminalSnapshot = { ...terminalSnapshot(), phase: "running", authoritativeFinal: "" };
+    let notify!: () => void;
+    let acknowledge!: (accepted: boolean) => void;
+    const starts: string[] = [];
+    const rendered = await renderDeliverySnapshot(snapshot, { width: 100, height: 35 }, {
+      subscribe: (listener) => { notify = listener; return () => undefined; },
+      getSnapshot: () => snapshot,
+      [kind]: () => new Promise<boolean>((resolve) => { acknowledge = resolve; }),
+      start: async (prompt) => { starts.push(prompt); return true; },
+    });
+    const editor = rendered.renderer.currentFocusedEditor!;
+    await act(async () => {
+      await rendered.mockInput.typeText("Check this change");
+      rendered.mockInput.pressEnter({ meta: kind === "followUp" });
+      await rendered.flush();
+    });
+    expect(acknowledge).toBeFunction();
+
+    await act(async () => {
+      snapshot = { ...snapshot, revision: snapshot.revision + 1, phase: "ready" };
+      notify();
+      await rendered.flush();
+    });
+    await act(async () => {
+      await rendered.mockMouse.click(editor.x + 20, editor.y);
+      await rendered.mockInput.typeText(" again");
+      rendered.mockInput.pressEnter();
+      await rendered.flush();
+    });
+    expect(editor.plainText).toBe("Check this change again");
+    expect(starts).toEqual([]);
+
+    await act(async () => { acknowledge(true); await rendered.flush(); });
+    expect(rendered.renderer.currentFocusedEditor?.plainText).toBe("Check this change again");
+    await act(async () => { rendered.mockInput.pressEnter(); await rendered.flush(); });
+    expect(starts).toEqual(["Check this change again"]);
   });
 
   test("preserves multiline steering and sanitized paste before exact submission", async () => {
@@ -936,7 +992,11 @@ function completedDeliverySnapshot(): TerminalSnapshot {
   };
 }
 
-async function renderDeliverySnapshot(snapshot: TerminalSnapshot, size = { width: 110, height: 48 }) {
+async function renderDeliverySnapshot(
+  snapshot: TerminalSnapshot,
+  size = { width: 110, height: 48 },
+  overrides: Partial<TerminalAppController> = {},
+) {
   const controller: TerminalAppController = {
     subscribe: () => () => undefined,
     getSnapshot: () => snapshot,
@@ -966,6 +1026,7 @@ async function renderDeliverySnapshot(snapshot: TerminalSnapshot, size = { width
     moveApprovalGrantSelection: () => undefined,
     revokeSelectedApprovalGrant: async () => false,
     closeApprovalGrants: () => undefined,
+    ...overrides,
   };
   style = SyntaxStyle.fromTheme([]);
   treeSitter = new MockTreeSitterClient();

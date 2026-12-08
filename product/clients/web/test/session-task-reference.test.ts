@@ -238,6 +238,35 @@ test("a cached original that disappeared from storage still needs a write lock f
   } finally { localStorage.removeItem(deliveryStorageKey); }
 });
 
+test.each([false, true])("the latest reference owns navigation and diagnostics while both imports wait for a journal lock (first lock fails: %s)", async failFirst => {
+  const locks: { grant: () => void; fail: () => void }[] = [];
+  const storage: SessionIntentStorage = {
+    ...intentStorage(),
+    async withLock(_key, update) {
+      await new Promise<void>((resolve, reject) => locks.push({ grant: resolve, fail: () => reject(new Error("earlier lock failed")) }));
+      return update();
+    },
+  };
+  const target = fixture(storage);
+  const next = { ...turnTarget, sessionId: "latest-session" };
+  const latestOriginal = originalDelivery(2, { sessionId: next.sessionId });
+  const first = target.store.openReference(reference());
+  const second = target.store.openReference(reference([latestOriginal], next));
+  expect(locks).toHaveLength(2);
+  if (failFirst) locks[0]!.fail();
+  else locks[0]!.grant();
+  await first;
+  expect.soft(target.navigate).not.toHaveBeenCalled();
+  expect.soft(target.store.getSnapshot().diagnostic).toBeUndefined();
+  locks[1]!.grant();
+  await second;
+  expect(target.navigate).toHaveBeenCalledExactlyOnceWith(next);
+  expect(target.store.getSnapshot().selection).toEqual(next);
+  expect(target.store.getSnapshot().deliveryIntents).toEqual([latestOriginal]);
+  expect(target.methods.offer).not.toHaveBeenCalled();
+  expect(target.deliveryCommit).not.toHaveBeenCalled();
+});
+
 test("opening an empty reference validates the current delivery journal", async () => {
   const storage = intentStorage();
   const target = fixture(storage);

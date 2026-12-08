@@ -74,7 +74,6 @@ import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
-import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.api.model.AgentModel;
 import io.github.ohyusu.longo.api.model.ModelUsage;
 import io.github.ohyusu.longo.api.runtime.AgentResult;
@@ -835,11 +834,7 @@ public class LongoCodeProductHost implements CodeProductHost {
     public SessionInputMutationResult replaceSessionInput(SessionId sessionId, MessageId inputId, long expectedRevision,
             AppProtocol.ProductPromptSubmission prompt) {
         CodePromptResolution resolved = resolvePrompt(prompt, sessionId.value());
-        AgentMessage replacement = AgentMessage
-            .builder(inputId, MessageRole.USER)
-            .text(resolved.text())
-            .metadata(resolved.messageMetadata())
-            .build();
+        AgentMessage replacement = resolved.controlMessage(inputId, prompt);
         return sessionInputInboxIfSafe(Clock.systemUTC())
             .orElseThrow(() -> new UnsupportedOperationException(
                     "Restart-safe retained inputs require owner-private Product state"))

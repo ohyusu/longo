@@ -8,8 +8,8 @@ import { useProductI18n } from "@/product/i18n/product-i18n";
 export function PendingInputDock({
   inputs,
   allowPromote = false,
-  onEdit = async () => {},
-  onRestore = async () => {},
+  onEdit,
+  onRestore,
   onPromote = async () => {},
   onDiscard = async () => {},
   onRefresh,
@@ -42,9 +42,9 @@ export function PendingInputDock({
 
   const perform = async (
     input: PendingRunInputView,
-    operation: (value: PendingRunInputView) => Promise<void>,
+    operation: ((value: PendingRunInputView) => Promise<void>) | undefined,
   ) => {
-    if (operationInFlight.current) return false;
+    if (operation === undefined || operationInFlight.current) return false;
     operationInFlight.current = true;
     setBusyInputId(input.id);
     try {
@@ -137,7 +137,7 @@ export function PendingInputDock({
                 className="size-6"
                 aria-label={i18n.t("inputDock.edit")}
                 title={i18n.t("inputDock.edit")}
-                disabled={busy}
+                disabled={busy || onEdit === undefined}
                 onClick={() => void perform(input, onEdit)}
               >
                 {busyInputId === input.id
@@ -165,7 +165,7 @@ export function PendingInputDock({
                 className="size-6"
                 aria-label={i18n.t("inputDock.restore")}
                 title={i18n.t("inputDock.restoreHelp")}
-                disabled={busy}
+                disabled={busy || onRestore === undefined}
                 onClick={() => void perform(input, onRestore)}
               >
                 <RotateCcw className="size-3" aria-hidden="true" />
