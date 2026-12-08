@@ -52,6 +52,10 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Node's Web Storage globals can shadow jsdom's browser objects.
+    execArgv: process.allowedNodeEnvironmentFlags.has("--no-experimental-webstorage")
+      ? ["--no-experimental-webstorage"]
+      : [],
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.{ts,tsx}"],
   },

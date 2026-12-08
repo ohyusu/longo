@@ -44,6 +44,10 @@ A browser without Web Locks cannot save new shared journal entries. It can still
 
 See [session-journal-storage.ts](src/product/session/session-journal-storage.ts), [session-task-reference.ts](src/product/session/session-task-reference.ts) and [session-control-store.ts](src/product/session/session-control-store.ts). These browser records help recover lost responses; use the original Host's receipts for the outcome.
 
+## Unit tests
+
+From this directory, run `bun run check` and `bun run test`. The test script uses Vitest and its jsdom configuration, not Bun's built-in test runner. On Node versions with a native Web Storage API, the Vitest workers disable that API so storage tests exercise jsdom's browser Storage and StorageEvent objects.
+
 ## Real source-product smoke
 
 With the repository-pinned Bun version, the three smoke commands launch the current

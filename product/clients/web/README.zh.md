@@ -22,6 +22,10 @@ Java 启动器通过 `LONGO_EXECUTION_MODE` 选择 `local`（默认）或 `manag
 
 实现见 [session-journal-storage.ts](src/product/session/session-journal-storage.ts)、[session-task-reference.ts](src/product/session/session-task-reference.ts) 和 [session-control-store.ts](src/product/session/session-control-store.ts)。浏览器记录用于辅助恢复丢失响应，实际结果仍查询原 Host 回执。
 
+## 单元测试
+
+在本目录执行 `bun run check` 和 `bun run test`。测试脚本使用 Vitest 及其 jsdom 配置，不直接使用 Bun 内置的测试运行器。对于自带 Web Storage API 的 Node 版本，Vitest 工作进程关闭 Node 的这项 API，使存储测试使用 jsdom 的浏览器 Storage 和 StorageEvent 对象。
+
 ## 源码运行测试
 
 使用仓库指定的 Bun 版本，运行以下三项冒烟测试。默认启动当前源码构建的 Java Host，而不是旧版本安装包：
