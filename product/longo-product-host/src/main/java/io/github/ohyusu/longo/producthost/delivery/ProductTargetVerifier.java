@@ -122,10 +122,12 @@ public final class ProductTargetVerifier {
         public boolean reviewedWorkspaceMatches() {
             if (closed) throw new IllegalStateException("Original target verifier is closed");
             try {
-                var reviewed = WorkspacePaths.open(Path.of(spec.originalWorkspace()));
+                Path original = Path.of(spec.originalWorkspace());
+                var reviewed = WorkspacePaths.open(original);
+                if (!original.equals(reviewed.root())) return false;
                 var current = WorkspaceEvidence.captureTree(reviewed, null, FaultInjector.NONE);
                 return current.complete() && binding.expectedWorkspaceDigest.equals(current.digest());
-            } catch (IOException failure) {
+            } catch (IOException | IllegalArgumentException failure) {
                 return false;
             }
         }

@@ -159,7 +159,7 @@ public final class ProductManagedDeliveryService implements ProductGitDeliveryRo
         if ("session.git-reviewed-workspace-mismatch".equals(facts.get("reason"))) {
             return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(
                     AppProtocol.GitDeliveryTargetKind.MANAGED, status, branch, "", "",
-                    "git.reviewed-workspace-mismatch", "The reviewed workspace no longer matches the original verification evidence"), verification);
+                    "git.reviewed-workspace-mismatch", "The reviewed workspace could not be matched to the original verification evidence"), verification);
         }
         if ("session.git-delivery-file-permissions-mismatch".equals(facts.get("reason"))) {
             return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(
