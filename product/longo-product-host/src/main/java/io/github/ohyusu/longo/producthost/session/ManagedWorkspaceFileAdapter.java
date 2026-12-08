@@ -15,7 +15,6 @@ import io.github.ohyusu.longo.protocol.json.StrictJsonReader;
 import com.alibaba.compileflow.durable.api.effect.EffectReconcileOutcome;
 import com.alibaba.compileflow.durable.runtime.worker.EffectInvocation;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.attribute.PosixFilePermission;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -82,7 +81,7 @@ final class ManagedWorkspaceFileAdapter {
         var proposal = resources.withPreparedObservation(binding, WorkspaceExecutionResources.Access.PREPARE_MUTATION, paths -> {
             var before = PreparedFilePatch.readImage(paths, path);
             if (!before.sha256().equals(expected)) throw new IllegalStateException("workspace.file-before-changed");
-            var permissions = before.exists() ? before.permissions() : Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
+            var permissions = before.exists() ? before.permissions() : resources.newFilePermissions(binding);
             var after = PreparedFilePatch.Image.regular(content.getBytes(StandardCharsets.UTF_8), permissions);
             var patch = PreparedFilePatch.prepare(paths, List.of(new PreparedFilePatch.Change(path, before, after)));
             var tree = WorkspaceEvidence.captureTree(paths, resources.artifactRoot(binding), FaultInjector.NONE);
@@ -147,7 +146,7 @@ final class ManagedWorkspaceFileAdapter {
         return new PreparedWorkspaceMutation.FileState(PreparedWorkspaceMutation.FileKind.REGULAR,
                 Optional.of(new Blob(digest, bytes.length, "application/octet-stream")), image.permissions());
     }
-    private PreparedFilePatch retained(PreparedWorkspaceMutation p) {
+    PreparedFilePatch retained(PreparedWorkspaceMutation p) {
         return PreparedFilePatch.retained(p.changes().stream().map(change ->
                 new PreparedFilePatch.Change(change.path(), read(change.before()), read(change.after()))).toList(), p.createdDirectories());
     }

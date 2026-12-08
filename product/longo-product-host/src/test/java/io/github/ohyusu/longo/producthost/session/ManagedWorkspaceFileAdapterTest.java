@@ -9,6 +9,7 @@ import io.github.ohyusu.longo.durable.postgres.ManagedWorkspaceHost;
 import io.github.ohyusu.longo.durable.postgres.PostgresManagedWorkspaceRuntime;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -21,7 +22,10 @@ class ManagedWorkspaceFileAdapterTest {
     @Test void preparesExactOriginalBytesModesAndClosedSourceWithoutWritingTarget() throws Exception {
         try (var f = fixture()) {
             Map<String, byte[]> materials = new HashMap<>(); var adapter = adapter(f, materials);
-            String before = Files.readString(f.plan().executionWorkspace().resolve("hello.txt"));
+            Path existing = f.plan().executionWorkspace().resolve("hello.txt");
+            var permissions = PosixFilePermissions.fromString("rw-r-----");
+            Files.setPosixFilePermissions(existing, permissions);
+            String before = Files.readString(existing);
             String input = input(WorkspaceResourceDocuments.digest(before.getBytes(StandardCharsets.UTF_8)), "updated\n");
             var original = preparation(f, input);
             var prepared = adapter.prepare(original);
@@ -30,12 +34,53 @@ class ManagedWorkspaceFileAdapterTest {
             assertEquals(1, prepared.changes().size()); var change = prepared.changes().get(0);
             assertArrayEquals(before.getBytes(StandardCharsets.UTF_8), materials.get(change.before().content().orElseThrow().digest()));
             assertArrayEquals("updated\n".getBytes(StandardCharsets.UTF_8), materials.get(change.after().content().orElseThrow().digest()));
-            assertEquals(Files.getPosixFilePermissions(f.plan().executionWorkspace().resolve("hello.txt")), change.after().permissions());
+            assertEquals(permissions, change.before().permissions());
+            assertEquals(permissions, change.after().permissions());
+            assertEquals(permissions, Files.getPosixFilePermissions(existing));
             assertEquals(prepared, PreparedWorkspaceMutation.read(prepared.bytes(), prepared.digest()));
             assertFalse(Files.exists(f.original().store().resourceDataDirectory().resolve("resources")
                     .resolve(f.plan().ownerKey()).resolve("coding")));
         }
     }
+    @Test void preparesNewFileWithOrdinaryCreationModeWithoutWritingWorkspace() throws Exception {
+        try (var f = fixture()) {
+            var reference = Files.createFile(temporary.resolve("ordinary-file"));
+            var expected = Files.getPosixFilePermissions(reference);
+            var original = preparation(f, input("nested/new.txt", "absent", "new content"));
+            var adapter = adapter(f, new HashMap<>());
+            var resourcePackage = f.committed().originalPackage();
+            List<Path> packageEntries;
+            try (var entries = Files.list(resourcePackage)) { packageEntries = entries.sorted().toList(); }
+
+            var prepared = adapter.prepare(original);
+            var change = prepared.changes().get(0);
+            assertEquals(PreparedWorkspaceMutation.FileKind.ABSENT, change.before().kind());
+            assertEquals(expected, change.after().permissions());
+            assertArrayEquals(prepared.bytes(), adapter.prepare(original).bytes());
+            assertFalse(Files.exists(f.plan().executionWorkspace().resolve("nested")));
+            try (var entries = Files.list(resourcePackage)) { assertEquals(packageEntries, entries.sorted().toList()); }
+        }
+    }
+
+    @Test void restoresPreviouslyPreparedNewFilePermissionsFromExactOriginalRecord() throws Exception {
+        try (var f = fixture()) {
+            var materials = new HashMap<String, byte[]>();
+            var prepared = adapter(f, materials).prepare(preparation(f, input("new.txt", "absent", "original")));
+            var change = prepared.changes().get(0);
+            for (String mode : List.of("rw-------", "rw-r-----", "---------")) {
+                var originalPermissions = PosixFilePermissions.fromString(mode);
+                var oldAfter = new PreparedWorkspaceMutation.FileState(change.after().kind(), change.after().content(), originalPermissions);
+                var old = new PreparedWorkspaceMutation(prepared.source(), prepared.target(), prepared.expectedWorkspaceDigest(),
+                        List.of(new PreparedWorkspaceMutation.FileChange(change.path(), change.before(), oldAfter)),
+                        prepared.createdDirectories());
+                var restored = PreparedWorkspaceMutation.read(old.bytes(), old.digest());
+                var retained = adapter(f, materials).retained(restored).changes().get(0);
+                assertEquals(originalPermissions, retained.after().permissions());
+                assertArrayEquals("original".getBytes(StandardCharsets.UTF_8), retained.after().bytes());
+            }
+        }
+    }
+
     @Test void malformedUnicodeCannotRetainReplacementMaterial() throws Exception {
         try (var f = fixture()) {
             Map<String, byte[]> materials = new HashMap<>(); var adapter = adapter(f, materials);
@@ -111,7 +156,10 @@ class ManagedWorkspaceFileAdapterTest {
         return new ManagedWorkspaceHost.Preparation(source, target, ToolCall.of(ToolCallId.of("call"), "write_file", ToolInput.json(input), Map.of()));
     }
     private static String input(String hash, String content) {
-        return new String(WorkspaceResourceDocuments.encode(Map.of("path", "hello.txt", "expectedSha256", hash, "content", content), 4096), StandardCharsets.UTF_8);
+        return input("hello.txt", hash, content);
+    }
+    private static String input(String path, String hash, String content) {
+        return new String(WorkspaceResourceDocuments.encode(Map.of("path", path, "expectedSha256", hash, "content", content), 4096), StandardCharsets.UTF_8);
     }
     private static String digest(char c) { return "sha256:" + String.valueOf(c).repeat(64); }
 }

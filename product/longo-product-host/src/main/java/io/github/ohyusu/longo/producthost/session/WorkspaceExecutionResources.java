@@ -18,8 +18,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 
@@ -156,6 +159,21 @@ final class WorkspaceExecutionResources {
     Path artifactRoot(Binding original) {
         requireRegistered(original);
         return store.resourceDataDirectory().resolve("resources").resolve(original.committed.plan().ownerKey()).resolve("coding");
+    }
+
+    /** Let the filesystem apply the process creation mask without touching the reviewed workspace. */
+    Set<PosixFilePermission> newFilePermissions(Binding original) throws IOException {
+        requireRegistered(original);
+        Path expected = original.committed.originalPackage();
+        Path directory = OwnerPrivateStateFiles.existingPrivateDirectory(expected, "Original Workspace resource package");
+        if (!expected.equals(directory)) throw new IOException("Original Workspace resource package path changed");
+        Path probe = Files.createTempFile(directory, ".file-mode-", ".tmp",
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-rw-rw-")));
+        try {
+            return Files.getPosixFilePermissions(probe, LinkOption.NOFOLLOW_LINKS);
+        } finally {
+            Files.delete(probe);
+        }
     }
 
     CompletionStage<PatchJournal.PreparedObservation> applyPrepared(Binding original, WorkspaceOperationIdentity operation,
