@@ -83,6 +83,27 @@ describe("packaged smoke configuration isolation", () => {
     assert.equal(selected.model, "saved-model-canary");
   });
 
+  test("onboarding starts with fresh configuration and no inherited product settings or provider keys", () => {
+    const f = smokeConfigurationFixture("onboarding", {
+      LONGO_CONFIG_DIRECTORY: "/ambient/configuration",
+      LONGO_EXECUTION_MODE: "managed",
+      LONGO_BASE_URL: "https://fixture.invalid",
+      LONGO_SANDBOX_BACKEND: "oci",
+      DEEPSEEK_API_KEY: "fixture-deepseek",
+      openai_api_key: "fixture-openai",
+      OPENAI_COMPATIBLE_API_KEY: "fixture-compatible",
+      ZHIPU_API_KEY: "fixture-zhipu",
+      ANTHROPIC_API_KEY: "fixture-anthropic",
+      DISPLAY: ":7",
+    });
+    assert.equal(f.environment.LONGO_CONFIG_DIRECTORY, "/isolated/onboarding-configuration");
+    for (const key of ["LONGO_EXECUTION_MODE", "LONGO_BASE_URL", "LONGO_SANDBOX_BACKEND",
+      "DEEPSEEK_API_KEY", "openai_api_key", "OPENAI_COMPATIBLE_API_KEY", "ZHIPU_API_KEY", "ANTHROPIC_API_KEY"]) {
+      assert.equal(f.environment[key], undefined, key);
+    }
+    assert.equal(f.environment.DISPLAY, ":7");
+  });
+
   test("explicit smoke scenarios keep their own Provider while preserving native launch controls", () => {
     const f = smokeConfigurationFixture("explicit", {
       LONGO_PROVIDER: "openai",
@@ -110,7 +131,7 @@ describe("packaged smoke configuration isolation", () => {
 });
 
 function smokeConfigurationFixture(
-  kind: "configured" | "explicit",
+  kind: "configured" | "onboarding" | "explicit",
   inherited: NodeJS.ProcessEnv,
 ) {
   const source = (relative: string) => {
@@ -137,11 +158,11 @@ function smokeConfigurationFixture(
     assert.ok(value, `Missing smoke initializer: ${name}`);
     return value;
   };
-  const configured = initializer("configuredColdStartResult");
+  const configured = initializer(kind === "onboarding" ? "onboardingResult" : "configuredColdStartResult");
   assert.ok(ts.isAwaitExpression(configured) && ts.isCallExpression(configured.expression));
   const configuredEnvironment = configured.expression.arguments[0];
   assert.ok(configuredEnvironment);
-  const expression = kind === "configured" ? configuredEnvironment : initializer("environment");
+  const expression = kind === "explicit" ? initializer("environment") : configuredEnvironment;
   assert.ok(ts.isObjectLiteralExpression(expression));
   let reads = 0;
   const saved = { provider: "deepseek", model: "saved-model-canary", reasoningEffort: "high",
@@ -150,6 +171,7 @@ function smokeConfigurationFixture(
     process: { env: inherited, platform: "darwin" },
     join,
     jvmUserHome: "/isolated/jvm home",
+    smokeRoot: "/isolated",
     configurationRoot: "/isolated/configuration",
     workspace: "/isolated/workspace",
     sessions: "/isolated/sessions",
