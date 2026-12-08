@@ -31,7 +31,7 @@ Order A-1 is paid.
 
 ## 编写一个 Agent
 
-在应用中直接运行 Agent 时，依赖 `longo-api` 和 `longo-core`，再按需选用 `longo-openai` 或 `longo-deepseek` 等模型适配器。上述快速开始命令会将核心制品安装到本地 Maven 仓库；如需其他适配器，可单独构建。Maven groupId 为 `io.github.ohyusu.longo`。具体依赖和完整应用示例见[模块布局](docs/architecture/PACKAGE_LAYOUT.zh.md)和[独立应用示例](examples/managed-application-standalone/README.zh.md)。
+在应用中直接运行 Agent 时，依赖 `longo-api` 和 `longo-core`，再按需选用 `longo-openai` 或 `longo-deepseek` 等模型适配器。上述快速开始命令会将核心制品安装到本地 Maven 仓库；如需其他适配器，可单独构建。Maven groupId 为 `io.github.ohyusu.longo`。[接入第一个真实模型](docs/guides/FIRST_MODEL.zh.md)提供完整独立 Maven 工程、模型配置和结果判断示例。其他模块及服务部署见[模块布局](docs/architecture/PACKAGE_LAYOUT.zh.md)和[独立应用示例](examples/managed-application-standalone/README.zh.md)。
 
 已有一个 `AgentModel model` 时，可以这样定义一个带只读工具的 Agent：
 
@@ -63,6 +63,10 @@ Agent agent = Agent.builder()
 try (AgentRunner runner = AgentRunners.create()) {
     AgentResult result = runner.run(
         agent, AgentRequest.text("What is the status of A-1?"));
+    if (result.termination() != RunTermination.COMPLETED) {
+        throw new IllegalStateException(result.termination().name());
+    }
+    System.out.println(result.text());
 }
 ```
 

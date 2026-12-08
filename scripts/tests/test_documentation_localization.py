@@ -101,6 +101,29 @@ class LocalizationTest(unittest.TestCase):
         self.register()
         self.assertEqual([], DOC.verify(self.root, self.data))
 
+    def test_each_language_has_a_reader_facing_navigation_path(self):
+        self.write("README.md", "# Home\n\nEnglish | [简体中文](README.zh.md)\n\n[Docs](docs/README.md)\n")
+        self.write("README.zh.md", "# 首页\n\n[English](README.md) | 简体中文\n\n[文档](docs/README.zh.md)\n")
+        self.write("docs/new.md", "# New\n\nEnglish | [简体中文](new.zh.md)\n\n[Docs](README.md)\n")
+        self.write("docs/new.zh.md", "# 新页面\n\n[English](new.md) | 简体中文\n\n[文档](README.zh.md)\n")
+        for path in ("README.md", "docs/README.md", "docs/new.md"):
+            DOC.record(self.root, self.data, path)
+        self.assertEqual(
+            ["docs/new.md: no navigation path from README.md",
+             "docs/new.zh.md: no navigation path from README.zh.md"],
+            DOC.verify(self.root, self.data),
+        )
+        english = self.root / "docs/README.md"
+        chinese = self.root / "docs/README.zh.md"
+        english.write_text(english.read_text() + "\n[New](new.md)\n")
+        chinese.write_text(chinese.read_text() + "\n`[新页面](new.zh.md)`\n")
+        self.register()
+        self.assertEqual(["docs/new.zh.md: no navigation path from README.zh.md"],
+                         DOC.verify(self.root, self.data))
+        chinese.write_text(chinese.read_text() + "\n[新页面](new.zh.md)\n")
+        self.register()
+        self.assertEqual([], DOC.verify(self.root, self.data))
+
     def test_manifest_rejects_noncanonical_paths(self):
         for path in ('/outside.md', '../outside.md', 'docs/../README.md',
                      'docs/./README.md', 'docs//README.md', 'docs\\README.md'):

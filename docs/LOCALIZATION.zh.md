@@ -60,14 +60,14 @@ python3 scripts/verify-documentation.py
 python3 scripts/verify-documentation-localization.py --report
 ```
 
-双语清单保存每个已审查版本的内容摘要。脚本检查两种语言是否齐全、能否互相跳转、章节和代码块是否一致，以及页面链接和标题锚点是否有效。修改并审查两个版本后，更新对应文档的摘要：
+双语清单保存每个已审查版本的内容摘要。脚本检查两种语言是否齐全、能否互相跳转、章节和代码块是否一致，以及页面链接和标题锚点是否有效。每篇维护中的文档还必须能从对应语言的根 README 沿同语言链接到达。修改并审查两个版本后，更新对应文档的摘要：
 
 ```bash
 python3 scripts/verify-documentation-localization.py --record docs/architecture/README.md
 python3 scripts/verify-documentation-localization.py
 ```
 
-摘要一致只说明审查后的文本没有改变。更新摘要之前，请将中英文说明与相关源码、测试和契约核对；如果修改了示例操作步骤，还需要实际运行示例。
+摘要一致只说明审查后的文本没有改变。更新摘要之前，请将中英文说明与相关源码、测试和契约核对；如果修改了示例操作步骤，还需要实际运行示例。[第一个真实模型接入指南](guides/FIRST_MODEL.zh.md)在 CI 中有可执行回归检查：直接编译文档里的 Maven 和 Java 示例，使用本地测试模型服务验证成功与响应截断场景。修改该指南后，可执行 `python3 scripts/verify-first-model-guide.py`（JDK 17+、Maven；已有依赖缓存时可加 `--offline`）。
 
 完整双语发布检查：
 

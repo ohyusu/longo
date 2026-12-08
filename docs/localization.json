@@ -10,8 +10,8 @@
       "zh": "5349905380eb7073cbbb15e6bc97eebe82f233db97a6b8838b0fb882ac8ffed2"
     },
     "README.md": {
-      "en": "e5792046c29c2e9fafc1954ee8019b78c84b62368cc970ae22a5c78f0dfb2dd7",
-      "zh": "abf2e7e399a061c828a16f83462de03027f554b283112014ddd7e77250122dd9"
+      "en": "65d83f843eefa52b7ba2e47b7e6bf949d5b51dc467c2f825be5722c3e63df847",
+      "zh": "2e58d0c1b222d2444b279e9cef5d0da91ea53bcf035d0b72f73bc4d25876ec4f"
     },
     "SECURITY.md": {
       "en": "71e9282ee9002ed61916546b3ba202ff41eb1d065b16defea424c88ff8895251",
@@ -26,12 +26,12 @@
       "zh": "c326a91a3027a6a899aff45885fad008a941bdc9e14aa7b8c7ebee470ae3e375"
     },
     "docs/LOCALIZATION.md": {
-      "en": "c979e364c71c680f55c00bd101d4c39882397cba29789b4ce011e101f698fd1d",
-      "zh": "ea6c2e79482d8004ece5400b74f127d848e4228ad1e0c0fd272626c4b5e89557"
+      "en": "86308c9bcf7eb160acf0f17e0f19fcc05ad09036d94d13c2de16135834b39381",
+      "zh": "9abd258ce82dc1049a8a5896c96de00b97b905ae987366a58bb5b0155dde3978"
     },
     "docs/README.md": {
-      "en": "c73cfed1e04887b66c7ca0e942149f60b8ad712baaa08d1e62db30368be8695d",
-      "zh": "92dbcce17a56d929de50ac79387466cf777381715ed8b725ccb8f51638d853e3"
+      "en": "13edba61528f8327cf9c72074d6d25843cdec7724a458f81ab939b05752eb867",
+      "zh": "6ad2fb51ea7052f4134f20e6af6f5ad54a7875696d53c6b35c8795ed79e5a3f9"
     },
     "docs/RELEASING.md": {
       "en": "a58ed4abf3468e28656563ca27eee2f5cc5ff3442adc4549914fdb7f813a0faa",
@@ -64,6 +64,10 @@
     "docs/architecture/README.md": {
       "en": "769a5cf066c147b40164a9a18055e37027a5f56859e16c6200d1595cc09dc48a",
       "zh": "e160b084e9408964fe8792ea70662aa8cf7f30edd1dbc67a6fda3d877c208867"
+    },
+    "docs/guides/FIRST_MODEL.md": {
+      "en": "8d7f2b3fe8c9b89f2950915c2521c4158fd85a84527a0d78f2d8b8e2c1e010e5",
+      "zh": "5c20be8aa93566d03d15793c0b889675c5d380b3ace987ba27606b80f795b19b"
     },
     "docs/guides/model-attempt-accounting.md": {
       "en": "81baa8becd073fb5d20a7a6d44d5f047648a159a6f049192f9b5e3f29387f127",
