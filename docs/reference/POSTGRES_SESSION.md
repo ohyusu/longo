@@ -10,7 +10,7 @@ English | [简体中文](POSTGRES_SESSION.zh.md)
 
 Each Store is permanently bound to a `namespace` at construction. The namespace must come from an authenticated tenant/application scope, not directly from request parameters. Primary key `(namespace_key, session_key)` isolates same-named Sessions by exact bytes. The host maps the command identity `(scope, sessionId)` to the corresponding journal namespace and Session.
 
-By default, the adapter stores transcripts and private Provider continuation in plaintext. Production databases must restrict runtime/migration/backup/admin access and enable organizationally required transport, disk, backup and KMS protection. Ordinary transcript exports must not inadvertently expose private continuation. Strongly isolated multitenancy should use a separate database/schema or separately qualify PostgreSQL RLS.
+The adapter stores transcripts and private Provider continuation without application-level encryption. Production databases must restrict runtime/migration/backup/admin access and enable organizationally required transport, disk, backup and KMS protection. Ordinary transcript exports must not inadvertently expose private continuation. Strongly isolated multitenancy should use a separate database/schema or separately qualify PostgreSQL RLS.
 
 ## 2. Current retained format
 

@@ -48,7 +48,7 @@ The audit file is not encrypted and does not replace key management, data classi
 
 ## Format, rotation and recovery
 
-The first line is `longo-audit<TAB>3`. Each following line is one canonical LF-terminated, tab-separated v3 record. Text fields preserve original Java UTF-16 code units individually: each code unit is encoded as two big-endian bytes, then as canonical base64url without padding. Reopening rejects odd byte length, illegal characters, padding or noncanonical encoding; no charset replacement or Unicode normalization. Chinese text, emoji, delimiters and isolated surrogates allowed by public identity types retain exact identity and are not merged by encoding replacement.
+The first line is `compileflow-agent-audit<TAB>3`. Each following line is one canonical LF-terminated, tab-separated v3 record. Text fields preserve original Java UTF-16 code units individually: each code unit is encoded as two big-endian bytes, then as canonical base64url without padding. Reopening rejects odd byte length, illegal characters, padding or noncanonical encoding; no charset replacement or Unicode normalization. Chinese text, emoji, delimiters and isolated surrogates allowed by public identity types retain exact identity and are not merged by encoding replacement.
 
 Only v3 header is accepted. v1, v2 and unknown versions fail closed, with no old-format compatibility or automatic migration. Existing files are not overwritten or rewritten. To enable a new format, archive the old chain as described below and use a new path.
 
@@ -59,7 +59,7 @@ The current version deliberately omits online rotation and does not introduce a 
 3. Start a new runner with a nonexistent path.
 4. Record the association between old file's final digest and new file in an external asset inventory.
 
-Do not rename, truncate, overwrite or delete a file while the writer is running. The v3 internal hash chain detects content tampering and truncated records, but has no cross-file signature. Archive systems should retain candidate release provenance, final digest or additional signatures.
+Do not rename, truncate, overwrite or delete a file while the writer is running. The v3 internal hash chain detects changes that violate the retained chain and incomplete trailing records. Without an independently retained digest or signature, it cannot detect every valid-prefix truncation or a complete recomputation by an attacker. It has no cross-file signature. Archive systems should retain candidate release provenance, final digest or additional signatures.
 
 The disk fault gate must be run explicitly. Default builds do not fill filesystems:
 

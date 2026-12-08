@@ -181,10 +181,9 @@ CPU、memory 与 PID 使用同一有界 `OciResourceLimits`，默认分别为 `4
 workspace、task-private HOME/TMP 是唯一可写产品 bind mount，workspace 根 Git metadata 另以只读 overlay 覆盖；env/cid 与
 Docker/Podman connection config/identity 不会挂进 workload。Host 启动时固定 local unix 或 loopback
 Podman Machine 连接，并以双向随机 sentinel 证明 daemon 与 Host 共享同一 workspace。每个容器必须取得
-64 位 ID；workload 固定 non-interactive/read-only Git inspection 环境，OCI command v3 强制
+64 位 ID；workload 固定 non-interactive/read-only Git inspection 环境，OCI command v5 强制
 `MAVEN_OPTS=-Duser.home=/home/longo`，防止 host UID 对应 passwd HOME 使 Maven 写入 workspace；
-并在任何结束路径由
-`rm --force` 的成功退出证明已删除；删除无法证明时任务结果为 UNKNOWN。
+原容器 ID 在启动前持久化。若已可能发出启动请求，清理须先取得退出凭证，再非强制删除，并确认按原 ID 查询的容器列表为空。清理未确认时工作区仍被占用，任务结果保持 UNKNOWN。
 
 ### 2.1 Product Artifact ingress
 

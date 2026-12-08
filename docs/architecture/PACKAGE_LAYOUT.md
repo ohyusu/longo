@@ -21,7 +21,7 @@ Java subpackages are independent packages at the language level; default visibil
 |---|---|---|
 | API | `api.*` | Caller contracts for Agent, Model, Tool, Runtime, identity, message and admission |
 | API wire implementation | `api.wire` | Canonical writer, wire scalars and format validation; public Ref stays in original semantic API package. First-party encoding implementation is not stable user API; only precisely supported Actor and CanonicalMaterial values are exceptions. No copied writer or reverse Protocol dependency |
-| Protocol | `protocol.json` / `protocol.decode` | Bounded pure syntax reading and explicitly version-selected typed readers; same-version first-party collaboration, not stable user API, no execution or admission authority |
+| Protocol | `protocol.json` / `protocol.decode` / `protocol.runtime` / `protocol.management` | Bounded syntax readers and version-selected codecs for runtime observations, limits and management values; same-version collaboration, not stable user API; no execution or admission authority |
 | HTTP | `http` | HTTP server adapter, authentication and observation for common Session Protocol; Local fixed loopback; Managed borrows existing authority and explicitly configures listen address |
 | Client | `client` | Bounded remote Session consumption based on API, Protocol and JDK HTTP; server retains execution and authorization authority |
 | Core | `core.causal` | Causal facts shared by all interpreters |
@@ -74,7 +74,7 @@ Java subpackages are independent packages at the language level; default visibil
 | Product Host | `producthost.configuration` / `provider` | Host configuration, execution profile and provider-pack contract |
 | Product Host | `producthost.governance` | Product capability authorization policy |
 | Service | `service` / `service.operations` | Managed Service composition entry point and operations |
-| Service | `service.application` / `release` / `storage` | Application publication, runtime artifacts and deployment file I/O |
+| Service | `service.application` / `service.application.release` / `service.application.storage` | Application publication, runtime artifacts and deployment file I/O |
 | Session stores | `session.codec` / `file` / `postgres` | Session format and file/database implementations |
 | Model adapters | `openai` / `deepseek` / `springai` | Independent model provider adapters |
 | Integration | `process` / `opentelemetry` | CompileFlow process bridge and OpenTelemetry observation adapter |
@@ -89,7 +89,7 @@ Java subpackages are independent packages at the language level; default visibil
 - Leaf directory name matches `artifactId`.
 - `extensions`, `models`, `sessions`, `integrations`, `product`, `testing` and similar paths are repository category directories only, not meaningless Maven aggregators.
 - Root `pom.xml` explicitly aggregates leaf modules. Optional ecosystem capabilities are activated by profiles. Public `longo-bom` is independent of the development parent POM and aligns only actually published Java artifact versions.
-- Keep the current monorepo rather than physically splitting repositories.
+- Keep the runtime, integrations, products and their conformance tests in one repository so related contract changes can be reviewed together.
 - Currently 19 Java artifacts are planned for publication. Protocol/Session codec are same-version internal collaboration artifacts; HTTP is a Ring 2 preview adapter, Client is a remote Session consumer, and Diagnostics is an optional Host adapter. Harness/quickstart examples are source-only and not deployed as Maven artifacts. See `scripts/release-modules.txt` for the exact inventory.
 
 API canonical wire is owned by API's `api.wire` package, with support level controlled by the exact unsupported ledger. Source, tests and release artifacts jointly undergo repository-wide boundary checks. Do not introduce exceptions to the generic internal-package prohibition or move/copy the writer into Protocol.

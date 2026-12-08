@@ -1,4 +1,4 @@
-# Managed Branch：真实 Child 历史上的公开分支消费者
+# Managed Session 分支：复用真实 Child 历史
 
 [English](README.md) | 简体中文
 
@@ -16,7 +16,7 @@ mvn -f ../../managed-child-standalone/host/pom.xml -Dmaven.repo.local="$LONGO_BR
 
 分别保存 `$LONGO_BRANCH_CP`、`$LONGO_CHILD_CLIENT_CP`、`$LONGO_CHILD_HOST_CP`：对应应用 JAR 在首位，之后是该独立 POM 解析的有序依赖 JAR；不要重复依赖或用 workspace classes。准备 Release、首次启动和 RESTORE 必须使用相同的 Host JAR 字节。
 
-沿原 Child 示例 README 准备 control 目录、私有凭据、模型定义、parent/target Release 和 source 数据库。本场景使用本目录 peer，替换原五请求 peer：
+按[原 Child 示例](../../managed-child-standalone/README.zh.md)准备 control 目录、私有凭据、模型定义、parent/target Release 和 source 数据库。本场景使用本目录 peer，替换原五请求 peer：
 
 ```sh
 python3 tools/child_model_peer.py /absolute/peer.json

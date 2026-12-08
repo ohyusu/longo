@@ -16,7 +16,7 @@
 
 ## 安装依赖
 
-独立应用需要 JDK 17+ 和 Maven。克隆 Longo，使用同一源码版本的所有 Longo 制品。在 Longo 仓库根目录使用自带 Maven Wrapper 安装 BOM 及依赖：
+独立应用需要 JDK 17+ 和 Maven。克隆 Longo，使用同一源码版本的所有 Longo 制品。Windows 下将 `./mvnw` 替换为 `mvnw.cmd`。在 Longo 仓库根目录使用自带 Maven Wrapper 安装 BOM 及依赖：
 
 ```bash
 ./mvnw -B -ntp -pl :longo-bom,:longo-core,:longo-deepseek -am install
@@ -158,7 +158,7 @@ mvn -q exec:java
 
 成功时打印一句简短回答，具体措辞由模型决定。代码先检查运行终态，再输出结果。此次请求最多允许一轮模型调用、零个工具调用和有限运行时长，适配器请求最多 256 个输出 token。这些限制不等于金额上限；超时或取消也不能证明已经发出的请求未被远端处理。
 
-应用负责关闭 runner 与 DeepSeek 适配器，后者管理自身请求资源。示例不保存会话历史，也不重试结果未知的调用。
+应用负责关闭 runner 与 DeepSeek 适配器，后者管理自身请求资源。示例不保存会话历史，也不重试结果未知的调用。如果不希望访问真实模型，可在 Longo 仓库根目录使用 JDK 17+、Maven 和已准备的依赖缓存执行 `python3 scripts/verify-first-model-guide.py --offline`。该检查构建源码依赖与独立工程，并使用自己启动的本地测试服务验证成功及响应截断场景。
 
 ## 下一步
 

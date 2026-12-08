@@ -39,7 +39,7 @@ CompileFlow 负责持久执行、租约、Effect 恢复及终止。Longo 负责�
 
 HTTP callback 使用覆盖凭据解析、请求发送和完整正文接收的同一绝对预算。凭据解析器自身必须有界；同步解析消耗原预算，解析结束时预算已耗尽则不再派发。示例对同一次 `sendAsync` future 的完整完成作有界等待，以原绝对 deadline 与声明窗口中更早者为上限，并在派发前复查取消与剩余预算；响应头或首字节到达不会结束这个等待期限。该机制不承诺抢占任意阻塞的 Java 凭据回调。发出后超时或中断时取消原 future、保留中断，返回 `UNKNOWN / STOP`，不自动重发。调用前已经取消或过期则不派发；正文仍受字节上限约束。可独立运行的 `EnterpriseReadHttpVerification` 覆盖正常返回、正文停顿、中断、超限和派发前拒绝。
 
-`authenticate` 处理当前请求；`currentOwner` 在恢复与后台边界检查原稳定 owner，不依赖原 token 永久有效；`permitsRead` 默认拒绝；管理身份与 Child owner 各自独立。权限 callback 可能运行在原数据库事务边界，必须有界且不阻塞远端网络；企业策略分发及其新鲜度合同仍由已有身份系统负责。
+`authenticate` 处理当前请求；`currentOwner` 在恢复与后台边界检查原稳定 owner，不依赖原 token 永久有效；`permitsRead` 默认拒绝；管理身份与 Child owner 各自独立。权限回调可能在原数据库事务内运行，必须有明确耗时上限，不应阻塞等待远端网络调用；企业已有身份系统仍负责分发策略及保证其时效性。
 
 ## 3. 原观察、采用与披露
 
@@ -71,10 +71,9 @@ HTTP callback 使用覆盖凭据解析、请求发送和完整正文接收的同
 
 ## 5. 将异常核验挂到企业正式入口
 
-[原业务结果核验指南](DURABLE_OPERATIONS.zh.md)给出完整 HTTP、权限、凭证和界面合同。已有 Managed 服务直接借用其原执行能力：
+[原业务结果核验指南](DURABLE_OPERATIONS.zh.md)给出完整 HTTP、权限、凭证和界面合同。复用已经装配并运行的 Managed 服务，不为核验入口另行装配一个服务实例：
 
 ```java
-var service = ManagedAgentService.assemble(launch.domains(), launch.maximumDomains());
 var operations = service.operations(
         trustedDomain, currentRunAndResourceAccess, originalVersionProofs, existingAudit);
 existingHttpServer.createContext("/agent-operations",

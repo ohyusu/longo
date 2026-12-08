@@ -6,7 +6,7 @@ Longo 的 Process 集成、Managed 服务及 Longo Code 源码启动器需要 Co
 `2.0.0-SNAPSHOT` 制品。[upstream.ref](upstream.ref) 记录了当前 Longo 版本所使用的完整
 CompileFlow 提交 SHA。嵌入式 SDK 不需要 CompileFlow，可以独立构建。
 
-在 Longo 仓库根目录执行以下命令。请使用 JDK 21，并确保 `java` 和 `javac` 均在 PATH 中。
+在 Longo 仓库根目录执行以下命令。选择 JDK 21，将 JAVA_HOME 和 PATH 指向同一 JDK（包括 java 和 javac）。
 这里使用独立的源码目录和 Maven 仓库，避免误用其他项目已安装的 SNAPSHOT 版本。
 
 ```sh
@@ -25,7 +25,7 @@ export MAVEN_ARGS="-Dmaven.repo.local=$pair_dir/repository"
 )
 ```
 
-后续构建 Longo 或独立示例时，请在同一个终端中保留 `MAVEN_ARGS`。编译 Managed 服务并运行其单元测试：
+后续直接使用 Maven 构建 Longo 或独立应用时，在同一终端保留 `MAVEN_ARGS`。验证脚本如果提供 `--maven-repository` 参数，应显式传入 `$pair_dir/repository`；采用受限环境启动 Maven 的脚本不会继承 MAVEN_ARGS。编译 Managed 服务并运行其单元测试：
 
 ```sh
 ./mvnw -B -ntp -Pcompileflow-durable -pl :longo-service -am test

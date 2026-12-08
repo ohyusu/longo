@@ -76,7 +76,7 @@ mvn -B -ntp -Pmanaged clean package dependency:copy-dependencies -DincludeScope=
 cp target/research-application-1.0.0.jar runtime/lib/io.github.ohyusu.longo.examples.research-application-1.0.0.jar
 ```
 
-该 profile 增加 Service、Client、Skills 依赖，并编译 Managed 及 Skill 发布策略入口。下面的 Managed 验证模式会自动选择它。Local 和 Managed 使用不同的新输出目录；除了执行 Maven clean，还要使用新的 `runtime/lib`，防止另一种模式的依赖残留。
+该 profile 增加 Service、Client、Skills 依赖，并编译 Managed 及 Skill 发布策略入口。下面的 Managed 验证模式会自动选择它。使用配套依赖构建的同一 Maven 仓库（设置 `MAVEN_ARGS` 或显式传入 `-Dmaven.repo.local`）。Local 和 Managed 使用不同的新输出目录；除了执行 Maven clean，还要使用新的 `runtime/lib`，防止另一种模式的依赖残留。使用隔离仓库时，验证脚本需显式传入 `--maven-repository`。
 
 - 准备发布：`example.research.ResearchManagedMain prepare <definition-file> <new-bundle>`。
 - 检查发布：`example.research.ResearchManagedMain inspect <bundle>`，不打开应用资源。
@@ -91,7 +91,7 @@ cp target/research-application-1.0.0.jar runtime/lib/io.github.ohyusu.longo.exam
 
 [PostgresDurableAgentApplication.requireManagedRuntime](../../integrations/compileflow/longo-durable/src/main/java/io/github/ohyusu/longo/durable/postgres/PostgresDurableAgentApplication.java) 检查实际运行时是否匹配原 profile（Business、Workspace 或固定 Refund 实现），还检查会话绑定、受保护的材料存储、交互材料所有者及披露检查。仅将工具设为 `EffectKind.WRITE` 不会获得这些能力。业务系统须原子提交实际修改和永久原回执；Operations 通过查询原回执进行恢复，而不是重新写入。Research 示例只验证其 READ 路径。
 
-## Definition 与 Host 配置
+## 应用定义与宿主配置
 
 应用定义使用严格 JSON，schema 为 `cfa.research-agent/v1`：
 

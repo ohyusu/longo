@@ -347,7 +347,7 @@ INTERNAL_FAILURE
 
 ### 6.4 事件
 
-执行、会话、审批、证明及产品模块使用统一的有界事件格式，并各自定义事件代码。观察器故障与执行隔离；观察器可以展示进度或已结算的结果，但不能决定工具是否执行，也不能改变运行终态。
+执行、会话、审批、证明及产品模块使用统一的有界事件格式，并各自定义事件代码。观察器故障与执行隔离；观察器可以展示进度或已结算的结果，但不能决定工具是否执行，也不能改变运行终态。原始 Agent 事件可能包含模型正文、工具参数及服务商属性，并非脱敏后的遥测格式。导出时应使用 [OpenTelemetry 投影](../reference/OPENTELEMETRY.zh.md) 或经过明确审查的观察器。
 
 ## 7. 内核实现
 
@@ -606,7 +606,7 @@ bounded closed session history + admitted user input
 
 [MCP 客户端](../../integrations/longo-mcp/README.zh.md) 针对 `2026-07-28` stdio 协议提供有明确上限的 Local READ 工具能力。不提供 Resources/Prompts 权限接口、Tasks、WRITE 或持久 MRTR 恢复。可选且未发布的 `longo-mcp-conformance` 模块直接测试固定版本的官方 TypeScript SDK v2 对端；覆盖更广协议行为，不代表这些能力已经由客户端开放。MCP Tasks 和 A2A Task 也不是 CompileFlow Durable 操作。
 
-Code 的命令执行机制与上述接口分开。`CommandRunner` 选择普通宿主进程、本地操作系统沙箱或已配置的 OCI 后端。只有独立使用方证实了共同的行为，才提取通用 Harness 执行环境接口。
+Code 的命令执行机制与上述接口分开。`CommandRunner` 选择普通宿主进程、本地操作系统沙箱或已配置的 OCI 后端。只有独立使用方证实了共同的行为，才提取通用 Harness 执行环境接口。当前 OCI 执行域生命周期及清理证据要求见[执行可靠性契约](../reference/EXECUTION_RELIABILITY.zh.md)。
 
 ### 8.11 会话历史与模型上下文
 

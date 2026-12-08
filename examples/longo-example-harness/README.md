@@ -70,25 +70,3 @@ After this example, use the [independent Research application](../managed-applic
 For HTTP use the [Local v1 entry point](../../services/longo-http/README.md); for durable execution prepare the service using Research's explicit Managed path.
 The general Managed READ authoring API does not offer strong-approval WRITE; dedicated Refund / Workspace runtimes currently handle strong approval.
 A shared interface does not establish identical persistence guarantees, and controlled examples do not measure real task quality or first integration cost.
-
-## First two turns at a glance
-
-This is a JDK 17+ embedded example with no CF, Managed service, database or cloud credential requirement.
-Run the commands above, then follow `EmbeddedOrderAgent`: create one Session, submit the first input, observe
-that exact Turn until terminal and read its output, then submit the next input with a new command key.
-Keep the original scope/key before sending; an unconfirmed reply requires lookup of that command.
-The deterministic model exercises the actual local Tool loop and does not measure live model quality.
-`SessionReads` provides cumulative-deadline observation and fixed-cut, aggregate-bounded message reads.
-A timeout never cancels the original work or mutates its future. Terminal progress, verification, effects,
-delivery and publication remain separate facts. The helper blocks its caller and owns no execution authority.
-
-`HarnessAgent` retains one process-local authority and owns its Session runners. A borrowed `SessionHandle`
-only detaches when closed. Models, tools and explicit host executors remain the application's responsibility.
-The owner admits at most 64 Sessions over its lifetime; this shared Session entry defaults to 128 accepted
-Turns per Session and permits lower CREATE limits. Completion, cancellation and closure do not replenish
-those totals. Per-Turn execution limits are frozen separately.
-
-Continue with the [independent Research application](../managed-application-standalone/README.md) for your own
-READ business code and optional Managed recovery. Its default Local build has no CF or database dependency.
-The Managed READ factory publishes static tools over original definition resources; strong approval WRITE
-currently requires the dedicated Refund or Workspace runtime and its actual Host/target qualification.

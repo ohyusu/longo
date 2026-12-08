@@ -8,7 +8,7 @@ The interactive terminal supports the local Run entry. Use `longo --web` for a M
 
 ## Start a session and configure a model
 
-Build a local distribution using the commands below. This private package is not installed from npm. An assembled product places runtime/bin/longo-app-server beside the standalone terminal, so the installed terminal does not need system Java, Node or Bun. Development launches use exact argv without a shell.
+Build a local distribution using the commands in [Verify and build a distribution](#verify-and-build-a-distribution). Add the resulting distribution directory to PATH or invoke its root-level `longo` executable directly. This private package is not installed from npm. An assembled product places runtime/bin/longo-app-server beside the standalone terminal, so the installed terminal does not need system Java, Node or Bun. Development launches use exact argv without a shell.
 
 First launch runs the same setup as `longo configure`. The installed DeepSeek pack offers deepseek-flash (DeepSeek V4.1 Flash), deepseek-v4-flash and deepseek-v4-pro; saved preferences and the installed catalog determine the default. Other providers require their installed pack and a supported model. Both terminal and Host reject missing packs.
 
@@ -59,7 +59,7 @@ The Host classifies each committed Session version for continuation. Use `/recov
 
 Refreshing with `/history` preserves a prepared `/verify` submission while the same Session version is selected. If another turn advances the journal, review the new history before preparing verification again.
 
-In READY, /fork preserves the source model profile. /fork --current-model-profile explicitly uses current provider/model/reasoning/output settings in the new branch. The source remains unchanged; completion displays the actual bound profile.
+In READY, /fork preserves the source model profile. A historical cut must end at an accepted final assistant response to be a completed continuation; a discarded finalization candidate is not a completed answer. /fork --current-model-profile explicitly uses current provider/model/reasoning/output settings in the new branch. The source remains unchanged; completion displays the actual bound profile.
 
 ## Verify and build a distribution
 

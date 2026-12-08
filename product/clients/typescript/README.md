@@ -15,8 +15,7 @@ The Java process validates operations and manages execution. The client handles:
   model profiles, parent closure and the closed `COMPLETED/INCOMPLETE` committed-tail enum;
 - exact-argv, no-shell child-process supervision.
 
-It does not implement an Agent loop, Session store, Effect policy, approval
-runtime semantics, verification policy, durable recovery, sandbox, or remote service.
+It does not implement an Agent loop, Session store, Effect policy, approval runtime semantics, verification policy, durable recovery, sandbox, or remote service. Use the [App Server protocol reference](https://github.com/ohyusu/longo/blob/main/docs/reference/APP_SERVER_PROTOCOL.md) for exact method and capability contracts.
 
 ## Verify
 
@@ -112,7 +111,7 @@ try {
 
 A new task gets a fresh `inputId`. To retry the same submission, retain its
 original identity and parameters. An `ALREADY_COMMITTED` response refers to
-the original Run and produces no new terminal event. Hosts that advertise
+the original Run and produces no new terminal event. Before sending a request, retain the exact input identity and parameters. `AppRequestNotSent` means the client rejected a queued request before its first write; a transport failure after handing it to the transport cannot prove non-admission. Resolve the original task or receipt rather than minting a new input ID. Hosts that advertise
 `parallelRuns` can run independent Sessions concurrently up to `maxActiveRuns`.
 
 Use `NORMAL` for an ordinary task. To resume an interrupted task, call
@@ -120,7 +119,7 @@ Use `NORMAL` for an ordinary task. To resume an interrupted task, call
 `DELIVERY_RECOVERY` is available when the Host advertises `deliveryRecovery`
 and the completed Session has outstanding workspace verification.
 
-Approval requests are observed through `onEvent`; a host must render the exact
+Approval requests are observed through `onEvent`; the integrating client must render the exact
 request and call `respondApproval`. Accepting an event is not permission to
 invent or widen an operation. A client protocol violation closes the owned
 process and rejects every pending request/run waiter.

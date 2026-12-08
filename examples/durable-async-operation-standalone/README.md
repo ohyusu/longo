@@ -25,7 +25,7 @@ The example PostgreSQL business ledger acts as a **locally controlled business s
 
 ## Independent build and acceptance
 
-Requires JDK 17+, matching installed CF artifacts and a dedicated PostgreSQL database. This project inherits neither Longo reactor nor reactor target/classes on classpath.
+Requires JDK 17+, matching installed CF artifacts and a dedicated PostgreSQL database. Build the pinned CompileFlow source using JDK 21 or later as described in the [paired dependency guide](../../integrations/compileflow/README.md), and use the same Maven repository for this consumer. This project inherits neither Longo reactor nor reactor target/classes on classpath.
 
 ```sh
 mvn -o -B -ntp package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
@@ -113,4 +113,4 @@ Script generates a temporary test key passed only through environment to six JVM
 - Native cancellation is cooperative and does not automatically undo work already accepted by external business. Target permissions, cancellation, idempotency and compensation remain business authority responsibilities.
 - Native Outbox delivers at least once. Example proves local business ledger admits original operation once under duplicate delivery and ACK loss, not exactly-once across arbitrary third-party systems.
 - CF and example tables use separate migration histories. Business code modifies no CF internal table. Acceptance uses read-only SQL to verify native Wait decisions, Effect/attempt and Journal facts. Added V2 probe table is application-owned observation only.
-- Arbitrary synchronous Longo Tool executors **do not automatically suspend durably**. To let existing Tools return pending directly, evolve Continuation / typed native state, both fixed graphs, Host callback entry and public binding together, and verify ExecutionRequirement version constraints. Explicitly advance Frame schema only when fields or semantics actually change. See [asynchronous business composition boundary](../../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.md).
+- Arbitrary synchronous Longo Tool executors **do not automatically suspend durably**. Use explicit Effect → Wait → Effect composition for pending business operations. See [asynchronous business composition boundary](../../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.md).

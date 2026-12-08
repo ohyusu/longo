@@ -6,10 +6,7 @@ Longo Code Desktop runs the shared Web interface in Electron. It starts the loca
 
 ## Windows alpha support
 
-The default approval policy cannot start a task on native Windows. Before making
-the first model call, the bundled Java Host opens a command sandbox. The local
-sandbox supports macOS and Linux, and the optional OCI runner requires a POSIX
-host filesystem.
+The default approval policy cannot start a task on native Windows. The bundled Java Host checks the required command launcher before creating new task state. The local sandbox supports macOS and Linux, and an explicitly configured OCI runner requires a POSIX host filesystem and a valid executable. Launcher availability does not prove that isolation will succeed. See [execution reliability](../../../docs/reference/EXECUTION_RELIABILITY.md).
 
 The packaged smoke checks onboarding, Renderer startup and Java process cleanup
 before it submits a task. For results from a specific build, see the Windows job

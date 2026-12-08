@@ -14,7 +14,7 @@ python3 scripts/verify_managed_binary_cutover.py \
   --port "$LONGO_BINARY_POSTGRES_PORT" --output "$LONGO_BINARY_NEW_OUTPUT"
 ```
 
-runner 在启动新的私有 PostgreSQL cluster 前，检查每个 manifest 中的全部 41 个 service JAR、真实生产 class 差异、相同持久 Profile/SQL resource 及四个相同的公开 client 依赖。它只停止自己的 cluster。不修改原 distribution 及已有数据库。私有输出保留生成的凭据和数据库文件；只发布经审查的证据，永不发布私有目录。
+验证脚本在启动独立 PostgreSQL 集群前，检查每份清单中的全部 41 个服务 JAR、实际生产类差异、相同的持久 Profile/SQL 资源和四个相同的公共客户端依赖。脚本只停止自己启动的集群，不修改原发行包或既有数据库。私有输出保留生成的凭据和数据库文件；只对外提供经审查的证据，不发布私有目录。
 
 默认 `--mode held` 场景：
 
@@ -34,4 +34,4 @@ SQL 检查将公开回执与原 Session/Turn/Run、release、registration、requ
 
 A 完成时 B 保留其原 pending attempt；随后 B 完成而 A service 仍存活。正常 lease heartbeat 仅可修改允许的 lease deadline/update 字段。必须匹配两个原回执、每 Run 五次外部 attempt（三次模型、两次 tool）及共六次 Provider 请求。此模式不用 native hold 或 Longo PAUSE/RESUME，创建两个 Session/两个 Run，不重复其他模式已覆盖的独立接纳回滚场景。
 
-所有模式均为 PREVIEW 受控场景。Held/unheld 切换不授予同时 worker 资格。mixed 模式仅覆盖本次运行所用精确普通 READ Host、固定 A/B 字节和兼容 Profile/codec。不授予 `createReviewed`、LIVE、任意 replica 共享 ingress 接纳、HA、生产滚动升级、native WAIT、crash/UNKNOWN 恢复、跨二进制执行旧 Release 或模型质量资格。既有强资格入口仍保留对 mixed/unknown worker 的限制。
+所有模式均为 PREVIEW 下的受控验证场景，而非生产服务升级操作指南。Held/unheld 切换不授予同时 worker 资格。mixed 模式仅覆盖本次运行所用精确普通 READ Host、固定 A/B 字节和兼容 Profile/codec。不授予 `createReviewed`、LIVE、任意 replica 共享 ingress 接纳、HA、生产滚动升级、native WAIT、crash/UNKNOWN 恢复、跨二进制执行旧 Release 或模型质量资格。既有强资格入口仍保留对 mixed/unknown worker 的限制。

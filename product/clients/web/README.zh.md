@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-这是内置于 `longo-web` 的本地优先 React 工作台。
+这是内置于 `longo-web` 的本地优先 React 工作台。已安装产品可在授权工作区运行 `longo code --web`。源码构建需要 JDK 21+、Bun 1.3.14、Node.js 22.12.0+ 及[配套 CompileFlow 依赖](../../../integrations/compileflow/README.zh.md)，具体步骤见[共享界面及源码启动器配置](../desktop/README.zh.md#源码快速入门)。
 
 产品层负责会话、时间线、输入框及变更审查。Base UI、TanStack Virtual、Lexical、Streamdown 和 Pierre Diffs 等第三方库统一封装在 `src/foundation` 中，`src/product` 不直接引用这些库。运行 `bun run verify:dependencies` 检查依赖关系。
 
@@ -20,7 +20,7 @@ Java 启动器通过 `LONGO_EXECUTION_MODE` 选择 `local`（默认）或 `manag
 
 浏览器不支持 Web Locks 时，不能保存新的共享日志记录，但仍可读取已有记录；打开任务引用不需要修改存储时也可以使用。复制或保存引用前重新读取交付日志。版本 1 的任务引用包含确切的 Session 或 Turn 目标及该会话保留的原交付请求，并非新命令。导入时核对目标，拒绝冲突的操作 ID 或审查标识；需要写入时通过交付日志锁处理。导入不会提交交付命令。如果提交说明包含业务信息，请妥善保管引用。
 
-实现见 [session-journal-storage.ts](src/product/session/session-journal-storage.ts)、[session-task-reference.ts](src/product/session/session-task-reference.ts) 和 [session-control-store.ts](src/product/session/session-control-store.ts)。浏览器记录用于辅助恢复丢失响应，实际结果仍查询原 Host 回执。
+实现见 [session-journal-storage.ts](src/product/session/session-journal-storage.ts)、[session-task-reference.ts](src/product/session/session-task-reference.ts) 和 [session-control-store.ts](src/product/session/session-control-store.ts)。浏览器记录用于辅助恢复丢失响应，实际结果仍查询原 Host 回执。回执仅表示输入已受理，不代表仍在排队。受理后界面刷新原会话的输入队列；读取失败时保留已有事件记录。切换到尚未加载的会话时，先保留原任务界面，直到可以应用目标对话记录；较新的导航取代待完成的旧读取，旧聚合结果不能覆盖更新的输入记录。恢复操作直接读取所需会话并核对新分支的来源关系，不依赖当前目录分页恰好包含目标。
 
 ## 单元测试
 

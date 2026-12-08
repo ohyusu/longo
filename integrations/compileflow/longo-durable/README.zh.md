@@ -163,7 +163,7 @@ Run 截止导致到期时返回 `LIMIT_REACHED/budget.duration`，业务审批�
 
 数据库恢复、原写入方隔离及独立目标回执核验见 [PostgreSQL 恢复演练](POSTGRES_RECOVERY_DRILL.zh.md)。
 
-## 工具终态合同
+## 工具终态契约
 
 Local 和 Durable 均优先处理 STOP、UNKNOWN 和输出拒绝，再考虑 `completesRun`。成功结束型工具提交已接纳的纯文本最终消息，为未执行调用记录跳过结果，不再请求模型。这条路径使用工具输出 schema，不进入 Agent 模型回答 schema 或最终接纳 Gate。资源内容或超长完成表示导致明确失败，完整工具结果仍保留。STOP 诊断为独立、有大小限制的非空文本；多模态工具结果保持原样。
 
@@ -206,8 +206,8 @@ python3 scripts/verify-durable-conformance.py \
 
 工作区隔离、数据库故障切换、容量及保留需要在真实环境验证。执行语义见[架构文档](../../../docs/architecture/LONGO_ARCHITECTURE.zh.md)。
 
-## 可选的同库产品合同与业务恢复
+## 可选的同库部署契约与业务恢复
 
 使用[同 PostgreSQL 受理与投影](SAME_POSTGRESQL_PROFILE.zh.md)实现同库事务。已认证宿主构造 `ScopedDurableAgentService`，使用现有服务保护查询、控制、决定及投影。不要把未限制范围的 API 直接暴露给浏览器。
 
-使用[业务恢复](BUSINESS_RECOVERY.zh.md)选择目标业务幂等及证明契约。本地 Desktop SQLite 保存是独立的方式，不构成与 PostgreSQL 的原子事务。
+使用[业务恢复](BUSINESS_RECOVERY.zh.md)选择目标业务幂等及证明契约。本地 Desktop 使用独立的文件型 Session 存储，不参与 PostgreSQL 原子事务。

@@ -2,7 +2,9 @@
 
 [English](README.md) | 简体中文
 
-独立 POM 消费公开 Longo BOM、ACP edge、Harness 与 DeepSeek adapter。官方 ACP 0.80.0 Client 启动独立 Host JVM，经 stdio 交换真实 JSON-RPC。Provider 是验证器提供的受控本地 SSE；这里度量协议/运行时行为，不度量线上模型质量。
+将 ACP 客户端连接到独立 Local 应用。示例 Maven 工程引入 Longo BOM、ACP 适配器、Harness 和 DeepSeek。官方 ACP 0.80.0 客户端启动独立宿主 JVM，通过 stdio 交换 JSON-RPC。本地 SSE 测试服务提供模型响应，不需要模型密钥。
+
+先在 Longo 仓库根目录运行 `./mvnw -B -ntp -Pacp -pl :longo-bom,:longo-acp,:longo-harness,:longo-deepseek -am install` 安装配套源码制品。编译使用 JDK 17+，验证需要 Maven 和 Python 3.9+；实际运行 JDK 还需支持 ACP SDK。再从仓库根目录执行下方命令，输出目录必须是仓库之外的新目录：
 
 ```sh
 python3 scripts/verify_acp_application.py \
@@ -12,12 +14,12 @@ python3 scripts/verify_acp_application.py \
   --java /absolute/path/to/java
 ```
 
-先安装选定 parent/BOM POM 和 ACP module：edge 依赖图必须解析 SDK 0.80.0 与 `acp-json-jackson3`。验证器仅复制此示例，构建独立 JAR，记录精确依赖哈希，拒绝 testkit/testclasses/ACP test/JUnit、Jackson2、durable、PG 和 service runtime 依赖。它不安装生产制品或启动数据库。
+ACP 适配器在本示例中从源码安装；依赖图必须解析 SDK 0.80.0 与 `acp-json-jackson3`。验证器只复制示例，构建独立 JAR，记录依赖哈希，并拒绝 testkit、测试类、ACP 测试、JUnit、Jackson 2、Durable、PostgreSQL 和 Service 运行时依赖。它使用已经安装的生产制品，不启动数据库。
 
-本次 exercise 证明同一应用 owner 下 3 个 Session、9 对原 Turn/Run、10 次真实 adapter 请求及 2 个实际 READ handler。覆盖共同 Session 连续历史、跨 Session 隔离、Provider 派发前不支持的 metadata/content、已接纳但未确认响应后的原 key 回查、独立重复 prompt 调用、Provider 与 READ 取消、活动 prompt 时 close、原输出 message ID、容量复用和 EOF drain/子进程退出。Provider socket 断开与 Host operation-exit 事件独立检查；已取消的 exposed Future 不作为退出证明。
+验证同一应用宿主下的 3 个会话、9 对原始 Turn/Run、10 次实际模型适配器请求和 2 次 READ 处理函数调用。覆盖连续历史、会话间隔离、不支持的元数据或内容在派发前拒绝、接纳后响应未确认时按原键回查、独立重复提示词、取消模型和 READ 操作、活动请求期间关闭、原输出消息 ID、容量复用及 EOF 后排空和子进程退出。分别核对模型 socket 断开与宿主操作退出事件；Future 已取消不等于实际操作已退出。
 
-`AcpHostMain` 是显式有限 Host 示例，而非通用 server 或权限服务。仅允许一个已配置真实 workspace 及一个固定 read-policy tool。Provider worker 有界；本 Host 生命周期最多接纳 64 个不同 Run 身份。Stop confirmation 与 operation admission 在同一锁下原子 seal 原 Run：晚到 admission 在创建 worker/I/O 前拒绝，先赢得 admission 则 stop 等待实际退出。Seal 保留至 owner shutdown，不驱逐，容量耗尽 fail closed。每个 provider attempt 拥有独立真实 adapter，其 close 验证所属 parser/deadline executor 终止。Tool ownership 在释放其模型结果前登记；实际 handler exit 在 `finally` 中记录。未启动的 planned tool 或失败的 adapter close 保持未确认，因此 close 可能失败而不虚报成功。Host 将 per-binding resource 与共享 Harness/model worker 分别释放。
+`AcpHostMain` 是有明确范围的宿主示例，不是通用服务器或权限服务。它只允许一个配置的真实工作区和一个固定的只读策略工具。模型工作线程有上限；宿主生命周期最多接纳 64 个不同 Run。停止确认与操作受理使用同一把锁：确认停止后封存原 Run，拒绝晚到的操作；若操作先获准，则等待它实际退出。封存记录保留到宿主关闭，不淘汰，容量耗尽时拒绝。每次模型调用使用独立适配器，关闭时检查其解析及截止时间执行器是否终止。释放模型响应前登记工具操作的归属，处理函数在 `finally` 记录实际退出。未启动的计划工具或适配器关闭失败保持未确认，因此关闭可能失败，不会虚报成功。宿主分别释放每个绑定的资源与共享 Harness、模型工作线程。
 
-输出目录包含精确命令、日志、原 provider request body、公开结果身份与哈希。临时凭据为 mode-0600 文件，不进入证据归档。`result.json.passed` 要求全部检查及 owned-process cleanup 成功；需要强制终止进程的 cleanup 判为失败。
+输出目录包含命令、日志、原模型请求正文、公开结果标识及哈希。临时凭据文件权限为 0600，不进入证据归档。`result.json.passed` 要求所有检查及本次拥有的进程清理成功；需要强制终止进程时判为失败。
 
-不支持：Managed 执行/恢复、任意远端 stop 或 rollback、持久协议幂等、rich/MCP/filesystem/terminal/client-approval capability、ACP v2、不可信无限 peer 流量和 Java 17 runtime-matrix 资格。
+不支持 Managed 执行或恢复、任意远端停止或回滚、持久协议幂等、富内容/MCP/文件系统/终端/客户端审批能力、ACP v2 或不受信任的无限对端流量。本验证不覆盖完整 Java 17 运行环境矩阵。

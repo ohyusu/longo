@@ -10,18 +10,18 @@ Longo is an open-source Java framework for building and running AI agents. Embed
 
 Longo also includes [Longo Code](docs/product/LONGO_CODE.md), a local-first coding workbench built on the same runtime.
 
-> Version: `0.1.0-alpha.1` (Developer Preview). Build from source; see the [compatibility policy](docs/COMPATIBILITY_POLICY.md) before integrating. Published packages and platform support depend on the release.
+> Version: `0.1.0-alpha.1` (Developer Preview). These documents describe the current checkout. For a fixed source release, see [GitHub Releases](https://github.com/ohyusu/longo/releases) and use the documentation from that release. Read the [compatibility policy](docs/COMPATIBILITY_POLICY.md) before integrating.
 
 ## Quickstart
 
-Install JDK 17 or later. From the repository root, build and run the order lookup example:
+Install JDK 17 or later and clone the repository (or extract the matching source release). The commands below use the checked-in Maven Wrapper on macOS/Linux; on Windows, use `mvnw.cmd` in place of `./mvnw`. From the repository root, build and run the order lookup example:
 
 ```bash
 ./mvnw -B -ntp -pl :longo-example-quickstart -am install
 ./mvnw -q -pl :longo-example-quickstart exec:java
 ```
 
-The first build downloads Maven dependencies. You do not need a database, CompileFlow, or a model API key for this example. A deterministic model calls a Java tool and produces:
+The first build downloads Maven dependencies. You do not need a database, CompileFlow, or a model API key for this example. A deterministic model calls a Java tool. Standard output contains the final answer below; the example also writes JSON runtime events to standard error:
 
 ```text
 Order A-1 is paid.

@@ -31,7 +31,7 @@ Longo 定义 Agent、会话与轮次如何运行，CompileFlow 提供通用持�
 
 ## 运行时分层与实现阶段
 
-运行时分为 Product → Harness → Kernel 三层。集成模块实现具体能力，治理负责策略，Durable 负责持久执行。为了理解应用如何装配和运行，可以再区分三个阶段；它们不是额外的运行时层。
+从职责上看，运行时分为 Product → Harness → Kernel 三层。集成模块实现具体能力，治理负责策略，Durable 负责持久执行。为了理解应用如何装配和运行，可以再区分三个阶段；它们不是额外的运行时层。
 
 1. 定义：声明 Agent、模型与工具契约、效果、预算以及类型明确的扩展能力。
 2. 装配：解析配置，为当前运行时绑定能力；Harness 在每个步骤开始前固定所选配置。
@@ -42,23 +42,25 @@ Longo 定义 Agent、会话与轮次如何运行，CompileFlow 提供通用持�
 ## 依赖规则
 
 ```text
-api ← core ← governance
- ↑
- └──── reference coding product → code (API + bounded JSON only)
-        ↑
-        └──── first-party app edge → app-server (strict JSONL, not published)
-                                   ↑                         ↑
-                                   │                         └──── terminal (TypeScript/OpenTUI, standalone offline candidate)
-                                   └──── product host (native DeepSeek composition, not published)
-                                                        ↑
-                                                        └──── optional provider packs (native OpenAI and Zhipu, Anthropic via Spring AI)
- ↑
- └──── optional durable adapter → CompileFlow Durable public API
- ↑      ↑
- └──── Provider/developer adapters (native-openai, spring-ai, skills, session, cli, testkit)
- └──── observability adapter → OpenTelemetry API
- └──── optional compileflow Process bridge → compileflow-api
- └──── optional ACP product edge → official ACP SDK → Native Agent/Product surface
+A -> B means A depends on B (selected direct dependencies)
+
+longo-protocol   -> longo-api
+longo-core       -> longo-api, longo-protocol
+longo-harness    -> longo-api, longo-core, longo-protocol
+longo-governance -> longo-api, longo-harness
+
+longo-code       -> longo-api, longo-core, longo-harness
+longo-app-server -> longo-api, longo-harness, longo-code, longo-governance
+longo-product-host -> longo-app-server and selected runtime/integration modules
+longo-web        -> longo-app-server, longo-governance, longo-product-host
+
+Model adapters   -> longo-api
+longo-durable    -> longo-api, longo-protocol, longo-core, longo-harness
+                    + public CompileFlow Durable API
+longo-process    -> longo-api + public CompileFlow Process API
+longo-acp        -> longo-api + ACP SDK
+longo-mcp        -> longo-api, longo-protocol, longo-harness
+longo-opentelemetry -> longo-api + OpenTelemetry API
 ```
 
 - API JDK-only；
@@ -69,9 +71,9 @@ api ← core ← governance
 - Terminal 只维护 bounded disposable view；渲染器、React 和 process supervisor 不进入 Java Runtime；
 - Product Host 内置 DeepSeek。其他提供方通过 `ServiceLoader` 加载。Desktop 的 `desktop-product-providers` profile 将 OpenAI 和智谱（Zhipu）加入运行时，Anthropic 由独立的 Spring AI 扩展包提供。
 - Session Store 不控制 Effect truth；
-- Governance 在 dispatch 前形成 attestation；
-- MCP/A2A/ACP/OTel 保持 versioned edge；ACP 是 Product interop，不与 A2A delegation 合并；OTel adapter 只派生公开 event，不进入 Core；
-- 当前 CompileFlow bridge 只依赖 ProcessEngine 等公共 API，且不进入默认 Reactor；
+- 已配置的治理检查可以在派发前记录证明，但不能替代宿主的授权或隔离措施；
+- MCP、ACP 与 OpenTelemetry 是可选集成。ACP 连接外部客户端，并非 A2A 委派实现。目前未提供内置 A2A 适配器。OpenTelemetry 适配器观察公开事件，不进入 Core；
+- CompileFlow 桥接使用 ProcessEngine 等公开 CompileFlow API，不参加默认 Maven 构建；
 - 当前 Durable preview 生产模块与外部 conformance 只依赖公开 CompileFlow API；
 - Durable 内核不得依赖 Agent。
 
@@ -95,4 +97,4 @@ api ← core ← governance
 - Durable portable state：[DurableAgentStateCodecTest.java](../../integrations/compileflow/longo-durable/src/test/java/io/github/ohyusu/longo/durable/protocol/DurableAgentStateCodecTest.java)
 - Durable occurrence plan：CompileFlow `TbbpmDurableEffectActionCompilerTest.java`
 
-各 Runner 运行同一套 Runtime 一致性测试。Durable Runner 还需覆盖崩溃窗口的故障注入测试。
+共享的运行时一致性测试规定各受支持 Runner 必须保持的行为。Durable Runner 还需要针对其声明支持的崩溃窗口进行故障注入测试。

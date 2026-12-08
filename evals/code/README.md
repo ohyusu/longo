@@ -242,7 +242,7 @@ Surefire XML. Success requires an observed pass for every declared fail-to-pass 
 `missingFailToPass` retains the complete list of F2P tests that still require a pass. An inapplicable patch or
 ordinary failing test is a settled unresolved result; engine/control failure is infrastructure failure.
 The root overlay remains writable because Maven/Gradle output and image-prepared caches require it.
-Every path ends with an acknowledged `rm --force --volumes`; missing deletion evidence cannot settle.
+Every created evaluator container requires an acknowledged `rm --force --volumes` before settlement; missing deletion evidence cannot settle. This rule is specific to the isolated verifier, not the Product command backend. The latter uses the [execution reliability contract](../../docs/reference/EXECUTION_RELIABILITY.md) for exit receipts, non-force removal and exact-ID absence.
 Each result also binds the materialized metadata, selected-record set and task contract by SHA-256.
 The external-corpus gate loads all 30 materialized contracts through this same strict evaluator parser,
 and loads every real test patch through the trial's hidden-test path parser, so corpus generation,

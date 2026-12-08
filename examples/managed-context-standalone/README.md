@@ -1,8 +1,8 @@
-# Managed Context standalone consumer
+# Managed Context: standalone HTTP retrieval example
 
 English | [简体中文](README.zh.md)
 
-The client consumes Managed Retrieval through public Client and Session contracts, with no repository parent or CF worker dependency. The standalone Host and acceptance driver use same-version protocol implementation to generate and verify materials. Internal encoders are not application extension APIs. This example verifies only the declared Retrieval scenario.
+Use this example to prepare a retrieval candidate while a foreground Turn is running, then adopt the candidate in a later Turn. The standalone HTTP client uses the public Client and Session contracts; its POM has no repository parent or CompileFlow worker dependency. The Host and verifier use matching internal codecs to generate and check evidence. Those codecs are not supported application extension APIs.
 
 The client verifies one complete trajectory:
 
@@ -18,7 +18,7 @@ Expected entry counts: Provider 3, source 1, rank 1, Tool 0; three native Runs c
 
 ## Build and run
 
-After installing the paired public artifacts, run from an independent directory:
+First follow the [Host setup](host/README.md) to install the matching dependencies and prepare the dedicated database. Build the client in this directory (or a fresh copy) and the Host in `host/`. The Host runner coordinates the first service, exercise, shutdown, restart and read-only verification. For manual execution, the following commands assume the first Host is already serving requests. Execute `exercise` once, stop the first Host normally, restart it with the same configuration, update only `sessionBaseUri` to its new READY URI, and then execute `verify`. Do not execute both client commands against an uninterrupted first Host and call that a restart test:
 
 ```sh
 mvn -B package dependency:copy-dependencies -DoutputDirectory=target/runtime

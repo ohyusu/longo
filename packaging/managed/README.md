@@ -143,7 +143,7 @@ requires the original state from the complete promotion/revocation scenario.
 The source fixes the `research-auth` actors, command labels and BLUE/GREEN output
 assertions, so reuse its client calls in another application instead of treating
 those scenario modes as generic administration. Full scenario preparation and
-second-JVM recovery commands are in the example README and existing
+second-JVM recovery commands are in the [Research application example](https://github.com/ohyusu/longo/blob/main/examples/managed-application-standalone/README.md) and
 `scripts/verify_skill_promotion.py`; that verifier owns its test assembly and is
 not a launcher for an arbitrary installed production service.
 

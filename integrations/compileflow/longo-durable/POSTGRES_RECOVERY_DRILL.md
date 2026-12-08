@@ -19,13 +19,13 @@ Completing Tool avoids a new model call after recovery in this case. It does not
 
 ## Run
 
-Start a dedicated PostgreSQL 17 for this test. Management role needs permission to create/delete test databases, deny new connections to test source and terminate its connections. Application and migration dependencies come from current paired builds of both repositories.
+Start a dedicated PostgreSQL 17 for this test. Management role needs permission to create/delete test databases, deny new connections to test source and terminate its connections. Application and migration dependencies come from the [paired builds](../README.md) of both repositories. Use JDK 21 or later for those builds and the drill.
 
 ```sh
 export LONGO_RECOVERY_ADMIN_URL=jdbc:postgresql://127.0.0.1:53336/postgres
 export LONGO_RECOVERY_ADMIN_USER=postgres
 export LONGO_RECOVERY_ADMIN_PASSWORD=''
-export LONGO_POSTGRES_BIN=/opt/homebrew/opt/postgresql@17/bin
+export LONGO_POSTGRES_BIN=/absolute/path/to/postgresql-17/bin
 ./mvnw -Pcompileflow-durable,compileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
   -Dtest=PostgresRestoreDrillConformanceTest -Dsurefire.failIfNoSpecifiedTests=false test

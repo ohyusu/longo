@@ -31,7 +31,7 @@ ManagedDomain domain = ManagedDomain.of(domainKey, executionScope, dataSource, p
 return new ManagedServiceLaunch(List.of(domain), 64, authenticator, bindAddress, 8, 256, resourceOwner);
 ```
 
-启动参数限制域容量为 1–1024、HTTP 工作线程为 1–256、待处理请求容量为 1–65536。这是配置上限，并非性能承诺。示例配置 64 个域、8 个 HTTP 工作线程及 256 个排队请求。重复路由、执行范围、DataSource 对象标识或密钥指纹均被拒绝。管理接口需要显式独立认证器及已启用的管理配置。
+启动参数限制域容量为 1–1024、HTTP 工作线程为 1–256、待处理请求容量为 1–65536。这是配置上限，并非性能承诺。示例配置 64 个域、8 个 HTTP 工作线程及 256 个排队请求。重复路由、执行范围、DataSource 对象标识或密钥指纹均被拒绝。不同的 DataSource 对象本身不能证明数据库隔离；应为每个域配置独立数据库。管理接口需要显式独立认证器及已启用的管理配置。
 
 ## 注册应用 Release
 
@@ -63,7 +63,7 @@ READ 来源信息保留在私有材料存储中，不授予访问原材料的权
 
 ## 默认模型进度
 
-`ManagedAgentService.assemble` 为每个域创建有明确上限的内存模型预览。无需额外工作进程、数据库、观察器配置或 HTTP 挂载。默认投递器只连接没有显式观察器的模型绑定，保持原执行及部署标识不变。自定义观察器仍由原创建者管理，不自动将内容同步到服务默认预览。
+`ManagedAgentService.assemble` 为每个域创建有明确上限的内存模型预览。无需新增执行域、数据库，也无需手动配置观察器或挂载 HTTP 接口。默认投递器只连接没有显式观察器的模型绑定，保持原执行及部署标识不变。自定义观察器仍由原创建者管理，不自动将内容同步到服务默认预览。
 
 通过 `SessionHandle.modelProgress(turn)`、HTTP `GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress` 或 App `turn/modelProgress` 读取当前轮次。成功观察标识原 Turn；可选预览包含不透明观察 ID、十进制字符串序号、累计文本、截断及关闭标记。见[协议格式](../longo-http/README.zh.md#模型进度预览)。
 

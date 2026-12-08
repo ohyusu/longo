@@ -16,7 +16,7 @@ The two goals here execute sequentially and reuse one link. This does not prove 
 
 ## Install independent JARs
 
-The Client and `host/` have separate POMs without the repository parent. Client depends only on Client/Jackson; Host uses the public authoring entry point supplied by Service. Install CF/Longo artifacts from the same version in the selected Maven repository, then build each:
+The Client and `host/` have separate POMs without the repository parent. Client depends only on Client/Jackson; Host uses the public authoring entry point supplied by Service. Install CF/Longo artifacts from the same version in the selected Maven repository (see the [paired dependency guide](../../integrations/compileflow/README.md)), then build each:
 
 ```sh
 mvn -Dmaven.repo.local="$LONGO_CHILD_M2" package dependency:copy-dependencies
@@ -95,7 +95,7 @@ java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient exerci
 
 A successful scenario has 5 Provider calls, 3 original Runs, 1 target Session and 2 goals. Client checks original-key replay, goal revision on the same link, original CREATE/UPDATE/SUBMIT, complete delivery material, both original collect calls and explicit `RunTranscript` adoption positions. Retain returned original commands, target descriptor, Releases, configuration, credentials and database.
 
-After stopping and restarting the same Host, update only the Client's actual listener address. A second JVM verifies original facts using READ and command lookup. It creates no Session, submits no new key and makes no additional Provider request:
+After stopping and restarting the same Host, update only the service base URI in the Client configuration. A second JVM verifies original facts using READ and command lookup. It creates no Session, submits no new key and makes no additional Provider request:
 
 ```sh
 java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/consumer-evidence /absolute/new/recovery-result.json

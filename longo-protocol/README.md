@@ -13,6 +13,8 @@ Core uses the JSON reader to check tool-result syntax. The HTTP server decodes c
 | ContentMaterials | Exact public material bytes and typed content |
 | ProfileReaderV1 | Effective profiles and advertised offers |
 | ErrorEnvelopeReader | Unverified error declarations |
+| AgentObservationCodec / AgentRunLimitsCodec | Runtime observations and limits |
+| ManagementCodec | Versioned management values and receipts |
 
 The JSON reader in io.github.ohyusu.longo.protocol.json preserves original bytes, number lexemes, decoded strings, member order and the difference between an absent property and JSON null. Version-specific interpretation comes afterward.
 
@@ -34,4 +36,4 @@ ProfileReaderV1 retains the original limits, execution/retention branches, forma
 
 ErrorEnvelopeReader checks the selected matrix for known error codes, preserves unknown codes as diagnostic data, and rejects unknown required enum values. It reads an unverified statement. The transport client separately verifies origin, status and request context before deciding whether a command was rejected or remains unconfirmed.
 
-The module is a required published artifact with automatic module name io.github.ohyusu.longo.protocol. It is a coordinated internal surface, not a stable general-purpose JSON or content API. The BOM selects the same version as API and its first-party consumers; it does not guarantee independently mixed versions. Binary, source, Javadoc and POM are published and must pass the [release criteria](../docs/reference/RELEASE_CRITERIA.md), including independent consumers.
+The module is a required SDK release artifact with automatic module name io.github.ohyusu.longo.protocol. It is a coordinated internal surface, not a stable general-purpose JSON or content API. The BOM selects the same version as API and its first-party consumers; it does not guarantee independently mixed versions. Binary, source, Javadoc and POM are included in the SDK release inventory and must pass the [release criteria](../docs/reference/RELEASE_CRITERIA.md), including independent consumers.

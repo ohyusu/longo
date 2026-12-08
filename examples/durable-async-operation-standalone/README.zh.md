@@ -25,7 +25,7 @@
 
 ## 独立构建与验收
 
-需要 JDK 17+、已安装的对应 CF artifacts、一个专用 PostgreSQL 数据库。此工程不继承 Longo reactor，也不把 reactor target/classes 注入 classpath。
+需要 JDK 17+、已安装的配套 CompileFlow 制品及专用 PostgreSQL 数据库。请按[配套依赖构建指南](../../integrations/compileflow/README.zh.md)使用 JDK 21 或以上版本构建固定的 CompileFlow 源码，本示例沿用同一 Maven 仓库。工程不继承 Longo reactor，也不将 reactor target/classes 注入 classpath。
 
 ```sh
 mvn -o -B -ntp package dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
@@ -113,4 +113,4 @@ python3 verify-callback-ack.py
 - 原生取消是协作式取消，不自动撤销已被外部业务接受的工作。业务端的权限、取消、幂等与补偿仍属于业务 authority。
 - 原生 Outbox 是至少一次交付。示例证明本地业务账本在重复交付和 ACK 丢失时只接受原操作一次，不宣称跨任意第三方系统 exactly-once。
 - CF 和示例表使用独立迁移 history。业务代码不修改 CF 内部表；验收入口仅通过只读 SQL 核实原生 Wait 决策、Effect/attempt 与 Journal 事实；新增 V2 probe 表只是应用自有观察记录。
-- 当前 Longo 任意同步 Tool executor **不会自动持久挂起**。要让现有 Tool 直接返回 pending，仍需同步演进 Continuation / typed native 状态、两张固定图、Host 回调入口和公共 binding，并核对 ExecutionRequirement 的版本约束；只有实际改变 Frame 字段或语义时才显式升级其 schema。详见 [异步业务组合边界](../../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.zh.md)。
+- 当前 Longo 任意同步 Tool executor **不会自动持久挂起**。等待业务完成时，应使用显式的 Effect → Wait → Effect 组合。详见 [异步业务组合边界](../../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.zh.md)。

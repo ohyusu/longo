@@ -71,13 +71,13 @@ Kernel **不得**拥有或命名：
 当前只接纳两个窄外部 gate，具有不同的 decision 代数：
 
 1. Tool-admission gate：在精确 binding、schema/闭包校验和 Kernel limit reservation 后，但在意图提交及任何可执行 handler 派发前，返回 `ACCEPT` 或 `REJECT`；
-2. finalization gate：在本地 candidate/schema 校验后，但在最终提交前，返回 `ACCEPT`、`CONTINUE` 或 `REJECT`。
+2. finalization gate：针对模型给出的最终候选结果，在本地结果及 schema 校验后、最终提交前返回 `ACCEPT`、`CONTINUE` 或 `REJECT`。显式结束 Run 的工具走独立的工具结果准入路径。
 
 `CONTINUE` 不改写 candidate。Runtime 在现有 Run limits 下原子提交该 candidate 及有界的 Runtime-owned feedback，并开始新物化的 Step。
 
 在 Durable Host 中，调用准入检查前冻结已校验的候选结果。当前实现按原 Effect 标识先保存观察记录，再应用检查决定。恢复时读取原结果，或核对已保存的原观察，不再次调用准入检查。如果两种记录都不存在，结果保持未知。检查对象本身不持久化；超时、失败或取消不能凭空产生决定。归约不发起新的外部 I/O。详见[Durable 一致性验证](../reference/DURABLE_CONFORMANCE.zh.md)。
 
-每个位置最多接纳一个 Host 组合的 gate。Gate 不得改写事实、调用 Tool、替换 binding 或形成 middleware chain。其契约不含策略、审批、风险、guardrail 或 Extension 术语。null、异常、超时或取消均作为 Host boundary failure fail closed。
+每个位置最多接纳一个 Host 组合的 gate。Gate 不得改写事实、调用 Tool、替换 binding 或形成 middleware chain。其契约不含策略、审批、风险、guardrail 或 Extension 术语。返回 null、未分类的检查异常或检查超时按宿主边界失败处理；已受理的取消保留取消语义。两种情况均不允许派发工具或采用最终结果。
 
 ## 失败原则
 

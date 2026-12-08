@@ -6,7 +6,7 @@ English | [简体中文](DURABLE_CONFORMANCE.zh.md)
 
 ## 1. Execution protocol
 
-All Agent, Prompt, Model, Tool, Harness composition and `RunLimits` share one stable protocol:
+The current Durable execution protocol carries the original Agent, Prompt, Model, Tool, Harness composition and `RunLimits` bindings:
 
 ```text
 Plain: durable-agent.tbbpm.xml

@@ -1,4 +1,4 @@
-# Managed Child：公开作者入口与 HTTP 消费者
+# Managed Child：应用装配与 HTTP 消费示例
 
 [English](README.md) | 简体中文
 
@@ -16,7 +16,7 @@ Provider 是本目录的受控 HTTP peer。它检查真实请求、原 Run/ToolC
 
 ## 独立安装 JAR
 
-Client 与 `host/` 各有独立 POM，没有仓库 parent。Client 只依赖 Client/Jackson；Host 依赖 Service 提供的公开作者入口。先将本次一致版本的 CF/Longo 制品安装到指定 Maven 仓库，然后分别构建：
+Client 与 `host/` 各有独立 POM，没有仓库 parent。Client 只依赖 Client/Jackson；Host 依赖 Service 提供的公开作者入口。先按[配套依赖指南](../../integrations/compileflow/README.zh.md)将同一版本的 CF/Longo 制品安装到指定 Maven 仓库，然后分别构建：
 
 ```sh
 mvn -Dmaven.repo.local="$LONGO_CHILD_M2" package dependency:copy-dependencies
@@ -95,7 +95,7 @@ java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient exerci
 
 成功场景为 5 次 Provider 调用、3 个原 Run、1 个目标 Session、2 个 goal。Client 验证原 key 重放、同一 link 的 goal revision、原 CREATE/UPDATE/SUBMIT、完整交付材料、两次原 collect 和显式 `RunTranscript` 采用位置。保留返回的原命令、目标 descriptor、Release、配置、凭据和数据库。
 
-停止并重启同一 Host 后，仅更新 Client 的实际监听地址。第二 JVM 用 READ/命令查询核原事实；不创建 Session、不提交新 key，也不补发 Provider 请求：
+停止并重启同一 Host 后，仅更新客户端配置中的服务地址。第二 JVM 用 READ/命令查询核原事实；不创建 Session、不提交新 key，也不补发 Provider 请求：
 
 ```sh
 java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/consumer-evidence /absolute/new/recovery-result.json

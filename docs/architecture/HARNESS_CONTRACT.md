@@ -7,8 +7,8 @@ English | [简体中文](HARNESS_CONTRACT.zh.md)
 
 ## Mission
 
-The Harness is the typed composition and Session plane that turns the closed,
-minimal Kernel into a complete native Agent runtime.
+The Harness composes typed capabilities and manages Sessions around the closed,
+minimal Kernel to form a native Agent runtime.
 
 The canonical backbone is Product -> Harness -> Causal Kernel. Capability
 modules connect to the Harness as an implementation plane. Governance and

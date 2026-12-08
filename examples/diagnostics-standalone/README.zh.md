@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-这个消费者依赖 Longo Core 与可选的 `longo-diagnostics` Host 适配器，版本由 Longo BOM 提供。它执行真实的受控模型 → READ Tool → schema 无效响应链路，导出不含载荷的诊断以及明确标记为敏感的本地重放文件，然后在另一 JVM 中验证原来的两次纯归约。它不评估模型质量、不重放整个 Run、不重新授权工作，也不执行已记录的 Tool。
+这个独立应用依赖 Longo Core 和可选的 `longo-diagnostics` 宿主适配器，版本由 Longo BOM 提供。它运行受控模型 → READ 工具 → 不符合 schema 的响应，导出不含原始载荷的诊断报告和明确包含敏感数据的本地重放文件，然后在另一个 JVM 中验证原来的两次纯归约。它不评估模型质量、不重放整个 Run、不重新授权工作，也不执行已记录的 Tool。
 
 同版本验证程序使用内部材料编码器写入证据报告；该编码器不属于受支持的应用 API。
 
@@ -14,13 +14,13 @@
 ./mvnw -pl :longo-bom,:longo-diagnostics -am install
 ```
 
-然后在 checkout 之外，基于这些已安装或已发布的 BOM、Core 和 Diagnostics 制品构建本目录：
+将本示例目录复制到 Longo 仓库之外，使用已安装的 BOM、Core 和 Diagnostics 制品构建副本。采用新的副本，避免旧依赖混入：
 
 ```sh
 mvn package dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib
 ```
 
-创建精确的有序 classpath 列表，先列消费者 JAR，再列其运行时依赖 JAR，每行一个路径。所有输入必须为真实 JAR。记录与重放使用同一列表和 JDK；class 目录、原 JAR 缺失、JDK 字节改变以及未闭合的运行时身份都会拒绝敏感重放。不下载制品，也不回退到当前 Host。
+创建有序 classpath 列表，先列 `target/diagnostic-replay-consumer-1.0.0.jar`，再列 `target/lib` 中的依赖 JAR，每行一个绝对路径。所有输入必须为真实 JAR。记录与重放使用同一列表和 JDK；class 目录、原 JAR 缺失、JDK 字节改变以及未闭合的运行时身份都会拒绝敏感重放。不下载制品，也不回退到当前 Host。
 
 在已有父目录下指定新目录。验证器将父目录解析为真实路径，以 `0700` 权限创建目录，不复用或覆盖已有输出。
 
@@ -31,7 +31,7 @@ python3 /absolute/checkout/scripts/verify_diagnostic_package.py \
   --output /absolute/existing-parent/new-evidence-directory
 ```
 
-验证器分别启动记录、重放及错误摘要 JVM，使用 `io.github.ohyusu.longo.diagnostics.OfflineReplayMain` 重放。它检查真实 Provider/Tool 入口次数、脱敏、原归约决策一致性及反例调用的拒绝，并记录执行前后精确的 JAR 哈希。它不构建仓库、不启动数据库，也不访问 Provider 网络。
+使用 JDK 17+ 和 Python 3.9+。验证器分别启动记录、重放及错误摘要 JVM，使用 `io.github.ohyusu.longo.diagnostics.OfflineReplayMain` 重放。它检查真实 Provider/Tool 入口次数、脱敏、原归约决策一致性及反例调用的拒绝，并记录执行前后精确的 JAR 哈希。它不构建仓库、不启动数据库，也不访问 Provider 网络。
 
 `share.json` 只包含固定诊断字段与枚举分类。`sensitive.json` 包含原用户/模型/Tool 内容、schema 和不透明 Provider continuation；它是在私有目录中新建的 `0600` 文件。不能将它作为脱敏报告分享。单独的导出摘要证明字节完整性，不证明内容来自可信来源。捕获片段缺失时明确拒绝，而不是允许重跑工作。
 

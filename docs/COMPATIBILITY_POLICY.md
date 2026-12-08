@@ -4,10 +4,7 @@ English | [简体中文](COMPATIBILITY_POLICY.zh.md)
 
 The [public Java API inventory](reference/PUBLIC_API_BASELINE.txt) lists the
 supported types, generic signatures, erased descriptors and constants in the
-JARs declared by `scripts/release-modules.txt`. The release check generates
-this inventory with JDK 17 and compares it with the reviewed file. It also verifies
-that every listed type, including nested types, has a generated Javadoc page
-in its release JAR.
+JARs declared by `scripts/release-modules.txt`. The release check generates this inventory with JDK 17 and compares it with the reviewed file. It also verifies a generated Javadoc page for each listed type, including nested types, in the corresponding Javadoc attachment.
 
 ## Public Java API
 
@@ -73,10 +70,6 @@ for example through a default method or a specialized interface.
 
 ## Adapter compatibility
 
-Provider, MCP, A2A, ACP, OpenTelemetry, storage and CompileFlow adapters publish
-their supported upstream version matrix independently. An upstream protocol or
-SDK upgrade must not change the owned loop, Effect or cancellation semantics in
-API/Core. Unsupported upstream combinations fail at adapter construction or
-dispatch rather than silently degrading.
+The supported upstream versions and limitations belong to each adapter: see [model providers](reference/PROVIDER_CONFORMANCE.md), [MCP](../integrations/longo-mcp/README.md), [ACP](../product/protocols/longo-acp/README.md), [OpenTelemetry](reference/OPENTELEMETRY.md), [PostgreSQL](reference/POSTGRES_SESSION.md) and [CompileFlow](../integrations/compileflow/README.md). A2A is not a shipped first-party adapter. An upstream protocol or SDK upgrade must preserve the owned loop, Effect and cancellation semantics in API/Core. Reject unsupported combinations instead of silently degrading.
 
 Release qualification and consumer checks are documented in the [release guide](RELEASING.md).

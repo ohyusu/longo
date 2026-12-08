@@ -16,8 +16,8 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 
 - [Call existing business services with current authorization](../examples/enterprise-read-standalone/README.md)
 - **Add file or PostgreSQL session storage:** [File SessionStore](../sessions/longo-session-file/README.md) · [PostgreSQL Session runtime contract](reference/POSTGRES_SESSION.md)
-- **Use Local sessions through Direct and HTTP clients:** [Independent Local Session consumer](../examples/local-session-standalone/README.md) · [Longo Client](../services/longo-client/README.md) · [Longo HTTP](../services/longo-http/README.md)
-- **Connect MCP tools:** [MCP: standalone Local Session consumer](../examples/mcp-standalone/README.md) · [MCP Client / Local READ](../integrations/longo-mcp/README.md)
+- **Use Local sessions through Direct and HTTP clients:** [Standalone Local session application](../examples/local-session-standalone/README.md) · [Longo Client](../services/longo-client/README.md) · [Longo HTTP](../services/longo-http/README.md)
+- **Connect MCP tools:** [Connect MCP in a standalone Local application](../examples/mcp-standalone/README.md) · [MCP Client / Local READ](../integrations/longo-mcp/README.md)
 - **Use ACP with an external client:** [Independent Local ACP application](../examples/acp-standalone/README.md) · [ACP v1 edge over the common Session](../product/protocols/longo-acp/README.md)
 - [Select skills for a session](../examples/skills-standalone/README.md)
 - **Use memory, retrieval and context summaries:** [Explicit Local Memory from an independent application](../examples/memory-standalone/README.md) · [Explicit tool-text previews from an independent application](../examples/context-preview-standalone/README.md) · [Local Context application](../examples/context-operation-standalone/README.md)
@@ -38,8 +38,8 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 - **Reconcile an uncertain business outcome:** [Original business outcome reconciliation: integration and operations guide](reference/DURABLE_OPERATIONS.md) · [Recover business operations safely](../integrations/compileflow/longo-durable/BUSINESS_RECOVERY.md)
 - **Wait for asynchronous business operations:** [Standalone consumer of native asynchronous business operations](../examples/durable-async-operation-standalone/README.md) · [Asynchronous business operations and Durable tools](../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.md)
 - **Show transient model progress:** [Standalone Durable model progress consumer](../examples/durable-model-progress-standalone/README.md) · [Durable model progress previews](../integrations/compileflow/longo-durable/TRANSIENT_MODEL_PROGRESS.md)
-- **Managed child sessions, context and memory:** [Managed Child: public authoring entry point and HTTP consumer](../examples/managed-child-standalone/README.md) · [Managed Context standalone consumer](../examples/managed-context-standalone/README.md) · [Standalone controlled Host](../examples/managed-context-standalone/host/README.md) · [Managed explicit Memory public consumer](../examples/managed-memory-standalone/README.md)
-- **Managed summaries and session forks:** [Managed Summary independent application](../examples/managed-summary-standalone/README.md) · [Managed Summary Host and controlled peer](../examples/managed-summary-standalone/host/README.md) · [Managed Branch: public fork consumer of actual Child history](../examples/session-fork-standalone/managed/README.md)
+- **Managed child sessions, context and memory:** [Delegate work to Managed child sessions](../examples/managed-child-standalone/README.md) · [Run Managed context operations](../examples/managed-context-standalone/README.md) · [Standalone controlled Host](../examples/managed-context-standalone/host/README.md) · [Use explicit Managed memory](../examples/managed-memory-standalone/README.md)
+- **Managed summaries and session forks:** [Summarize Managed sessions](../examples/managed-summary-standalone/README.md) · [Managed Summary Host and controlled peer](../examples/managed-summary-standalone/host/README.md) · [Fork Managed child session history](../examples/session-fork-standalone/managed/README.md)
 - [Back up and recover PostgreSQL](../integrations/compileflow/longo-durable/POSTGRES_RECOVERY_DRILL.md)
 
 ## Use or extend Longo Code
@@ -48,7 +48,7 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 - **Desktop:** [Longo Code Desktop](../product/clients/desktop/README.md) · [Desktop packaging boundary](../product/clients/desktop/packaging/README.md)
 - [Terminal](../product/clients/terminal/README.md)
 - [Web](../product/clients/web/README.md)
-- **Java product host and coding tools:** [First-party Coding Product Host and Developer Distribution](reference/PRODUCT_HOST.md) · [Local coding tools and execution](reference/CODE_AGENT.md)
+- **Java product host and coding tools:** [Configure and run the Java product host](reference/PRODUCT_HOST.md) · [Local coding tools and execution](reference/CODE_AGENT.md)
 - **App Server, protocol and TypeScript client:** [Longo App Server](../product/longo-app-server/README.md) · [Longo App Server Alpha protocol contract](reference/APP_SERVER_PROTOCOL.md) · [Longo App Protocol TypeScript client](../product/clients/typescript/README.md)
 - [Connect a Managed App Server](../examples/managed-appserver-standalone/README.md)
 
@@ -71,7 +71,7 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 
 ## Test and evaluate
 
-- **Evaluation baseline and performance tests:** [Coding + Cost + Causal + Chaos Evaluation Baseline](reference/EVALUATION_BASELINE.md) · [Local Runtime performance and resource baseline](reference/PERFORMANCE_BASELINE.md)
+- **Evaluation baseline and performance tests:** [Evaluation methodology and baseline](reference/EVALUATION_BASELINE.md) · [Local Runtime performance and resource baseline](reference/PERFORMANCE_BASELINE.md)
 - **Coding task evaluation: HarnessBench:** [Longo Code HarnessBench v1 Contract](reference/HARNESSBENCH.md) · [Longo Code HarnessBench](../evals/code/README.md)
 - [Reliability and fault-injection benchmark](reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md)
 - [Provider metering for evaluation](../evals/code/provider-meter-host-src/README.md)

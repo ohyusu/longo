@@ -6,7 +6,7 @@ Managed READ acceptance uses a thin Java Client and HTTP to call an independent 
 
 ## Run
 
-Requires Java 21 or 25, PostgreSQL 17 and local CF `2.0.0-SNAPSHOT` artifacts paired with this repository. First install actual source artifacts in the CF repository using its Maven Wrapper and repository requirements. The databases below must be newly created dedicated test databases. Fixtures create migration tables, business tables and execution facts; do not use business databases.
+Requires Java 21 or 25, PostgreSQL 17 and local CF `2.0.0-SNAPSHOT` artifacts paired with this repository. First install the actual paired CF source artifacts as described in the [paired dependency guide](../../../integrations/compileflow/README.md), and keep using that Maven repository. The databases below must be newly created dedicated test databases. Fixtures create migration tables, business tables and execution facts; do not use business databases.
 
 ```sh
 export JAVA_HOME=/path/to/jdk-25

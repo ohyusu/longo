@@ -8,7 +8,7 @@ Assembly uses artifact identity of the JAR containing ManagedServiceMain and ret
 
 ## Build
 
-Install public CF/Longo artifacts of the same combination first, then build in this directory and parent client directory with their independent POMs:
+Use JDK 21+, Maven and Python 3.9+. From the Longo repository root, [build the paired CompileFlow dependencies](../../../integrations/compileflow/README.md), keep the same Maven repository selected, and install the matching client and service artifacts with `./mvnw -B -ntp -Pcompileflow-durable -pl :longo-bom,:longo-client,:longo-service -am install`. Build this Host directory and its parent client directory separately using their independent POMs (use a fresh copy or clean previous build outputs):
 
 ```sh
 mvn -B package dependency:copy-dependencies -DoutputDirectory=target/runtime
@@ -24,11 +24,11 @@ When original provider request enters, peer creates `origin-entered` and waits o
 
 Model peer returns fixed test responses; this trajectory verifies fact propagation and execution contract, not live model effectiveness.
 
-## Execution by the sole PG runner
+## Run with a dedicated PostgreSQL database
 
 `tools/run_independent.py` does not create or stop PostgreSQL. Before running, create a dedicated local database prefixed `longo_context_`, log in as the same-named owner, and store password in a permission-0600 file. Program runs existing explicit migration entry, prepare, first Host and client exercise in sequence. After all original Turns settle, send SIGTERM only to the first owned Host and confirm that PID's resource-closure evidence and exit. Start second Host with identical Host configuration, database, keys, materials and release bundle; second Client JVM performs read-only verify. Recovery repeats neither migration nor prepare; peer remains original process. It does not retry failures, change command keys, overwrite old evidence directories or hide failures by releasing gates.
 
-Runner configuration has only these fields; use absolute paths throughout:
+Run the following driver from this Host directory. Its configuration has only these fields; use absolute paths throughout:
 
 ```json
 {

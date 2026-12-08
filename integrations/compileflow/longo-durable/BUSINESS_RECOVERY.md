@@ -4,7 +4,7 @@ English | [简体中文](BUSINESS_RECOVERY.zh.md)
 
 If a tool sends a refund request and the response is lost, retrying the Agent does not tell you whether the refund happened. Only the business system can establish that fact. CompileFlow identifies the Run and Effect and manages their execution and recovery. A lease or Run ID is not a business idempotency key across Runs.
 
-The optional `business` package provides adapters for these situations. Existing ordinary Agents, Durable tool bindings and local coding workflows do not need to adopt them.
+The optional `business` package provides adapters for these situations. It does not add automatic recovery guarantees to existing tool bindings. Existing ordinary Agents, Durable tool bindings and local coding workflows do not need to adopt them.
 
 ## Explicitly choose a recovery contract
 

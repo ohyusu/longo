@@ -93,8 +93,5 @@ supply `SpringAiModel.Builder.executionSettings` with a stable, non-secret
 identity for the settings your host owns. Include any provider-specific
 defaults, transport settings, custom options factory and failure classifier.
 Without both declarations, accounting is scoped to the current adapter
-instance. The bridge binds invocation mode and model capabilities. Its default
-options factory also binds portable chat defaults, including output tokens and
-sampling. The Anthropic
-and Zhipu product packs supply their SDK timeout. Keep the original adapter
+instance. The bridge binds invocation mode, the single-attempt declaration and model capabilities. With a qualified route and settings identity, the default options factory snapshots its portable defaults and includes model, temperature, maxTokens, topP, topK, frequencyPenalty, presencePenalty and stopSequences in the scope. This is not automatic inspection of the SDK or custom factories: keep the declared settings immutable for the binding, and change the identity whenever their behavior changes. The Anthropic and Zhipu product packs supply their SDK timeout. Keep the original adapter
 version alongside evidence written under an earlier Spring AI scope format.

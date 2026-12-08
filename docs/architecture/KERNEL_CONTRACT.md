@@ -109,8 +109,7 @@ decision algebras:
 1. a Tool-admission gate after exact binding, schema/closure validation, and
    Kernel limit reservation, but before intent commit and before any executable
    handler dispatch; it returns `ACCEPT` or `REJECT`;
-2. a finalization gate after local candidate/schema validation, but before final
-   commit; it returns `ACCEPT`, `CONTINUE`, or `REJECT`.
+2. a finalization gate for a final model candidate after local candidate/schema validation, but before final commit; it returns `ACCEPT`, `CONTINUE`, or `REJECT`. A tool that explicitly completes a Run follows the separate tool-result admission path.
 
 `CONTINUE` does not rewrite the candidate. The runtime atomically commits that
 candidate with bounded runtime-owned feedback and starts a newly materialized
@@ -121,8 +120,7 @@ In a Durable host, freeze the validated candidate before invoking a gate. The cu
 Each position accepts at most one Host-composed gate. Neither gate can rewrite
 facts, invoke a Tool, replace a binding, or become a middleware chain. Their
 contracts contain no policy, approval, risk, guardrail, or Extension
-vocabulary. A null, exception, timeout, or cancellation fails closed as a Host
-boundary failure.
+vocabulary. A null, unclassified gate exception or gate timeout fails closed as a Host boundary failure; an accepted cancellation retains its cancellation semantics. Neither permits dispatch or final adoption.
 
 ## Failure law
 

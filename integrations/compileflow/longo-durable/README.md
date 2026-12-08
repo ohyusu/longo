@@ -210,4 +210,4 @@ Verify workspace fencing, database failover, capacity and retention in the real 
 
 Use [same-PostgreSQL admission and projection](SAME_POSTGRESQL_PROFILE.md) for a shared database transaction. The authenticated host constructs `ScopedDurableAgentService` to protect queries, control commands, decisions and projection using existing services. Do not expose unscoped APIs directly to browsers.
 
-Use [business recovery](BUSINESS_RECOVERY.md) to select target-side idempotency and proof contracts. Local Desktop SQLite persistence remains a separate choice; it is not an atomic transaction with PostgreSQL.
+Use [business recovery](BUSINESS_RECOVERY.md) to select target-side idempotency and proof contracts. Local Desktop uses its separate file-backed Session persistence; it does not participate in an atomic PostgreSQL transaction.

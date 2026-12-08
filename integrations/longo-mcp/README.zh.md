@@ -2,11 +2,9 @@
 
 [English](README.md) | 简体中文
 
-`longo-mcp` 将应用拥有的本地 MCP server 连接到现有 `ToolProvider`。它实现现代 **2026-07-28 stdio client**。不存在 MCP Session 或初始化握手；应用继续使用共同 Longo Session/Turn/Run API。
+`longo-mcp` 将应用管理的本地 MCP 服务端接入现有 `ToolProvider`，实现 **2026-07-28 stdio** 客户端的受限子集。无需 MCP 会话或初始化握手；应用继续使用统一的 Longo Session/Turn/Run API。
 
-该可选模块实现有界 Local READ Profile，而非完整 MCP 资格。公开边界要求当前授权、首次写入取消、有限容量、禁止自动重放及经确认的本地清理。独立消费者将其夹具中声明的固定官方 TypeScript server 作为互操作 peer，而非生产 sidecar。
-
-通过独立公开消费者和受控官方 MCP peer 评估此 Profile，不授予 Managed WRITE 执行或生产部署资格。
+这是一个可选的、容量受限的 Local READ 配置，不代表全面支持 MCP。调用必须经过当前权限检查；首次写入前可取消，派发后不自动重放，关闭时须确认本地资源已经释放。独立示例使用固定版本的官方 TypeScript 服务端验证互操作性，不是生产环境的 sidecar，也不构成 Managed WRITE 或生产部署的验收依据。
 
 ## Host 装配
 
@@ -17,7 +15,7 @@
 - `authorizeCall` 使用**原** `ToolInvocation` 检查当前权限。即使目录已缓存，也在派发前立即运行于 writer。将其实现为有界、线程安全的 Host 检查；它不是网络授权协议或新权限账本。
 - provider 的 `ContributionIdentity` 属于 Host runtime。可执行语义或策略语义变化时修改其 revision 或 Host generation。每次调用仍独立检查当前权限。
 
-独立示例演示这些检查、固定 package 完整性、一个 owner 的两个 Session，以及连接受控 SSE 的真实适配器，不测量线上模型质量。
+[独立示例](../../examples/mcp-standalone/README.zh.md)演示上述检查、固定软件包的完整性验证、同一所有者下的两个 Session，以及接入受控 SSE 服务的真实适配器；它不评估线上模型质量。
 
 ## 协议与结果合同
 

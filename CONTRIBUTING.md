@@ -22,7 +22,7 @@ a focused pull request. See [Support](SUPPORT.md) for where to report bugs and s
 - the checked-in Maven Wrapper (Maven 3.9.13); a separate Maven installation is
   not required for normal SDK builds. Independent release-consumer verification
   uses an explicitly installed Maven executable;
-- Bun 1.3.14 for first-party TypeScript, Web, or Desktop changes; use the
+- Bun 1.3.14 for first-party TypeScript, Web, or Desktop changes; Desktop and Web tooling also need Node.js 22.12.0+. Use the
   checked-in lockfile in each client directory and do not regenerate it with a
   different Bun version;
 - Git, Python 3.9+ and ripgrep (`rg`) for repository and offline release-contract
@@ -30,7 +30,7 @@ a focused pull request. See [Support](SUPPORT.md) for where to report bugs and s
 - default tests use deterministic fixtures and do not require live Provider
   credentials; initial dependency resolution needs network access or a prepared cache.
 
-Run the checks relevant to your change while developing. Before opening a pull request, run the default build and the required coverage and documentation checks below.
+Run the checks relevant to your change. For prose-only edits, run both documentation verifiers; run affected examples when changing their instructions or code. Java changes require the relevant module tests and the default build; kernel changes also require coverage. CI runs the complete applicable checks on each pull request.
 
 | Change | Command |
 |---|---|
@@ -53,7 +53,7 @@ for escaped JSON, backslashes, Unicode, text blocks and character literals. CI r
 regression on each supported JDK; any future structural formatter must pass it before
 being enabled. These formatting settings do not change Java compilation or test behavior.
 
-Before review, run the coverage and documentation checks used by CI:
+For kernel or cross-cutting runtime changes, run the coverage and documentation checks used by CI:
 
 ```bash
 ./mvnw -B -ntp -Pcoverage verify
@@ -101,10 +101,7 @@ impact and a reason the change cannot remain package-private. Name packages afte
 collaboration must use a semantic package and be recorded in
 `scripts/unsupported-public-api-prefixes.txt`.
 
-Keep documentation aligned with the current implementation. Use relative links,
-state prerequisites and limitations, and link examples to runnable code. Run
-`python3 scripts/verify-documentation.py` after adding, moving or deleting
-documentation.
+Keep documentation aligned with the current implementation. State prerequisites, expected results and limitations; link to runnable source and use same-language navigation. When changing the standalone model tutorial, run `python3 scripts/verify-first-model-guide.py` with JDK 17+ and Maven. This check uses a loopback fixture, not a live model.
 
 For the English and Simplified Chinese documentation workflow, terminology and review checks, see [Documentation and localization](docs/LOCALIZATION.md).
 

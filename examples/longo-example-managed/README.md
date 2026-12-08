@@ -10,7 +10,7 @@ This entry point accepts only `mode: "PREVIEW"` and does not establish productio
 
 ## 1. Build the standalone distribution
 
-With an existing distribution, start directly at section 2; execution requires neither Maven nor repository source. To rebuild from source, first install the same-version in-house CF artifacts (TBBPM, Durable runtime/PostgreSQL and reactor dependencies) according to the [Durable build prerequisites](https://github.com/ohyusu/longo/blob/main/integrations/compileflow/longo-durable/README.md). Formal release qualification has not yet been obtained; do not assume these snapshot artifacts are published in a public repository.
+With an existing distribution, start directly at section 2; execution requires neither Maven nor repository source. To rebuild from source, first install the same-version in-house CF artifacts (TBBPM, Durable runtime/PostgreSQL and reactor dependencies) according to the [Paired dependency build guide](https://github.com/ohyusu/longo/blob/main/integrations/compileflow/README.md). Formal release qualification has not yet been obtained; do not assume these snapshot artifacts are published in a public repository.
 
 Requires JDK 21+, Maven 3.9+, Python 3, POSIX shell and `unzip`. Run the following commands from the repository root; the output directory must not exist. Source may compile with Java 17, but publication and runtime checks require actual JDK 21 or later.
 
@@ -19,7 +19,7 @@ export LONGO_HOME="$HOME/cfa-managed-preview"
 python3 scripts/package_managed.py --output "$LONGO_HOME"
 ```
 
-The script runs Maven `package` on the `compileflow-durable` reactor and does not skip tests by default. To provide Maven settings, append `-- -s /absolute/path/settings.xml`. On success the package contains `bin/longo`, `classpath.list`, `lib/` and `package.sha256.json`, independently of workspace `target/classes`.
+The script runs Maven `package` on the `compileflow-durable` reactor and does not skip tests by default. To provide Maven settings or the repository containing the paired artifacts, append `-- -s /absolute/path/settings.xml -Dmaven.repo.local=/absolute/path/to/maven-repository`. On success the package contains `bin/longo`, `classpath.list`, `lib/` and `package.sha256.json`, independently of workspace `target/classes`.
 
 `classpath.list` is the actual ordered JAR set. Both Release preparation and service startup use that set, rejecting extra, missing or altered published bytes. Do not use `lib/*` to prepare or start a Release. For upgrades create a new package and Release, retaining original registration and materials needed to recover old Sessions.
 
@@ -163,7 +163,7 @@ Management uses separate management credentials. Current operations include `GET
 
 ## Optional Orders boundary
 
-`cfa prepare orders SPEC NEW_BUNDLE` uses `cfa.example.orders-release-spec/v1`; renaming READ configuration is insufficient. It requires independent source/target databases, actual restricted broker role and `PostgresRefundDeployment.Binding`, original target request and current H/A/B permissions, encrypted target material, external trusted qualification registry and corresponding RuntimeCompatibility. Administrators explicitly install target tables/ACL with `targetAdmin` and `targetDeployment` in installation configuration; runtime configuration holds only broker connection. The full broker is a trusted computing boundary; this package does not promise OS process isolation.
+`bin/longo prepare orders SPEC NEW_BUNDLE` uses `cfa.example.orders-release-spec/v1`; renaming READ configuration is insufficient. It requires independent source/target databases, actual restricted broker role and `PostgresRefundDeployment.Binding`, original target request and current H/A/B permissions, encrypted target material, external trusted qualification registry and corresponding RuntimeCompatibility. Administrators explicitly install target tables/ACL with `targetAdmin` and `targetDeployment` in installation configuration; runtime configuration holds only broker connection. The full broker is a trusted computing boundary; this package does not promise OS process isolation.
 
 The orders spec also contains `target`, `accountId`, `operationNamespace`, logical `targetBroker` credential reference and `approvalWindowMillis`. Remaining model/source fields have the READ shape, but no documents. Each orders Release in service configuration requires `compatibilityRef`, with additional `orders.target/targetDeployment/targetMaterial/executor/security/qualificationRegistry/qualificationAuthorities`. `executor` must be SERVICE; target scope/account/credential exactly match original spec. Preparation does not generate qualification, issue ALLOWED or create a business refund request. Actual refund key comes only from original SUBMIT `metadata.refundRequestId`; model input cannot select another.
 

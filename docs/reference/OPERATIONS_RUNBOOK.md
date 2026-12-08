@@ -6,7 +6,7 @@ Production integrators must rehearse the following incident procedures in their 
 
 ## 1. Operational responsibility
 
-Longo is an embedded library. It does not own central services, Pager, SIEM, databases, Provider, Collector or business Effects. The application must assign the following roles; one person may hold several, but none may be unowned.
+Longo provides an embedded runtime and an optional Managed service. The deployer owns databases, model providers, monitoring, incident response and business operations. The application must assign the following roles; one person may hold several, but none may be unowned.
 
 | Role | Responsibility |
 |---|---|
@@ -162,7 +162,7 @@ Applications with Durable Host can use the [original business outcome reconcilia
 1. Any `code.command-dispatch-outcome-unknown`, `code.command-*-outcome-unknown` or unverified container removal pauses new commands for that workspace. Host Provider may stop, but do not delete workspace, artifact control directory or runtime logs.
 2. Record Product Host commit, runtime absolute path/client SHA, engine/context/version, image digest, platform, workspace digest, Run/Turn/ToolCall and incident ID. Provider credentials must not enter diagnostic commands.
 3. List only containers with exact label `io.github.ohyusu.longo.boundary=command`; verify creation time, image digest, mounts and state individually by unique `longo-<uuid>` name. Do not run global `system prune` or delete unrelated containers.
-4. After preserving necessary inspect/log evidence, execute `docker|podman rm --force <name>` for exact target. Record cleanup only on exit 0. Keep UNKNOWN on unreachable daemon/context or failed deletion; container-platform owner recovers control plane.
+4. Preserve inspection/log evidence and the original execution-domain record. Use the product's original recovery path with its pinned engine connection and exact container ID; see [execution reliability](EXECUTION_RELIABILITY.md). If start may have been issued, obtain the engine exit receipt before non-force removal and verify exact-ID absence. Do not use force removal or an empty name lookup to manufacture cleanup evidence. Keep UNKNOWN when any original boundary cannot be verified; the container-platform owner repairs the control plane.
 5. Label sweep after host crash is not current product automatic recovery. Resume unattended commands only after actual engine/malicious-repo reproduction, no Provider credential leak verification, regression coverage and confirmed absence of same-label remnants.
 
 ## 7. Recovery and closure criteria

@@ -14,7 +14,7 @@ Java 进程负责校验操作和管理执行，客户端负责：
 - 对有界 Session list/fork/transcript/lineage 结果的精确验证，包括不可变模型 Profile、父节点闭包和封闭的 `COMPLETED/INCOMPLETE` committed-tail 枚举；
 - 使用明确的 argv 参数直接启动并管理子进程，不经过 shell。
 
-Agent 循环、会话存储、Effect 策略、审批、验证、持久恢复及沙箱均由 Java 宿主处理；客户端不提供远程服务。
+Agent 循环、会话存储、Effect 策略、审批、验证、持久恢复及沙箱均由 Java 宿主处理；客户端不提供远程服务。具体方法与能力契约见[App Server 协议参考](https://github.com/ohyusu/longo/blob/main/docs/reference/APP_SERVER_PROTOCOL.zh.md)。
 
 ## 验证
 
@@ -83,11 +83,11 @@ try {
 }
 ```
 
-新任务使用新的 inputId。重试同一提交时，保留原标识及参数。ALREADY_COMMITTED 指向原 Run，不会产生新的终态事件。宿主声明 parallelRuns 时，独立会话可以并发执行，但不超过 maxActiveRuns。
+新任务使用新的 inputId。重试同一提交时，保留原标识及参数。ALREADY_COMMITTED 指向原 Run，不会产生新的终态事件。提交前保留确切的输入标识及参数。`AppRequestNotSent` 表示客户端在首次写入前拒绝了排队请求；已交给传输层后的传输失败不能证明未受理。应查询原任务或回执，而不是生成新 input ID。宿主声明 parallelRuns 时，独立会话可以并发执行，但不超过 maxActiveRuns。
 
 普通任务使用 NORMAL。恢复中断任务时，先调用 recoverSession(...)，再使用 RECOVERY 启动返回的目标。宿主声明 deliveryRecovery 且已完成会话仍有待核验的工作区时，可以使用 DELIVERY_RECOVERY。
 
-通过 `onEvent` 观察审批请求；Host 必须展示精确请求并调用 `respondApproval`。接收事件不等于有权编造或扩大操作。客户端协议违规会关闭其拥有的进程，并拒绝所有等待中的请求/run waiter。
+通过 `onEvent` 观察审批请求；接入方的客户端必须展示准确请求并调用 `respondApproval`。接收事件不等于有权编造或扩大操作。客户端协议违规会关闭其拥有的进程，并拒绝所有等待中的请求/run waiter。
 
 ## Alpha 限制
 

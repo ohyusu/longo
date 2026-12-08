@@ -14,7 +14,7 @@ adapter 不创建线程，JDBC 在调用线程同步执行，非阻塞应用必�
 不能直接信任请求参数。主键 `(namespace_key, session_key)` 按精确字节隔离同名 Session。
 宿主负责把命令的 `(scope, sessionId)` 映射到对应的日志命名空间和 Session。
 
-adapter 默认保存明文 transcript 和 Provider 私有 continuation。生产数据库必须限制 runtime/migration/
+适配器本身不对会话记录及模型私有续接数据进行应用层加密。生产数据库必须限制 runtime/migration/
 backup/admin 访问并启用组织要求的传输、磁盘、备份与 KMS 防护；普通 transcript 导出不得顺带暴露私有
 continuation。强隔离多租户应使用独立 database/schema，或另行验证 PostgreSQL RLS。
 
@@ -58,7 +58,7 @@ PostgreSQL 的 `ON CONFLICT` 与 row-level lock 语义见官方
 
 ## 4. 创建与 migration 所有权
 
-Store 构造函数绝不自动改库。应用应以独立 migration job 执行 artifact 内固定 location，并使用独立
+Store 构造函数不会自动修改数据库。应用应以独立 migration job 执行 artifact 内固定 location，并使用独立
 Flyway history table：
 
 ```java
@@ -99,7 +99,7 @@ SessionPage first = sessions.page(
 1. 用同一 namespace + SessionId 重新读取 head；需要核对内容时从新 cursor 分页；
 2. version 前进只能证明有写入，须核对原批次 sequence、message identity 和完整 entry，才能确认是本次提交；
    若 head 仍为原 expectedVersion，可用同一原批次和原版本重试，由 CAS 处理并发；
-3. reload 仍失败就保持 UNKNOWN，不猜测成功或失败。
+3. 再次读取仍失败时保持 UNKNOWN，不猜测提交成功或失败。
 
 ## 6. 当前自动化证据
 

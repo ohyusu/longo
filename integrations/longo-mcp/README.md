@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh.md)
 
-`longo-mcp` connects an application-owned local MCP server to the existing `ToolProvider`. It implements the modern **2026-07-28 stdio client**. There is no MCP Session or initialization handshake; the application continues to use the common Longo Session/Turn/Run APIs.
+`longo-mcp` connects an application-owned local MCP server to the existing `ToolProvider`. It implements the bounded client subset of **2026-07-28 stdio**. There is no MCP Session or initialization handshake; the application continues to use the common Longo Session/Turn/Run APIs.
 
 This opt-in module implements a bounded Local READ profile, not complete MCP qualification. Its public boundary requires current authorization, first-write cancellation, finite capacity, no automatic replay and confirmed local cleanup. The independent consumer uses the pinned official TypeScript server declared in its fixture as an interoperability peer; it is not a production sidecar.
 
@@ -17,7 +17,7 @@ Create an exact `McpServerSpec` and an application-owned `McpAccessPolicy`, then
 - `authorizeCall` checks current permission using the **original** `ToolInvocation`. It runs on the writer immediately before dispatch, even when the directory is cached. Implement it as a bounded thread-safe Host check; it is not a network authorization protocol or a new permission ledger.
 - The provider `ContributionIdentity` belongs to the Host runtime. Change its revision or Host generation when executable/policy semantics change. Per-call current permission remains separately checked.
 
-The standalone example demonstrates these checks, fixed package integrity, one owner with two Sessions, and a real adapter with controlled SSE. It does not measure online model quality.
+The [standalone example](../../examples/mcp-standalone/README.md) demonstrates these checks, fixed package integrity, one owner with two Sessions, and a real adapter with controlled SSE. It does not measure online model quality.
 
 ## Protocol and outcome contract
 

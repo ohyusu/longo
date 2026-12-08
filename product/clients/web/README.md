@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh.md)
 
-Local-first React workbench bundled into `longo-web`.
+Local-first React workbench bundled into `longo-web`. To use the installed product, run `longo code --web` in the authorized workspace. To build from source, use JDK 21+, Bun 1.3.14, Node.js 22.12.0+ and the [paired CompileFlow dependencies](../../../integrations/compileflow/README.md); see the [shared renderer and source launcher setup](../desktop/README.md#source-quickstart).
 
 The Product layer owns Session, Timeline, Composer and Review/Evidence. Third-party
 libraries are isolated behind `src/foundation`: Base UI, TanStack Virtual,
@@ -42,7 +42,7 @@ The browser retains original Session commands and Git delivery intents in two se
 
 A browser without Web Locks cannot save new shared journal entries. It can still read existing records and open a task reference if that requires no storage change. Copying or saving a reference rereads the delivery journal first. A version-1 reference contains the exact Session or Turn target and that Session's retained original delivery requests, not a new command. Import checks the target and rejects conflicting operation IDs or review identities; any required write is serialized under the delivery lock. It does not submit the imported delivery. Keep references private if their commit messages contain business information.
 
-See [session-journal-storage.ts](src/product/session/session-journal-storage.ts), [session-task-reference.ts](src/product/session/session-task-reference.ts) and [session-control-store.ts](src/product/session/session-control-store.ts). These browser records help recover lost responses; use the original Host's receipts for the outcome.
+See [session-journal-storage.ts](src/product/session/session-journal-storage.ts), [session-task-reference.ts](src/product/session/session-task-reference.ts) and [session-control-store.ts](src/product/session/session-control-store.ts). These browser records help recover lost responses; use the original Host's receipts for the outcome. A receipt says an input was accepted, not that it remains queued. After acceptance the renderer refreshes the original Session inbox; a failed read preserves existing event-derived facts. Navigation to an uncached Session keeps the old task visible until the target transcript can be applied. A newer navigation supersedes a pending read; an older aggregate cannot replace newer input observations. Recovery reads the requested Session and verifies the returned target's lineage even when the catalog page does not contain it.
 
 ## Unit tests
 

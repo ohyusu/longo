@@ -10,12 +10,12 @@ Run the scenario matrix and both OFF/ON comparisons against the current installe
 
 ## Build and run
 
-Prerequisites: the current Longo modules and BOM installed in the selected Maven repository; JDK 17+ for compilation, a qualified runtime JDK, Maven and Python 3. The formal verification used JDK 25 with Java release17; it does not establish every JDK/platform combination.
+Prerequisites: install the matching Longo modules and BOM in the selected Maven repository. From the Longo repository root run `./mvnw -B -ntp -pl :longo-bom,:longo-harness,:longo-http,:longo-client,:longo-deepseek -am install`. Use JDK 17+ for compilation, a qualified runtime JDK, Maven and Python 3.9+. The formal verification used JDK 25 with Java release17; it does not establish every JDK/platform combination.
 
 Run from this example directory, using the Maven settings/repository for those installed artifacts:
 
 ```sh
-mvn -B -ntp package dependency:copy-dependencies -DincludeScope=runtime -Dmdep.prependGroupId=true -DoutputDirectory=target/runtime
+mvn -B -ntp clean package dependency:copy-dependencies -DincludeScope=runtime -Dmdep.prependGroupId=true -DoutputDirectory=target/runtime
 python3 - <<'PY'
 from pathlib import Path
 import os
@@ -39,7 +39,7 @@ Cancel/deadline waits until the real adapter has parsed a nonterminal SSE usage 
 
 ## Compare actual request bytes
 
-Run `baseline` and `normal` with the same driver, then compare their retained original requests and public results:
+Run `baseline` and `normal` with the same driver (change `--scenario` and use a distinct new output directory for each run), then compare their retained original requests and public results:
 
 ```sh
 python3 compare_off_on.py --off-peer /absolute/off/peer/evidence --on-peer /absolute/on/peer/evidence --off-result /absolute/off/result.json --on-result /absolute/on/result.json --off-canonical-row /absolute/off/evidence/final-canonical-row.json --on-canonical-row /absolute/on/evidence/final-canonical-row.json --output /absolute/new-comparison.json

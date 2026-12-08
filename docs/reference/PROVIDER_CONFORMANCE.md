@@ -45,7 +45,7 @@ Current corpus covers:
 - Native Tool continuation retains stable `call_id` and persists Provider output message, function/custom ToolCall and encrypted reasoning items. Recovery statelessly replays those output items and subsequent Tool outputs without depending on Provider-side storage.
 - Native response/failure retains explicit Provider-reported `0/0` usage. Missing Tool ID, 5xx and disconnect after dispatch fail closed as `UNKNOWN`, with SDK retry 0. Unknown options reject before dispatch.
 - Native Responses streaming projects bounded text/Tool observations by output item/index. Stable call ID and Tool ordinal are not guessed from strings. Only complete Response aggregated from completed/incomplete/failed terminal event can commit; preterminal EOF remains `UNKNOWN`. Observed tool identity, type and arguments must agree with the terminal response; a complete argument snapshot cannot overwrite existing observations. New events after the terminal response are rejected.
-- OpenAI blocking text/image/text preserves original order on the wire; local assistant metadata such as reasoningContent never becomes outbound reasoning.
+- Spring AI's OpenAI bridge preserves blocking text/image/text order on the wire; local assistant metadata such as reasoningContent never becomes outbound reasoning.
 - OpenAI blocking tool call: response ID, ToolCall ID/name/arguments, finish reason, token usage and outbound tool definition.
 - OpenAI blocking parallel ToolCall: both complete call IDs, arguments and wire order retained; outbound request explicitly enables `parallel_tool_calls`.
 - Anthropic blocking thinking + text + `tool_use`: hidden reasoning excluded from application content; ToolCall identity, usage and stop reason retained.
@@ -80,9 +80,7 @@ Private continuation ownership and physical-attempt identity are separate contra
 For Spring AI, a route alone permits private continuation after reconstruction.
 It leaves model-call accounting tied to the original adapter instance. To
 recover an old accounting result, declare the same route and the same
-`executionSettings` identity for the borrowed model's configuration. The default options factory
-binds the portable chat defaults separately. A change to the output ceiling
-or to an explicitly identified SDK timeout creates a new accounting scope.
+`executionSettings` identity for the borrowed model's configuration. For a qualified binding the default options factory snapshots portable chat defaults and includes their digest separately. The host must maintain the identity of SDK-specific defaults, transport settings and custom factories/classifiers; Longo does not introspect arbitrary borrowed clients. A change to the output ceiling or an explicitly identified SDK timeout creates a new accounting scope.
 
 Native DeepSeek binds its normalized actual HTTP endpoint. The first-party OpenAI pack explicitly configures the endpoint and `continuationScope(baseUrl)`. A borrowed SDK adapter without scope permits private continuation only within that instance. Exact recovery across reconstruction requires a trusted nonsecret route identity.
 

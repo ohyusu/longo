@@ -8,7 +8,7 @@ Longo Code 终端目前为开发者预览版，使用 OpenTUI React 展示界面
 
 ## 启动会话与配置模型
 
-使用下文命令构建本地分发物。此私有包没有 npm 安装入口。组装后的产品在独立终端旁提供 runtime/bin/longo-app-server，因此安装版不需要系统 Java、Node 或 Bun。开发启动使用明确 argv，不经过 shell。
+按[验证与构建分发物](#验证与构建分发物)构建本地分发物。将生成的 分发目录加入 PATH，或直接运行其中的 longo 可执行文件。此私有包没有 npm 安装入口。组装后的产品在独立终端旁提供 runtime/bin/longo-app-server，因此安装版不需要系统 Java、Node 或 Bun。开发启动使用明确 argv，不经过 shell。
 
 首次运行进入与 `longo configure` 相同的设置流程。已安装 DeepSeek 包提供 deepseek-flash（DeepSeek V4.1 Flash）、deepseek-v4-flash 及 deepseek-v4-pro，实际默认值由模型目录和已保存配置决定。其他模型服务需要安装对应模型包，且模型必须受支持；终端和 Host 都会拒绝缺失的模型包。
 
@@ -59,7 +59,7 @@ Host 根据每个已提交的 Session 版本判断如何续接。会话中断后
 
 在同一 Session 版本上，`/history` 刷新会保留已准备的 `/verify` 提交方式。如果其他轮次已推进会话版本，请先检查新记录，再准备验证。
 
-READY 状态下 /fork 保留原模型配置，/fork --current-model-profile 显式使用当前模型服务、模型、推理及输出设置创建分支。原会话不变，完成消息显示实际绑定配置。
+READY 状态下 /fork 保留原模型配置。历史切点必须止于已接纳的最终助手响应，才是完成的续接位置；被最终结果检查丢弃的候选响应不是已完成的回答。/fork --current-model-profile 显式使用当前模型服务、模型、推理及输出设置创建分支。原会话不变，完成消息显示实际绑定配置。
 
 ## 验证与构建分发物
 

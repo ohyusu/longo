@@ -4,9 +4,9 @@
 
 这套离线检查用于验证确定性行为是否回归，不需要真实模型调用。实际模型效果、远端服务、外部事务和不同平台的隔离能力需要各自的真实测试。
 
-## 1. 一个入口，四条独立 Lane
+## 1. 一个入口，四类独立检查
 
-准备 JDK 21 和[配套的 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，在仓库根目录运行：
+准备 Python 3.10+、JDK 21 和[配套的 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，在仓库根目录运行：
 
 ```bash
 python3 evals/evaluation_baseline.py
@@ -25,7 +25,7 @@ python3 evals/evaluation_baseline.py
 
 `provider-occurrence-evidence` 要求本次 Maven 生成的 Surefire 报告覆盖清单中的 14 个测试方法。报告缺失、过期、测试跳过或方法漏跑均不能通过。通过时 `surefireReports` 记录类、方法及原 XML 的 SHA-256。
 
-完整报告的 `failedChecks` 指明失败的检查 ID；可靠性清单的 `openExternalScenarios` 列出需要外部验证的场景。修改后可单独重跑：
+完整报告的 `failedChecks` 指明失败的检查 ID；报告中可靠性材料的 `openExternalScenarios` 列出需要外部验证的场景。修改后可单独重跑：
 
 ```bash
 python3 evals/evaluation_baseline.py --check provider-occurrence-evidence
@@ -33,7 +33,7 @@ python3 evals/evaluation_baseline.py --check provider-occurrence-evidence
 
 单项失败返回非零退出码，结果默认写入 `target/evaluation-baseline-check-report.json`。它不提供全量结果，`overallPassed` 及各类别判定保持 `null`。仅检查清单时使用 `--validate-only`，默认写入 `target/evaluation-baseline-validate-only-report.json`。完整检查使用无模式参数的入口。
 
-## 2. Promotion 规则
+## 2. 优化方案的验收规则
 
 离线基线通过说明确定性测试未发现回归，不代表模型质量提高或生产可靠性已达标。调整提示词、上下文、工具可见性、重试或子 Agent 策略时，还需：
 

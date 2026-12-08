@@ -4,7 +4,7 @@ English | [简体中文](README.zh.md)
 
 Use `LongoAppServerMain` to connect a client to Longo through the App Protocol over standard input and output. The server manages one `CodeProductHost`. Clients send requests and receive responses and events; execution stays in the Java process.
 
-To test a Java server with the TypeScript client, run:
+From the repository root, use JDK 17+ and Node.js/npm (the script invokes pinned Bun 1.3.14 via npx). To test a Java server with the TypeScript client, run:
 
 ```sh
 sh scripts/verify-app-protocol-cross-language.sh
@@ -46,7 +46,7 @@ java -cp "$classpath" \
   io.github.ohyusu.longo.appserver.LongoAppServerMain
 ```
 
-Stdout is reserved for App Protocol frames. Diagnostics belong on stderr. A
+Stdout is reserved for App Protocol frames. Diagnostics belong on stderr. The App Server build generates the protocol fingerprint from compiled records during process-classes. Packaged startup reads the fingerprint from the defining JAR, not from an unrelated classpath resource; loose development classes derive it from the schema. Keep the server and generated client declarations from the same revision. See the [protocol contract](../../docs/reference/APP_SERVER_PROTOCOL.md). A
 consumer should use `@ohyusu/longo-app-client` (or another framed client)
 and treat the Java process as the sole execution authority.
 

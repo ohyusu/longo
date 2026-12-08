@@ -215,7 +215,7 @@ python3 evals/code/deepseek_pair.py recover-reasoning-polybench \
 
 `polybench_evaluator.py` 独立实现固定 Java 任务评分规则，仅接受任务指定 GHCR `image@sha256` 和 `linux/amd64`。新建容器不联网、不挂载宿主目录、不携带模型凭据并移除 Linux capabilities。先应用验证测试补丁，再应用候选补丁，在 `/testbed` 执行固定命令并有界解析 Surefire XML。每个 F2P（原本失败、修复后应通过）和 P2P（原本通过、仍应通过）都需要实际通过记录。
 
-`testEvidence.failedFailToPass` 记录报告失败或错误的 F2P；`unobservedFailToPass` 记录既无成功也无失败的 F2P（包括跳过和未运行）；`missingFailToPass` 包含所有尚未通过的 F2P。补丁无法应用、普通测试失败属于已经结算的未解决任务；引擎或控制故障属于基础设施失败。容器的临时根目录层可写，以支持 Maven/Gradle 构建及镜像内缓存。所有路径都要求 `rm --force --volumes` 成功确认，否则不能结算。
+`testEvidence.failedFailToPass` 记录报告失败或错误的 F2P；`unobservedFailToPass` 记录既无成功也无失败的 F2P（包括跳过和未运行）；`missingFailToPass` 包含所有尚未通过的 F2P。补丁无法应用、普通测试失败属于已经结算的未解决任务；引擎或控制故障属于基础设施失败。容器的临时根目录层可写，以支持 Maven/Gradle 构建及镜像内缓存。评测器创建的每个容器都要求 `rm --force --volumes` 成功确认，否则不能结算。这是独立验证器的规则，不适用于 Product 命令后端；后者按[执行可靠性契约](../../docs/reference/EXECUTION_RELIABILITY.zh.md)检查退出证据、非强制删除及原容器 ID 的不存在。
 
 结果按 SHA-256 绑定物化元数据、所选记录集合及任务契约。外部语料检查用相同评测器解析全部 30 个任务，并用隐藏测试路径解析器检查每份测试补丁，使生成、修改范围和执行规则保持一致。
 

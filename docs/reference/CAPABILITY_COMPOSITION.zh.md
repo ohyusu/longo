@@ -8,7 +8,7 @@
 
 CompileFlow 记录流程执行、Effect、Wait、租约、恢复及终止。Longo 实现模型与工具循环、审批、会话、上下文及子任务结果接纳。宿主绑定实际资源、部署资格、权限、传输及生命周期。Longo Code 使用这些能力。
 
-Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某个 Agent 功能有接入缺口，应先定位到其真实 owner；CF 不拥有 Agent 专属状态或第二份 Agent 事实存储。
+Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某个 Agent 功能有接入缺口，应先确认该功能的实际职责归属；CF 不拥有 Agent 专属状态或第二份 Agent 事实存储。
 
 ## 2. 一个格式版本，显式能力集合
 
@@ -25,7 +25,7 @@ Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某
 
 `EffectiveProfileContracts` 根据所选 Profile 和能力推导可用动作、保证及材料格式。构造、组合和解码均检查同样的关联。仅列出某项保证或格式不会启用能力。Offer 只告知可选的 `id`、`capabilities` 和 `guarantees`；实际会话配置应以已受理 CREATE 回执为准，Offer 不预留容量或授予执行权限。
 
-组合返回新不可变 Value，并重新计算完整规范摘要。原 Session、原回执和原材料引用不被静默扩大或替换；关联仍按原 digest 核实。
+组合返回新不可变 Value，并重新计算完整规范摘要。已有会话、回执和材料引用不会被静默扩大或替换；仍按原摘要核实关联。
 
 ## 3. 真实依赖与独立能力
 
@@ -38,7 +38,7 @@ Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某
 | Memory / Fork / reviewed execution | 在其物理执行分支支持时独立组合；不由构造顺序附带其他可选能力。Reviewed execution 仍须真实资格，声明本身不授予资格。 |
 | Managed Context | 当前仍要求 Turn Publication。Context controller 的正常关闭读取前台关闭事实；无该事实会与原 Run 的终止等待形成生命周期环。此条件来自当前机制，不是数字版本排序。 |
 | Summary / Retrieval | 两种 preparation 独立声明。Local `ContextOptions` 可只含 Summary 或只含 Retrieval，至少声明一种，每种保留各自策略数量、唯一身份和期限上限。Managed Context 可只含 SUMMARY 策略；两类策略双向组合时共享同一完整 bounds，每种 kind 可声明多个不同 policyId；重复调用同 kind 的追加 helper、冲突 bounds 或超过总策略上限均拒绝。 |
-| Workspace operations | 仅 pg-session 分支，具有明确 approval 额度和完整材料闭包；实际 Workspace 绑定与原批准事实仍由相应 owner 核实。 |
+| Workspace operations | 仅 pg-session 分支，每轮批准额度为 1..8，且须具备完整材料；实际工作区绑定及原批准记录仍由相应运行时核实。 |
 | Business operations | 仅 pg-session 分支，每 Turn 的 approval 额度为 1..8，闭包加入 RESPOND、原 prepared-call 保证及业务材料；与 WORKSPACE_OPERATIONS 互斥，同一 Session 由一个 registered operation runtime 拥有。正式装配仍检查原发布目标、适配器、批准、永久回执和独立运行资格。 |
 
 `withManagedSummaries(base, bounds, policyIds)` 可直接创建 Summary-only Context。`withManagedSummaries(base, policyIds)` 继承已声明的 Context bounds。Retrieval 和 Summary 的组合使用相同 typed policy owner；不创建第二套 registry 或执行器。
@@ -81,7 +81,7 @@ Managed 已接受的 SUBMIT 若在有效 canonical snapshot 上被明确判定�
 
 ## 5. Host 配置
 
-作者入口与当前运行条件如下；能力声明不能替代实际运行材料及对应资格。
+应用开发入口及其运行条件如下；声明能力不等于满足实际运行和验证要求。
 
 | 入口 | 当前支持范围 | 实际运行条件 |
 | --- | --- | --- |

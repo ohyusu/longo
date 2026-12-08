@@ -76,7 +76,7 @@ mvn -B -ntp -Pmanaged clean package dependency:copy-dependencies -DincludeScope=
 cp target/research-application-1.0.0.jar runtime/lib/io.github.ohyusu.longo.examples.research-application-1.0.0.jar
 ```
 
-This profile adds Service, Client and Skills and compiles the Managed and promotion entrypoints. The ordinary verification modes below select it automatically. Use separate fresh output directories for Local and Managed; `clean` removes stale compiled classes, while `runtime/lib` must also be new to avoid retaining dependencies from another profile.
+This profile adds Service, Client and Skills and compiles the Managed and promotion entrypoints. The ordinary verification modes below select it automatically. Use the same Maven repository as the paired dependency build (set `MAVEN_ARGS` or pass `-Dmaven.repo.local` explicitly). Use separate fresh output directories for Local and Managed; `clean` removes stale compiled classes, while `runtime/lib` must also be new to avoid retaining dependencies from another profile. Pass `--maven-repository` explicitly to verification scripts when using an isolated repository.
 
 - Prepare: `example.research.ResearchManagedMain prepare <definition-file> <new-bundle>`.
 - Inspect without opening application resources: `example.research.ResearchManagedMain inspect <bundle>`.

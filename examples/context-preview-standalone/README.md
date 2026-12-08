@@ -2,7 +2,9 @@
 
 English | [简体中文](README.zh.md)
 
-This example compares the same tasks, model, tool declarations, and run budget with the Host's `ToolTextPreviewProjector.of(1024, 0)` disabled and enabled. The default Harness does not install this strategy. Its independent POM imports the Longo BOM; it has no repository parent, testkit, Durable, database, or desktop dependency.
+Use this example to compare full tool output with a bounded head/tail preview. It keeps tasks, model, tool declarations and run budget identical while disabling or enabling `ToolTextPreviewProjector.of(1024, 0)`. The default Harness does not install this strategy. Its independent POM imports the Longo BOM; it has no repository parent, testkit, Durable, database, or desktop dependency.
+
+Install matching artifacts from the repository root with `./mvnw -B -ntp -pl :longo-bom,:longo-harness,:longo-http,:longo-client,:longo-deepseek -am install`. Run the verifier from that root with JDK 17+, Maven and Python 3.9+, using a new output directory outside the repository:
 
 ```sh
 python3 scripts/verify_context_preview.py --output /absolute/new/external/directory \
@@ -14,7 +16,7 @@ Each Direct/HTTP and OFF/ON combination reads the same synthetic document once. 
 
 The application separately reads the original tool output through `SessionHandle.outputs/content`, verifies the complete bytes and omitted middle, then verifies that revoking current READ permission rejects the same retained reference. The model has no automatic `context_read` tool. No original tool is reexecuted, and canonical output material remains unchanged.
 
-A single explicit Memory claim accompanies the original READ. Later `withoutMemory()` Turns still inherit that history's provenance through the preview. Contributing a derived output retains the original claim; revocation makes it unusable and refuses a late derived contribution. The next request omits invalid derived history while retaining independent USER questions. This is the new projection-specific check, not a repeat of the full Memory qualification suite.
+A single explicit Memory claim accompanies the original READ. Later `withoutMemory()` Turns still inherit that history's provenance through the preview. Contributing a derived output retains the original claim; revocation makes it unusable and refuses a late derived contribution. The next request omits invalid derived history while retaining independent USER questions. This check covers preview provenance; see the [Memory example](../memory-standalone/README.md) for the broader Memory scenarios.
 
 For every actual request the consumer saves the complete framed `ModelRequestProjection` bytes and manifest fingerprint, and the peer saves the raw HTTP body. Canonical bytes, HTTP UTF-8 bytes, tool counts, and elapsed time are separate measurements. No usage is emitted by the controlled peer; the actual adapter's usage flags must remain unreported. Token/cost savings are `NOT_MEASURED`, never inferred from characters or byte counts.
 

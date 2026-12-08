@@ -10,7 +10,7 @@ Skills 正文始终是 CONTEXT。`allowed-tools`、正文和包内脚本不会�
 
 ## 一条完整验证命令
 
-先让普通 Maven 仓库能解析 Longo `0.1.0-alpha.1` 的 API、Protocol、Core、Harness、Skills、DeepSeek 及 BOM/POM。应用 POM 没有 parent 或 reactor 依赖。验证器只构建独立示例，不安装 Longo，也不启动数据库：
+准备 JDK 17+、Maven 和 Python 3.9+。从 Longo 仓库根目录运行 `./mvnw -B -ntp -pl :longo-bom,:longo-skills,:longo-deepseek -am install` 安装配套源码制品。示例 POM 导入 BOM，不继承仓库父 POM。然后在仓库根目录运行验证器，它只构建独立示例，不安装 Longo，也不启动数据库：
 
 ```sh
 python3 scripts/verify_local_skills.py \
@@ -37,7 +37,7 @@ python3 scripts/verify_local_skills.py \
 
 `SkillsMain inspect OUTPUT ROOT...` 用现有 loader 输出 catalog/package/body digest。`SkillsMain run CONFIG RESULT` 接受版本为 `example.skills-consumer/v1` 的应用配置；验证器生成完整、可检查的 `consumer.json`，其中 `packages` 固定 Host catalog，`waves` 表达测试请求及预期终止结果，凭据只通过本地文件传入。
 
-此包验证 Local 显式按 Run 激活与材料消费，不授予 Managed Release 闭包、跨 JVM 恢复、持久 Session 默认 Skill、promotion/撤权、Memory authority 或安全沙箱资格。这些能力继续按主交付计划单独验收；该示例通过不代表完整 Skills 任务完成。
+此包验证 Local 显式按 Run 激活与材料消费，不授予 Managed Release 闭包、跨 JVM 恢复、持久 Session 默认 Skill、promotion/撤权、Memory authority 或安全沙箱资格。Managed 部署、持久生命周期及安全边界需要各自的验证。
 
 
 ## 固定完整包材料
@@ -57,4 +57,4 @@ var restored = SkillSnapshotCodec.read(manifest, chunks);
 
 类位于`io.github.ohyusu.longo.skill`；`CommandIntentInput`位于`io.github.ohyusu.longo.api.wire`。示例中的`research`应与包的实际name一致。总文件原文上限64MiB/512文件、每chunk≤16MiB、最多256包；manifest实际编码上限256KiB。缺块、多块、摘要错、路径冲突及不规范编码拒绝。manifest和chunks需一起保留；此API不自动保存文件，也不执行包中脚本。
 
-`SkillReview`/`SkillReviewCodec`固定审查subject、reviewer声明、policy、各检查结论和有效区间。结构合法或PASS不代表reviewer已认证、来源仍有效或当前有执行权限；Typed Session/Memory派生来源目前明确拒绝。Managed发布、回退、紧急撤销仍在实现，不能从材料读回推导这些能力。
+`SkillReview`/`SkillReviewCodec`固定审查subject、reviewer声明、policy、各检查结论和有效区间。结构合法或PASS不代表reviewer已认证、来源仍有效或当前有执行权限；Typed Session/Memory派生来源目前明确拒绝。Managed 已审查技能发布、准入策略的推广/回退和永久撤销 Release 执行资格是不同操作。相关接口及原回执恢复规则见[Managed 应用示例](../managed-application-standalone/README.zh.md)。材料读回不授予执行权限。

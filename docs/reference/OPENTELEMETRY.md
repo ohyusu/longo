@@ -34,7 +34,7 @@ AgentResult result = handle.await();
 telemetry.toCompletableFuture().join();
 ```
 
-Call `observe` immediately after `start`. `AgentLoopRunner` replays the complete Run-budget-bounded event history to late subscribers, so a short race does not lose the beginning. Other Runners must satisfy the same `AgentRunHandle` contract.
+Call `observe` immediately after `start`. `AgentLoopRunner` replays the retained bounded event history to late subscribers, so a short race does not lose the beginning of a normally recorded stream. Configure `AgentRunnerOptions.maxReplayEvents` for the workload (default 10,000; range 8–1,000,000). Do not treat an observation that fails due to an incomplete or invalid stream as a successful trace. Other Runners must satisfy the same `AgentRunHandle` contract.
 
 The observation completion stage completes only after a valid terminal event and normal publisher completion. Unsupported schema, sequence gaps, mismatched Run ID, duplicate Run start or illegal Tool terminal state make it complete exceptionally. A legitimate undispatched Tool failure creates no duration span. Terminal state of a dispatched Tool must match the original Turn, call ID and name. Terminal classifications use closed enums; invalid values are not copied into the trace. Previously valid spans may already have been exported, so exceptional completion does not imply the ability to retract exported telemetry.
 

@@ -31,7 +31,7 @@ Longo defines how agents, sessions and turns work. CompileFlow supplies general 
 
 ## Runtime layers and implementation stages
 
-The runtime has three layers: Product → Harness → Kernel. Integrations implement capabilities, governance handles policy, and Durable handles persistent execution. To understand how an application is assembled and run, distinguish the following three stages; these are not extra runtime layers.
+The conceptual runtime has three layers: Product → Harness → Kernel. Integrations implement capabilities, governance handles policy, and Durable handles persistent execution. To understand how an application is assembled and run, distinguish the following three stages; these are not extra runtime layers.
 
 1. Definition: declare the agent, model and tool contracts, effects, budgets and typed extension capabilities.
 2. Composition: resolve the profile and bind the capabilities for a runtime generation; Harness freezes the selected configuration for each step.
@@ -42,23 +42,25 @@ Definitions do not depend on the implementation of a particular Runner. A Runner
 ## Dependency rules
 
 ```text
-api ← core ← governance
- ↑
- └──── reference coding product → code (API + bounded JSON only)
-        ↑
-        └──── first-party app edge → app-server (strict JSONL, not published)
-                                   ↑                         ↑
-                                   │                         └──── terminal (TypeScript/OpenTUI, standalone offline candidate)
-                                   └──── product host (native DeepSeek composition, not published)
-                                                        ↑
-                                                        └──── optional provider packs (native OpenAI and Zhipu, Anthropic via Spring AI)
- ↑
- └──── optional durable adapter → CompileFlow Durable public API
- ↑      ↑
- └──── Provider/developer adapters (native-openai, spring-ai, skills, session, cli, testkit)
- └──── observability adapter → OpenTelemetry API
- └──── optional compileflow Process bridge → compileflow-api
- └──── optional ACP product edge → official ACP SDK → Native Agent/Product surface
+A -> B means A depends on B (selected direct dependencies)
+
+longo-protocol   -> longo-api
+longo-core       -> longo-api, longo-protocol
+longo-harness    -> longo-api, longo-core, longo-protocol
+longo-governance -> longo-api, longo-harness
+
+longo-code       -> longo-api, longo-core, longo-harness
+longo-app-server -> longo-api, longo-harness, longo-code, longo-governance
+longo-product-host -> longo-app-server and selected runtime/integration modules
+longo-web        -> longo-app-server, longo-governance, longo-product-host
+
+Model adapters   -> longo-api
+longo-durable    -> longo-api, longo-protocol, longo-core, longo-harness
+                    + public CompileFlow Durable API
+longo-process    -> longo-api + public CompileFlow Process API
+longo-acp        -> longo-api + ACP SDK
+longo-mcp        -> longo-api, longo-protocol, longo-harness
+longo-opentelemetry -> longo-api + OpenTelemetry API
 ```
 
 - API is JDK-only.
@@ -69,9 +71,9 @@ api ← core ← governance
 - Terminal maintains only a bounded disposable view. Renderer, React and process supervision do not enter the Java Runtime.
 - Product Host includes DeepSeek. Other providers are loaded through `ServiceLoader`. Desktop's `desktop-product-providers` profile adds OpenAI and Zhipu to the runtime; Anthropic is supplied by a separate Spring AI extension pack.
 - Session Store does not control Effect truth.
-- Governance creates attestation before dispatch.
-- MCP/A2A/ACP/OTel remain versioned edges. ACP is product interoperability, not A2A delegation. The OTel adapter derives only public events and does not enter Core.
-- The current CompileFlow bridge depends only on public APIs such as ProcessEngine and is not part of the default Reactor.
+- Configured Governance gates can record attestation before dispatch; they are not a substitute for the host's authorization or isolation.
+- MCP, ACP and OpenTelemetry are optional integrations. ACP connects external clients; it is not an A2A delegation implementation. No first-party A2A adapter is shipped. The OpenTelemetry adapter observes public events without entering Core.
+- The current CompileFlow bridge uses public CompileFlow APIs such as ProcessEngine and is not part of the default reactor.
 - Production modules and external conformance in the current Durable preview depend only on public CompileFlow APIs.
 - The Durable kernel must not depend on Agent.
 
@@ -95,4 +97,4 @@ api ← core ← governance
 - Durable portable state: [DurableAgentStateCodecTest.java](../../integrations/compileflow/longo-durable/src/test/java/io/github/ohyusu/longo/durable/protocol/DurableAgentStateCodecTest.java)
 - Durable occurrence plan: CompileFlow `TbbpmDurableEffectActionCompilerTest.java`
 
-Each Runner runs the same Runtime conformance suite. Durable Runners must additionally cover crash windows with fault-injection tests.
+The shared runtime conformance tests define the behavior that each supported Runner must preserve. Durable Runners additionally require fault-injection tests across the claimed crash windows.

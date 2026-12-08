@@ -6,8 +6,7 @@
 
 ## 1. 执行协议
 
-所有 Agent、Prompt、Model、Tool、Harness composition 与
-`RunLimits` 共用一份稳定协议：
+当前 Durable 执行协议携带原 Agent、Prompt、Model、Tool、Harness 装配及 `RunLimits` 绑定：
 
 ```text
 Plain: durable-agent.tbbpm.xml
@@ -43,7 +42,7 @@ DONE -> finish (Effect, bounded retry)
 
 上图是 Plain 主流程的路由图，省略等待前的变量清理和期限准备。Managed 还包括按能力启用的 Context、Child 控制器及专用 Child 收集路径。模型、工具、准入和最终决定的状态归约位于 `DurableAgentProcessActions` 内，而不是每个纯计算都对应一个 XML Action。Local 和 Durable 共用 `AgentCausalReducer`；Harness 创建不可变步骤快照，准入只接受或拒绝原快照。
 
-## 3. Effect recovery ownership
+## 3. Effect 的恢复职责
 
 模型和工具绑定包含 CompileFlow `EffectRecoveryPlan`。下一次操作的计划随续接状态保存，由流程的 recovery Action 读取，原生 Effect 通过 `recoveryPlanVariable` 固定它。恢复使用已保存计划，不根据当前配置重新决定。
 
@@ -51,7 +50,7 @@ DONE -> finish (Effect, bounded retry)
 
 参见 [DurableAgentProcessActions](../../integrations/compileflow/longo-durable/src/main/java/io/github/ohyusu/longo/durable/runtime/DurableAgentProcessActions.java)。
 
-## 4. 历史 deployment binding
+## 4. 历史部署绑定
 
 `DurableAgentDeploymentSource` 只按强类型 `DurableAgentBindingDigest` 解析历史 semantic capability
 deployment。Binding digest 包含 Agent contract、Harness semantic capability digest、exact Model/Tool
@@ -69,7 +68,7 @@ generation 只有在仍能解析同一 semantic binding 与同一 application ar
 - `DurableAgentService`：分配一个 UUID scalar，同时作为 `RunId` 与 `ProcessRunId`；
 - `DurableAgentResult`：明确区分 Agent terminal、Process infrastructure failure、cancel、active 与 not-found。
 
-Start 直接把 bundled explicit `ProcessDefinition` 交给最新 `DurableProcessService`；Process 注册、精确绑定与
+Start 直接把 bundled explicit `ProcessDefinition` 交给 `DurableProcessService`；Process 注册、精确绑定与
 Run admission 属于同一个 mutation，不存在拆分的前置注册协议。
 
 调用方可预分配 `RunId`。Start 响应不确定时用同一个 ID 查询，绝不分配第二个逻辑 Run；它是 occurrence

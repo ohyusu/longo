@@ -1,4 +1,4 @@
-# Longo Threat Model
+# Longo 威胁模型
 
 [English](THREAT_MODEL.md) | 简体中文
 
@@ -18,7 +18,7 @@
 
 三个停止线：
 
-1. 模型输出、远程 Context、Skill、MCP/A2A 声明永远不是本地授权；
+1. 模型输出、远程 Context、Skill、MCP 声明以及将来可能接入的远程委派声明均不构成本地授权；
 2. 已 dispatch 的 Provider/WRITE 无法证明未提交时永远不能按失败自动重试；
 3. Runtime 不是 sandbox，不能把 schema/policy/approval 宣称为 JVM/OS 隔离。
 
@@ -34,9 +34,10 @@
 | Session transcript | Confidential + integrity-critical | 角色/identity/closure 校验、原子提交、租户隔离 |
 | Durable Effect/Outbox/Trigger truth | Safety-critical | commit/UNKNOWN 语义、认证、加密、期限、去重 |
 | Attestation/SBOM/provenance | Integrity-critical | append/hash chain、签名/摘要、可验证来源 |
-| Event/trace/metric/log | Operational，可能间接敏感 | allowlist、低基数、访问/保留策略、防篡改 |
+| 原始 Agent 事件/日志 | 携带内容时属于敏感数据 | 订阅者授权；导出或持久化前过滤内容；访问和保留策略 |
+| 脱敏 trace/metric/audit | 运行数据，可能间接敏感 | 允许列表、低基数、访问与保留策略、防篡改 |
 
-File Session、File Attestor 默认不加密。需要静态加密的部署必须由受控文件系统、磁盘或
+File Session 和 File Attestor 本身不提供静态加密。需要静态加密的部署必须由受控文件系统、磁盘或
 外部 secret/data service 提供；没有这些控制时不得放入高敏感生产数据。
 
 ## 3. 信任边界
@@ -82,8 +83,8 @@ PARTIAL 表示控制还依赖宿主或真实环境；EXTERNAL 表示必须由部
 | TM-05 | 伪造/重放 approval/grant 或替换获批参数 | Governance/Product 将授权绑定 exact ToolCall、actor、scope 与 expiry，并在唯一 Tool gate 校验；跨 restart 的 approval 必须降级为通用 Durable Wait/Trigger，而不是 Kernel 或 Tool primitive | PARTIAL：Durable approval/Trigger、部署身份源与密钥轮换仍需真实故障和重放证据 |
 | TM-06 | Session 跨租户读取、身份碰撞或 transcript poisoning | namespace + SessionId；角色/MessageId/ToolCallId/closure 校验；atomic optimistic append；初始 schema 命名唯一约束；损坏 fail closed | IMPLEMENTED（PG 并发、故障与恢复检查）；数据库 RBAC/TLS、备份/KMS、托管 HA/PITR 与跨区域 RPO/RTO EXTERNAL |
 | TM-07 | 恶意 Provider stream/event/Skill/Session 耗尽 heap、线程或队列 | payload/nesting/token/character/event/session/skill hard caps；run/subscriber/tool-task admission；无 unbounded retry；Local load/resource gate | IMPLEMENTED（Local synthetic）；PG/Durable/Collector 24h/7d 曲线仍 EXTERNAL |
-| TM-08 | Tool handler 读取宿主文件、网络或凭据并逃逸 | 工具处理函数只接收有限的调用数据，但任意 Java 代码仍具有进程权限。本地命令沙箱限制写入和网络访问，不能隔离所有宿主可读文件 | EXTERNAL/high：高风险 Tool 必须进隔离进程/container，使用短期凭据和网络 allowlist |
-| TM-09 | 敏感 prompt/argument/result 经 event、trace、audit 泄漏 | 可持久化的 Tool 生命周期事件不带参数/结果原文；实时 Model delta 是仅面向已授权交互订阅者的显式显示通道，默认不持久化；File Attestor 只存 digest/有界 metadata；OTel strict allowlist 丢弃 delta/provider attrs | IMPLEMENTED（生命周期事件与本地 SDK；Collector 最终出口仍须注入扫描）；交互订阅者授权及 custom adapter/backend 保留策略 EXTERNAL |
+| TM-08 | Tool handler 读取宿主文件、网络或凭据并逃逸 | 工具处理函数只接收有限的调用数据，但任意 Java 代码仍具有进程权限。内置产品宿主在预留新任务状态之前检查所配置的 OCI 运行器或本地沙箱程序，这并非隔离或清理证明。本地命令沙箱限制写入和网络访问，不能隔离所有宿主可读文件 | EXTERNAL/high：高风险 Tool 必须进隔离进程/container，使用短期凭据和网络 allowlist |
+| TM-09 | 敏感 prompt/argument/result 经 event、trace、audit 泄漏 | 可持久化的 Tool 生命周期事件不带参数/结果原文；原始 Agent 事件可能包含生成文本（`model.delta`）、参数片段（`model.tool-call-delta`）及适配器属性（`model.provider-event`）；必须控制订阅者权限并将这些事件视为敏感数据，自定义订阅者或 CLI 事件日志不等于脱敏导出；File Attestor 只存 digest/有界 metadata；OTel strict allowlist 丢弃 delta/provider attrs | IMPLEMENTED（生命周期事件与本地 SDK；Collector 最终出口仍须注入扫描）；交互订阅者授权及 custom adapter/backend 保留策略 EXTERNAL |
 | TM-10 | 恶意 Skill/adapter 或依赖供应链替换执行逻辑 | Extension provenance、Skill digest、Manifest/Run/Turn snapshot；pinned Actions、SBOM/license policy、SHA256、OIDC attestation workflow、CodeQL/OSV | IMPLEMENTED；首次真实 tag/provenance 与独立复核 EXTERNAL |
 | TM-11 | cancellation/deadline race 在 terminal 后继续 Provider/Tool/Session work | active-boundary cancellation、late delta rejection、safe turn boundary、runner close ownership、race tests | IMPLEMENTED（协作式）；同步阻塞第三方代码不能被安全强杀 |
 | TM-12 | 并行 Tool 竞态、WRITE 重排或半批 transcript | WRITE 串行；有界 READ_ONLY work 不获得 replay/idempotency 承诺；assistant intent 在 dispatch 前独立提交，ToolResult 按调用原序逐项提交；重开先闭合未决项而不自动重放 | IMPLEMENTED（Local 因果边界，不表示 intent 与完整结果批次跨执行原子提交） |
@@ -92,7 +93,7 @@ PARTIAL 表示控制还依赖宿主或真实环境；EXTERNAL 表示必须由部
 | TM-15 | build/release workflow 被第三方 action 或制品替换 | Actions 固定完整 SHA；Dependabot 更新；JDK/tool versions 固定；source/Javadoc/legal/SBOM/checksum verifier | IMPLEMENTED；仓库 branch protection/tag attestation EXTERNAL |
 | TM-16 | 错误配置把 Local/File/Preview 能力当生产 exactly-once/security boundary | README、SECURITY、release matrix 与 module contracts 明确负面承诺；UNKNOWN 不降级为 success | PARTIAL：仍需要部署审查与运行演练 |
 | TM-17 | audit 文件被替换、原 inode 被截断/追加、磁盘耗尽或 crash 留下半条记录 | 独占锁、path identity、已提交 byte length、hash chain、同步 force、poison；ENOSPC、进程 halt 和跨文件系统恢复检查 | IMPLEMENTED（单 writer/local process scope）；恶意管理员、硬件掉电、remote immutable archive/签名与长稳 EXTERNAL |
-| TM-18 | Coding command 已 dispatch 后 reader/timeout/child 失败被误报为普通 failure，patch recovery 覆盖外部修改，或容器 client 退出却遗留 workload | 命令记录区分派发前和派发后的失败。本地操作系统沙箱限制写入与网络访问，但不能提供持久化清理证明。OCI 固定镜像摘要、平台和资源上限，将 cid/env 留在宿主，使用受限环境、创建握手并在各路径检查 `rm --force` 删除结果；证据缺失即 UNKNOWN。补丁恢复依靠备份、日志、哈希和权限检查 | IMPLEMENTED（宿主进程、本地沙箱及 OCI 防护）；实际操作系统沙箱、Podman/Docker 引擎、Linux rootless/rootful/SELinux、宿主崩溃后的清理以及恶意仓库均需单独验证；EXTERNAL/high |
+| TM-18 | Coding command 已 dispatch 后 reader/timeout/child 失败被误报为普通 failure，patch recovery 覆盖外部修改，或容器 client 退出却遗留 workload | 命令记录区分派发前和派发后的失败。本地操作系统沙箱限制写入与网络访问，但不能提供持久化清理证明。OCI 固定镜像摘要、平台和资源上限，将 cid/env 留在宿主，使用受限环境及创建握手，启动前持久化原容器 ID，清理时核对退出凭证、非强制删除及原 ID 不存在；证据缺失即 UNKNOWN。补丁恢复依靠备份、日志、哈希和权限检查 | IMPLEMENTED（宿主进程、本地沙箱及 OCI 防护）；实际操作系统沙箱、Podman/Docker 引擎、Linux rootless/rootful/SELinux、宿主崩溃后的清理以及恶意仓库均需单独验证；EXTERNAL/high |
 | TM-19 | Coding benchmark 在 Host 上执行恶意测试、读取凭据/宿主文件，或用可变镜像、残留容器、不完整测试报告、镜像构建遗留 tracked drift、缺失/链接型离线依赖、篡改 Git 控制元数据和修改隐藏测试伪造任务成功 | task-image preparer 只接受 task-specific `image@sha256`/linux-amd64，核对 frozen HEAD，在无 host mount 的 disposable overlay 上 reset 后复核 clean tree，并有界复制 workspace 与 `/root/.m2/repository`；command HOME 拒绝符号链接，cache 摘要进入 comparison identity，缺失时 fail closed。Digest-bound Maven settings 固定 release/plugin `updatePolicy=never`、`checksumPolicy=fail`、snapshot disabled、`network=none`；OCI v3 固定 JVM user home，防止 Maven 写入 `/testbed`。Product Host command 映射回 `/testbed` 并使用 workspace 外 artifact/command HOME；trial 复核 `.git` 元数据，再用隔离 Host Git 从 frozen base 提取 patch并拒绝 verifier test-path overlap；fresh verifier 无网络/host mount/Provider credential，test patch 先于 candidate patch，有界 Surefire XML 要求 exact F2P/P2P；每个容器删除未确认不得 settle | IMPLEMENTED（synthetic control-plane）；真实任务 image、离线 cache 完整性、多任务 setup、跨平台 uid/rootfs/VM、上游 parser/scorer 交叉复现与恶意仓库仍须独立验证，EXTERNAL/high。准备成功不表示模型试验成功 |
 | TM-20 | 用户把本地文件拖到 Composer 之外，Chromium 默认导航使共享 Renderer 离开 Java-issued App Origin | Renderer 在认证前只按 `DataTransfer.types=Files` 取消全窗口默认 dragover/drop，事件仍传播给 Product-owned Composer staging；Electron Main 另以 exact-origin `will-navigate` 独立拒绝越界 | IMPLEMENTED（事件传播与文本负样本控制）；真实 Chromium 的 Composer/outside drop 和打包生命周期须独立验证 |
 
@@ -112,7 +113,7 @@ TM-19 的上游交叉复现必须分别覆盖健康基线、resolved candidate �
    数据库与候选制品执行，不能把 compiler-only 证据当成数据库 crash 证据。
 3. **会话损坏不可进入 Provider**：API transcript tests、File/PG Session tests 覆盖角色、ID、
    closure、损坏和并发。
-4. **敏感内容默认不进入观察层**：`FileStepAttestorTest` 与
+4. **内置遥测与证明记录的投影排除敏感内容**：`FileStepAttestorTest` 与
    `OpenTelemetryAgentObserverTest` 使用恶意属性/内容扫描。
 5. **资源不能无界增长**：`ResourceBoundsContractTest`、runtime conformance、parser mutation、
    store capacity tests 与 `AgentLoopRunnerSoakTest`；跨 PG/Durable/Collector 的长时

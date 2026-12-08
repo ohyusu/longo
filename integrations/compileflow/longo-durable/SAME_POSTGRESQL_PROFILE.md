@@ -30,7 +30,7 @@ try (var app = new PostgresDurableAgentApplication(dataSource, authenticatedScop
 }
 ```
 
-Keep the original request ID, message IDs and content, budget, definition digest, target and history policy for retries. Calling `AgentRequest.text()` again generates a different message ID. An already busy Session rejects `submit`; a committed Run waiting for worker capacity is already an execution obligation and needs no extra queue. Use `client.enqueue(command, expiresAt)` to queue behind a busy Session or explicitly defer history selection.
+Keep the original request ID, message IDs and content, budget, definition digest, target and history policy for retries. Calling `AgentRequest.text()` again generates a different message ID. An already busy Session rejects `submit`; a committed Run waiting for worker capacity is already an execution obligation and needs no extra queue. Use `client.enqueue(command, expiresAt)` to record a queued submission without creating a Run. The promoter selects history under the frozen history policy after the Session is idle and the submission reaches the head of the queue.
 
 The types under `durable.admission` describe commands, receipts, queued inputs, background jobs and notifications. The definition digest must identify the exact `DurableAgentBindingIdentity`, not a mutable alias. Each worker must resolve the retained historical deployments.
 

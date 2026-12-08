@@ -1,4 +1,4 @@
-# 独立 Branch Local HTTP 消费者
+# Local Session 分支：独立 HTTP 消费示例
 
 [English](README.md) | 简体中文
 
@@ -19,7 +19,7 @@ java -cp "target/branch-local-http-consumer-1.0.0.jar:$consumer_cp" \
   branchconsumer.LocalForkReplayConsumer evidence/replay
 ```
 
-两个 main 在断言失败时均以非零退出。仅在断言通过后写入原始 authority response/receipt 证据及最终 `result.json`。每次执行使用新证据目录。
+两个入口在断言失败时均以非零状态退出。只有断言通过后的最终 `result.json` 才能作为成功依据；排查失败时应检查保留的原始响应和回执。每次执行使用新证据目录。
 
 `LocalForkConsumer` 验证十项 oracle：同一 key 的八个并发请求恰好接纳一个父回执/目标；源 append 保留旧 Prefix 和原 replay；不复制执行义务；目标下一次实际 provider 调用只收到选定历史；原 key 下变更 intent 冲突；当前 CREATE_SESSION 与 READ 撤权阻止新接纳且不消耗 key；实际 commit 后截断响应仍为不确定，通过原 key 核验而不自动 retry；以及非 tail ReplaceTurn 被拒绝且其 key 不存在。场景记录四次实际 provider 入口和十五次 FORK HTTP 入口。当前权限在初始 HTTP 认证和 authority 调用之间撤销，因此检查实际当前授权，而非仅初始路由权限。
 

@@ -18,7 +18,7 @@
 公共 API 分别定义有序消息内容、资源描述符、工具结果载荷，以及 JSON 或自由文本工具输入。冻结 API 前，使用实际类型、编解码器、摘要及不同模型适配器验证，不能用仅供测试的替代模型证明生产实现。
 
 MCP、A2A、Marketplace、动态 JVM package loader、IDE/UI、Multi-Agent 和通用 workflow DSL
-不是 0.1 Kernel 的完成条件。相关能力须位于独立的 typed/protocol edge，并单独声明成熟度。
+不是 0.1 Kernel 的完成条件。相关能力须位于独立的 类型化接口或协议适配层，并单独声明成熟度。
 
 ## 2. 状态和证据规则
 
@@ -54,7 +54,7 @@ MCP、A2A、Marketplace、动态 JVM package loader、IDE/UI、Multi-Agent 和�
 | App Server 审批 | requested/auto-approved/resolved 两阶段 receipt；权威 resolved 物理写出后才释放 Tool；断连 fail closed | 多进程/网络 Host 另验 reconnect、dedupe 和 authority |
 | File Session | file force、atomic move、目录 force 失败的 `session.commit-uncertain`、crash/filesystem/upgrade/容量 | Windows 默认 provider 的原子可见性不等于目录项断电持久；需要断电承诺时选已验证 backend |
 | PostgreSQL Session | 当前 schema 的并发、commit UNKNOWN、restart、HA/PITR 和 soak | codec/unit 通过不能替代真实数据库 gate |
-| Provider adapters | recorded corpus、dependency-removal、indexed stream、opaque continuation、stable Tool ID/usage、SDK retry=0 | native/Spring live differential、协议升级、限流/断连和负载另验；新增 native adapter 按 fidelity evidence 晋级 |
+| Provider adapters | 录制的测试语料、依赖移除验证、带索引的流式输出、原始续接数据、稳定的工具标识与用量；声称单次实际尝试时不得存在隐藏 SDK 重试 | native/Spring live differential、协议升级、限流/断连和负载另验；新增 native adapter 按 fidelity evidence 晋级 |
 | Longo Code | Product 分层、协议、工作区归属和失败边界 | 在线模型、真实任务、隔离执行、平台签名、安装升级/回滚和 soak 分别取证 |
 | 命令 containment | `UNCONFINED` 运行不得宣称完整后代清理；root exit/观测列表为空不证明不会晚写 | 需要封闭命令边界时验证 OCI/OS confinement；每次执行分别报告 boundary、backendCleanupVerified 和 cleanupProven |
 | Public API | 从候选实际 JAR 生成并逐项审查完整台账差异 | 当前发布范围由 manifest 定义；内部同版 Protocol/codec 与 tests 附件不升级为稳定 SDK API |
@@ -75,7 +75,7 @@ Central 上传只能是显式的 USER_MANAGED 阶段；最终公开发布另行�
 - `AgentRunState.RUNNING` 是非终止状态。处理已接收的输入时，`settleRun` 使用原 Run 的终止事实；`reconcileStoppedRun` 要求确认原 Run 已停止，再按原消息核对日志。
 - `ModelAttemptStore.observeCall(runId, callId)` 在一个观察点读取已记录的物理尝试。区分“不支持观察”、成功读取空列表和已有用量记录，分别处理。
 
-## 4. Durable promotion gates
+## 4. Durable 正式支持的验收条件
 
 每个候选必须在真实生产路径中验证下列合同：
 
@@ -101,7 +101,7 @@ Central 上传只能是显式的 USER_MANAGED 阶段；最终公开发布另行�
 4. 历史 deployment、Runtime Generation、Process Version、action bean 和 artifact 的部署/淘汰合同；
 5. 至少一个独立设计伙伴系统与 24h/7d soak。
 
-## 5. 发行材料
+## 5. 发布材料
 
 每个候选至少归档：
 
@@ -117,8 +117,8 @@ Central 上传只能是显式的 USER_MANAGED 阶段；最终公开发布另行�
 ## 6. 发布顺序
 
 1. 稳定 Kernel/Harness/Extension contracts；完成 Content Algebra proof gate 后再冻结 Public 1.0 API ledger；
-2. 完成默认及可选 profile 的 clean verification；
-3. 分别晋级 Provider、Session、Product 与 Durable，不互相借证据；
+2. 完成默认及可选构建配置的干净验证；
+3. 分别验证模型适配器、会话、产品与 Durable，不以一项的证据替代另一项；
 4. 完成供应链、升级/回滚和安全演练；
 5. 只有矩阵中产品承诺全部达到 PROVEN，才发布对应稳定标签。
 

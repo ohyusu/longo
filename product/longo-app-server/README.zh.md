@@ -4,7 +4,7 @@
 
 通过 `LongoAppServerMain`，客户端可以使用标准输入输出连接 Longo，并按 App Protocol 发送请求、接收响应和事件。服务端管理一个 `CodeProductHost`，实际执行始终在 Java 进程内完成。
 
-要验证 Java 服务端与 TypeScript 客户端能否正常通信，运行：
+使用 JDK 17+ 及 Node.js/npm（脚本通过 npx 调用固定版本 Bun 1.3.14），在仓库根目录运行以下命令，验证 Java 服务端与 TypeScript 客户端通信：
 
 ```sh
 sh scripts/verify-app-protocol-cross-language.sh
@@ -31,7 +31,7 @@ java -cp "$classpath" \
   io.github.ohyusu.longo.appserver.LongoAppServerMain
 ```
 
-标准输出只传输 App Protocol 帧，诊断信息写入标准错误。客户端应使用 `@ohyusu/longo-app-client` 或其他支持协议分帧的实现，任务执行状态以 Java 进程为准。
+标准输出只传输 App Protocol 帧，诊断信息写入标准错误。App Server 在 process-classes 阶段根据已编译的记录生成协议指纹。打包启动时从定义该类的 JAR 读取指纹，不从无关 classpath 资源查找；直接运行开发类时则根据 schema 计算。服务端及生成的客户端声明必须来自同一版本。见[协议契约](../../docs/reference/APP_SERVER_PROTOCOL.zh.md)。客户端应使用 `@ohyusu/longo-app-client` 或其他支持协议分帧的实现，任务执行状态以 Java 进程为准。
 
 ## 请求接纳与关闭
 

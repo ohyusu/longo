@@ -28,11 +28,11 @@ This benchmark checks whether Longo accurately records an operation's dispatch s
 | real large-repo JVM repair | Independent verifier demonstrates JVM task success and complete evidence under same model/budget | **External gate open** |
 | Durable external WRITE response loss | Crash/response-loss/lease/reconcile produce no duplicate business Effect | **External gate open** |
 
-`AUTOMATED` means a scenario is bound to runnable test methods. `OPEN_EXTERNAL` means external-environment verification is still missing. Real large JVM repository repair and recovery after lost external WRITE response are in the latter category.
+`AUTOMATED` means a scenario is bound to runnable test methods; it does not mean that the current source revision has passed them. `OPEN_EXTERNAL` means external-environment verification is still missing. Real large JVM repository repair and recovery after lost external WRITE response are in the latter category.
 
 ## Run
 
-Prepare JDK 21+, Python 3 and `jq`, and build paired CompileFlow source into the selected local Maven repository. Run from the project root:
+Prepare JDK 21+, Python 3 and `jq`, and [build the paired CompileFlow dependencies](../../integrations/compileflow/README.md) into the selected local Maven repository. Run from the project root:
 
 ```sh
 sh scripts/verify-adversarial-reliability.sh

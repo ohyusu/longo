@@ -6,7 +6,7 @@ Managed READ 消费验收通过薄 Java Client 和 HTTP 调用独立服务 JVM�
 
 ## 运行
 
-需要 Java 21 或 25、PostgreSQL 17，以及与本仓库配套的 CF `2.0.0-SNAPSHOT` 本地制品。先在 CF 仓库按其 Maven Wrapper 和仓库要求安装实际源码制品。下面的数据库必须是新建的专用测试数据库；fixture 创建迁移表、业务表和执行事实，不适用于业务数据库。
+需要 Java 21 或 25、PostgreSQL 17，以及与本仓库配套的 CF `2.0.0-SNAPSHOT` 本地制品。先按[配套依赖指南](../../../integrations/compileflow/README.zh.md)安装固定版本的 CF 源码制品，并继续使用同一个 Maven 仓库。下面的数据库必须是新建的专用测试数据库；fixture 创建迁移表、业务表和执行事实，不适用于业务数据库。
 
 ```sh
 export JAVA_HOME=/path/to/jdk-25

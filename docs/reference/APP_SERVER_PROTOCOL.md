@@ -234,6 +234,8 @@ Java wire records are the sole source of truth:
 - `product/clients/protocol/generated/app-protocol.ts`
 - `product/clients/protocol/golden/app-protocol-v2-corpus.json`
 
+The build generates `app-protocol.sha256` from the compiled wire records during `process-classes`. `AppProtocolSchema.runtimeSha256()` reads the fingerprint relative to the defining JAR, rather than searching the classpath for another artifact's digest. Loose development classes or a JAR without the resource derive it directly from the schema. An invalid or unreadable bundled fingerprint fails closed.
+
 Product Host can additionally negotiate `productState` and `productArtifacts` capabilities, exposing revision-CAS UI preferences and structured Composer drafts through `product/state/read` / `product/state/update`. This is not Agent/Session truth. Protocol includes only `ProductPromptPart[]`, attachment metadata and preferences, never Lexical JSON.
 
 `workspaceReferences` and `workspaceFilePreview` negotiate independently; initialization also provides maximum byte/line budget for preview. Both are Product read models. Java Code capability owns workspace facts; App Server only projects bounded DTOs. Browser reads no local files and creates no Tool occurrence, workspace evidence or new Agent truth for browsing.

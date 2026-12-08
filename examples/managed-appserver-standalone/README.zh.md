@@ -8,15 +8,15 @@
 
 消费者从 `session/authority` 读取 Managed authority 的 `defaultCreateRequest.releaseRef`，并在 CREATE 中原样传回该值。它既不凭空生成 Release 摘要，也不接受不可信环境变量提供的摘要。CREATE 后轮询只读工作区就绪观察，总期限为两分钟；每次 RPC 等待取 30 秒与剩余就绪预算中的较小值。Managed 资源准备是异步的，因此不能将立即返回的 `NOT_READY` 视为永久失败。
 
-夹具不实例化 Product Host、服务、存储、测试装配或第二个 authority。它使用公开的 JSONL 帧与文档规定的 `cfa.command-intent/1` 请求体。成功运行打印 `STATUS=PASS stage=CREATE_READY_SUBMIT_READ`；每个配置或协议失败都带阶段码报告。打印的 PASS 只覆盖上述协议序列。
+夹具不实例化 Product Host、服务、存储、测试装配或第二个 authority。它使用公开的 JSONL 帧与文档规定的 `cfa.command-intent/1` 请求体。成功运行打印 `STATUS=PASS stage=CREATE_READY_SUBMIT_READ`；每个配置或协议失败都带阶段码报告。PASS 仅验证上述协议顺序，不代表模型任务成功或工作区修改已完成。程序使用固定的 CREATE、SUBMIT 命令键；请使用专用测试部署，调查响应丢失时保留原标识，不要将重复执行视作新的独立任务。
 
 ## 编译
 
-夹具有意放在根 reactor 之外。首先将精确的本地源码依赖闭包发布至本地 Maven 仓库，再编译本目录：
+本示例采用独立 Maven 工程。使用 JDK 21+，[构建配套 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，保持同一 Maven 仓库配置。从 Longo 仓库根目录通过 Managed 产品 profile 安装匹配的源码制品，再构建示例：
 
 ```sh
 cd /absolute/path/to/longo
-./mvnw -B -ntp -DskipTests -Dspotless.skip=true -Dspotless.check.skip=true \
+./mvnw -B -ntp -Pmanaged-product \
   -pl :longo-product-host,:longo-app-server -am install
 ./mvnw -B -ntp -f examples/managed-appserver-standalone/pom.xml package
 ```
@@ -37,6 +37,6 @@ java -cp "$LONGO_RUNTIME_CLASSPATH" \
   io.github.ohyusu.longo.examples.ManagedAppServerPublicConsumer
 ```
 
-Managed Host 要求 Java 21 或以上、当前已注册的 Release、已有 Product 目录、已有工作区和精确的 worker `user.home`。不支持的 JDK 或缺失的部署输入会产生阻断阶段。如果 App Server 异常退出，消费者报告有界的子进程 stderr，省略秘密和配置正文。
+Managed Host 要求 Java 21 或以上、当前已注册的 Release、已有 Product 目录、已有工作区和精确的 worker `user.home`。不支持的 JDK 或缺失的部署输入会产生阻断阶段。如果 App Server 异常退出，程序保留最多 8,192 字符的子进程 stderr，并报告阶段诊断。自定义宿主可能记录敏感信息，请妥善保管这些记录；示例不自动清理任意子进程日志或协议失败细节。
 
 本地集成可使用显式的 `INTEGRATION_TEST_ONLY` 装配。生产部署需要独立的 LIVE 批准。
