@@ -62,7 +62,7 @@ import {
 import { planHostRestart } from "./host-restart-policy.js";
 import { runHostConfigurationTransition, stopHostOwner } from "./host-configuration-transition.js";
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
-import { observeSmokeComposerInput, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
+import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
 import { smokeSessionSelectionExpression } from "./smoke-session-selection.js";
 import {
@@ -3342,40 +3342,7 @@ async function enterSmokePrompt(text: string, action: string): Promise<void> {
   await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
     "document.visibilityState === 'visible' && document.hasFocus()",
   ), `${action} native input foreground`, 5_000);
-  const selector = JSON.stringify(
-    'main[data-product-state-ready="true"] [data-composer-draft-identity^="new:"] [data-composer-input="true"][contenteditable="true"]',
-  );
-  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector(${selector});
-    if (!(editor instanceof HTMLElement) || !editor.isContentEditable || !document.hasFocus()) return false;
-    editor.focus();
-    const selection = document.getSelection();
-    if (document.activeElement !== editor || !selection || editor.innerText.trim() !== '') return false;
-    // A GUI runner can focus an empty contenteditable without placing a text caret.
-    selection.collapse(editor.firstElementChild ?? editor, 0);
-    return selection.rangeCount === 1 && selection.isCollapsed && editor.contains(selection.anchorNode);
-  })()`), `${action} Composer caret`);
-  await window.webContents.executeJavaScript(observeSmokeComposerInput);
-  try {
-    // Route the edit inside the selected frame and verify its input event independently.
-    const accepted = await window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector(${selector});
-      const selection = document.getSelection();
-      if (!(editor instanceof HTMLElement) || !editor.isContentEditable || document.activeElement !== editor
-          || editor.innerText.trim() !== '' || !editor.contains(selection?.anchorNode ?? null)) return false;
-      return document.execCommand('insertText', false, ${JSON.stringify(text)});
-    })()`, true);
-    if (accepted !== true) throw new Error(`${action} Composer rejected the browser editing command`);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector(${selector});
-      const trustedInput = window.__longoComposerInput.some((event) => event.trusted && event.inComposer
-        && (event.type === 'beforeinput' || event.type === 'input'));
-      return trustedInput && editor instanceof HTMLElement && editor.innerText === ${JSON.stringify(text)};
-    })()`), `${action} Composer input`);
-  } catch (cause) {
-    smokeTrace(`composer-events:${await window.webContents.executeJavaScript(readSmokeComposerInput).catch(() => "unavailable")}`);
-    throw cause;
-  }
+  await enterSmokeComposerText(window.webContents, text, action);
 }
 
 async function clickSmokeSelector(selector: string, action: string): Promise<void> {
