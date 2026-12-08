@@ -4,6 +4,17 @@ Desktop-first Electron host for the shared `product/clients/web` renderer. It st
 Java local host and consumes exactly one bounded startup frame; it does not poll
 health and does not proxy Agent state through Electron main.
 
+## Windows alpha support
+
+The default approval policy cannot start a task on native Windows. Before making
+the first model call, the bundled Java Host opens a command sandbox. The local
+sandbox supports macOS and Linux, and the optional OCI runner requires a POSIX
+host filesystem.
+
+The packaged smoke checks onboarding, Renderer startup and Java process cleanup
+before it submits a task. For results from a specific build, see the Windows job
+in [Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml).
+
 ## Source quickstart
 
 Install JDK 21+, Bun 1.3.14 and Node.js 22.12.0+, and [build the paired CompileFlow dependencies](../../../integrations/compileflow/README.md).

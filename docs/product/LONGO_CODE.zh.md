@@ -43,6 +43,10 @@ Desktop 默认使用 Longo 用户数据目录，也可通过 `--user-data-dir` �
 模型凭据通过 Host 管理，客户端不拥有运行时密钥或权限。不同操作系统的安全存储和沙箱能力
 需要独立验证。详见[威胁模型](../reference/THREAT_MODEL.zh.md)。
 
+当前 alpha 的 Windows 原生桌面端无法按默认审批策略启动任务。Java Host 在第一次调用模型前创建命令沙箱。本地沙箱支持 macOS 和 Linux，可选的 OCI 后端也要求宿主使用 POSIX 文件系统。
+
+桌面实包测试先检查首次配置界面能否打开、渲染进程能否启动，以及关闭应用后 Java 进程是否退出，然后才提交任务。各版本的结果见 [Desktop 平台验证中的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
+
 Longo Code 仍为 Developer Preview。源码运行、模型效果、签名安装包和生产部署资格
 分别属于不同验收范围。当前版本不承诺任意远程工作区、所有模型与工具组合或自动化生产交付。
 发行和平台支持以实际验证为准，见[发布标准](../reference/RELEASE_CRITERIA.zh.md)。
