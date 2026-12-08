@@ -972,7 +972,7 @@ export class TerminalController {
         return false;
       }
       this.pendingControlInput = undefined;
-      this.projection.controlSubmitted(kind, value, acknowledgement.reason);
+      this.projection.controlSubmitted(acknowledgement.placement, value, acknowledgement.reason);
       this.notify();
       return true;
     } catch (cause) {

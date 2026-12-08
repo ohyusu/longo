@@ -560,6 +560,31 @@ describe("TerminalController text controls", () => {
     expect(client.steering[0]?.inputId).toStartWith("msg_");
   });
 
+  test("shows the retained placement when retrying a promoted follow-up", async () => {
+    const client = new FakeClient();
+    client.followUp = async params => {
+      client.followUps.push(params);
+      if (client.followUps.length === 1) throw new Error("transport response was lost");
+      return {
+        accepted: true,
+        inputId: params.inputId,
+        placement: "STEERING",
+        reason: "Input was already accepted",
+      };
+    };
+    const controller = terminalController(client);
+    await controller.initialize();
+    await controller.start("Fix the bug");
+
+    expect(await controller.followUp("Verify both clients")).toBeFalse();
+    expect(await controller.followUp("Verify both clients")).toBeTrue();
+    expect(client.followUps[1]?.inputId).toBe(client.followUps[0]?.inputId);
+    expect(controller.getSnapshot().activities.at(-1)).toMatchObject({
+      title: "STEERING ACCEPTED",
+      type: "ui/steer",
+    });
+  });
+
   test("keeps a normal Runtime rejection diagnostic instead of failing the terminal", async () => {
     const client = new FakeClient();
     client.steerAcknowledgement = {

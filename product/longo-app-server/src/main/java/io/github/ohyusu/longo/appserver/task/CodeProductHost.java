@@ -26,7 +26,6 @@ import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.RunLimits;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
-import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.harness.session.input.SessionInputInbox;
 import io.github.ohyusu.longo.harness.session.input.SessionInputMutationResult;
@@ -385,11 +384,7 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     default SessionInputMutationResult replaceSessionInput(SessionId sessionId, MessageId inputId, long expectedRevision,
             AppProtocol.ProductPromptSubmission prompt) {
         CodePromptResolution resolved = resolvePrompt(Objects.requireNonNull(prompt, "prompt"), sessionId.value());
-        AgentMessage replacement = AgentMessage
-            .builder(Objects.requireNonNull(inputId, "inputId"), MessageRole.USER)
-            .text(resolved.text())
-            .metadata(resolved.messageMetadata())
-            .build();
+        AgentMessage replacement = resolved.controlMessage(inputId, prompt);
         return sessionInputInbox()
             .orElseThrow(() -> new UnsupportedOperationException("This host does not support retained Session inputs"))
             .replace(sessionId, inputId, expectedRevision, replacement);

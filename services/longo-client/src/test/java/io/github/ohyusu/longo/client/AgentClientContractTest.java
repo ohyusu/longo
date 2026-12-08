@@ -48,6 +48,31 @@ class AgentClientContractTest {
             + "\"observedAt\":\"2026-10-25T00:00:00.000000Z\"}";
 
     @Test
+    void recognizesMixedCaseHttpsSchemeForRemoteAuthorities() {
+        URI https = URI.create("HtTpS://agent.example");
+        assertThat(SessionHttpTransport.checkedAuthority(https)).isEqualTo(https);
+        assertThatThrownBy(() -> SessionHttpTransport.checkedAuthority(URI.create("HtTp://agent.example")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void readsSessionThroughMixedCaseLoopbackAuthority() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 8);
+        server.createContext("/v1/sessions/session-1/turns/turn-1", exchange ->
+                respond(exchange, 200, bytes(turnJson("RUNNING"))));
+        server.start();
+        URI authority = URI.create("HtTp://LoCaLhOsT:" + server.getAddress().getPort());
+        try (AgentClient client = AgentClient.open(ClientOptions.of(authority, () -> "credential",
+                "issuer", "alice", ClientOptions.ActorKind.HUMAN, Duration.ofSeconds(5), 4096, 4096));
+                SessionHandle handle = client.session(SESSION)) {
+            TurnRef turn = TurnRef.of(SESSION, "turn-1");
+            assertThat(await(handle.turn(turn)).turn().turnRef()).isEqualTo(turn);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void updateReceiptMustMatchTheRequestedRevisionOverridesAndResets() throws Exception {
         var key = CommandKey.of("update-original");
         var request = new UpdateSessionRequest(1, OptionalLong.of(2), OptionalLong.empty(),

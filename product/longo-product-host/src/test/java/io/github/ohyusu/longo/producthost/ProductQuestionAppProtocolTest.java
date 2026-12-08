@@ -292,6 +292,70 @@ class ProductQuestionAppProtocolTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"run/steer,false", "run/followUp,true"})
+    @Timeout(45)
+    void queuedAndEditedControlEventsPreserveTheSubmittedDisplayPreview(String method, boolean truncated)
+            throws Exception {
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of(
+                "LONGO_PROVIDER", "openai", "LONGO_MODEL", "fixture-model", "OPENAI_API_KEY", "fixture-secret",
+                "LONGO_WORKSPACE", workspace.toString(),
+                "LONGO_SESSION_DIRECTORY", runtimeRoot.resolve("sessions").toString()), workspace);
+        String question = JSON.writeValueAsString(Map.of("question", "Continue?", "options", List.of("Yes", "No"),
+                "allowFreeText", false));
+        ScriptedModel model = new ScriptedModel("control-preview")
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("ask"), "",
+                    List.of(new ToolCall(ToolCallId.of("wait"), "ask_user", question)))))
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("done"), "Done.", List.of())))
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("followed"), "Done.", List.of())));
+        String preview = "界".repeat(1_023) + "🙂";
+        String text = truncated ? preview + "好" : preview;
+        try (Connection connection = new Connection(new LongoAppServer("control-preview",
+                new LongoCodeProductHost(configuration, model)))) {
+            connection.send(request("init", "initialize", "{\"protocolVersion\":\"2\",\"clientVersion\":\"preview\","
+                    + "\"capabilities\":{" + capabilities() + "}}"));
+            assertThat(connection.response("init").get("error")).isNull();
+            connection.event("initialized");
+            connection.send(request("start", "run/start", JSON.writeValueAsString(Map.of("prompt",
+                    JSON.readTree(promptJson("Ask before continuing")), "inputId", "start-input",
+                    "sessionId", "preview-session", "intent", "NORMAL", "approvalPolicy", "REQUEST_APPROVAL",
+                    "collaborationMode", "DEFAULT", "modelProfileId", "", "metadata", Map.of()))));
+            String runId = connection.response("start").at("/result/runId").stringValue();
+            String interaction = connection.event("question/requested").at("/params/data/interactionId").stringValue();
+            connection.send(request("brief", "task/brief/update", JSON.writeValueAsString(Map.of(
+                    "sessionId", "preview-session", "expectedRevision", 1, "objective", "Retain the task context",
+                    "successCriteria", List.of(), "constraints", List.of()))));
+            assertThat(connection.response("brief").at("/result/applied").booleanValue()).isTrue();
+            connection.send(request("control", method, JSON.writeValueAsString(Map.of(
+                    "runId", runId, "inputId", "preview-input", "prompt", JSON.readTree(promptJson(text))))));
+            assertThat(connection.response("control").at("/result/accepted").booleanValue()).isTrue();
+            JsonNode queued = connection.event("run/input-queued").at("/params/data");
+            assertThat(queued.get("preview").stringValue()).isEqualTo(preview);
+            assertThat(queued.get("truncated").stringValue()).isEqualTo(Boolean.toString(truncated));
+            connection.send(request("read", "session/input/read", JSON.writeValueAsString(Map.of(
+                    "sessionId", "preview-session", "inputId", "preview-input"))));
+            assertThat(connection.response("read").at("/result/prompt/parts/0/text").stringValue()).isEqualTo(text);
+
+            String edited = "Use the edited guidance.";
+            connection.send(request("edit", "session/input/replace", JSON.writeValueAsString(Map.of(
+                    "sessionId", "preview-session", "inputId", "preview-input", "expectedRevision", 1,
+                    "prompt", JSON.readTree(promptJson(edited))))));
+            assertThat(connection.response("edit").at("/result/current/0/preview").stringValue()).isEqualTo(edited);
+            connection.send(request("answer", "question/answer", JSON.writeValueAsString(Map.of(
+                    "interactionId", interaction, "answer", "Yes"))));
+            assertThat(connection.response("answer").at("/result/accepted").booleanValue()).isTrue();
+            JsonNode consumed = connection.event("run/input-consumed").at("/params/data");
+            assertThat(consumed.get("preview").stringValue()).isEqualTo(edited);
+            assertThat(consumed.get("truncated").stringValue()).isEqualTo("false");
+            connection.event("run/completed");
+            assertThat(model.requests()).anySatisfy(call -> assertThat(call.messages())
+                .anySatisfy(message -> {
+                    assertThat(message.id().value()).isEqualTo("preview-input");
+                    assertThat(message.requireTextOnly()).contains(edited, "Retain the task context");
+                }));
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"run/steer,STEERING,false", "run/followUp,FOLLOW_UP,true"})
     @Timeout(45)
     void retryAcknowledgesAcceptedReferenceAfterWorkspaceChange(String method, String placement, boolean rename)

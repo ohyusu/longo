@@ -2023,8 +2023,9 @@ export function Workbench({
             key={projection.selectedSessionId}
             inputs={projection.pendingInputs}
             allowPromote={projection.phase === "running"}
-            onEdit={editSessionInput}
-            onRestore={restoreSessionInput}
+            {...(productStateReady && productStateAvailable ? {
+              onEdit: editSessionInput, onRestore: restoreSessionInput,
+            } : {})}
             onPromote={promoteSessionInput}
             onDiscard={discardSessionInput}
             onRefresh={refreshSessionInputList}

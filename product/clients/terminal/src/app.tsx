@@ -219,7 +219,7 @@ export function TerminalApp({ controller, syntaxStyle, treeSitterClient, onExit 
     setControlPending(true);
     void controller.steer(value)
       .then((accepted) => {
-        if (accepted) {
+        if (accepted && composerValueRef.current === raw) {
           composerValueRef.current = "";
           setComposerValue("");
           setComposerNotice("");
@@ -230,13 +230,14 @@ export function TerminalApp({ controller, syntaxStyle, treeSitterClient, onExit 
   };
 
   const submitFollowUp = (): void => {
-    const value = normalizeComposerSubmission(composerValueRef.current);
+    const raw = composerValueRef.current;
+    const value = normalizeComposerSubmission(raw);
     if (value === undefined || snapshot.phase !== "running"
       || !snapshot.followUpAvailable || controlPending) return;
     setControlPending(true);
     void controller.followUp(value)
       .then((accepted) => {
-        if (accepted) {
+        if (accepted && composerValueRef.current === raw) {
           composerValueRef.current = "";
           setComposerValue("");
           setComposerNotice("");
@@ -815,7 +816,8 @@ function Composer({
     event.stopPropagation();
     const prepared = prepareComposerPasteBytes(
       editor.plainText,
-      editor.getSelection(),
+      // Selection offsets count terminal cells. The protocol counts UTF-16 code units.
+      editor.hasSelection() ? editor.getSelectedText() : "",
       event.bytes,
       event.metadata?.kind,
     );
