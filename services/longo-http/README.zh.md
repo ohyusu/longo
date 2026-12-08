@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-## 一个 Session 协议，借用原 authority
+## 统一会话协议，沿用原会话服务
 
 `SessionHttpServer` 管理 HTTP 监听器及有大小限制的工作线程和队列。会话索引、命令回执及实际执行由原会话服务管理，不在 HTTP 层重复实现。Local 与 Managed 共用 V1 协议、严格 JSON 和传输规则；可用能力、受理方式、外部操作结果及持久性取决于原服务的实际 Profile。
 
@@ -24,7 +24,7 @@ try (HarnessAgent agent = HarnessAgent.of(definition, AgentHarness.builder().bui
 
 Local 会话服务首次装配 HTTP 后，终生绑定同一租户及应用。同域的多个监听器共享原创建范围、幂等回执及容量；不同域的装配在构造时被拒绝，关闭监听器不解除绑定。Local 是 PROCESS_LOCAL，不支持跨进程恢复，也不提供分布式容量或生产部署保证。
 
-## 当前身份、权限与接纳知识
+## 身份、权限与受理结果
 
 可信宿主提供 `SessionRequestAuthenticator`，从每次请求的实际凭据解析稳定操作者、原会话所有者绑定及当前权限。tenant/application 必须与固定 Local 配置匹配。操作者的完整身份和绑定标识所有者；轮换凭据不改变身份。进入原会话服务时再次检查权限，请求正文不能授予身份或权限。
 
@@ -56,7 +56,7 @@ JDK 在应用处理函数被调用前读取请求头，未完整收到的请求�
 
 `GET /v1/session-scope` 返回原创建范围及可选 Profile。快照、Turn、输出、Effect、事件及命令查询使用 V1 路由。`SessionObservationCodec` 为 Direct 字节计量及 HTTP 响应共用的规范编码器。COMPLETE 只表示该范围内枚举完整，并不表示所有外部业务操作结果都已知。
 
-材料根据原会话范围和摘要查找已保留的根引用，再检查当前 READ。即使两个会话有同一个所有者，另一个会话也不能仅凭摘要访问。分页 token 由原服务验证；过期或无效时不会换成新的读取位置。
+材料根据原会话范围和摘要查找已保留的根引用，再检查当前 READ。即使两个会话有同一个所有者，另一个会话也不能仅凭摘要访问。分页 token 由原服务验证；过期或无效时不会换成新的读取位置。客户端条目或字节上限不足时，不截断结果冒充完整分页；见[客户端的分页与读取限制](../longo-client/README.zh.md)。
 
 Interaction、Context、Memory、Child work、Fork、配置更新和暂停均取决于会话实际 Profile，HTTP 不自行增加支持能力或审批结果。
 

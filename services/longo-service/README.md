@@ -31,7 +31,7 @@ ManagedDomain domain = ManagedDomain.of(domainKey, executionScope, dataSource, p
 return new ManagedServiceLaunch(List.of(domain), 64, authenticator, bindAddress, 8, 256, resourceOwner);
 ```
 
-The launch validates domain capacity (1–1024), HTTP workers (1–256) and pending-request capacity (1–65536). These are configuration bounds, not performance guarantees. The sample uses a capacity of 64 domains, 8 HTTP workers and 256 pending requests. Duplicate routes, execution scopes, DataSource identities or encryption-key fingerprints are rejected. Management routes require an explicitly separate authenticator and enabled management configuration.
+The launch validates domain capacity (1–1024), HTTP workers (1–256) and pending-request capacity (1–65536). These are configuration bounds, not performance guarantees. The sample uses a capacity of 64 domains, 8 HTTP workers and 256 pending requests. Duplicate routes, execution scopes, DataSource identities or encryption-key fingerprints are rejected. Distinct DataSource objects alone do not prove database isolation; provision a separate database for each domain. Management routes require an explicitly separate authenticator and enabled management configuration.
 
 ## Register an application release
 
@@ -63,7 +63,7 @@ READ provenance remains in the private material store. It does not authorize acc
 
 ## Default model progress
 
-`ManagedAgentService.assemble` creates a bounded in-memory model preview for each domain. No extra worker, database, observer setup or HTTP mount is needed. The default delivery is attached only to model bindings without an explicit observer. It preserves the original execution and deployment identity; custom observers retain their own ownership and do not automatically mirror text to the default preview.
+`ManagedAgentService.assemble` creates a bounded in-memory model preview for each domain. No additional execution domain, database, or manually configured observer or HTTP mount is needed. The default delivery is attached only to model bindings without an explicit observer. It preserves the original execution and deployment identity; custom observers retain their own ownership and do not automatically mirror text to the default preview.
 
 Read `SessionHandle.modelProgress(turn)`, HTTP `GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress`, or App `turn/modelProgress`. A successful observation identifies the original Turn. Its optional preview contains an opaque observation ID, decimal-string sequence, cumulative text, truncation and closure flags. See [wire format](../longo-http/README.md#model-progress-preview).
 

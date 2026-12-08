@@ -59,7 +59,7 @@ The JDK reads headers before invoking the application handler, so incomplete hea
 `GET /v1/session-scope` returns original parent scope and profile offers. Session snapshot, Turn, outputs, effects, events and command lookup use existing V1 routes. `SessionObservationCodec` is the typed canonical writer shared by Direct byte measurement and complete HTTP responses. COMPLETE means only that enumeration in that scope is complete, not that all business effects are known.
 
 Materials resolve the original retained root through original Session scope and digest, then check current READ. Another Session under the same owner cannot read solely by knowing a CAS digest.
-Pagination tokens are verified by the original authority; HTTP neither decodes them nor substitutes a new observation point for expired or invalid fixed pages.
+Pagination tokens are verified by the original authority; HTTP neither decodes them nor substitutes a new observation point for expired or invalid fixed pages. Client item and byte limits fail the read rather than truncate it into an apparently complete page; see the [client guide](../longo-client/README.md).
 Interaction, Context, Memory, Child work, Fork, configuration update and pause capabilities follow the actual profile. HTTP fabricates neither capability support nor approval outcomes.
 
 | Route | Required permission | Original typed operation |

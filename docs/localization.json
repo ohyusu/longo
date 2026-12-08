@@ -42,8 +42,8 @@
       "zh": "29a979fa5cf246a3c0e4841f76a880ad7d0af5d8fc1d9f248e32802e0c2d02b2"
     },
     "docs/architecture/HARNESS_CONTRACT.md": {
-      "en": "a8354e1870600e3c9f7d75502e5e9500bfc2828f3b7d51541cced9692e092df8",
-      "zh": "8ffb725bebb652744ad67bf929747fad746e50613592060d0339d6104eed9f58"
+      "en": "f9b632d257436c58c2b55d723c5c08955c9e83b2674ef1570aed1be24d454fc9",
+      "zh": "4a608ebbc602504587ecec6affd9fe94eb2ebd1b58e772e1c792e65fe537a8da"
     },
     "docs/architecture/KERNEL_CONTRACT.md": {
       "en": "e9fc62edae40c428ca07d0bad3aaf83875e2d23b2a6daea96427c5c2711af40a",
@@ -298,8 +298,8 @@
       "zh": "8f39d4c556166473f461ecfcad79ce219a062bf74a8ce1400eb494c916a461d0"
     },
     "integrations/longo-mcp/README.md": {
-      "en": "38e8ae3161d7e11e8f291de1f02e21d12580b917b46f429c0f54dfe8b4a586c6",
-      "zh": "db5676362bc4bb57ed803f2c39b0b5ab8132e171bd7e3f79c24917c619e7b917"
+      "en": "05d3a391efbb69e0082ac986a0802c5df5d7a9b22fab1b41ab79e712b200cb24",
+      "zh": "493555b3853edcfe4e0a77e37e0aea63f3cfa197d7a8b0eaa944291f447b7e82"
     },
     "longo-protocol/README.md": {
       "en": "07d7361790e25ca8e36b1485372efa9fac18a9d986b87b63899cdcb8dbbd94bc",
@@ -346,12 +346,12 @@
       "zh": "b3d07ae703c1adc2aa6b77ea126d81b365efcce8ae48eaa75ad4d79edcb8da36"
     },
     "services/longo-http/README.md": {
-      "en": "bfd8656027910b8169439d446c8a5c3254306fd877fc2ed4f06c93f03b94978d",
-      "zh": "1aba9693583ee3a68550ed7dd896cb1f72de5d727cee884f92f0ece8f0d71e36"
+      "en": "6aee34158fb37bbb8f95984647128844cab3482e7f81c6c9aea025e26d02d9c5",
+      "zh": "0c47d03fe59b4efebe38820a35900f1984d61e37e8e60a59100d10904fd0cee1"
     },
     "services/longo-service/README.md": {
-      "en": "3885a13b16f52085e19a575c1d1ae69c417678c75f32eeb452d15301f0e004a4",
-      "zh": "612093dd412a645fce89b510fb862715ae2e26a7c83a2f8e99c71f79c30ced53"
+      "en": "93aa444a478e853d20534a94e7ab52ebead4981bee9210f1bc6fd7d1fc0af08e",
+      "zh": "dff4ff8bdc58c3f32000b943b5ddb0d820c2fec5592776b7ce6103f225663e7c"
     },
     "sessions/longo-session-file/README.md": {
       "en": "ad96d206b16e026a9bb0ba93b671b572aefc6e0bf112990a407a299df9042773",

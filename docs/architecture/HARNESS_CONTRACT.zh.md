@@ -7,9 +7,9 @@
 
 ## 使命
 
-Harness 是类型化组合与 Session 平面，将封闭的最小 Kernel 组成完整的原生 Agent runtime。
+Harness 在封闭、精简的 Kernel 之外组合类型化能力并管理 Session，形成原生 Agent 运行时。
 
-规范主干为 Product -> Harness -> Causal Kernel。Capability 模块作为实现平面接入 Harness。Governance 和 Durable 仍是正交的权威和恢复所有者。Profile、Native Extension delivery、composition 和 Typed Extension Fabric 分别是 manifest、artifact、operation 与设计原则，并非新增运行时层。
+核心调用链为 Product -> Harness -> Causal Kernel。Capability 模块通过 Harness 的类型化接口提供具体实现。Governance 独立负责授权，Durable 独立负责恢复。Profile、Native Extension delivery、composition 和 Typed Extension Fabric 分别对应清单、制品交付、组合操作和设计原则，不是新增的运行时层。
 
 Harness 拥有具体能力契约和确定性 Step 物化。它不是 Plugin 容器、service registry、依赖注入 runtime 或字节码加载器。Governance 拥有策略权威；CompileFlow Durable 拥有自动崩溃恢复；Product Host 拥有依赖解析、Profile、部署 generation、UX、信任决策，以及其显式构造的每项应用资源，除非 API 明确转移所有权。
 
@@ -40,7 +40,7 @@ Harness **必须**拥有：
 
 Kernel 正确性不变量之上的功能**应当**通过稳定、具体、类型化的扩展点扩展。"Fabric" 是设计原则，而非通用 Plugin 接口。
 
-每个 Step seam **必须**声明一个明确语义动词及组合原则：
+每个 Step 扩展点**必须**声明明确的操作语义及组合规则：
 
 1. **PROVIDE**：贡献自有、有界事实、options 或精确 binding；
 2. **SELECT**：从 Host 批准的全集中选择一个精确 binding；
