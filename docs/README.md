@@ -6,7 +6,8 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 
 ## Get started
 
-- [Run the first example](../README.md)
+- [Run the first example](../README.md#quickstart)
+- [Connect your first model in a standalone Java application](guides/FIRST_MODEL.md)
 - [Embed an agent with two conversation turns](../examples/longo-example-harness/README.md)
 - [Build your own Local or Managed application](../examples/managed-application-standalone/README.md)
 - [Choose runtime capabilities and dependencies](reference/CAPABILITY_COMPOSITION.md)
@@ -47,7 +48,7 @@ Choose a guide for what you want to do. If you are new to Longo, run the example
 - **Desktop:** [Longo Code Desktop](../product/clients/desktop/README.md) · [Desktop packaging boundary](../product/clients/desktop/packaging/README.md)
 - [Terminal](../product/clients/terminal/README.md)
 - [Web](../product/clients/web/README.md)
-- **Java product host and coding tools:** [First-party Coding Product Host and Developer Distribution](reference/PRODUCT_HOST.md) · [Longo Code: Local Coding MVP Contract and Boundaries](reference/CODE_AGENT.md)
+- **Java product host and coding tools:** [First-party Coding Product Host and Developer Distribution](reference/PRODUCT_HOST.md) · [Local coding tools and execution](reference/CODE_AGENT.md)
 - **App Server, protocol and TypeScript client:** [Longo App Server](../product/longo-app-server/README.md) · [Longo App Server Alpha protocol contract](reference/APP_SERVER_PROTOCOL.md) · [Longo App Protocol TypeScript client](../product/clients/typescript/README.md)
 - [Connect a Managed App Server](../examples/managed-appserver-standalone/README.md)
 
