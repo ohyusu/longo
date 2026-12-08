@@ -155,7 +155,7 @@ jobs:
       - name: Install the reviewed Process and Durable upstream
         working-directory: .compileflow-upstream
         run: >-
-          ./mvnw -B -ntp
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-paired-maven.sh" -B -ntp
           -Dmaven.repo.local="$PAIRED_M2"
           -pl :compileflow-bom,:compileflow-tbbpm,:compileflow-bpmn,:compileflow-durable-runtime,:compileflow-durable-postgresql -am
           -DskipTests clean install
