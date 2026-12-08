@@ -76,6 +76,7 @@ model/workspace configuration. No shell is involved:
 ```ts
 import {
   LongoAppClient,
+  plainPromptSubmission,
   spawnAppServer,
 } from "@ohyusu/longo-app-client";
 
@@ -89,38 +90,35 @@ const client = new LongoAppClient(transport, {
   clientVersion: "my-longo-host/0.1.0",
 });
 
-await client.initialize();
-const run = await client.startRun({
-  prompt: "Fix the failing test and verify the focused module.",
-  inputId: crypto.randomUUID(),
-  sessionId: "",
-  intent: "NORMAL",
-  approvalPolicy: "REQUEST_APPROVAL",
-  metadata: {},
-});
-
-// A Host that advertises parallelRuns can run independent Sessions
-// concurrently. Events and terminal values stay keyed by Java-issued Run ID.
-const parallel = await client.startRun({
-  prompt: "Audit the persistence boundary in parallel.",
-  inputId: crypto.randomUUID(),
-  sessionId: "",
-  intent: "NORMAL",
-  approvalPolicy: "AUTO_REVIEW",
-  metadata: {},
-});
-const [terminal, parallelTerminal] = await Promise.all([
-  client.waitForTerminal(run.runId),
-  client.waitForTerminal(parallel.runId),
-]);
-await client.shutdown();
+try {
+  await client.initialize();
+  const run = await client.startRun({
+    prompt: plainPromptSubmission("Reply with a one-sentence greeting."),
+    inputId: crypto.randomUUID(),
+    sessionId: "",
+    intent: "NORMAL",
+    approvalPolicy: "REQUEST_APPROVAL",
+    metadata: {},
+  });
+  if (run.outcome === "STARTED") {
+    const terminal = await client.waitForTerminal(run.runId);
+    console.log(terminal.finalText);
+  }
+  await client.shutdown();
+} finally {
+  await client.close();
+}
 ```
 
-Every start requires `NORMAL` or `RECOVERY`. Never send `RECOVERY` for an
-arbitrary Session: first call capability-gated `recoverSession(...)`, then use
-the returned target exactly once. The Java Host rejects incomplete ordinary
-continuation, non-recovery targets, spent recovery branches and recovery of a
-completed boundary before Provider construction.
+A new task gets a fresh `inputId`. To retry the same submission, retain its
+original identity and parameters. An `ALREADY_COMMITTED` response refers to
+the original Run and produces no new terminal event. Hosts that advertise
+`parallelRuns` can run independent Sessions concurrently up to `maxActiveRuns`.
+
+Use `NORMAL` for an ordinary task. To resume an interrupted task, call
+`recoverSession(...)` and start the returned target with `RECOVERY`.
+`DELIVERY_RECOVERY` is available when the Host advertises `deliveryRecovery`
+and the completed Session has outstanding workspace verification.
 
 Approval requests are observed through `onEvent`; a host must render the exact
 request and call `respondApproval`. Accepting an event is not permission to
