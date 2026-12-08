@@ -10,6 +10,8 @@ import {
 import { assertCredentialAbsent } from "./smoke-credential-scan.js";
 import { packagedLayout } from "./packaged-layout.js";
 import { isSessionTitleRequest, titleMetadataResponse } from "./smoke-title-provider.js";
+import { collectSmokeProcessResult } from "./smoke-process-result.js";
+import type { AppResult } from "./smoke-process-result.js";
 
 const MAX_OUTPUT_BYTES = 262_144;
 const TIMEOUT_MS = 60_000;
@@ -725,11 +727,6 @@ function cleanRoomBaseEnvironment(jvmUserHome: string): NodeJS.ProcessEnv {
   return environment;
 }
 
-interface AppResult {
-  readonly code: number | null;
-  readonly signal: NodeJS.Signals | null;
-  readonly output: string;
-}
 
 async function smokePackagedBrowserHost(environment: NodeJS.ProcessEnv): Promise<string> {
   const launch = packagedJavaHostLaunch([
@@ -831,67 +828,33 @@ function runPackagedApp(
   environment: NodeJS.ProcessEnv,
   onOutput?: (output: string) => void,
 ): Promise<AppResult> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const timeoutMs = smokeTimeoutMs(environment);
-    const mode = environment.LONGO_DESKTOP_SMOKE;
-    const intentionalLinuxCrash = process.platform === "linux"
-      && (mode === "renderer-crash" || mode === "active-run-crash");
-    // Large Chromium cores can keep the kernel waiting for the system collector.
-    // Keep ELF crash notes and the real fault/exit status for these synthetic crashes.
-    const command = intentionalLinuxCrash ? "/bin/sh" : executable;
-    const prefix = intentionalLinuxCrash ? [
-      "-ec", 'if [ -e /proc/self/coredump_filter ]; then printf "0\\n" > /proc/self/coredump_filter; fi; exec "$@"',
-      "desktop-crash-smoke", executable,
-    ] : [];
-    const child = spawn(command, [
-      ...prefix,
-      `--user-data-dir=${smokeUserData}`,
-      // This is an isolated, disposable profile containing no user secrets.
-      // Avoid touching macOS Keychain from repeatedly rebuilt ad-hoc smoke
-      // bundles; production launches retain Chromium's secure OS backend.
-      "--password-store=basic",
-      ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
-    ], {
-      cwd: desktopRoot,
-      env: environment,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    const chunks: Buffer[] = [];
-    let outputBytes = 0;
-    let settled = false;
-    const fail = (cause: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      child.kill("SIGKILL");
-      rejectPromise(cause);
-    };
-    const append = (chunk: Buffer) => {
-      outputBytes += chunk.length;
-      if (outputBytes > MAX_OUTPUT_BYTES) {
-        fail(new Error("Packaged Desktop smoke output exceeded its bound"));
-      } else {
-        chunks.push(chunk);
-        onOutput?.(Buffer.concat(chunks).toString("utf8"));
-      }
-    };
-    child.stdout.on("data", append);
-    child.stderr.on("data", append);
-    child.once("error", fail);
-    child.once("exit", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      resolvePromise({ code, signal, output: Buffer.concat(chunks).toString("utf8") });
-    });
-    const timeout = setTimeout(() => {
-      fail(new Error(
-        `Packaged Desktop did not complete its smoke lifecycle within ${String(timeoutMs)}ms\n${Buffer.concat(chunks).toString("utf8")}`,
-      ));
-    }, timeoutMs);
+  const timeoutMs = smokeTimeoutMs(environment);
+  const mode = environment.LONGO_DESKTOP_SMOKE;
+  const intentionalLinuxCrash = process.platform === "linux"
+    && (mode === "renderer-crash" || mode === "active-run-crash");
+  // Large Chromium cores can keep the kernel waiting for the system collector.
+  // Keep ELF crash notes and the real fault/exit status for these synthetic crashes.
+  const command = intentionalLinuxCrash ? "/bin/sh" : executable;
+  const prefix = intentionalLinuxCrash ? [
+    "-ec", 'if [ -e /proc/self/coredump_filter ]; then printf "0\\n" > /proc/self/coredump_filter; fi; exec "$@"',
+    "desktop-crash-smoke", executable,
+  ] : [];
+  const child = spawn(command, [
+    ...prefix,
+    `--user-data-dir=${smokeUserData}`,
+    // This is an isolated, disposable profile containing no user secrets.
+    // Avoid touching macOS Keychain from repeatedly rebuilt ad-hoc smoke
+    // bundles; production launches retain Chromium's secure OS backend.
+    "--password-store=basic",
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+  ], {
+    cwd: desktopRoot,
+    env: environment,
+    shell: false,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   });
+  return collectSmokeProcessResult(child, timeoutMs, MAX_OUTPUT_BYTES, onOutput);
 }
 
 async function assertDesktopOwnedHostExited(output: string): Promise<void> {
