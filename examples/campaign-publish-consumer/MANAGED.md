@@ -6,7 +6,7 @@ This application demonstrates conditional campaign publication in PostgreSQL thr
 
 This same-version verification consumer uses internal material codecs for qualification and evidence checks. They are not part of the supported application author contract.
 
-The qualification and access policy supplied by this example are **controlled integration fixtures**. The local qualification reader explicitly uses `INTEGRATION_TEST`; its ACTIVE record authorizes only the recorded fixture runtime and deployment. It does not change the installed distribution's `NOT_GRANTED` status, establish enterprise SSO, grant a production runtime qualification, or qualify arbitrary Java writes.
+The qualification and access policy supplied by this example are **controlled integration fixtures**. The local qualification reader explicitly uses `INTEGRATION_TEST`; its `ACTIVE` record has scope `INTEGRATION_TEST_ONLY` and authorizes only the recorded fixture runtime and deployment. It does not change the installed distribution's `NOT_GRANTED` status, establish enterprise SSO, grant a production runtime qualification, or qualify arbitrary Java writes.
 
 ## Application contract
 

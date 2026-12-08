@@ -95,7 +95,7 @@ mkdir "$LONGO_CONSUMER_OUTPUT" "$LONGO_CONSUMER_OUTPUT/classes"
   -C "$LONGO_CONSUMER_OUTPUT/classes" .
 ```
 
-现有 main 接受八个位置参数：`mode endpoint business-token-env management-token-env state-dir execution-domain R1 R2`。Token 参数是环境变量**名称**，不是 token 值。`normal` 模式执行已准备的 R1 → R2 → R1 Research 场景；`recover` 需要完整晋级/撤销场景的原状态。源码固定 `research-auth` actor、命令 label 和 BLUE/GREEN 输出断言，因此在其他应用中复用其客户端调用，而不是将这些场景模式当作通用管理功能。完整场景准备及第二 JVM 恢复命令见示例 README 和现有 `scripts/verify_skill_promotion.py`；该验证器拥有其测试装配，不是任意已安装生产服务的启动器。
+现有 main 接受八个位置参数：`mode endpoint business-token-env management-token-env state-dir execution-domain R1 R2`。Token 参数是环境变量**名称**，不是 token 值。`normal` 模式执行已准备的 R1 → R2 → R1 Research 场景；`recover` 需要完整晋级/撤销场景的原状态。源码固定 `research-auth` actor、命令 label 和 BLUE/GREEN 输出断言，因此在其他应用中复用其客户端调用，而不是将这些场景模式当作通用管理功能。完整场景准备及第二 JVM 恢复命令见 [Research 应用示例](https://github.com/ohyusu/longo/blob/main/examples/managed-application-standalone/README.zh.md) 和 `scripts/verify_skill_promotion.py`；该验证器拥有其测试装配，不是任意已安装生产服务的启动器。
 
 使用目标版本中配套的 Client、API 和 Protocol 制品编译客户端。当前源码中的方法不一定存在于旧版 JAR 中，不要通过覆盖已有安装来使示例通过编译。`bin/longo serve` 仍检查生产部署资格；客户端编译通过或管理请求成功都不能代替这项检查。
 

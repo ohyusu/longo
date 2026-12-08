@@ -8,7 +8,7 @@
 
 该入口是 **embedded Durable / PREVIEW**，发布方式为 `DurableAgentPublication.NONE`。测试模型生成一个固定工具调用；示例使用真实 PostgreSQL 事务、原生审批 Wait 和新 JVM 恢复，不访问模型服务，也不验证 Managed 路由或生产资格。
 
-## 业务合同
+## 业务契约
 
 可信应用提供业务范围、活动资源和业务请求键。模型只负责最终工具参数 `campaignId`、`expectedRevision`、`contentDigest`。业务键独立于 Run、Turn、Effect 及尝试标识。
 
@@ -35,7 +35,7 @@
 - 独立空 PostgreSQL 数据库。`init` 安装 CompileFlow、Longo 证据及业务回执迁移，再创建本例两张业务表和一份草稿。不要对共享业务数据库执行 init。
 - 一个包含精确 32 个随机字节的本地文件，作为 Inbox AES 密钥。一个 Run 的所有阶段必须保留原密钥和应用 JAR。
 
-设置 JAVA_HOME、PATH 和 CAMPAIGN_M2，后者指向已准备的 Maven 仓库。示例不依赖 Longo 仓库的 .mvn 配置或 compileflow.version 参数覆盖。
+以下构建及运行命令均在本示例目录执行。将 JAVA_HOME 指向实际 JDK，确保其 bin 位于 PATH 前部，并将 CAMPAIGN_M2 指向已准备的 Maven 仓库。示例不依赖 Longo 仓库的 .mvn 配置或 compileflow.version 参数覆盖。
 
 构建可执行 JAR，并生成运行时依赖 classpath：
 
@@ -178,7 +178,7 @@ init → prepare → approve-loss → inspect-unknown → recover
 
 ## 验收证据
 
-### 执行真实 JUnit carrier
+### 对打包应用执行 JUnit 测试
 
 将 CAMPAIGN_TEST_DB_URL 指向专用 PostgreSQL 实例的管理数据库，测试用户需有创建数据库权限。每个场景创建独立 UUID 库，导出 SQL 检查结果，最后删除自己创建的库。
 

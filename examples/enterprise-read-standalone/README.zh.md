@@ -6,7 +6,7 @@
 
 下面的接入入口与项目内部生成资格材料、编解码证据的验证工具不同；内部验证类型不是应用 API。
 
-## 生产接入
+## 生产接入方式
 
 `ReviewedEnterpriseReadHost.launch(...)` 提供经过编译的装配示例。应用传入原准备好的发布应用、自有 factory 和凭据解析器、当前权限适配器、自有 PostgreSQL 数据源与材料保护、原生效 Profile、实测运行时，以及带原兼容性和部署证据引用的 `RuntimeQualificationReader`。它委托 `RegisteredManagedExecutionHost.createReviewedWithOnlineReads`，需要原已审查 Skill 闭包、当前 ACTIVE 资格、匹配的实测运行时和有序制品，以及获准的干净停止切换证据。示例不创建资格记录或审批。
 
@@ -14,7 +14,7 @@
 
 开发检查可使用较简单的 `ManagedApplications.launch(factory, config, access)` PREVIEW 宿主，其输出明确为 `production qualification NOT_EVALUATED`；测试通过不会改变这一状态。
 
-### 身份与当前 authority
+### 身份与当前权限
 
 使用企业现有认证及权限服务实现 `ManagedApplicationAccess`：
 
@@ -24,7 +24,7 @@
 
 注入权限适配器时，宿主配置必须省略 `auth`。静态 token 表不能覆盖它。Longo 不另建授权缓存，不从 token 自行派生 owner；每次相关决定重新调用回调，企业权限服务保证其含义和时效。
 
-### 精确资源与 reader 合同
+### 精确资源与读取契约
 
 在线 `Resource` 通过 `OnlineResource` 声明业务类型、目标服务、账号、命名空间、资源标识及逻辑凭据。宿主绑定的 tenant/application 补全目标。它们属于原发布契约；`kind` 只描述资源，不授予权限。
 
@@ -50,7 +50,7 @@
 
 ## 受控验证
 
-完整 Managed 平台及此 HTTP 客户端需要 Java 21 或以上。先[构建配套 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，按仓库验证构建安装匹配的 Longo 制品，再编译独立应用：
+完整 Managed 平台及此 HTTP 客户端需要 Java 21 或以上。先[构建配套 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，按仓库验证构建安装匹配的 Longo 制品。使用配套构建的同一 Maven 仓库，在 Longo 源码根目录编译独立应用：
 
 ```bash
 mvn -f examples/enterprise-read-standalone/pom.xml package dependency:copy-dependencies -DincludeScope=runtime
@@ -120,7 +120,7 @@ FIXTURE_PASSWORD_ENVIRONMENT_NAME
 
 本项目还提供三个独立入口：`ManagedProgressVerification`、`ManagedProgressDisclosureVerification` 和 `ManagedOperationsVerification`。它们使用相同的四参数格式，分别验证公开进度预览及原操作恢复接口。每次进度验证使用新的 `longo_progress_<run>` 数据库，操作恢复验证使用 `longo_operations_<run>`；登录角色必须拥有数据库并与数据库同名。分别保存各自结果，不能用某一项通过代替其他项。
 
-## Local owner 生命周期
+## Local 所有者的生命周期
 
 Local 应用使用 `AgentHarness` 和 `HarnessAgent` 现有资源管理方式。一个进程可以共享不可变基础设施，按逻辑会话或租户创建有明确容量的 owner，不必把 Agent owner 设为整个进程的单例。Local 会话及轮次上限是生命周期内的接纳限制；关闭借用 `SessionHandle` 不会退还名额。关闭 handle 仅解除关联，不取消、封存、删除或持久化业务会话。
 

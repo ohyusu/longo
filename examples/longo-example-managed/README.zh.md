@@ -1,4 +1,4 @@
-# Managed reference package
+# Managed 参考运行包
 
 [English](README.md) | 简体中文
 
@@ -10,7 +10,7 @@
 
 ## 1. 生成独立运行包
 
-已有交付包可直接从第2节开始，运行无需Maven或仓库源码。以下为从源码重新构建：先按[Durable构建前置条件](https://github.com/ohyusu/longo/blob/main/integrations/compileflow/longo-durable/README.zh.md)安装同版本自研CF制品（TBBPM、Durable runtime/PostgreSQL及reactor依赖）。尚未取得正式发行资格，不能假设这些snapshot制品已在公共仓库发布。
+已有运行包可直接从第 2 节开始，运行不需要 Maven 或仓库源码。从源码构建时，先按[配套依赖构建指南](https://github.com/ohyusu/longo/blob/main/integrations/compileflow/README.zh.md)安装固定版本的 CompileFlow 制品（TBBPM、Durable runtime、PostgreSQL 及其构建依赖）。不要假定这些 SNAPSHOT 制品已在公共仓库发布。
 
 需要 JDK 21+、Maven 3.9+、Python 3、POSIX shell 和 `unzip`。下面命令在仓库根目录运行；输出目录必须尚不存在。源码可按 Java 17 编译，但发布和运行检查要求实际 JDK 至少 21。
 
@@ -19,7 +19,7 @@ export LONGO_HOME="$HOME/cfa-managed-preview"
 python3 scripts/package_managed.py --output "$LONGO_HOME"
 ```
 
-该脚本运行 `compileflow-durable` reactor 的 Maven `package`，默认不跳过测试。需要 Maven settings 时，可追加 `-- -s /absolute/path/settings.xml`。成功后运行包包含 `bin/longo`、`classpath.list`、`lib/` 和 `package.sha256.json`，不依赖工作区的 `target/classes`。
+该脚本运行 `compileflow-durable` reactor 的 Maven `package`，默认不跳过测试。需要指定 Maven settings 或配套制品所在仓库时，可追加 `-- -s /absolute/path/settings.xml -Dmaven.repo.local=/absolute/path/to/maven-repository`。成功后运行包包含 `bin/longo`、`classpath.list`、`lib/` 和 `package.sha256.json`，不依赖工作区的 `target/classes`。
 
 `classpath.list` 是真实有序 JAR 集合。准备 Release 和服务启动都使用该集合，拒绝额外、缺失或改动的发布字节；不要改用 `lib/*` 准备或启动 Release。升级时生成新的包与 Release，保留恢复旧 Session 所需的原注册和材料。
 
@@ -163,7 +163,7 @@ printf 'Client exit: %s\n' "$LONGO_CLIENT_STATUS"
 
 ## 可选 Orders 边界
 
-`cfa prepare orders SPEC NEW_BUNDLE` 使用 `cfa.example.orders-release-spec/v1`，不是将 READ 配置改名即可运行。它要求独立源/目标数据库、真实受限 broker 角色及 `PostgresRefundDeployment.Binding`、原目标请求和当前 H/A/B 权限、目标材料加密，以及外部受信资格 registry 和对应 RuntimeCompatibility。管理员使用安装配置中的 `targetAdmin` 与 `targetDeployment` 显式安装目标表/ACL，运行配置只持 broker 连接；完整 broker 是可信计算边界，当前包不承诺 OS 进程隔离。
+`bin/longo prepare orders SPEC NEW_BUNDLE` 使用 `cfa.example.orders-release-spec/v1`，不是将 READ 配置改名即可运行。它要求独立源/目标数据库、真实受限 broker 角色及 `PostgresRefundDeployment.Binding`、原目标请求和当前 H/A/B 权限、目标材料加密，以及外部受信资格 registry 和对应 RuntimeCompatibility。管理员使用安装配置中的 `targetAdmin` 与 `targetDeployment` 显式安装目标表/ACL，运行配置只持 broker 连接；完整 broker 是可信计算边界，当前包不承诺 OS 进程隔离。
 
 订单 spec 还包含 `target`、`accountId`、`operationNamespace`、逻辑 `targetBroker` 凭据引用和 `approvalWindowMillis`；其余模型/源字段与 READ 同型，但没有 documents。服务配置每条 orders Release 需要 `compatibilityRef`，并增加 `orders.target/targetDeployment/targetMaterial/executor/security/qualificationRegistry/qualificationAuthorities`。`executor` 必须为 SERVICE，目标 scope/account/credential 与原 spec 精确相同。准备命令不生成资格、不签发 ALLOWED，也不创建业务退款请求。实际退款 key 只来自原 SUBMIT 的 `metadata.refundRequestId`，不能由模型输入另选。
 

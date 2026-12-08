@@ -35,7 +35,7 @@ Business intent uses the existing exact, length-framed identity. JSON property o
 - A dedicated, empty PostgreSQL database owned by this test/application run. `init` installs the existing CF, Longo evidence and business receipt migrations, then creates this example's two business tables and one draft. Do not run `init` against a shared application database.
 - A local file containing exactly 32 random bytes for the native Inbox AES key. Keep the original key and the original consumer JAR for every phase of a Run.
 
-Set `JAVA_HOME` to the actual JDK directory and prepend its `bin` directory to `PATH`. Set `CAMPAIGN_M2` to the prepared Maven repository. This POM requires neither a repository `.mvn` configuration nor a `-Dcompileflow.version` override.
+Run the following build and application commands from this example directory. Set `JAVA_HOME` to the actual JDK directory and prepend its `bin` directory to `PATH`. Set `CAMPAIGN_M2` to the prepared Maven repository. This POM requires neither a repository `.mvn` configuration nor a `-Dcompileflow.version` override.
 
 Build the executable application JAR and a runtime dependency classpath:
 

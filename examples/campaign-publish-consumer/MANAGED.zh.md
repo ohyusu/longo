@@ -6,9 +6,9 @@
 
 同版本测试程序还使用内部材料编解码器核验资格及记录；这些类型不是公开应用接口。
 
-本例使用**受控集成测试**的访问策略和资格记录。资格读取器明确选择 `INTEGRATION_TEST`，ACTIVE 记录仅对应测试时的运行时和部署，不改变安装包的 `NOT_GRANTED` 状态，不建立企业 SSO、生产资格或任意 Java 写入保证。
+本例使用**受控集成测试**的访问策略和资格记录。资格读取器明确选择 `INTEGRATION_TEST`，`ACTIVE` 记录的范围为 `INTEGRATION_TEST_ONLY`，仅授权记录中的测试运行时和部署，不改变安装包的 `NOT_GRANTED` 状态，不建立企业 SSO、生产资格或任意 Java 写入保证。
 
-## 应用合同
+## 应用契约
 
 [ManagedCampaignFactory.java](src/main/java/example/campaign/ManagedCampaignFactory.java) 实现 `ManagedApplicationFactory`。描述信息声明 SQL 读取及业务写入，实例提供实际回调。`ManagedApplications.prepare/open/load` 保存并重新打开原定义及完整制品集合。`ManagedApplications.businessAssembly` 使用 `RegisteredManagedExecutionHost`，`businessProofs` 将原业务回执查询接入 Operations。
 
@@ -75,7 +75,7 @@ python3 examples/campaign-publish-consumer/verify-managed.py \
 
 重复 `--case` 选择场景；`--compile-only` 只构建独立应用 JAR，无须数据库分配文件。`--retained-root` 可跨场景共享不可变 JDK 和制品。
 
-## 自有空 PostgreSQL cluster
+## 独立空 PostgreSQL 集群
 
 如果没有已分配测试库，[verify-owned-managed.py](verify-owned-managed.py) 可以根据明确 Java、PostgreSQL 和安装包路径创建独立本地实例，生成测试凭据，结束时只停止自己的实例。证据目录必须尚不存在。每个场景使用独立库，每个阶段使用新 JVM：
 

@@ -50,7 +50,7 @@ Do not discard a real business response just because authority was withdrawn whi
 
 ## Controlled verification
 
-Use Java 21 or newer for the complete Managed platform and this HTTP client owner. First [build the paired CompileFlow dependencies](../../integrations/compileflow/README.md), then install the matching Longo artifacts through the verified build before compiling this independent application:
+Use Java 21 or newer for the complete Managed platform and this HTTP client owner. First [build the paired CompileFlow dependencies](../../integrations/compileflow/README.md), then install the matching Longo artifacts through the verified build before compiling this independent application. Run from the Longo checkout root, using the same Maven repository as the paired build:
 
 ```bash
 mvn -f examples/enterprise-read-standalone/pom.xml package dependency:copy-dependencies -DincludeScope=runtime
