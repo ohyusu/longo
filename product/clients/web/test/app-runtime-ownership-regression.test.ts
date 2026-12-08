@@ -82,6 +82,119 @@ test("successful startup hands over a live runtime without closing its transport
   }
 });
 
+type DirectoryPage = { sessions: SessionSummary[]; nextCursor: string; totalSessions: number };
+
+function pagedNavigationFixture(nextPage?: () => Promise<DirectoryPage>) {
+  const transport = installTransport(undefined, false, true, 3);
+  const initialized = initializationResult(true);
+  transport.results.set("runtime/attach", {
+    ...initialized, capabilities: { ...initialized.capabilities, maxSessionListEntries: 1, sessionRename: true },
+  });
+  const first = session();
+  const later = { ...first, sessionId: "session-next-page", title: "Older task", updatedAt: "2026-10-27T00:00:00Z" };
+  const last = { sessions: [later], nextCursor: "", totalSessions: 2 };
+  const pageReads: string[] = [];
+  const opens: string[] = [];
+  const write = transport.write.bind(transport);
+  vi.spyOn(transport, "write").mockImplementation(async (bytes) => {
+    const { method, params } = JSON.parse(new TextDecoder().decode(bytes)) as WireRequest;
+    if (method === "session/list") {
+      expect(params.archived).toBe(false);
+      expect(params.limit).toBe(1);
+      const cursor = String(params.cursor);
+      pageReads.push(cursor);
+      if (cursor !== "" && nextPage) {
+        // A delayed response does not block other requests on the multiplexed transport.
+        void nextPage().then(page => { transport.results.set(method, page); return write(bytes); });
+        return;
+      }
+      transport.results.set(method, cursor === ""
+        ? { sessions: [first], nextCursor: "opaque-page-two", totalSessions: 2 } : last);
+    }
+    if (method === "session/open") opens.push(String(params.sessionId));
+    return write(bytes);
+  });
+  return { transport, first, later, last, pageReads, opens };
+}
+
+test.each(["default", "first", "later", "absent"] as const)("startup resolves the active directory for %s navigation", async (kind) => {
+  const { transport, first, later, pageReads, opens } = pagedNavigationFixture();
+  const requested = kind === "later" ? later.sessionId : kind === "absent" ? "session-unavailable" : first.sessionId;
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser", ...(kind === "default" ? {} : { initialSessionId: requested }) }));
+    const expected = kind === "later" ? later.sessionId : first.sessionId;
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(expected);
+    expect(opens).toEqual([expected]);
+    expect(pageReads).toEqual(kind === "later" || kind === "absent" ? ["", "opaque-page-two"] : [""]);
+  } finally { await releaseFixture(transport); }
+});
+
+test("an exact search or history selection loads its directory page before opening and retaining it", async () => {
+  const { transport, first, later, pageReads, opens } = pagedNavigationFixture();
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    expect(await runtime.actions.selectSession(later.sessionId)).toBe(true);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.sessionId);
+    expect(await runtime.actions.selectSession("session-unavailable")).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.sessionId);
+    expect(pageReads).toEqual(["", "opaque-page-two"]);
+    expect(opens).toEqual([first.sessionId, later.sessionId]);
+  } finally { await releaseFixture(transport); }
+});
+
+test("an older paged selection cannot replace a newer new-task navigation", async () => {
+  const page = deferred<DirectoryPage>();
+  const { transport, first, later, last, pageReads, opens } = pagedNavigationFixture(() => page.promise);
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    const pending = runtime.actions.selectSession(later.sessionId);
+    await vi.waitFor(() => expect(pageReads).toEqual(["", "opaque-page-two"]));
+    runtime.actions.newSession();
+    page.resolve(last);
+    expect(await bounded(pending)).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe("");
+    expect(opens).toEqual([first.sessionId]);
+  } finally { page.resolve(last); await releaseFixture(transport); }
+});
+
+test("a refreshed active directory may legitimately issue the same opaque cursor", async () => {
+  const stale = deferred<DirectoryPage>();
+  let readCount = 0;
+  let refreshed: DirectoryPage;
+  const { transport, first, later, last, pageReads, opens } = pagedNavigationFixture(
+    () => ++readCount === 1 ? stale.promise : Promise.resolve(refreshed),
+  );
+  refreshed = last;
+  const obsolete = { ...first, sessionId: "obsolete", title: "No longer on the page" };
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    const pending = runtime.actions.selectSession(later.sessionId);
+    await vi.waitFor(() => expect(pageReads).toEqual(["", "opaque-page-two"]));
+    transport.results.set("session/rename", { renamed: true, sessionId: first.sessionId, title: first.title });
+    expect(await bounded(runtime.actions.renameSession!(first.sessionId, first.title))).toBe(true);
+    expect(pageReads).toEqual(["", "opaque-page-two", ""]);
+    stale.resolve({ sessions: [obsolete], nextCursor: "", totalSessions: 2 });
+    expect(await bounded(pending)).toBe(true);
+    const snapshot = runtime.projection.getSnapshot();
+    expect(snapshot.selectedSessionId).toBe(later.sessionId);
+    expect(snapshot.sessions.map(item => item.id)).toEqual([first.sessionId, later.sessionId]);
+    expect(pageReads).toEqual(["", "opaque-page-two", "", "opaque-page-two"]);
+    expect(opens).toEqual([first.sessionId, later.sessionId]);
+  } finally { stale.resolve(last); await releaseFixture(transport); }
+});
+
+test("a repeated catalog cursor stops an unsuccessful navigation without opening an unchecked task", async () => {
+  const { transport, first, pageReads, opens } = pagedNavigationFixture(async () =>
+    ({ sessions: [session()], nextCursor: "opaque-page-two", totalSessions: 2 }));
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    expect(await bounded(runtime.actions.selectSession("session-unavailable"))).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(first.sessionId);
+    expect(pageReads).toEqual(["", "opaque-page-two"]);
+    expect(opens).toEqual([first.sessionId]);
+  } finally { await releaseFixture(transport); }
+});
+
 for (const cursor of [2, 3] as const) {
   test(`same-epoch cold startup reads Host negotiation after renderer loss at cursor ${cursor}`, async () => {
     // The original Host already wrote initialize response 2 and initialized 3.

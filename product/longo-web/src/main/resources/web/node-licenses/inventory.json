@@ -445,7 +445,7 @@
       "name": "@ohyusu/longo-app-client",
       "version": "0.0.0",
       "declaredLicense": "Apache-2.0",
-      "packageJsonSha256": "56e81ad2c8f8675853f64f89529613a712aaf3f7215a89d6ad83cd4e2b0c608f",
+      "packageJsonSha256": "ef9e786a3d096c73f5df586fb33771e91e519a092215a27319df90dd84fd3f3c",
       "files": [
         {
           "path": "licenses/%40ohyusu%2Flongo-app-client%400.0.0/LICENSE",

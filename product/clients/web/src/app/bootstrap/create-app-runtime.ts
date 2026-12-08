@@ -357,6 +357,51 @@ async function initializeConnectedRuntime(
     });
     await Promise.all([activeSessions, refreshProjects(projectWrite)]);
   };
+  const loadSessionDirectoryPage = async (archived: boolean): Promise<boolean> => {
+    const directory = selectedProjection.getSnapshot().sessionDirectory;
+    const cursor = archived ? directory.archivedNextCursor : directory.activeNextCursor;
+    if (cursor.length === 0) return false;
+    const channel = archived ? "archived" : "active";
+    const write = sessionCatalogWrites.capture(channel);
+    const page = await client.listSessions({
+      limit: capabilities.maxSessionListEntries,
+      archived,
+      cursor,
+    });
+    const currentDirectory = selectedProjection.getSnapshot().sessionDirectory;
+    const currentCursor = archived
+      ? currentDirectory.archivedNextCursor
+      : currentDirectory.activeNextCursor;
+    if (!sessionCatalogWrites.permitsAppend(write, cursor, currentCursor)) {
+      return currentCursor.length > 0;
+    }
+    if (archived) {
+      controller.sessions(page.sessions, true, {
+        nextCursor: page.nextCursor,
+        totalSessions: page.totalSessions,
+        append: true,
+      });
+    } else {
+      projectSessions(page.sessions, {
+        nextCursor: page.nextCursor,
+        totalSessions: page.totalSessions,
+        append: true,
+      });
+    }
+    return page.nextCursor.length > 0;
+  };
+  const findActiveSession = async (id: string, current: () => boolean): Promise<boolean> => {
+    const visited = new Map<string, number>();
+    while (current() && !knownSessions.has(id)) {
+      const cursor = selectedProjection.getSnapshot().sessionDirectory.activeNextCursor;
+      if (cursor.length === 0) return false;
+      const { generation } = sessionCatalogWrites.capture("active");
+      if (visited.get(cursor) === generation) throw new Error("The active task catalog cursor did not advance");
+      visited.set(cursor, generation);
+      await loadSessionDirectoryPage(false);
+    }
+    return current() && knownSessions.has(id);
+  };
   const startupCatalogs = refreshSessions(true);
   const startupProductState = bootstrap.initialSessionId === undefined && capabilities.productState
     ? client.readProductState({ sessionId: "" }).catch((cause) => {
@@ -376,7 +421,8 @@ async function initializeConnectedRuntime(
     startupProductState,
   ]);
   if (bootstrap.initialSessionId !== undefined
-    && knownSessions.has(bootstrap.initialSessionId)) {
+    && (knownSessions.has(bootstrap.initialSessionId)
+      || await findActiveSession(bootstrap.initialSessionId, () => true))) {
     sessionProjections.selectSession(bootstrap.initialSessionId);
   } else if (startupSessions[0] !== undefined) {
     sessionProjections.selectSession(startupSessions[0].sessionId);
@@ -1384,13 +1430,20 @@ async function initializeConnectedRuntime(
       selectSession: async (id) => {
         const target = sessionProjections.controllerForSession(id);
         try {
+          // A Host-admitted task can already be selected or running before its first catalog summary.
+          if (!knownSessions.has(id) && selectedProjection.getSnapshot().selectedSessionId !== id
+            && sessionProjections.activeRunIdForSession(id).length === 0) {
+            const generation = ++sessionLoadGeneration;
+            if (!await findActiveSession(id, () => generation === sessionLoadGeneration)
+              || generation !== sessionLoadGeneration) return false;
+          }
           const preserveLiveRun = sessionProjections.activeRunIdForSession(id).length > 0;
           await hydrateSession(id, preserveLiveRun, target, () => {
             sessionProjections.selectSession(id);
             transcriptWindow = undefined;
             runEvidenceWindow = undefined;
           });
-          return true;
+          return selectedProjection.getSnapshot().selectedSessionId === id;
         } catch (cause) {
           target.diagnosticCopy(
             "notification.operationRejected",
@@ -1443,38 +1496,8 @@ async function initializeConnectedRuntime(
       },
       } : {}),
       loadMoreSessions: async (archived) => {
-        const directory = selectedProjection.getSnapshot().sessionDirectory;
-        const cursor = archived ? directory.archivedNextCursor : directory.activeNextCursor;
-        if (cursor.length === 0) return false;
-        const channel = archived ? "archived" : "active";
-        const write = sessionCatalogWrites.capture(channel);
         try {
-          const page = await client.listSessions({
-            limit: capabilities.maxSessionListEntries,
-            archived,
-            cursor,
-          });
-          const currentDirectory = selectedProjection.getSnapshot().sessionDirectory;
-          const currentCursor = archived
-            ? currentDirectory.archivedNextCursor
-            : currentDirectory.activeNextCursor;
-          if (!sessionCatalogWrites.permitsAppend(write, cursor, currentCursor)) {
-            return currentCursor.length > 0;
-          }
-          if (archived) {
-            controller.sessions(page.sessions, true, {
-              nextCursor: page.nextCursor,
-              totalSessions: page.totalSessions,
-              append: true,
-            });
-          } else {
-            projectSessions(page.sessions, {
-              nextCursor: page.nextCursor,
-              totalSessions: page.totalSessions,
-              append: true,
-            });
-          }
-          return page.nextCursor.length > 0;
+          return await loadSessionDirectoryPage(archived);
         } catch (cause) {
           controller.diagnosticCopy(
             "notification.sessionDirectoryLoadFailed",

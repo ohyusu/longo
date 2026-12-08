@@ -380,6 +380,19 @@ test("terminal aggregate: an unchanged inbox adopts the authoritative pending in
   }, true);
 });
 
+test("navigation reopens a Host-observed running task before its first directory summary", async () => {
+  await withRunningRuntime(async (runtime, transport) => {
+    runtime.actions.newSession();
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe("");
+    const opening = runtime.actions.selectSession(SESSION);
+    await bounded(transport.heldSessionOpen.promise);
+    transport.releaseSessionOpen();
+    expect(await bounded(opening)).toBe(true);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(SESSION);
+    expect(transport.requests.filter(request => request.method === "session/list")).toHaveLength(1);
+  }, true);
+});
+
 test("navigation aggregate: a failed secondary read preserves known pending input", async () => {
   await withRunningRuntime(async (runtime, transport) => {
     transport.inputEvent("run/input-queued", "FOLLOW_UP");
