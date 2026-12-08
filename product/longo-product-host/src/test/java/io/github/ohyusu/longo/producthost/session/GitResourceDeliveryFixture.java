@@ -43,8 +43,10 @@ public final class GitResourceDeliveryFixture {
             if (!success || !"CONFIRMED".equals(facts.get("phase")) || !Boolean.TRUE.equals(facts.get("destinationClean"))) throw new AssertionError(facts);
         } else {
             if (success || "CONFIRMED".equals(facts.get("phase"))) throw new AssertionError("False confirmed result " + facts);
-            if (Set.of("dirty", "moved", "wrong-closure").contains(scenario)) {
+            if (Set.of("dirty", "moved", "wrong-closure", "permissions-mismatch").contains(scenario)) {
                 if (!before.equals(fingerprint(destination)) || !"NOT_STARTED".equals(facts.get("phase"))) throw new AssertionError("Write before rejection " + facts);
+                if (scenario.equals("permissions-mismatch") && !"session.git-delivery-file-permissions-mismatch".equals(facts.get("reason")))
+                    throw new AssertionError("Incorrect permission rejection " + facts);
                 facts.put("destinationUnchanged", true);
             } else if (scenario.equals("index-lock")) {
                 if (!"OBJECTS_IMPORTED".equals(facts.get("phase")) || !Boolean.TRUE.equals(facts.get("objectsImported"))
