@@ -6,8 +6,11 @@ import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.code.evidence.CodeDigests;
 import io.github.ohyusu.longo.code.evidence.CodeJson;
 import io.github.ohyusu.longo.code.execution.CommandTool;
+import io.github.ohyusu.longo.code.execution.FaultInjector;
 import io.github.ohyusu.longo.code.execution.TrustedVerifierSpec;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
+import io.github.ohyusu.longo.code.workspace.WorkspaceEvidence;
+import io.github.ohyusu.longo.code.workspace.WorkspacePaths;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
 import io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFiles;
@@ -115,6 +118,17 @@ public final class ProductTargetVerifier {
         private final Path directory;private final Binding binding;private final TrustedVerifierSpec spec;private final TargetWorkspaceFactory factory;
         private CodeWorkspace workspace;private boolean closed;
         private Prepared(Path directory,Binding binding,TrustedVerifierSpec spec,TargetWorkspaceFactory factory){this.directory=directory;this.binding=binding;this.spec=spec;this.factory=factory;}
+        /** The original verifier binding supplies both inputs. The caller holds both workspaces for first dispatch. */
+        public boolean reviewedWorkspaceMatches() {
+            if (closed) throw new IllegalStateException("Original target verifier is closed");
+            try {
+                var reviewed = WorkspacePaths.open(Path.of(spec.originalWorkspace()));
+                var current = WorkspaceEvidence.captureTree(reviewed, null, FaultInjector.NONE);
+                return current.complete() && binding.expectedWorkspaceDigest.equals(current.digest());
+            } catch (IOException failure) {
+                return false;
+            }
+        }
         /** Called under the original retained full W before Git can mutate the destination. */
         public void prepareMechanism() {
             if(closed)throw new IllegalStateException("Original target verifier is closed");

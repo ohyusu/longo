@@ -156,6 +156,11 @@ public final class ProductManagedDeliveryService implements ProductGitDeliveryRo
         var status=originalFf||attempted||Boolean.TRUE.equals(facts.get("checkoutStarted"))||observed.isEmpty()
                 ?AppProtocol.GitTargetHandoffStatus.UNKNOWN:Boolean.TRUE.equals(facts.get("objectsImported"))
                     ?AppProtocol.GitTargetHandoffStatus.OBJECTS_IMPORTED:AppProtocol.GitTargetHandoffStatus.NOT_STARTED;
+        if ("session.git-reviewed-workspace-mismatch".equals(facts.get("reason"))) {
+            return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(
+                    AppProtocol.GitDeliveryTargetKind.MANAGED, status, branch, "", "",
+                    "git.reviewed-workspace-mismatch", "The reviewed workspace no longer matches the original verification evidence"), verification);
+        }
         if ("session.git-delivery-file-permissions-mismatch".equals(facts.get("reason"))) {
             return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(
                     AppProtocol.GitDeliveryTargetKind.MANAGED, status, branch, "", "",
