@@ -463,6 +463,7 @@ final class SessionEntryReader {
         String modelId = null;
         String protocol = null;
         String payload = null;
+        String routeFingerprint = null;
         while (parser.nextToken() != JsonToken.END_OBJECT) {
             String field = property();
             switch (field) {
@@ -484,11 +485,17 @@ final class SessionEntryReader {
                     fields = mark(fields, 8);
                     payload = exact(CONTENT_CAPACITY);
                 }
+                case "routeFingerprint" -> {
+                    fields = mark(fields, 16);
+                    routeFingerprint = normalized(64);
+                    require(routeFingerprint.matches("[a-f0-9]{64}"));
+                }
                 default -> throw invalid();
             }
         }
-        require(fields == 15);
-        return construct ? new ProviderContinuation(providerId, Optional.ofNullable(modelId), protocol, payload) : null;
+        require(fields == 15 || (fields == 31 && modelId != null));
+        return construct ? new ProviderContinuation(providerId, Optional.ofNullable(modelId), protocol, payload,
+                Optional.ofNullable(routeFingerprint)) : null;
     }
 
     private ToolResultFact fact() {

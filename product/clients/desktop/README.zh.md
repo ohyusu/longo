@@ -10,6 +10,10 @@ Longo Code Desktop 使用 Electron 运行共享 Web 界面。它启动本地 Jav
 
 打包测试在提交任务前检查首次设置、界面启动及 Java 进程退出。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 
+## Linux 打包验证
+
+Ubuntu 验证机限制非特权用户命名空间时，Desktop 工作流仅为本次解包的 Electron 可执行文件加载临时 AppArmor 配置，使 Chromium 能启用沙箱。打包命令结束时移除配置。这验证的是解包应用；在发行版默认策略下启动已安装的 DEB 或 AppImage 仍需独立安装测试。
+
 ## 源码快速入门
 
 安装 JDK 21+、Bun 1.3.14、Node.js 22.12.0+，并[构建配套 CompileFlow 依赖](../../../integrations/compileflow/README.zh.md)。Node 用于运行固定版本的 Electron 安装程序及命令行工具。Local 和 Managed 源码启动器都使用完整产品 Maven 依赖。在 macOS 或 Linux 上，从仓库根目录运行：

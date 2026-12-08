@@ -1,11 +1,14 @@
 package io.github.ohyusu.longo.producthost.session;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.eclipse.jgit.dircache.DirCacheCheckout;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
@@ -77,6 +80,25 @@ final class GitResourceEnvironment {
 
     static final class SafeFs extends FS_POSIX {
         SafeFs(Path home) { setUmask(0077); setGitSystemConfig(null); setUserHome(home.toFile()); }
+        private final ThreadLocal<GitCheckoutPermissions> activeCheckout = new ThreadLocal<>();
+
+        boolean checkout(DirCacheCheckout checkout, GitCheckoutPermissions permissions) throws IOException {
+            activeCheckout.set(permissions);
+            try { return checkout.checkout(); }
+            finally { activeCheckout.remove(); }
+        }
+        @Override public boolean setExecute(File file, boolean executable) {
+            var permissions = activeCheckout.get();
+            if (permissions == null) return super.setExecute(file, executable);
+            try {
+                permissions.setTemporaryExecutable(file.toPath(), executable);
+                return true;
+            } catch (IOException failure) {
+                // JGit's callback precedes its rename/cleanup try block and cannot throw checked exceptions.
+                try { java.nio.file.Files.deleteIfExists(file.toPath()); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                throw new UncheckedIOException(failure.getMessage(), failure);
+            }
+        }
         @Override public FS newInstance() { return this; }
         @Override protected File discoverGitExe() { throw denied(); }
         @Override protected File discoverGitSystemConfig() { throw denied(); }

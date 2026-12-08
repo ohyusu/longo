@@ -68,7 +68,8 @@ class DeepSeekToolPayloadAdmissionTest {
                     AgentMessage.assistantWithContinuation(MessageId.of("assistant"), "", List.of(call),
                             new ProviderContinuation(DeepSeekChatCompletionsModel.PROVIDER_ID,
                                     Optional.of("deepseek-test"), DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL,
-                                    "original private continuation")),
+                                    "original private continuation", Optional.of(DeepSeekChatCompletionsModel.continuationRouteFingerprint(
+                                            URI.create("http://127.0.0.1:" + server.getAddress().getPort()))))),
                     AgentMessage.tool(MessageId.of("tool"), call.id(), payload,
                             new ToolResultFact("inspect", ToolResult.Outcome.SUCCEEDED,
                                     ToolResult.Disposition.CONTINUE, ""), Map.of())), List.of(), Map.of());

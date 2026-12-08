@@ -41,7 +41,7 @@ final class OpenAiResponseMapper {
     private OpenAiResponseMapper() {
     }
 
-    static ModelResponse map(Response response, ModelCallContext context) {
+    static ModelResponse map(Response response, ModelCallContext context, String selectedModel, String routeFingerprint) {
         if (response == null) {
             throw new IllegalArgumentException("OpenAI returned no Response");
         }
@@ -114,8 +114,9 @@ final class OpenAiResponseMapper {
 
         AgentMessage message = AgentMessage.assistantWithContinuation(MessageId.of(assistant.messageId(responseId)),
                 text, calls,
-                new ProviderContinuation(OpenAiResponsesModel.PROVIDER_ID, Optional.of(actualModel),
-                        OpenAiResponsesModel.CONTINUATION_PROTOCOL, continuationPayload(response)));
+                new ProviderContinuation(OpenAiResponsesModel.PROVIDER_ID, Optional.of(selectedModel),
+                        OpenAiResponsesModel.CONTINUATION_PROTOCOL, continuationPayload(response),
+                        Optional.of(routeFingerprint)));
         ModelResponseStatus status = assistant.refused() ? ModelResponseStatus.REJECTED : status(rawStatus);
         if (status == ModelResponseStatus.COMPLETE && assistant.commentaryOnly() && calls.isEmpty()) {
             status = ModelResponseStatus.UNKNOWN;

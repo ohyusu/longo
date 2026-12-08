@@ -1853,7 +1853,7 @@ describe("Longo TypeScript app client", () => {
           result: {
             sessions: [{
               sessionId: "session_recent",
-              title: "Fix the protocol",
+              title: "\u3000修复协议\u00a0",
               updatedAt: "2026-08-09T11:00:00Z",
               messageCount: 4,
               provider: "deepseek",
@@ -1910,6 +1910,7 @@ describe("Longo TypeScript app client", () => {
       "session_recent",
       "session_older",
     ]);
+    expect(result.sessions[0]?.title).toBe("\u3000修复协议\u00a0");
     expect(result.sessions[0]?.messageCount).toBe(4);
     expect(result.sessions[0]?.model).toBe("deepseek-v4-pro");
     expect(result.sessions[0]?.reasoningEffort).toBe("max");
@@ -2104,6 +2105,10 @@ describe("Longo TypeScript app client", () => {
       sessionId: "session_recent",
       title: "修复协议 恢复流程",
     });
+    const persistedTitle = "\u3000审查报告\u00a0";
+    const raw = await client.request("session/rename", { sessionId: "session_recent", title: persistedTitle });
+    expect(raw.title).toBe(persistedTitle);
+    await client.close();
   });
 
   test("rejects a mismatched Session rename result", async () => {
@@ -2715,7 +2720,7 @@ describe("Longo TypeScript app client", () => {
       forkedFromVersion: number,
     ) => ({
       sessionId,
-      title: `Task ${sessionId}`,
+      title: `\u00a0Task ${sessionId}\u3000`,
       updatedAt: "2026-08-09T11:00:00Z",
       messageCount: 4,
       provider: "deepseek",
@@ -2765,6 +2770,7 @@ describe("Longo TypeScript app client", () => {
       limit: 3,
     });
 
+    expect(result.sessions[0]?.title).toBe("\u00a0Task session_root\u3000");
     expect(result.rootSessionId).toBe("session_root");
     expect(result.totalSessions).toBe(4);
     expect(result.truncated).toBeTrue();

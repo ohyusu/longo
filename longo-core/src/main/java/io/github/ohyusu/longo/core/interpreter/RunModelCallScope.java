@@ -109,7 +109,7 @@ public final class RunModelCallScope {
         Objects.requireNonNull(promptCacheScope, "promptCacheScope");
         Objects.requireNonNull(authority, "authority");
         Objects.requireNonNull(sink, "sink");
-        String binding = ModelRequestIdentity.digest(model.id(), "run-model-call-v1", request);
+        String binding = ModelRequestIdentity.digest(model.id(), model.executionScope(), "run-model-call-v1", request);
         Call call;
         // Exact replay performs no new external read and keeps its original result.
         synchronized (this) {

@@ -62,12 +62,13 @@ import {
 import { planHostRestart } from "./host-restart-policy.js";
 import { runHostConfigurationTransition, stopHostOwner } from "./host-configuration-transition.js";
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
-import { observeSmokeComposerInput, readSmokeComposerInput } from "./smoke-composer-input.js";
+import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
 import { smokeSessionSelectionExpression } from "./smoke-session-selection.js";
 import {
   boundedDiagnostic,
   reportNativeDiagnostic,
+  smokeReadinessExpression,
   smokeRenderedTextExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
@@ -3334,18 +3335,14 @@ async function clickSmokeButton(label: RegExp, action: string): Promise<void> {
 async function enterSmokePrompt(text: string, action: string): Promise<void> {
   const window = mainWindow;
   if (window === undefined || window.isDestroyed()) throw new Error(`${action} has no active Renderer`);
+  // DOM focus alone can succeed inside a hidden BrowserWindow without routing native text to the editor.
+  window.show();
+  window.focus();
   window.webContents.focus();
-  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector('[data-composer-input="true"]');
-    if (!(editor instanceof HTMLElement)) return false;
-    editor.focus();
-    return document.activeElement === editor;
-  })()`), `${action} Composer focus`);
-  await window.webContents.insertText(text);
-  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector('[data-composer-input="true"]');
-    return editor instanceof HTMLElement && editor.innerText.includes(${JSON.stringify(text)});
-  })()`), `${action} Composer input`);
+  await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
+    "document.visibilityState === 'visible' && document.hasFocus()",
+  ), `${action} native input foreground`, 5_000);
+  await enterSmokeComposerText(window.webContents, text, action);
 }
 
 async function clickSmokeSelector(selector: string, action: string): Promise<void> {
@@ -3758,29 +3755,12 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     if (sourceWorkspace === undefined || targetWorkspace === sourceWorkspace) {
       throw new Error("project task switch smoke requires two distinct canonical workspaces");
     }
-    // Electron requires the containing native window to be focused before
-    // sendInputEvent; webContents.focus alone is insufficient for a hidden smoke.
-    window.show();
-    window.focus();
-    window.webContents.focus();
-    await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
-      "document.visibilityState === 'visible' && document.hasFocus()",
-    ), "cross-project native input foreground", 5_000);
-    await window.webContents.executeJavaScript(observeSmokeComposerInput);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector('[contenteditable="true"][role="textbox"]');
-      if (!(editor instanceof HTMLElement)) return false;
-      editor.focus();
-      return document.activeElement === editor && editor.getAttribute('data-composer-input') === 'true';
-    })()`), "cross-project task Composer focus");
-    await window.webContents.insertText("Verify exact task resume across local projects.");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector('[data-composer-input="true"]');
-      return editor instanceof HTMLElement && editor.innerText.includes('Verify exact task resume across local projects.');
-    })()`), "cross-project task entry");
-    // Submit on a separate native input event, after the editor update.
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "ENTER" });
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "ENTER" });
+    await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
+    // A separate key press submits the draft after its trusted text input was observed.
+    await sendSmokeComposerEnter(window.webContents);
+    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+      "window.__longoComposerInput.some((event) => event.type === 'keydown' && event.key === 'Enter' && event.trusted && event.inComposer)",
+    ), "cross-project Composer Enter");
     smokeTrace("project-switch-task-sent");
     try {
       await waitForSmokeText("Cross-project task resume is verified.", 20_000);
@@ -3890,18 +3870,7 @@ async function waitForSmokeRenderer(
   try {
     const rendered = await mainWindow?.webContents.executeJavaScript(smokeRenderedTextExpression());
     if (typeof rendered === "string") visibleText = boundedDiagnostic(rendered);
-    const diagnostics = await mainWindow?.webContents.executeJavaScript(`(() => ({
-      completion: [...document.querySelectorAll('[data-task-completion]')].map((element) => ({
-        outcome: element.getAttribute('data-task-completion'),
-        readiness: element.getAttribute('data-completion-readiness'),
-        presentation: element.getAttribute('data-completion-presentation'),
-      })),
-      recoveryButtons: [...document.querySelectorAll('button')]
-        .filter((button) => /^(Continue task|继续任务)$/u.test(button.textContent?.trim() ?? ''))
-        .map((button) => ({ visible: button instanceof HTMLElement && button.offsetParent !== null, disabled: button instanceof HTMLButtonElement && button.disabled })),
-      timelineRecoveryActions: document.querySelectorAll('[data-timeline-recovery-action]').length,
-      reviewSurface: document.querySelector('[data-review-surface]') !== null,
-    }))()`);
+    const diagnostics = await mainWindow?.webContents.executeJavaScript(smokeReadinessExpression);
     if (diagnostics !== undefined) readinessDiagnostic = `; readiness: ${JSON.stringify(diagnostics)}`;
   } catch {
     // A mechanical Shadow DOM renderer can invalidate the richer diagnostic

@@ -15,6 +15,7 @@ public final class ResolvedModel {
     private final ContributionIdentity provider;
     private final AgentModel model;
     private final String modelId;
+    private final Optional<String> executionScope;
     private final ModelCapabilities capabilities;
     private final Optional<ModelAttemptEvidence> attemptEvidence;
     private final Optional<ModelAttemptPolicy> attemptPolicy;
@@ -41,10 +42,14 @@ public final class ResolvedModel {
         this.provider = Objects.requireNonNull(provider, "provider");
         this.model = Objects.requireNonNull(model, "model");
         this.modelId = requireModelId(model.id());
+        this.executionScope = Objects.requireNonNull(model.executionScope(), "model.executionScope");
+        executionScope.ifPresent(scope -> {
+            if (!scope.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid model execution scope");
+        });
         this.capabilities = Objects.requireNonNull(model.capabilities(), "model.capabilities");
         this.attemptEvidence = Objects.requireNonNull(attemptEvidence, "attemptEvidence");
         this.attemptPolicy = attemptEvidence.map(evidence -> {
-            if (!modelId.equals(evidence.modelId())) {
+            if (!modelId.equals(evidence.modelId()) || !executionScope.equals(evidence.modelExecutionScope())) {
                 throw new IllegalArgumentException("Model evidence identity differs from generation entry");
             }
             return Objects.requireNonNull(evidence.policy(), "attemptEvidence.policy");
@@ -59,7 +64,8 @@ public final class ResolvedModel {
      */
     public Optional<ModelAttemptEvidence> attemptEvidence() {
         attemptEvidence.ifPresent(evidence -> {
-            if (!modelId.equals(evidence.modelId()) || !attemptPolicy.orElseThrow().equals(evidence.policy())) {
+            if (!modelId.equals(evidence.modelId()) || !executionScope.equals(evidence.modelExecutionScope())
+                    || !attemptPolicy.orElseThrow().equals(evidence.policy())) {
                 throw new IllegalStateException("Model evidence changed its bound accounting contract");
             }
         });
@@ -86,7 +92,15 @@ public final class ResolvedModel {
      * {@return exact executable adapter}
      */
     public AgentModel model() {
+        if (!executionScope.equals(model.executionScope())) {
+            throw new IllegalStateException("Model changed its bound execution scope");
+        }
         return model;
+    }
+
+    /** @return immutable execution scope captured at composition time */
+    public Optional<String> executionScope() {
+        return executionScope;
     }
 
     /**

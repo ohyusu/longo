@@ -168,6 +168,9 @@ jobs:
       - name: Verify workflow execution policy
         if: matrix.java == '17'
         run: python3 -B -m unittest scripts.tests.test_workflow_policy
+      - name: Validate frozen evaluation inputs
+        if: matrix.java == '17' && inputs.full_validation != true
+        run: python3 evals/evaluation_baseline.py --validate-only
       - name: Install ripgrep
         if: matrix.java == '17'
         run: sudo apt-get update && sudo apt-get install --yes ripgrep
@@ -267,7 +270,11 @@ jobs:
           cache: maven
       - name: Verify Session schema, concurrency and recovery
         run: >-
-          ./mvnw -B -ntp -Psession-postgres verify
+          ./mvnw -B -ntp -Psession-postgres
+          -Daether.connector.http.retryHandler.count=5
+          -Daether.connector.http.retryHandler.interval=15000
+          -Daether.connector.http.retryHandler.intervalMax=120000
+          verify
           -Dlongo.test.postgres.url=jdbc:postgresql://localhost:5432/compileflow_agent_it
           -Dlongo.test.postgres.user=postgres
           -Dlongo.test.postgres.password=postgres

@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-MODULE_ROOTS = (".", "models", "product", "testing", "integrations/compileflow", "services")
+MODULE_ROOTS = (".", "models", "product", "testing", "integrations/compileflow", "services", "sessions")
 
 
 def verify_reports(project_root, manifest, not_before):

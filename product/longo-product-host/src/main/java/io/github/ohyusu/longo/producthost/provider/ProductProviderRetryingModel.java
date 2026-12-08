@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -62,6 +63,11 @@ public final class ProductProviderRetryingModel implements AgentModel {
     @Override
     public String id() {
         return delegate.id();
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return delegate.executionScope();
     }
 
     @Override

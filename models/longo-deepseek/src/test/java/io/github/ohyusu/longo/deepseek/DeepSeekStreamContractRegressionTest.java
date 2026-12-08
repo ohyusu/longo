@@ -77,7 +77,9 @@ class DeepSeekStreamContractRegressionTest {
             assertThat(firstWire.path("thinking").path("type").asString()).isEqualTo("enabled");
             assertThat(first.message().providerContinuation()).contains(new ProviderContinuation(
                     DeepSeekChatCompletionsModel.PROVIDER_ID, Optional.of(MODEL),
-                    DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, reasoning));
+                    DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, reasoning,
+                    Optional.of(DeepSeekChatCompletionsModel.continuationRouteFingerprint(
+                            URI.create("http://127.0.0.1:" + fixture.server.getAddress().getPort())))));
             assertThat(secondWire.path("messages").get(1).path("role").asString()).isEqualTo("assistant");
             assertThat(secondWire.path("messages").get(1).path("reasoning_content").asString()).isEqualTo(reasoning);
             assertThat(events.toString()).doesNotContain(reasoning).doesNotContain("opaque-private-plan");
@@ -153,6 +155,36 @@ class DeepSeekStreamContractRegressionTest {
         try (Fixture fixture = new Fixture(stream)) {
             ModelExecutionException failure = invalidStream(fixture.generate(request(), new CopyOnWriteArrayList<>()));
             assertThat(failure.providerResponseId()).contains(RESPONSE_ID);
+        }
+    }
+
+    @Test
+    void sameModelOnDifferentEndpointOrLegacyUnscopedStateCannotReplayReasoning() throws Exception {
+        String stream = chunk(Map.of("reasoning_content", "PRIVATE_ROUTE_A"), null, null)
+                + chunk(Map.of("content", "answer"), "stop", usage(17, 3)) + DONE;
+        try (Fixture source = new Fixture(stream); Fixture target = new Fixture(stream)) {
+            assertThat(source.model.executionScope()).isNotEqualTo(target.model.executionScope());
+            try (var reconstructed = new DeepSeekChatCompletionsModel(
+                    URI.create("http://127.0.0.1:" + source.server.getAddress().getPort()), "fixture-key",
+                    MODEL, 4_096, DeepSeekReasoningEffort.HIGH, Duration.ofSeconds(10))) {
+                assertThat(reconstructed.executionScope()).isEqualTo(source.model.executionScope());
+            }
+            AgentMessage saved = await(source.generate(request(), new CopyOnWriteArrayList<>())).message();
+            var continuation = saved.providerContinuation().orElseThrow();
+            assertThat(continuation.routeFingerprint()).contains(
+                    DeepSeekChatCompletionsModel.continuationRouteFingerprint(
+                            URI.create("http://127.0.0.1:" + source.server.getAddress().getPort())));
+            AgentMessage next = AgentMessage.user(MessageId.of("next"), "next");
+            ModelExecutionException mismatch = failure(target.generate(request(List.of(saved, next)),
+                    new CopyOnWriteArrayList<>()));
+            assertThat(mismatch.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+            assertThat(target.requestCount()).isZero();
+            var legacy = AgentMessage.assistantWithContinuation(saved.id(), saved.requireTextOnly(), List.of(),
+                    new ProviderContinuation(continuation.providerId(), continuation.modelId(),
+                            continuation.protocol(), continuation.payload()));
+            assertThat(failure(target.generate(request(List.of(legacy, next)), new CopyOnWriteArrayList<>()))
+                    .kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+            assertThat(target.requestCount()).isZero();
         }
     }
 

@@ -81,6 +81,9 @@ final class LocalSandboxCommandRunner implements CommandRunner.Dispatcher {
             return create(Backend.LINUX_BUBBLEWRAP, launcher, workspace, executionHome, executionTemporaryDirectory,
                     executionControlDirectory);
         }
+        if (operatingSystem.startsWith("windows")) {
+            throw new WindowsLocalSandboxUnavailableException();
+        }
         throw new IOException(
                 "Local command sandbox is unsupported on " + System.getProperty("os.name", "unknown")
                 + "; configure the OCI boundary or explicitly use complete access");

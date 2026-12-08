@@ -51,6 +51,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OpenAiResponsesModelTest {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String ROUTE = "fixture-route";
+    private static final String ROUTE_HASH = io.github.ohyusu.longo.api.identity.ExactTextDigests.sha256(ROUTE);
     private MockWebServer server;
     private OpenAIClientAsync client;
     private OpenAiResponsesModel model;
@@ -66,7 +68,7 @@ class OpenAiResponsesModelTest {
             .maxRetries(0)
             .timeout(Duration.ofSeconds(5))
             .build();
-        model = OpenAiResponsesModel.builder(client, "gpt-native").build();
+        model = OpenAiResponsesModel.builder(client, "gpt-native").continuationScope(ROUTE).build();
     }
 
     @AfterEach
@@ -640,7 +642,7 @@ class OpenAiResponsesModelTest {
         output.insert(0, progress);
 
         server.enqueue(terminalEvents("completed", response.toString()));
-        var streaming = OpenAiResponsesModel.builder(client, "gpt-native").streaming(true).build();
+        var streaming = OpenAiResponsesModel.builder(client, "gpt-native").continuationScope(ROUTE).streaming(true).build();
         ModelResponse result = streaming.generate(simpleRequest(), context(), ignored -> {})
             .toCompletableFuture().join();
         assertThat(result.status()).isEqualTo(ModelResponseStatus.COMPLETE);
@@ -710,17 +712,17 @@ class OpenAiResponsesModelTest {
         }
         items.add(answer);
         var sdk = ObjectMappers.jsonMapper();
-        ModelResponse accepted = OpenAiResponseMapper.map(sdk.treeToValue(response, Response.class), context());
+        ModelResponse accepted = OpenAiResponseMapper.map(sdk.treeToValue(response, Response.class), context(), "gpt-native", ROUTE_HASH);
         assertThat(accepted.status()).isEqualTo(ModelResponseStatus.COMPLETE);
         var follow = new ModelRequest(List.of(accepted.message(), AgentMessage.user(MessageId.of("user_next"), "why?")),
                 List.of(), Map.of());
-        assertThat(OpenAiRequestMapper.map(follow, "gpt-native", Instant.now()).input().orElseThrow().asResponse())
+        assertThat(OpenAiRequestMapper.map(follow, "gpt-native", Instant.now(), ROUTE_HASH).input().orElseThrow().asResponse())
             .hasSize(4_098);
 
         items.insert(0, commentary);
         assertThat(items.toString().length()).isLessThan(ProviderContinuation.MAX_PAYLOAD_CHARACTERS);
         Response oversized = sdk.treeToValue(response, Response.class);
-        assertThatThrownBy(() -> OpenAiResponseMapper.map(oversized, context()))
+        assertThatThrownBy(() -> OpenAiResponseMapper.map(oversized, context(), "gpt-native", ROUTE_HASH))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("OpenAI response exceeds the continuation output item limit");
     }
@@ -762,7 +764,7 @@ class OpenAiResponsesModelTest {
                           {"id":"message_legacy","content":[{"text":"working","type":"output_text","valid":false}],"role":"assistant","type":"message","valid":false},
                           {"arguments":"{}","call_id":"call_legacy","name":"lookup","type":"function_call","id":"item_legacy","valid":true}
                         ]
-                        """));
+                        """, Optional.of(ROUTE_HASH)));
 
         model
             .generate(new ModelRequest(List.of(AgentMessage.user(MessageId.of("user_legacy"), "start"), assistant,
@@ -776,6 +778,55 @@ class OpenAiResponsesModelTest {
         assertThat(body.findValue("valid")).isNull();
         assertThat(body.path("input").get(1).path("type").asText()).isEqualTo("message");
         assertThat(body.path("input").get(2).path("call_id").asText()).isEqualTo("call_legacy");
+    }
+
+    @Test
+    void routeScopeSurvivesReassemblyButNeverCrossesEndpointOrLegacyBoundary() throws Exception {
+        String privateMarker = "private-encrypted-fixture";
+        ObjectNode terminal = (ObjectNode) JSON.readTree(textResponse("resp_scope", "msg_scope", "visible", 4, 3));
+        ((ArrayNode) terminal.path("output")).insert(0, JSON.readTree("""
+                {"type":"reasoning","id":"reasoning_1","summary":[],"encrypted_content":"private-encrypted-fixture"}
+                """));
+        server.enqueue(jsonResponse(terminal.toString()));
+        ModelResponse result = model.generate(simpleRequest(), context(), ignored -> {}).toCompletableFuture().join();
+        AgentMessage saved = result.message();
+        assertThat(saved.providerContinuation().orElseThrow().routeFingerprint()).contains(ROUTE_HASH);
+        server.takeRequest(2, TimeUnit.SECONDS);
+        try (MockWebServer other = new MockWebServer()) {
+            other.start();
+            var otherClient = OpenAIOkHttpClientAsync.builder().apiKey("fixture-key")
+                    .baseUrl(other.url("/v1").toString()).maxRetries(0).build();
+            try {
+                var switched = OpenAiResponsesModel.builder(otherClient, "gpt-native")
+                        .continuationScope(other.url("/v1").toString()).build();
+                assertThat(switched.executionScope()).isNotEqualTo(model.executionScope());
+                other.enqueue(jsonResponse(textResponse("resp_other", "msg_other", "done", 2, 1)));
+                switched.generate(new ModelRequest(List.of(saved,
+                        AgentMessage.user(MessageId.of("next"), "continue")), List.of(), Map.of()),
+                        context(), ignored -> {}).toCompletableFuture().join();
+                assertThat(other.takeRequest(2, TimeUnit.SECONDS).getBody().readUtf8())
+                        .contains("visible").doesNotContain(privateMarker);
+            } finally {
+                otherClient.close();
+            }
+        }
+        var resumed = OpenAiResponsesModel.builder(client, "gpt-native").continuationScope(ROUTE).build();
+        assertThat(resumed.executionScope()).isEqualTo(model.executionScope());
+        assertThat(OpenAiResponsesModel.builder(client, "gpt-native").build().executionScope())
+                .isNotEqualTo(OpenAiResponsesModel.builder(client, "gpt-native").build().executionScope());
+        server.enqueue(jsonResponse(textResponse("resp_resume", "msg_resume", "done", 2, 1)));
+        resumed.generate(new ModelRequest(List.of(saved, AgentMessage.user(MessageId.of("next"), "continue")),
+                List.of(), Map.of()), context(), ignored -> {}).toCompletableFuture().join();
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS).getBody().readUtf8()).contains(privateMarker);
+
+        var original = saved.providerContinuation().orElseThrow();
+        AgentMessage legacy = AgentMessage.assistantWithContinuation(saved.id(), saved.requireTextOnly(), List.of(),
+                new ProviderContinuation(original.providerId(), original.modelId(), original.protocol(), original.payload()));
+        server.enqueue(jsonResponse(textResponse("resp_legacy", "msg_legacy", "done", 2, 1)));
+        resumed.generate(new ModelRequest(List.of(legacy, AgentMessage.user(MessageId.of("next"), "continue")),
+                List.of(), Map.of()), context(), ignored -> {}).toCompletableFuture().join();
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS).getBody().readUtf8())
+                .contains("visible").doesNotContain(privateMarker);
     }
 
     @Test
@@ -917,7 +968,7 @@ class OpenAiResponsesModelTest {
                     .setHeader("Content-Type", "application/json").setHeader("Retry-After", "0")
                     .setBody("{\"error\":{\"message\":\"limited\",\"type\":\"rate_limit_error\"}}"));
             var originalCall = defaultRetryClient.responses().create(
-                    OpenAiRequestMapper.map(simpleRequest(), "gpt-native", Instant.now()));
+                    OpenAiRequestMapper.map(simpleRequest(), "gpt-native", Instant.now(), ROUTE_HASH));
             assertThatThrownBy(() -> originalCall.get(5, TimeUnit.SECONDS))
                     .hasCauseInstanceOf(com.openai.errors.RateLimitException.class);
             assertThat(server.getRequestCount()).as("adapter options must not mutate the borrowed client").isEqualTo(4);

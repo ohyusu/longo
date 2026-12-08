@@ -156,6 +156,17 @@ class ModelRequestProjectionTest {
     }
 
     @Test
+    void privateContinuationRouteParticipatesInExactRequestIdentity() throws Exception {
+        var legacy = new ProviderContinuation("provider", Optional.of("model"), "protocol", "private");
+        var routes = List.of(legacy,
+                new ProviderContinuation("provider", Optional.of("model"), "protocol", "private", Optional.of("a".repeat(64))),
+                new ProviderContinuation("provider", Optional.of("model"), "protocol", "private", Optional.of("b".repeat(64))));
+        assertDistinct(routes.stream().map(value -> new ModelRequest(List.of(
+                AgentMessage.assistantWithContinuation(MessageId.of("a"), "visible", List.of(), value)),
+                List.of(), Map.of())).toList());
+    }
+
+    @Test
     void toolContractsAndFinalSchemasParticipateWithPresenceAndOrder() throws Exception {
         var json = new ModelTool("tool", "description", "{}");
         var text = new ModelTool("tool", "description", ToolInputContract.freeForm(), JsonSchemaDialect.DRAFT_2020_12,

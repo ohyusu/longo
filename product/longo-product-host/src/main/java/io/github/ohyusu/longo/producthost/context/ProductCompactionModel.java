@@ -10,6 +10,7 @@ import io.github.ohyusu.longo.core.interpreter.RunModelCallScope;
 import io.github.ohyusu.longo.core.interpreter.RunStepAuthority;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderTelemetryModel;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -47,6 +48,11 @@ public final class ProductCompactionModel implements AgentModel {
     @Override
     public String id() {
         return delegate.id();
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return delegate.executionScope();
     }
 
     @Override

@@ -62,8 +62,22 @@ public final class ProductModelFactory {
                 "Provider capabilityProfile returned null");
     }
 
+    /**
+     * Resolves the same continuation route for the native adapter and the history projector.
+     *
+     * @param configuration product configuration supplying the optional DeepSeek base URL
+     * @return fingerprint of the configured or default DeepSeek request endpoint
+     */
+    public static String deepSeekContinuationRoute(ProductHostConfiguration configuration) {
+        return DeepSeekChatCompletionsModel.continuationRouteFingerprint(deepSeekBaseUrl(configuration));
+    }
+
+    private static URI deepSeekBaseUrl(ProductHostConfiguration configuration) {
+        return configuration.baseUrl().orElse(URI.create(DEEPSEEK_BASE_URL));
+    }
+
     private static ProductModelHandle deepSeek(ProductHostConfiguration configuration) {
-        URI baseUrl = configuration.baseUrl().orElse(URI.create(DEEPSEEK_BASE_URL));
+        URI baseUrl = deepSeekBaseUrl(configuration);
         DeepSeekChatCompletionsModel model = configuration.automaticDeepSeekOutputBudget()
                 ? DeepSeekChatCompletionsModel.withProviderManagedOutputBudget(baseUrl, configuration.apiKey(),
                         configuration.model(), configuration.maxOutputTokens(),

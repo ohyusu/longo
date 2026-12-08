@@ -41,11 +41,12 @@ public final class StepDigests {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
-        add(digest, "harness-step-v7");
+        add(digest, model.executionScope().isPresent() ? "harness-step-v8" : "harness-step-v7");
         add(digest, Long.toString(runtime.generation()));
         add(digest, runtime.capabilityDigest());
         provider(digest, model.provider());
         add(digest, model.modelId());
+        model.executionScope().ifPresent(scope -> add(digest, scope));
         flag(digest, model.capabilities().toolCalling());
         flag(digest, model.capabilities().structuredOutput());
         optional(digest, model.attemptPolicy().map(policy -> policy.identity()));

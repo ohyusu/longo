@@ -250,6 +250,8 @@ public final class AppProtocolSchema {
             .append('\n')
             .append('\n');
         result.append("export const APP_PROTOCOL_SHA256 = \"").append(sha256()).append("\" as const;\n\n");
+        result.append("export const WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE = ")
+            .append(AppProtocol.WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE).append(" as const;\n\n");
         result
             .append("export type JsonValue = string | boolean | number")
             .append(" | { readonly [key: string]: JsonValue }")

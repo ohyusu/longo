@@ -70,7 +70,6 @@ import io.github.ohyusu.longo.producthost.workspace.ProductManagedWorktreeServic
 import io.github.ohyusu.longo.producthost.workspace.ProductExecutionEnvironment;
 import io.github.ohyusu.longo.producthost.terminal.ProductInteractiveTerminalService;
 import io.github.ohyusu.longo.appserver.store.InteractiveTerminalService;
-import io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
@@ -491,8 +490,8 @@ public class LongoCodeProductHost implements CodeProductHost {
                 });
             if (taskConfiguration.provider() == ProductHostConfiguration.Provider.DEEPSEEK) {
                 harnessBuilder.contextProjector(
-                        new ProviderContinuationIsolationProjector(DeepSeekChatCompletionsModel.PROVIDER_ID,
-                                taskConfiguration.model(), DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL));
+                        new ProviderContinuationIsolationProjector(taskConfiguration.model(),
+                                ProductModelFactory.deepSeekContinuationRoute(taskConfiguration)));
             }
             // Public Product runners have no owner-specific StepSourceResolver.
             // Give only the fixed automatic-summary model this explicit authority.
@@ -1504,6 +1503,11 @@ public class LongoCodeProductHost implements CodeProductHost {
             @Override
             public String id() {
                 return delegate.id();
+            }
+
+            @Override
+            public Optional<String> executionScope() {
+                return delegate.executionScope();
             }
 
             @Override

@@ -16,12 +16,27 @@ import java.util.Optional;
  * @param modelId optional exact model identity
  * @param protocol continuation protocol/version identity
  * @param payload opaque Provider-private payload
+ * @param routeFingerprint optional SHA-256 of a host-owned non-secret route identity
  */
-public record ProviderContinuation(String providerId, Optional<String> modelId, String protocol, String payload) {
+public record ProviderContinuation(String providerId, Optional<String> modelId, String protocol, String payload,
+        Optional<String> routeFingerprint) {
     /**
      * Maximum private continuation payload retained for one message.
      */
     public static final int MAX_PAYLOAD_CHARACTERS = 4_194_304;
+
+    /**
+     * Creates an unscoped legacy or application-defined envelope. Absence of a
+     * route fingerprint is not evidence of authorization to replay on any route.
+     *
+     * @param providerId stable identifier of the Provider that issued the continuation
+     * @param modelId exact model identifier when recorded, or empty for an envelope without one
+     * @param protocol identifier of the protocol and version used to interpret the payload
+     * @param payload opaque Provider-private continuation content retained for replay
+     */
+    public ProviderContinuation(String providerId, Optional<String> modelId, String protocol, String payload) {
+        this(providerId, modelId, protocol, payload, Optional.empty());
+    }
 
     /**
      * Validates and freezes one opaque continuation envelope.
@@ -30,6 +45,7 @@ public record ProviderContinuation(String providerId, Optional<String> modelId, 
      * @param modelId optional exact model identity
      * @param protocol continuation protocol/version identity
      * @param payload opaque Provider-private payload
+     * @param routeFingerprint optional non-secret route identity digest
      */
     public ProviderContinuation {
         providerId = ApiValues.requireText(providerId, "providerId", 64);
@@ -38,6 +54,11 @@ public record ProviderContinuation(String providerId, Optional<String> modelId, 
             .map(value -> ApiValues.requireText(value, "modelId", 256));
         protocol = ApiValues.requireText(protocol, "protocol", 128);
         payload = ApiValues.requireContent(payload, "payload", MAX_PAYLOAD_CHARACTERS);
+        routeFingerprint = Objects.requireNonNull(routeFingerprint, "routeFingerprint");
+        if (routeFingerprint.isPresent() && (modelId.isEmpty()
+                || !routeFingerprint.orElseThrow().matches("[a-f0-9]{64}"))) {
+            throw new IllegalArgumentException("Scoped continuation requires an exact model and SHA-256 route fingerprint");
+        }
     }
 
     /**

@@ -600,6 +600,39 @@ class ModelAttemptAccountingTest {
     }
 
     @Test
+    void sameLogicalModelOnAnotherRouteCannotAdoptOriginalPhysicalOutcome() throws Exception {
+        var store = new InMemoryModelAttemptStore(Clock.systemUTC());
+        var calls = new AtomicInteger();
+        var first = accounted(scopedModel("a".repeat(64), calls), store, true, "0.2", true, 100);
+        var other = accounted(scopedModel("b".repeat(64), calls), store, true, "0.2", true, 100);
+        var original = context("route-run", "route-turn", "1");
+        var request = request("same input without continuation");
+        first.generate(request, original, ignored -> {}).toCompletableFuture().get();
+        assertThatThrownBy(() -> other.generate(request, original, ignored -> {}).toCompletableFuture().join())
+                .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(calls).hasValue(1);
+        assertThatThrownBy(() -> first.decorateProvider(ignored -> scopedModel("b".repeat(64), calls)))
+                .isInstanceOf(IllegalArgumentException.class);
+        var reconstructed = accounted(scopedModel("a".repeat(64), calls), store, true, "0.2", true, 100);
+        assertThat(reconstructed.generate(request, original, ignored -> {}).toCompletableFuture().get()
+                .message().requireTextOnly()).isEqualTo("scoped");
+        assertThat(calls).hasValue(1);
+    }
+
+    private static AgentModel scopedModel(String scope, AtomicInteger calls) {
+        return new AgentModel() {
+            public String id() { return "same-logical-model"; }
+            public Optional<String> executionScope() { return Optional.of(scope); }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                calls.incrementAndGet();
+                return CompletableFuture.completedFuture(answer("scoped", "0.1"));
+            }
+        };
+    }
+
+    @Test
     void requestChangeCannotReuseOriginalCallAndMapOrderingDoesNotChangeBinding() throws Exception {
         var calls = new AtomicInteger();
         var accounted =

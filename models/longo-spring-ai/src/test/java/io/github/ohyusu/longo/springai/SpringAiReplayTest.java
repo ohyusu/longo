@@ -62,6 +62,7 @@ class SpringAiReplayTest {
             // message or cache is needed to resume a saved exchange.
             var resumed = SpringAiModel.builder(AnthropicChatModel.builder().options(options).build())
                     .invocationMode(mode).continuationScope(SpringAiReplayProtocol.ANTHROPIC_MESSAGES, "anthropic", "claude-fixture", route).build();
+            assertThat(resumed.executionScope()).isEqualTo(first.executionScope());
             AgentMessage reply = resumed.generate(request(List.of(user(), assistant, toolResult(assistant))),
                     context("second"), ignored -> {}).toCompletableFuture().join().message();
             assertThat(reply.requireTextOnly()).isEqualTo("done");
@@ -114,6 +115,7 @@ class SpringAiReplayTest {
             assertThat(assistant.providerContinuation()).isPresent();
             var resumed = SpringAiModel.builder(OpenAiChatModel.builder().options(options).build())
                     .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu", "glm-fixture", route).build();
+            assertThat(resumed.executionScope()).isEqualTo(first.executionScope());
             AgentMessage reply = resumed.generate(request(List.of(user(), assistant, toolResult(assistant))),
                     context("second"), ignored -> {}).toCompletableFuture().join().message();
             assertThat(reply.requireTextOnly()).isEqualTo("done");

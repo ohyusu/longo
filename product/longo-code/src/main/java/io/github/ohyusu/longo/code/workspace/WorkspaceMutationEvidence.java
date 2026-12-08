@@ -176,6 +176,11 @@ final class WorkspaceMutationEvidence {
         }
 
         @Override
+        public Optional<String> executionScope() {
+            return delegate.executionScope();
+        }
+
+        @Override
         public ModelCapabilities capabilities() {
             return delegate.capabilities();
         }
@@ -200,6 +205,11 @@ final class WorkspaceMutationEvidence {
         @Override
         public String modelId() {
             return accounting.modelId();
+        }
+
+        @Override
+        public Optional<String> modelExecutionScope() {
+            return accounting.modelExecutionScope();
         }
 
         @Override

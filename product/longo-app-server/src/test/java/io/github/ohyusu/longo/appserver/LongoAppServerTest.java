@@ -6,6 +6,11 @@ import io.github.ohyusu.longo.appserver.protocol.ProtocolJson;
 import io.github.ohyusu.longo.code.evidence.CodeArtifactPage;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import java.io.UncheckedIOException;
+import io.github.ohyusu.longo.code.execution.CommandRunner;
+import io.github.ohyusu.longo.code.execution.WindowsLocalSandboxUnavailableException;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Arrays;
 import java.util.stream.IntStream;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
@@ -122,6 +127,47 @@ class LongoAppServerTest {
     private static final ObjectMapper JSON = JsonMapper.builder().build();
     @TempDir
     Path root;
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void reportsOnlyTheWindowsLocalSandboxFailureAtRunStart() throws Exception {
+        String originalPlatform = System.getProperty("os.name");
+        IOException unavailable;
+        try {
+            System.setProperty("os.name", "Windows Server 2022");
+            unavailable = assertThrows(WindowsLocalSandboxUnavailableException.class,
+                    () -> CommandRunner.localSandbox(root, root, root, root));
+        } finally {
+            System.setProperty("os.name", originalPlatform);
+        }
+        var failures = new java.util.ArrayDeque<IOException>(List.of(unavailable,
+                new IOException(unavailable.getMessage() + " private-path-or-token")));
+        CodeProductHost host = request -> {
+            assertThat(request.approvalPolicy()).isEqualTo(CodeApprovalPolicy.REQUEST_APPROVAL);
+            throw new UncheckedIOException(failures.removeFirst());
+        };
+        try (Connection connection = new Connection(new LongoAppServer("admission-failure-runtime", host))) {
+            connection.send(request("init", "initialize",
+                    "{\"protocolVersion\":\"2\",\"clientVersion\":\"sandbox-failure\",\"capabilities\":{" + capabilities() + "}}"));
+            connection.response("init");
+            connection.event("initialized");
+            String params = "{\"prompt\":" + promptJson("Start a task") + ",\"inputId\":\"msg-%s\","
+                    + "\"sessionId\":\"\",\"intent\":\"NORMAL\",\"approvalPolicy\":\"REQUEST_APPROVAL\","
+                    + "\"collaborationMode\":\"DEFAULT\",\"modelProfileId\":\"\",\"metadata\":{}}";
+            connection.send(request("windows", "run/start", params.formatted("windows")));
+            JsonNode error = connection.response("windows").get("error");
+            assertThat(error.get("code").intValue()).isEqualTo(-32005);
+            assertThat(error.get("data").get("reasonCode").stringValue()).isEqualTo("protocol.invalid-state");
+            assertThat(error.get("message").stringValue())
+                    .isEqualTo("The native Windows host has no local command sandbox for this task.");
+
+            connection.send(request("other", "run/start", params.formatted("other")));
+            JsonNode other = connection.response("other").get("error");
+            assertThat(other.get("code").intValue()).isEqualTo(-32603);
+            assertThat(other.get("data").get("reasonCode").stringValue()).isEqualTo("protocol.internal-error");
+            assertThat(other.toString()).doesNotContain("private-path-or-token");
+        }
+    }
 
     @Test
     @Timeout(30)

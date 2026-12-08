@@ -2521,10 +2521,14 @@ function assertProviderRequests(): void {
       "Current-profile branch observed inherited-branch-only history",
     );
   }
-  if (profileBody.includes(PRIVATE_TOOL_REASONING)
-      || !profileBody.includes(
-        "provider-private reasoning from the prior profile was intentionally withheld",
-      )) {
+  const profileMessages = record(recordedRequests[15]!.body, "Profile request body").messages;
+  const withheld = Array.isArray(profileMessages) && profileMessages.some((value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const message = value as Record<string, unknown>;
+    return message.role === "assistant" && Array.isArray(message.tool_calls)
+      && message.reasoning_content === "";
+  });
+  if (profileBody.includes(PRIVATE_TOOL_REASONING) || !withheld) {
     throw new Error(
       "Current-profile branch crossed an incompatible private continuation boundary",
     );

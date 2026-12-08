@@ -136,6 +136,16 @@ public record DurableAgentBindingIdentity(long runtimeGeneration, String runtime
     }
 
     private static String modelPolicy(DurableModelBinding binding) {
+        String policy = modelRecoveryPolicy(binding);
+        return binding.model().executionScope().map(scope -> {
+            StringBuilder canonical = new StringBuilder("longo-scoped-model-policy-v1\n");
+            DurableBindingIdentities.append(canonical, "policy", policy);
+            DurableBindingIdentities.append(canonical, "executionScope", scope);
+            return DurableBindingIdentities.digest(canonical.toString());
+        }).orElse(policy);
+    }
+
+    private static String modelRecoveryPolicy(DurableModelBinding binding) {
         String recovery = DurableBindingIdentities.recoveryContract(binding.recoveryPlan());
         String policyDigest = binding
             .model()
@@ -192,7 +202,7 @@ public record DurableAgentBindingIdentity(long runtimeGeneration, String runtime
          * @param toolCalling whether Tool calling is supported
          * @param structuredOutput whether structured output is supported
          * @param implementationDigest exact implementation SHA-256
-         * @param policyDigest canonical recovery-policy SHA-256
+         * @param policyDigest canonical recovery, accounting and execution-scope contract SHA-256
          */
         public ModelBindingIdentity {
             providerId = text(providerId, "providerId", 256);

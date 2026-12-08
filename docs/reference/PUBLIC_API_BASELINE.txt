@@ -1922,6 +1922,9 @@ public final class io.github.ohyusu.longo.api.message.ProviderContinuation exten
   public io.github.ohyusu.longo.api.message.ProviderContinuation(java.lang.String, java.util.Optional<java.lang.String>, java.lang.String, java.lang.String);
     descriptor: (Ljava/lang/String;Ljava/util/Optional;Ljava/lang/String;Ljava/lang/String;)V
 
+  public io.github.ohyusu.longo.api.message.ProviderContinuation(java.lang.String, java.util.Optional<java.lang.String>, java.lang.String, java.lang.String, java.util.Optional<java.lang.String>);
+    descriptor: (Ljava/lang/String;Ljava/util/Optional;Ljava/lang/String;Ljava/lang/String;Ljava/util/Optional;)V
+
   public java.lang.String toString();
     descriptor: ()Ljava/lang/String;
 
@@ -1942,12 +1945,18 @@ public final class io.github.ohyusu.longo.api.message.ProviderContinuation exten
 
   public java.lang.String payload();
     descriptor: ()Ljava/lang/String;
+
+  public java.util.Optional<java.lang.String> routeFingerprint();
+    descriptor: ()Ljava/util/Optional;
 }
 
 type io.github.ohyusu.longo.api.model.AgentModel
 public interface io.github.ohyusu.longo.api.model.AgentModel {
   public abstract java.lang.String id();
     descriptor: ()Ljava/lang/String;
+
+  public default java.util.Optional<java.lang.String> executionScope();
+    descriptor: ()Ljava/util/Optional;
 
   public abstract io.github.ohyusu.longo.api.model.ModelCapabilities capabilities();
     descriptor: ()Lio/github/ohyusu/longo/api/model/ModelCapabilities;
@@ -2100,6 +2109,9 @@ public final class io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt ex
   public io.github.ohyusu.longo.api.model.ModelAttemptStore$Attempt(io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation, io.github.ohyusu.longo.api.model.ModelAttemptStore$Outcome, java.util.Optional<io.github.ohyusu.longo.api.model.ModelResponse>, java.math.BigDecimal, java.util.Optional<java.time.Instant>, java.util.Optional<io.github.ohyusu.longo.api.model.ModelAttemptStore$FailureDecision>);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Reservation;Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Outcome;Ljava/util/Optional;Ljava/math/BigDecimal;Ljava/util/Optional;Ljava/util/Optional;)V
 
+  public java.lang.String accountedFailureCode();
+    descriptor: ()Ljava/lang/String;
+
   public final java.lang.String toString();
     descriptor: ()Ljava/lang/String;
 
@@ -2229,6 +2241,9 @@ type io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation
 public final class io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation extends java.lang.Record {
   public io.github.ohyusu.longo.api.model.ModelAttemptStore$Reservation(io.github.ohyusu.longo.api.model.ModelAttemptStore$Identity, java.lang.String, io.github.ohyusu.longo.api.model.ModelAttemptPolicy, io.github.ohyusu.longo.api.model.ModelAttemptCost, java.math.BigDecimal, java.time.Instant);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelAttemptStore$Identity;Ljava/lang/String;Lio/github/ohyusu/longo/api/model/ModelAttemptPolicy;Lio/github/ohyusu/longo/api/model/ModelAttemptCost;Ljava/math/BigDecimal;Ljava/time/Instant;)V
+
+  public boolean exceedsStrictCostBound(io.github.ohyusu.longo.api.model.ModelUsage);
+    descriptor: (Lio/github/ohyusu/longo/api/model/ModelUsage;)Z
 
   public final java.lang.String toString();
     descriptor: ()Ljava/lang/String;
@@ -9914,6 +9929,12 @@ public final class io.github.ohyusu.longo.core.model.AccountedAgentModel impleme
   public java.lang.String id();
     descriptor: ()Ljava/lang/String;
 
+  public java.util.Optional<java.lang.String> executionScope();
+    descriptor: ()Ljava/util/Optional;
+
+  public java.util.Optional<java.lang.String> modelExecutionScope();
+    descriptor: ()Ljava/util/Optional;
+
   public java.lang.String modelId();
     descriptor: ()Ljava/lang/String;
 
@@ -9977,6 +9998,9 @@ public interface io.github.ohyusu.longo.core.model.ModelAttemptEvidence {
   public abstract java.lang.String modelId();
     descriptor: ()Ljava/lang/String;
 
+  public default java.util.Optional<java.lang.String> modelExecutionScope();
+    descriptor: ()Ljava/util/Optional;
+
   public abstract io.github.ohyusu.longo.api.model.ModelAttemptPolicy policy();
     descriptor: ()Lio/github/ohyusu/longo/api/model/ModelAttemptPolicy;
 
@@ -10024,6 +10048,9 @@ type io.github.ohyusu.longo.core.model.ModelRequestIdentity
 public final class io.github.ohyusu.longo.core.model.ModelRequestIdentity {
   public static java.lang.String digest(java.lang.String, java.lang.String, io.github.ohyusu.longo.api.model.ModelRequest);
     descriptor: (Ljava/lang/String;Ljava/lang/String;Lio/github/ohyusu/longo/api/model/ModelRequest;)Ljava/lang/String;
+
+  public static java.lang.String digest(java.lang.String, java.util.Optional<java.lang.String>, java.lang.String, io.github.ohyusu.longo.api.model.ModelRequest);
+    descriptor: (Ljava/lang/String;Ljava/util/Optional;Ljava/lang/String;Lio/github/ohyusu/longo/api/model/ModelRequest;)Ljava/lang/String;
 }
 
 module longo-harness io.github.ohyusu.longo.harness
@@ -10487,6 +10514,9 @@ public final class io.github.ohyusu.longo.harness.model.ResolvedModel {
 
   public io.github.ohyusu.longo.api.model.AgentModel model();
     descriptor: ()Lio/github/ohyusu/longo/api/model/AgentModel;
+
+  public java.util.Optional<java.lang.String> executionScope();
+    descriptor: ()Ljava/util/Optional;
 
   public java.lang.String modelId();
     descriptor: ()Ljava/lang/String;
@@ -13762,6 +13792,9 @@ public final class io.github.ohyusu.longo.openai.OpenAiResponsesModel implements
   public java.lang.String id();
     descriptor: ()Ljava/lang/String;
 
+  public java.util.Optional<java.lang.String> executionScope();
+    descriptor: ()Ljava/util/Optional;
+
   public io.github.ohyusu.longo.api.model.ModelCapabilities capabilities();
     descriptor: ()Lio/github/ohyusu/longo/api/model/ModelCapabilities;
 
@@ -13786,6 +13819,9 @@ public final class io.github.ohyusu.longo.openai.OpenAiResponsesModel$Builder {
   public io.github.ohyusu.longo.openai.OpenAiResponsesModel$Builder singlePhysicalAttemptGuaranteed();
     descriptor: ()Lio/github/ohyusu/longo/openai/OpenAiResponsesModel$Builder;
 
+  public io.github.ohyusu.longo.openai.OpenAiResponsesModel$Builder continuationScope(java.lang.String);
+    descriptor: (Ljava/lang/String;)Lio/github/ohyusu/longo/openai/OpenAiResponsesModel$Builder;
+
   public io.github.ohyusu.longo.openai.OpenAiResponsesModel build();
     descriptor: ()Lio/github/ohyusu/longo/openai/OpenAiResponsesModel;
 }
@@ -13798,6 +13834,10 @@ public final class io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel 
     descriptor: Ljava/lang/String;
   public static final java.lang.String CONTINUATION_PROTOCOL = "deepseek.reasoning-content/1";
     descriptor: Ljava/lang/String;
+  public static final java.lang.String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
+    descriptor: Ljava/lang/String;
+  public static final java.lang.String WITHHELD_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-withheld/1";
+    descriptor: Ljava/lang/String;
   public io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel(java.net.URI, java.lang.String, java.lang.String, int, io.github.ohyusu.longo.deepseek.DeepSeekReasoningEffort, java.time.Duration);
     descriptor: (Ljava/net/URI;Ljava/lang/String;Ljava/lang/String;ILio/github/ohyusu/longo/deepseek/DeepSeekReasoningEffort;Ljava/time/Duration;)V
 
@@ -13807,11 +13847,17 @@ public final class io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel 
   public java.lang.String id();
     descriptor: ()Ljava/lang/String;
 
+  public java.util.Optional<java.lang.String> executionScope();
+    descriptor: ()Ljava/util/Optional;
+
   public io.github.ohyusu.longo.api.model.ModelCapabilities capabilities();
     descriptor: ()Lio/github/ohyusu/longo/api/model/ModelCapabilities;
 
   public java.util.concurrent.CompletionStage<io.github.ohyusu.longo.api.model.ModelResponse> generate(io.github.ohyusu.longo.api.model.ModelRequest, io.github.ohyusu.longo.api.model.ModelCallContext, java.util.function.Consumer<io.github.ohyusu.longo.api.model.ModelStreamEvent>);
     descriptor: (Lio/github/ohyusu/longo/api/model/ModelRequest;Lio/github/ohyusu/longo/api/model/ModelCallContext;Ljava/util/function/Consumer;)Ljava/util/concurrent/CompletionStage;
+
+  public static java.lang.String continuationRouteFingerprint(java.net.URI);
+    descriptor: (Ljava/net/URI;)Ljava/lang/String;
 
   public void close();
     descriptor: ()V
@@ -13894,6 +13940,9 @@ public final class io.github.ohyusu.longo.springai.SpringAiModel implements io.g
 
   public java.lang.String id();
     descriptor: ()Ljava/lang/String;
+
+  public java.util.Optional<java.lang.String> executionScope();
+    descriptor: ()Ljava/util/Optional;
 
   public io.github.ohyusu.longo.api.model.ModelCapabilities capabilities();
     descriptor: ()Lio/github/ohyusu/longo/api/model/ModelCapabilities;

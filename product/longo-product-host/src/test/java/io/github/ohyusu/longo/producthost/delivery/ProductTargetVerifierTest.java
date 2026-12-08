@@ -24,6 +24,7 @@ class ProductTargetVerifierTest {
     @Test void targetFailureRetainsItsOriginalAttemptAndGitCommit()throws Exception{scenario(temporary,"failed");}
     @Test void changedTargetPolicyIsRejectedBeforeFastForward()throws Exception{scenario(temporary,"policy");}
     @Test void targetWorkspaceDriftHasRealRetainedFailureEvidence()throws Exception{scenario(temporary,"drift");}
+    @Test void missingAndRedirectedReviewedRootsStopBeforeOpeningTarget() throws Exception { scenario(temporary,"reviewed-root"); }
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]);Files.createDirectories(root);
         for(String mode:List.of("passed","failed","policy","drift"))scenario(Files.createDirectory(root.resolve(mode)),mode);
@@ -78,6 +79,18 @@ class ProductTargetVerifierTest {
         }
         try(var prepared=verifier.prepare(params,source,target)){
             check(opens.get()==0,"prepare opened a workspace before W");
+            if (mode.equals("reviewed-root")) {
+                check(prepared.reviewedWorkspaceMatches(), "Canonical reviewed input must match");
+                Path moved = Files.move(source, root.resolve("relocated-review"));
+                check(!prepared.reviewedWorkspaceMatches(), "Missing reviewed root was accepted");
+                Files.createSymbolicLink(source, moved);
+                check(!prepared.reviewedWorkspaceMatches(), "An alias to identical reviewed bytes was accepted");
+                Files.delete(source);
+                Files.move(moved, source);
+                check(prepared.reviewedWorkspaceMatches(), "Restored canonical input must match");
+                check(opens.get() == 0 && git(target,"rev-parse","HEAD").equals(parent), "Input verification touched the target");
+                return;
+            }
             rejects(()->prepared.executeOnce(receipt),"verification admitted without preflight");
             prepared.prepareMechanism();prepared.prepareMechanism();check(opens.get()==1,"mechanism opened twice");
             var foreign=new AppProtocol.GitCommitReceipt(operation,"foreign",run.value(),commit,parent,tree,"main","reviewed",Instant.now().toString());

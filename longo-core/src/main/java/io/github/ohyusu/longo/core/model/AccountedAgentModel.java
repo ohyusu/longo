@@ -81,7 +81,8 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
      */
     public AccountedAgentModel decorateProvider(UnaryOperator<AgentModel> decorator) {
         AgentModel decorated = Objects.requireNonNull(decorator.apply(delegate), "decorated Provider");
-        if (!decorated.id().equals(delegate.id())) {
+        if (!decorated.id().equals(delegate.id())
+                || !decorated.executionScope().equals(delegate.executionScope())) {
             throw new IllegalArgumentException("Provider instrumentation changed identity");
         }
         return new AccountedAgentModel(decorated, store, policy, cost, clock);
@@ -90,6 +91,16 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
     @Override
     public String id() {
         return delegate.id();
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return delegate.executionScope();
+    }
+
+    @Override
+    public Optional<String> modelExecutionScope() {
+        return executionScope();
     }
 
     @Override
@@ -106,7 +117,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
      * Reads committed response or terminal failure evidence without reserving or dispatching.
      */
     public Optional<AcceptedOutcome> acceptedOutcome(ModelRequest request, ModelCallContext context) {
-        String binding = ModelRequestIdentity.digest(id(), policy.identity(), request);
+        String binding = ModelRequestIdentity.digest(id(), executionScope(), policy.identity(), request);
         for (int n = 1; n <= policy.maxAttempts(); n++) {
             Optional<Attempt> saved = store.find(new Identity(context.runId().value(), context.turnId().value(), n));
             if (saved.isEmpty()) {
@@ -133,7 +144,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             if (attempt.outcome() == Outcome.KNOWN_FAILURE && !canRetryBefore(attempt, context.deadline())) {
                 var failure = attempt.failure().orElseThrow();
                 return Optional.of(
-                        new AcceptedOutcome(Optional.empty(), Optional.of(terminalFailureCode(attempt)), failure.observedAt(),
+                        new AcceptedOutcome(Optional.empty(), Optional.of(attempt.accountedFailureCode()), failure.observedAt(),
                                 failure.providerResponseId(), failureUsage(attempt)));
             }
             if (attempt.outcome() != Outcome.NO_USABLE_RESPONSE && attempt.outcome() != Outcome.KNOWN_FAILURE) {
@@ -167,7 +178,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
     private String physicalAttemptBinding(ModelRequest request, ModelCallContext context) {
         Objects.requireNonNull(context, "context");
         if (context.singlePhysicalAttempt()) throw new IllegalArgumentException("Original logical-call context is required");
-        return ModelRequestIdentity.digest(id(), policy.identity(), Objects.requireNonNull(request, "request"));
+        return ModelRequestIdentity.digest(id(), executionScope(), policy.identity(), Objects.requireNonNull(request, "request"));
     }
 
     private List<ModelAttemptStore.AttemptEvidence> validatePhysicalAttempts(String binding,
@@ -208,7 +219,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             return CompletableFuture.failedFuture(conflict);
         }
         CompletableFuture<ModelResponse> result = new CompletableFuture<>();
-        String binding = ModelRequestIdentity.digest(id(), policy.identity(), request);
+        String binding = ModelRequestIdentity.digest(id(), executionScope(), policy.identity(), request);
         ModelAttemptCost estimate = Objects.requireNonNull(cost.apply(request), "Provider cost contract");
         if (policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && !estimate.trustedUpperBound()) {
             result.completeExceptionally(failure(false, "MODEL_COST_BOUND_UNAVAILABLE"));
@@ -526,7 +537,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             Attempt settled) {
         var decision = settled.failure().orElseThrow();
         if (!canRetryBefore(settled, context.deadline())) {
-            String code = terminalFailureCode(settled);
+            String code = settled.accountedFailureCode();
             result.completeExceptionally(
                     new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, code,
                             code, null, decision.providerResponseId(), Optional.empty(),
@@ -540,16 +551,6 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         } else {
             scheduleWhilePending(result, wait, () -> start(request, context, sink, binding, estimate, number + 1, result));
         }
-    }
-
-    private String terminalFailureCode(Attempt attempt) {
-        var failure = attempt.failure().orElseThrow();
-        return exceedsStrictBound(attempt, failure.usage()) ? "MODEL_COST_BOUND_VIOLATED" : failure.errorCode();
-    }
-
-    private boolean exceedsStrictBound(Attempt attempt, ModelUsage usage) {
-        return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && usage.costReported()
-                && usage.cost().compareTo(attempt.reservation().cost().amount()) > 0;
     }
 
     private ModelUsage failureUsage(Attempt accepted) {
@@ -590,7 +591,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             unknown |= !observed.costReported();
         }
         ModelUsage usage = response.usage().plus(earlierUsage);
-        if (exceedsStrictBound(accepted, response.usage())) {
+        if (accepted.reservation().exceedsStrictCostBound(response.usage())) {
             throw new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "MODEL_COST_BOUND_VIOLATED",
                     "MODEL_COST_BOUND_VIOLATED", null, response.providerResponseId(), Optional.empty(), usage);
         }

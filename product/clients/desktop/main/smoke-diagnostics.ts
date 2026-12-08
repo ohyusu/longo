@@ -29,3 +29,29 @@ export function boundedDiagnostic(value: string): string {
 export function reportNativeDiagnostic(scope: string, detail: string): void {
   process.stderr.write(`[longo:${scope}] ${boundedDiagnostic(detail)}\n`);
 }
+
+/** Read-only state captured after a packaged smoke times out. */
+export const smokeReadinessExpression = `(() => ({
+  completion: [...document.querySelectorAll('[data-task-completion]')].map((element) => ({
+    outcome: element.getAttribute('data-task-completion'),
+    readiness: element.getAttribute('data-completion-readiness'),
+    presentation: element.getAttribute('data-completion-presentation'),
+  })),
+  recoveryButtons: [...document.querySelectorAll('button')]
+    .filter((button) => /^(Continue task|继续任务)$/u.test(button.textContent?.trim() ?? ''))
+    .map((button) => ({ visible: button instanceof HTMLElement && button.offsetParent !== null, disabled: button instanceof HTMLButtonElement && button.disabled })),
+  timelineRecoveryActions: document.querySelectorAll('[data-timeline-recovery-action]').length,
+  reviewSurface: document.querySelector('[data-review-surface]') !== null,
+  composer: (() => {
+    const editor = document.querySelector('[data-composer-input="true"][contenteditable="true"]');
+    const selection = document.getSelection();
+    return {
+      ready: document.querySelector('main[data-product-state-ready="true"]') !== null,
+      focusedDocument: document.hasFocus(),
+      focusedEditor: editor !== null && document.activeElement === editor,
+      characters: editor instanceof HTMLElement ? editor.innerText.trim().length : null,
+      caretInEditor: editor !== null && selection !== null && selection.rangeCount === 1
+        && selection.isCollapsed && editor.contains(selection.anchorNode),
+    };
+  })(),
+}))()`;

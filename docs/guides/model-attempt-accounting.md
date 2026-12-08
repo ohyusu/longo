@@ -65,3 +65,24 @@ The Product Host accepts an accounted model through its model supplier or a `Pro
 Accounting and Harness use `ModelRequestProjection` for messages, tool calls, resources, continuations, tool-result admission facts, tool contracts, options and the final schema. List order, sorted map keys, collection lengths and optional-field presence all participate. Raw tool input and schema strings preserve exact UTF-16 code units; numbers retain exact decimal values without conversion to double.
 
 Accounting binds the model and policy separately from Harness evidence. The domains are `cfa-model-binding-v2` and `compileflow-provider-request-evidence/v3`. Ordinary Unicode text retains its UTF-8 digest; strings with isolated surrogates use a distinct marker and exact code units. Agent definition numbers use `decimal-v2`: a normalized signed coefficient and long scale, without scale overflow or exponent expansion. The corrected encoding changes definition digests containing numeric values. Preserve older evidence with its original deployment artifacts; do not treat it as a match for the new domains. Deployment compatibility remains the Host's responsibility. Neither CompileFlow nor Longo automatically migrates historical bindings.
+
+## Execution scope
+
+A logical model ID names a model binding in a definition. It is not proof that
+two clients use the same endpoint or transport configuration. An adapter may
+provide an immutable, non-secret SHA-256 `AgentModel.executionScope()`.
+Accounting, detached evidence readers, prepared Harness steps and Durable
+binding identity retain this scope. A changed scope cannot adopt an original
+physical-attempt outcome, even if the Run, Turn, logical model ID and request
+are identical. Decorators must forward it without substitution.
+
+Unscoped application models keep their existing request identity; their Host
+must distinguish incompatible bindings through the model ID and deployment
+contract. First-party native and bridge adapters provide scopes. Borrowed
+OpenAI/Spring AI models without a qualified route are instance-scoped:
+reconstructing one does not prove ownership of an old attempt. Use explicit
+non-secret route identity for qualified reconstruction. Never derive route or
+execution scope from API keys. Endpoint identity is not proof of account or
+tenant identity. The Managed release/binding contract separately retains
+declared endpoint, account and credential-slot identity. Old unscoped attempt
+evidence is not silently rebound to a newly scoped adapter.

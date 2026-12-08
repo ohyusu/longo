@@ -66,20 +66,20 @@
       "zh": "e160b084e9408964fe8792ea70662aa8cf7f30edd1dbc67a6fda3d877c208867"
     },
     "docs/guides/model-attempt-accounting.md": {
-      "en": "bcb808a56c790044c828f83cf7eeff7e109cea093b58ccd2acab9c73f4796141",
-      "zh": "e6e963f51a97631f75b2b1aa981d71be0e22fb241f14f29dfb187ef03db0f5fb"
+      "en": "c8fa088e2c483dbeda1a83455b790ac12632245b7f6ff6fcca93d587fcc495f5",
+      "zh": "f9c7d9ae2b80917e97b3a24b4519b5650b32243b4cb73b381113182b012381cf"
     },
     "docs/product/LONGO_CODE.md": {
-      "en": "616fa686b323953179c19f56c5933d58890d4c72d049d8bf7b98e0bf1b3d20ec",
-      "zh": "30c10b7014b74be9aeb12a6c3de0368b22880f2f523590d3e35c795b73c8e7a9"
+      "en": "d2bbcbcb16cd236fde72ac013933f84485966fe188e3184c40df45d012aac3a4",
+      "zh": "5f06be77af081a32f25d44787cfcc3a75fdaa8e5d9642ec4fb7eeb2697514830"
     },
     "docs/reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md": {
       "en": "b9cc676f59ae3b27e62fcf8689b8fd89bf708446ad8d937d02adb23f49786caf",
       "zh": "6e6dc4611e96884cf65c69c666961627fdf165f5c12668f9400f8042c24d2c46"
     },
     "docs/reference/APP_SERVER_PROTOCOL.md": {
-      "en": "ba0ff9e8cee57552e0e63aa9cb2c09eb2d431a808ca0daa819f9aba43b1997af",
-      "zh": "d4a5be84b2efd2019f949807d80d0e57c9b0b5efcd2c6fc2a0ea747a37c98d45"
+      "en": "939510b71af88790ca6bd4c8cc0b434dee1f517e7059f6b4c88807328d243274",
+      "zh": "dbe7ad6bf96f331d6f66cebdbbf3288515ae31644094acc45fa51f93b9f0ef44"
     },
     "docs/reference/CAPABILITY_COMPOSITION.md": {
       "en": "39bb48e8aa27e1797ae322c4f2fedc5131864262ae2cd801e2b06b81337d6d88",
@@ -138,8 +138,8 @@
       "zh": "1c612ace2b930c0ad86633c69de62c5849f0b0d8ff0f171e50020f7991d21c68"
     },
     "docs/reference/PROVIDER_CONFORMANCE.md": {
-      "en": "fb9cd686a48316913f33e11be6a3f45b850ca2d4c03b3bed12c6f281c3fd5a3d",
-      "zh": "6a442591761b84e87f5f077a5a8f4abf4eeaa38a8bdf7aca4f8b458ea6268d81"
+      "en": "0652b01a4d513253ebf9a5777cdaa4e015887fcba2288533ec3d7269dc755d38",
+      "zh": "25b64e9305b86b4009e5278c33f87e61bb611991780f381123b921cda19e4d76"
     },
     "docs/reference/RELEASE_CRITERIA.md": {
       "en": "6e1e23d4ff10d21dc85c98d7321bd60f1e261544bccc59c15fe46d46ceba5a0e",
@@ -306,8 +306,8 @@
       "zh": "30eb8a3220fedc9dd61b09fa7a7e5dc64b905199c7bcad236496d6c5aa8bee3b"
     },
     "product/clients/desktop/README.md": {
-      "en": "315447b2844c4f66107a58510809562b801f36fb76ce24b267e87ddf325c2980",
-      "zh": "e4d0409ae9e309cec40242f0a0970348810c2167b973ebbd5bd70480bedb712a"
+      "en": "8a4fd13fdc77fb30075453c188da1c58f1cab7b64a74bcc447a359559619f4a8",
+      "zh": "711b13468d7d8a4de63e227026a54974ddeaa12ccf992381b1e76c658ca59fdf"
     },
     "product/clients/desktop/packaging/README.md": {
       "en": "7151a97151424f37cc23e50686f8b360a8fa5bfe142445784a475ca4337ddef8",

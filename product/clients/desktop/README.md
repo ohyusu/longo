@@ -15,6 +15,15 @@ The packaged smoke checks onboarding, Renderer startup and Java process cleanup
 before it submits a task. For results from a specific build, see the Windows job
 in [Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml).
 
+## Linux packaged evidence
+
+On Ubuntu runners that restrict unprivileged user namespaces, the Desktop
+workflow loads a temporary AppArmor profile for the exact unpacked Electron
+executable. Chromium starts with its sandbox enabled. The workflow removes
+the profile when the package command exits. This smoke exercises the unpacked
+application. Launching an installed DEB or AppImage under a distribution's
+default policy requires its own installation test.
+
 ## Source quickstart
 
 Use JDK 21+, Bun 1.3.14 and Node.js 22.12.0+ and [build the paired CompileFlow dependencies](../../../integrations/compileflow/README.md). Node runs the pinned Electron installer and command-line tools. The source launcher builds the full product Maven graph for both Local and Managed modes. On macOS or Linux, start from the repository root:

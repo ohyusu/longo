@@ -150,9 +150,9 @@ jobs:
       - name: Install Desktop shell dependencies
         working-directory: product/clients/desktop
         run: bun run prepare:client
-      - name: Install Linux display harness
+      - name: Install Linux display and sandbox test dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get install --yes xvfb
+        run: sudo apt-get install --yes xvfb apparmor
       - name: Build, verify and smoke unpacked Desktop evidence
         if: ${{ env.PUBLISH_INSTALLERS != 'true' && runner.os != 'Linux' }}
         working-directory: product/clients/desktop
@@ -160,7 +160,7 @@ jobs:
       - name: Build, verify and smoke unpacked Desktop evidence under Chromium display harness
         if: ${{ env.PUBLISH_INSTALLERS != 'true' && runner.os == 'Linux' }}
         working-directory: product/clients/desktop
-        run: xvfb-run --auto-servernum bun run package:dir
+        run: bash ../../../scripts/run-linux-desktop-evidence.sh package:dir
       - name: Prepare Apple notarization key
         if: ${{ env.PUBLISH_INSTALLERS == 'true' && runner.os == 'macOS' }}
         shell: bash
@@ -194,7 +194,7 @@ jobs:
       - name: Build Linux release under Chromium display harness
         if: ${{ env.PUBLISH_INSTALLERS == 'true' && runner.os == 'Linux' }}
         working-directory: product/clients/desktop
-        run: xvfb-run --auto-servernum bun run package:linux
+        run: bash ../../../scripts/run-linux-desktop-evidence.sh package:linux
       - name: Upload unpacked clean-room evidence
         if: ${{ env.PUBLISH_INSTALLERS != 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

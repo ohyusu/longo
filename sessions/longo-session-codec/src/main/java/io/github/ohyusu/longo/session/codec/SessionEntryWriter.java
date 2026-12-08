@@ -253,6 +253,10 @@ final class SessionEntryWriter {
         normalized(value.protocol(), 128);
         field("payload");
         exact(value.payload(), CONTENT_CAPACITY);
+        if (value.routeFingerprint().isPresent()) {
+            field("routeFingerprint");
+            normalized(value.routeFingerprint().orElseThrow(), 64);
+        }
         end();
     }
 

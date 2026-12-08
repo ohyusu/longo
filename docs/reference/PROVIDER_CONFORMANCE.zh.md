@@ -118,6 +118,14 @@ Spring AI 2.1 通过有序 MessagePart 保留 USER/CONTEXT 输入中图片与文
 
 同一 scope 的工具轮保留有界、版本化的私有续接数据，核对正文、工具 ID、名称和参数后才能恢复有序 parts。目前只支持已验证的 Chat Completions 普通推理及 Anthropic signed/redacted thinking，不将未知载荷、part 属性或分片当成最终结果。普通最终回答不保留私有推理。
 
+统一的 `ProviderContinuation` 归属包括模型服务、协议、准确模型标识及可选 `routeFingerprint`。路由指纹是非秘密路由标识的 SHA-256，不含凭据。新记录将指纹纳入 Session/Observation 编解码、请求标识和容量计量；旧的无指纹记录仍可准确读取、重新编码及计算原请求标识，但不会自动取得新作用域的权限。旧版严格读取器不保证能读取新增字段。
+
+私有续接归属和实际模型调用标识是两项独立契约。`AgentModel.executionScope()` 将已知的非秘密执行绑定（端点及固定适配器配置）纳入原模型调用、Harness Step 和 Durable 绑定。即使请求不含续接数据，不同路由也不能接纳相同 Run/Turn 的旧账本结果。装饰器与独立证据读取器必须保持同一作用域。借用模型没有可信路由时仅限当前实例；未声明作用域的应用模型沿用原标识，由宿主保证逻辑 ID 绑定正确。新作用域不能补造旧账本的归属事实。
+
+原生 DeepSeek 绑定规范化的实际 HTTP 端点。内置 OpenAI 模型包显式指定端点及 `continuationScope(baseUrl)`；借用 SDK 的 OpenAI 适配器没有声明作用域时，只允许该实例内的私有续接。跨实例恢复需要可信非秘密路由标识。
+
+OpenAI 在作用域不匹配时只发送可移植历史；直接使用 DeepSeek 适配器则拒绝不匹配的续接。DeepSeek Product Host 的历史投影删除不匹配的普通回答私有状态，工具轮保留可移植调用、结果及独立的 `deepseek.reasoning-content-withheld/1` 本地标记，并发送空 reasoning 字段。它不伪造推理、不修改原 Session；这不是精确续接，真实服务可能因需要原推理而拒绝请求。已签发的 Spring AI 私有封装可按原准确路由哈希验证读取，新记录同时保存统一字段。内置端点指纹不能证明账户或租户隔离，不得从密钥推导或猜测账户身份；Durable binding 的端点和账户契约由宿主维护。
+
 Core 不依赖 Spring AI 类型或 SDK 序列化。是否启用并行提议由具体模型及已验证的请求形态决定；升级后重新运行固定语料，并独立验证在线服务。原生 OpenAI Responses 仍由独立模块提供，Spring OpenAI 是兼容性证据而非产品必选路径。工具在本地的并发由运行时策略控制。
 
 内置 OpenAI、Zhipu、Anthropic 模型包关闭 SDK 重试、重定向，并限制请求体只写入一次，避免 503 加 Retry-After: 0 等透明重放。Anthropic 使用受控官方 SDK 传输，Spring AI 负责协议映射。HTTP 回放核对 302、307、503 下的请求次数，不推断远端未执行。借用 OpenAI SDK client 或 ChatModel 时，宿主须核实完整调用链后显式声明 `singlePhysicalAttemptGuaranteed()`，否则严格计量派发在请求发出前被拒绝。Longo 的重试策略决定是否允许另一次实际请求。

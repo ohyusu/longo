@@ -72,6 +72,10 @@ stateDiagram-v2
 - EOF、写失败或 shutdown 按原任务合同解绑观察并关闭资源；`survivesTransportClose()` 为真时不把传输关闭变成业务取消，其余未终态 Run 沿原 `cancel` 路径请求停止；
 - orderly shutdown 的回执写出后才执行该关闭请求引起的取消或解绑；输出已失败或终止时不再等待该回执。调度器的有界等待不等于整个 `serve()` 或原业务资源清理具有相同的时间上限。
 
+当 `run/start` 选择原生 Windows 主机不支持的本地命令沙箱时，App Server 返回
+`-32005 / protocol.invalid-state`。客户端可用生成的 `WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE`
+识别这一情况。其他工作区 I/O 错误沿用原错误码。
+
 ## 3. 帧、请求与资源上限
 
 每行必须是一个 strict JSON object，换行是唯一帧边界。Reader 接受 `LF` 和 `CRLF`，一个超限帧会被
@@ -208,9 +212,21 @@ receipt 为依据；请求中的 HEAD、tree 和 message 不构成再次提交�
 若 Host 在两步之间退出，只读核对可返回原收据，暂存区仍可能保存提交前的版本。
 Original Session 在继续目标交付前，会核对收据的操作号、父提交、树和提交消息。
 若同一 Run 的已有收据与原请求冲突，返回 `STALE` 和 `git.original-delivery-conflict`，目标验证保持原状。
-目标验证还会对照受评审工作区的实际内容和文件权限。在 POSIX 文件系统上，即使普通文件的字节、
-路径和可执行位都相同，受管副本为 `0600`、目标为 `0644` 也会返回 `git.target-workspace-drift`，
-并在启动目标验证命令前停止。源 Git 提交收据仍可单独核对。
+在支持的 POSIX 工作区中，受管检出按文件类型和进程的创建掩码创建文件。以常见的 `umask 0022`
+为例，普通文件通常为 `0644`，可执行文件通常为 `0755`。受管仓库根目录保持 `0700`。
+Agent 准备新建普通文件时记录实际采样的创建权限，替换已有文件时沿用原权限。恢复已准备的写入时沿用原记录。
+
+首次向原工作区派发交付前，Host 持有两个工作区的写锁，重新核对受管工作区与原始验证记录中的摘要。
+若源提交已生成、受管文件随后又发生字节或权限变化，操作返回 `git.reviewed-workspace-mismatch`，保留源提交收据。
+目标 worker 在覆盖或新建普通文件前，还会核对受评审的权限及目标目录的创建行为。
+例如，若已存在的目标文件被收紧为 `0600`，当前检出会将它改为 `0644`，交付会停下，
+`targetHandoff.reasonCode` 返回 `git.target-file-permissions-mismatch`。源提交收据仍可核对。
+Git 树没有单独的重命名记录，比较两棵树时只看到旧路径消失和新路径出现。若一次交付同时删除权限特殊的普通文件并新增文件，
+而新增文件可能放宽原有权限，Host 也会停止交付。
+显式交付会在目标路径的父目录检查创建权限，使用的空临时项会被清理。若无法确认清理结果，
+目标交付状态为 `UNKNOWN`。预览与只读核对不会执行这项探测。
+目标验证命令启动前还会核对整个受评审工作区的路径、内容和 POSIX 权限。发现差异时可返回
+`git.target-workspace-drift`。
 
 `delivery/git/reconcile` 只核对原操作，不发起提交或 Worktree fast-forward。“应用到本地”是用户
 显式调用 `delivery/git/commit` 的交付动作，不能接到只读核对入口。响应丢失不能证明 Git 未发生变化。

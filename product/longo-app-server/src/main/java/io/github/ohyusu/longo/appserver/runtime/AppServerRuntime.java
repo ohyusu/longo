@@ -49,7 +49,9 @@ import io.github.ohyusu.longo.code.CodeAgentRun;
 import io.github.ohyusu.longo.code.evidence.CodeArtifactPage;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import java.io.IOException;
+import io.github.ohyusu.longo.code.execution.WindowsLocalSandboxUnavailableException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -2149,6 +2151,11 @@ public final class AppServerRuntime {
     private static byte[] requestError(ProtocolJson.Request request, Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
         if (failure instanceof ProtocolJson.ProtocolFailure protocolFailure) return error(protocolFailure);
+        if ("run/start".equals(request.method()) && failure instanceof UncheckedIOException io
+                && io.getCause() instanceof WindowsLocalSandboxUnavailableException unavailable) {
+            return ProtocolJson.error(request.id(), AppProtocol.WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE,
+                    AppProtocol.AppErrorReason.INVALID_STATE, unavailable.getMessage());
+        }
         if (SessionAuthorityProtocol.handles(request.method()) && failure instanceof UnsupportedOperationException unsupported) {
             return ProtocolJson.error(request.id(), -32004, AppProtocol.AppErrorReason.CAPABILITY_NOT_NEGOTIATED,
                     boundedMessage(unsupported, "Requested Session capability is unavailable"));

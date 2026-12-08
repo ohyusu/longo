@@ -34,12 +34,12 @@ require_once "native sandbox exact-method evidence gate" "          --local-sand
 require_once "native sandbox raw JUnit upload" "            product/longo-code/target/surefire-reports/TEST-io.github.ohyusu.longo.code.execution.LocalSandboxCommandRunnerTest.xml"
 require_once "native sandbox evidence artifact" "          name: longo-local-sandbox-\${{ runner.os }}-\${{ runner.arch }}"
 require_once "packaged Desktop command" "        run: bun run package:dir"
-require_once "Linux packaged Desktop command" "        run: xvfb-run --auto-servernum bun run package:dir"
+require_once "Linux packaged Desktop command" "        run: bash ../../../scripts/run-linux-desktop-evidence.sh package:dir"
 require_once "unpacked evidence path" "          path: product/clients/desktop/release/"
 require_once "release evidence retention" "          retention-days: 30"
 require_once "signed macOS release command" "        run: bun run package:mac"
 require_once "signed Windows release command" "        run: bun run package:win"
-require_once "Linux installer release command" "        run: xvfb-run --auto-servernum bun run package:linux"
+require_once "Linux installer release command" "        run: bash ../../../scripts/run-linux-desktop-evidence.sh package:linux"
 # Keep each download tied to its own job, expected inputs and provenance check.
 python3 - "$workflow" <<'PYTHON'
 from pathlib import Path

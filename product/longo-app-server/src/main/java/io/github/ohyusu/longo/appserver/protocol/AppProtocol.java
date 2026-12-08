@@ -51,6 +51,9 @@ public final class AppProtocol {
      */
     public static final String VERSION = "2";
 
+    /** A run/start request selected the unavailable native Windows local command sandbox. */
+    public static final int WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE = -32005;
+
     private AppProtocol() {
     }
 

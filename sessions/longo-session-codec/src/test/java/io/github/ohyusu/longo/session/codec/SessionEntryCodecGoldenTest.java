@@ -53,6 +53,20 @@ class SessionEntryCodecGoldenTest {
     }
 
     @Test
+    void scopedContinuationRoundTripsWhileLegacyBytesRemainExact() {
+        String raw = raw("assistant-continuation");
+        String scoped = raw.replace("\"modelId\":null", "\"modelId\":\"model\"")
+                .replace("\"payload\":\"\"", "\"payload\":\"\",\"routeFingerprint\":\"" + "a".repeat(64) + "\"");
+        var entry = SessionEntryCodec.decode(SESSION, utf8(scoped), CAP);
+        assertEquals(java.util.Optional.of("a".repeat(64)),
+                entry.message().providerContinuation().orElseThrow().routeFingerprint());
+        assertArrayEquals(utf8(scoped), SessionEntryCodec.encode(SESSION, entry, CAP));
+        assertArrayEquals(utf8(raw), SessionEntryCodec.encode(SESSION, SessionEntryCodec.decode(SESSION, utf8(raw), CAP), CAP));
+        assertThrows(SessionEntryCodecException.class, () -> SessionEntryCodec.decode(SESSION,
+                utf8(scoped.replace("a".repeat(64), "invalid")), CAP));
+    }
+
+    @Test
     void acceptsReorderedFieldsAndMetadataWithoutInventingOrderSemantics() {
         byte[] reordered = resource("reader-reordered.json");
         Fixture expected = fixture("metadata-order");
