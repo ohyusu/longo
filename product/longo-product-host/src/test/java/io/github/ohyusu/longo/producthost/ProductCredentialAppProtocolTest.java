@@ -2,6 +2,8 @@ package io.github.ohyusu.longo.producthost;
 
 import java.io.UncheckedIOException;
 import io.github.ohyusu.longo.appserver.LongoAppServer;
+import io.github.ohyusu.longo.code.execution.CommandRunner;
+import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -9,20 +11,27 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -32,6 +41,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProductCredentialAppProtocolTest {
     private static final ObjectMapper JSON = JsonMapper.builder().build();
@@ -128,6 +139,79 @@ class ProductCredentialAppProtocolTest {
                     .isNotEmpty()
                     .allSatisfy(content -> assertThat(content).doesNotContain(CREDENTIAL_CANARY));
             }
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void unavailableLocalSandboxDoesNotCreateEmptyTasks() throws Exception {
+        assertAdmissionRejectedBeforePublishing("Windows", Map.of(), List.of("REQUEST_APPROVAL", "AUTO_REVIEW"), -32005);
+    }
+
+    @Test
+    @Timeout(30)
+    @EnabledOnOs({OS.MAC, OS.LINUX})
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void missingLinuxLauncherDoesNotCreateEmptyTasks() throws Exception {
+        assumeFalse(Files.isExecutable(Path.of("/usr/bin/bwrap")) || Files.isExecutable(Path.of("/bin/bwrap")));
+        assertAdmissionRejectedBeforePublishing("Linux", Map.of(), List.of("REQUEST_APPROVAL", "AUTO_REVIEW"), -32603);
+    }
+
+    @Test
+    @Timeout(30)
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks() throws Exception {
+        Path executable = runtimeRoot.resolve("missing").resolve("docker.exe");
+        IOException unavailable = assertThrows(IOException.class, () -> CommandRunner.requireOciRuntimeExecutable(executable));
+        if (File.separatorChar == '/') {
+            assertThat(unavailable).isInstanceOf(NoSuchFileException.class);
+        } else {
+            assertThat(unavailable).hasMessage("The OCI command boundary currently requires a POSIX host filesystem");
+        }
+        Map<String, String> container = Map.of(
+                "LONGO_COMMAND_CONTAINER_RUNTIME", executable.toString(),
+                "LONGO_COMMAND_CONTAINER_IMAGE", "example.invalid/runtime@sha256:" + "a".repeat(64),
+                "LONGO_COMMAND_CONTAINER_PLATFORM", "linux/amd64");
+        assertAdmissionRejectedBeforePublishing(System.getProperty("os.name"), container,
+                List.of("REQUEST_APPROVAL", "AUTO_REVIEW", "FULL_ACCESS"), -32603);
+    }
+
+    private void assertAdmissionRejectedBeforePublishing(String platform, Map<String, String> commandEnvironment,
+            List<String> policies, int errorCode) throws Exception {
+        Path artifacts = Files.createDirectory(runtimeRoot.resolve("artifacts"));
+        Map<String, String> environment = new HashMap<>(Map.of(
+                "LONGO_PROVIDER", "deepseek", "LONGO_MODEL", "deepseek-v4-flash", "DEEPSEEK_API_KEY", CREDENTIAL_CANARY,
+                "LONGO_WORKSPACE", workspace.toString(), "LONGO_SESSION_DIRECTORY", runtimeRoot.resolve("sessions").toString(),
+                "LONGO_PRODUCT_STATE_FILE", runtimeRoot.resolve("state/ui.json").toString(),
+                "LONGO_ARTIFACT_DIRECTORY", artifacts.toString()));
+        environment.putAll(commandEnvironment);
+        LongoCodeProductHost host = new LongoCodeProductHost(ProductHostConfiguration.fromEnvironment(environment, workspace));
+        try (Connection connection = new Connection(new LongoAppServer("unavailable-command-runtime", host))) {
+            connection.send(request("init", "initialize",
+                    "{\"protocolVersion\":\"2\",\"clientVersion\":\"sandbox-admission\",\"capabilities\":{" + capabilities() + "}}"));
+            connection.response("init");
+            connection.event("initialized");
+            String originalPlatform = System.getProperty("os.name");
+            boolean emulate = !originalPlatform.startsWith(platform);
+            try {
+                if (emulate) System.setProperty("os.name", platform);
+                for (String policy : policies) {
+                    connection.send(request(policy, "run/start", "{\"prompt\":" + promptJson("Original objective")
+                            + ",\"inputId\":\"input-" + policy + "\",\"sessionId\":\"session-" + policy + "\","
+                            + "\"intent\":\"NORMAL\",\"approvalPolicy\":\"" + policy + "\","
+                            + "\"collaborationMode\":\"DEFAULT\",\"modelProfileId\":\"\",\"metadata\":{}}"));
+                    assertThat(connection.response(policy).at("/error/code").intValue()).isEqualTo(errorCode);
+                }
+            } finally {
+                if (emulate) System.setProperty("os.name", originalPlatform);
+            }
+            for (String policy : policies) {
+                SessionId session = SessionId.of("session-" + policy);
+                assertThat(host.sessionStore().containsActive(session)).isFalse();
+                assertThat(host.taskBriefStore().orElseThrow().read(session.value()).revision()).isZero();
+            }
+            assertThat(artifacts).isEmptyDirectory();
         }
     }
 

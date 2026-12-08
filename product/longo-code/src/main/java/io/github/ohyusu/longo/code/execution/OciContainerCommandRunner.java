@@ -370,6 +370,13 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
     }
 
     private static RuntimeIdentity runtimeIdentity(Path runtimeExecutable) throws IOException {
+        RuntimeExecutable runtime = runtimeExecutable(runtimeExecutable);
+        return new RuntimeIdentity(runtime.path(), runtime.family(), CodeDigests.sha256(runtime.path()));
+    }
+
+    private record RuntimeExecutable(Path path, String family) {}
+
+    static RuntimeExecutable runtimeExecutable(Path runtimeExecutable) throws IOException {
         Objects.requireNonNull(runtimeExecutable, "runtimeExecutable");
         if (File.separatorChar != '/') {
             throw new IOException("The OCI command boundary currently requires a POSIX host filesystem");
@@ -387,7 +394,7 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
         if (!Files.isRegularFile(runtime, LinkOption.NOFOLLOW_LINKS) || !Files.isExecutable(runtime)) {
             throw new IOException("Container runtime is not an executable regular file");
         }
-        return new RuntimeIdentity(runtime, runtimeFamily, CodeDigests.sha256(runtime));
+        return new RuntimeExecutable(runtime, runtimeFamily);
     }
 
     static boolean hasPendingDomains(Path controlDirectory) throws IOException {

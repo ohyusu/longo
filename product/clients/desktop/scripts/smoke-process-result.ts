@@ -7,6 +7,15 @@ export interface AppResult {
   readonly output: string;
 }
 
+/** Keep cumulative timings from the initial launch, without copying native diagnostics into the summary. */
+export function startupMetricSummary(output: string): string {
+  const metric = /^\[desktop-perf\] ((?:startup-(?:app-ready|workspace-ready|surface-ready|java-host-ready|renderer-loaded)|cold-start)-ms=[0-9]+(?:\.[0-9]+)?)$/u;
+  return output.split(/\r?\n/u).flatMap((line) => {
+    const match = metric.exec(line);
+    return match?.[1] === undefined ? [] : [match[1]];
+  }).join(" ");
+}
+
 export function collectSmokeProcessResult(
   child: ChildProcessByStdio<null, Readable, Readable>,
   timeoutMs: number,

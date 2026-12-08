@@ -30,6 +30,26 @@ public final class CommandRunner {
     }
 
     /**
+     * Checks the local sandbox launcher before creating task state. Constructing the runner
+     * independently rechecks the launcher and verifies the workspace and execution directories.
+     *
+     * @throws IOException when this platform or its installed launcher is unavailable
+     */
+    public static void requireLocalSandboxLauncher() throws IOException {
+        LocalSandboxCommandRunner.installedLauncher();
+    }
+
+    /**
+     * Checks the OCI host filesystem and configured runtime executable without launching a process.
+     *
+     * @param runtimeExecutable configured Docker or Podman executable
+     * @throws IOException when the host filesystem or configured executable is unsupported
+     */
+    public static void requireOciRuntimeExecutable(Path runtimeExecutable) throws IOException {
+        OciContainerCommandRunner.runtimeExecutable(runtimeExecutable);
+    }
+
+    /**
      * Creates the platform-native, network-denied local command sandbox.
      */
     public static CommandRunner localSandbox(Path workspace, Path executionHome, Path executionTemporaryDirectory,

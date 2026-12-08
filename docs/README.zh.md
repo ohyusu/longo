@@ -6,7 +6,8 @@
 
 ## 快速开始
 
-- [运行第一个示例](../README.zh.md)
+- [运行第一个示例](../README.zh.md#快速开始)
+- [在独立 Java 应用中接入第一个真实模型](guides/FIRST_MODEL.zh.md)
 - [嵌入 Agent，完成两轮会话](../examples/longo-example-harness/README.zh.md)
 - [开发自己的 Local 或 Managed 应用](../examples/managed-application-standalone/README.zh.md)
 - [选择运行时能力与依赖](reference/CAPABILITY_COMPOSITION.zh.md)
@@ -47,7 +48,7 @@
 - **桌面端**：[Longo Code Desktop](../product/clients/desktop/README.zh.md) · [Desktop 打包边界](../product/clients/desktop/packaging/README.zh.md)
 - [终端](../product/clients/terminal/README.zh.md)
 - [Web 界面](../product/clients/web/README.zh.md)
-- **Java 产品宿主与编码工具**：[第一方 Coding 产品宿主与开发者分发](reference/PRODUCT_HOST.zh.md) · [Longo Code：Local Coding MVP 契约与边界](reference/CODE_AGENT.zh.md)
+- **Java 产品宿主与编码工具**：[第一方 Coding 产品宿主与开发者分发](reference/PRODUCT_HOST.zh.md) · [本地编码工具与执行](reference/CODE_AGENT.zh.md)
 - **App Server、协议及 TypeScript 客户端**：[Longo App Server](../product/longo-app-server/README.zh.md) · [Longo App Server Alpha 协议契约](reference/APP_SERVER_PROTOCOL.zh.md) · [Longo App Protocol TypeScript 客户端](../product/clients/typescript/README.zh.md)
 - [接入 Managed App Server](../examples/managed-appserver-standalone/README.zh.md)
 

@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,12 +52,48 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
             if "actions/setup-java@" in step:
                 version = re.search(r"java-version: '(\d+)'", step).group(1)
             if "-Dtest=ProductProviderRuntimeTest" in step:
+                self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks", step)
                 self.assertEqual(version, "21")
                 self.assertIn("        shell: bash\n", step)
                 provider_checked = True
             if "bun run package:" in step or "run-linux-desktop-evidence.sh package:" in step:
                 self.assertTrue(provider_checked)
                 self.assertEqual(version, "17")
+
+    def test_unpacked_evidence_round_trip_keeps_native_layout(self):
+        workflow = self.workflow.read_text()
+        step = workflow.split("      - name: Archive the tested unpacked application\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("        working-directory: product/clients/desktop/release\n", step)
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        release = self.root / "release"
+        release.mkdir()
+        (release / "builder-debug.yml").write_text("outside the tested application")
+        for os_name, arch, bundle in (("Linux", "X64", "linux-unpacked"),
+                                      ("macOS", "ARM64", "mac-arm64/Longo Code.app"),
+                                      ("Windows", "X64", "win-unpacked")):
+            with self.subTest(platform=os_name):
+                app = release / bundle
+                app.mkdir(parents=True)
+                launcher = app / "launch"
+                launcher.write_text("#!/bin/sh\nexit 0\n")
+                launcher.chmod(0o775)
+                (app / "current").symlink_to("launch")
+                env = dict(os.environ, RUNNER_OS=os_name, RUNNER_ARCH=arch)
+                subprocess.run(["bash", "-e", "-o", "pipefail", "-c", command],
+                               cwd=release, env=env, check=True)
+                dest = self.root / os_name
+                dest.mkdir()
+                archive = self.root / f"longo-code-{os_name}-{arch}.tar.gz"
+                subprocess.run(["tar", "-xzpf", str(archive), "-C", str(dest)], check=True)
+                restored = dest / bundle
+                self.assertEqual((restored / "launch").read_bytes(), launcher.read_bytes())
+                self.assertEqual((restored / "launch").stat().st_mode, launcher.stat().st_mode)
+                self.assertEqual(os.readlink(restored / "current"), "launch")
+                self.assertFalse((dest / "builder-debug.yml").exists())
+                subprocess.run([str(restored / "current")], check=True)
+                launcher.unlink()
+                (app / "current").unlink()
+                app.rmdir()
 
     def test_linux_profile_is_scoped_and_cleaned_up_after_packaging(self):
         commands = self.root / "bin"

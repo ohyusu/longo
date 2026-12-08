@@ -236,6 +236,9 @@ jobs:
         run: |
           ./mvnw -B -ntp -Pcoverage verify
           sh scripts/check-kernel-coverage.sh
+      - name: Verify standalone first-model tutorial
+        if: matrix.java == '17'
+        run: python3 -B scripts/verify-first-model-guide.py
       - name: Verify real non-SNAPSHOT release path
         if: matrix.java == '17' && inputs.full_validation == true
         run: sh scripts/verify-non-snapshot-release.sh
