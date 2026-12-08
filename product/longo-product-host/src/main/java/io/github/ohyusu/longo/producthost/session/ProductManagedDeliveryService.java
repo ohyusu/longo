@@ -147,10 +147,20 @@ public final class ProductManagedDeliveryService implements ProductGitDeliveryRo
                                 AppProtocol.GitDeliveryTargetKind.MANAGED,AppProtocol.GitTargetHandoffStatus.CONFIRMED,branch,current.baseCommit(),current.baseTree(),"",""),verification);
             }catch(IOException|RuntimeException unavailable){ /* Current target evidence remains unknown; keep original verification below. */ }
         }
+        if ("PERMISSIONS_PROBE_CLEANUP_UNCONFIRMED".equals(facts.get("phase"))) {
+            return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(
+                    AppProtocol.GitDeliveryTargetKind.MANAGED, AppProtocol.GitTargetHandoffStatus.UNKNOWN, branch, "", "",
+                    "git.target-permission-check-incomplete", "Cleanup of the target permission check could not be confirmed"), verification);
+        }
         boolean attempted=verification.status()!=AppProtocol.GitTargetVerificationStatus.NOT_STARTED;
         var status=originalFf||attempted||Boolean.TRUE.equals(facts.get("checkoutStarted"))||observed.isEmpty()
                 ?AppProtocol.GitTargetHandoffStatus.UNKNOWN:Boolean.TRUE.equals(facts.get("objectsImported"))
                     ?AppProtocol.GitTargetHandoffStatus.OBJECTS_IMPORTED:AppProtocol.GitTargetHandoffStatus.NOT_STARTED;
+        if ("session.git-delivery-file-permissions-mismatch".equals(facts.get("reason"))) {
+            return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(
+                    AppProtocol.GitDeliveryTargetKind.MANAGED, status, branch, "", "",
+                    "git.target-file-permissions-mismatch", "The target checkout could not preserve the required file permissions"), verification);
+        }
         return new ProductGitDeliveryRouter.Facts(new AppProtocol.GitTargetHandoff(AppProtocol.GitDeliveryTargetKind.MANAGED,status,branch,"","",
                 "git.target-delivery-unconfirmed","The original target handoff is incomplete or its current workspace changed"),verification);
     }

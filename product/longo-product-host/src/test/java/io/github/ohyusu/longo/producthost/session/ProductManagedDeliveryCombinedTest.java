@@ -37,6 +37,8 @@ class ProductManagedDeliveryCombinedTest {
 
     @Test void sameSizeAndMtimeTargetTamperCannotRemainCurrentCleanAfterFailedVerification() throws Exception { scenario("failed-tampered"); }
 
+    @Test void publicConsumerPreservesRestrictedTargetBeforeCheckout() throws Exception { scenario("restricted"); }
+
     private void scenario(String mode) throws Exception {
         var factory = new WorkspaceResourceAdmissionTest(); factory.temporary = temporary;
         try (var original = factory.fixture()) {
@@ -109,6 +111,29 @@ class ProductManagedDeliveryCombinedTest {
             assertEquals(plan.sourceBaseCommit(),git(source,"rev-parse","HEAD"));
             var params = new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(),session.value(),run.value(),preview.headOid(),preview.treeOid(),preview.previewDigest(),"Apply verified A change");
             if(mode.startsWith("failed")) Files.writeString(fail,"target verifier returns nonzero\n");
+            if (mode.equals("restricted")) {
+                var privateMode = PosixFilePermissions.fromString("rw-------");
+                if (regularPermissions.equals(privateMode)) privateMode = PosixFilePermissions.fromString("r--------");
+                Files.setPosixFilePermissions(sourceFile, privateMode);
+                byte[] index = Files.readAllBytes(source.resolve(".git/index"));
+                var rejected = router.commit(params);
+                assertFalse(rejected.receipt().isEmpty(), rejected.toString());
+                assertEquals(AppProtocol.GitTargetHandoffStatus.NOT_STARTED, rejected.targetHandoff().status(), rejected.toString());
+                assertEquals("git.target-file-permissions-mismatch", rejected.targetHandoff().reasonCode());
+                assertEquals(AppProtocol.GitTargetVerificationStatus.NOT_STARTED, rejected.targetVerification().status());
+                assertFalse(rejected.deliveryComplete());
+                assertEquals(plan.sourceBaseCommit(), git(source, "rev-parse", "HEAD"));
+                assertEquals(before, Files.readString(sourceFile));
+                assertEquals(privateMode, Files.getPosixFilePermissions(sourceFile));
+                assertArrayEquals(index, Files.readAllBytes(source.resolve(".git/index")));
+                var beforeQuery = fingerprint(source);
+                var recovered = router.reconcile(params);
+                assertEquals(rejected.receipt(), recovered.receipt());
+                assertEquals(rejected.targetHandoff(), recovered.targetHandoff());
+                assertEquals(beforeQuery, fingerprint(source), "Read-only recovery must preserve the target");
+                assertEquals(1, Files.readAllLines(count).size(), "Only the reviewed verifier ran");
+                return;
+            }
             var result = router.commit(params);
             assertFalse(result.receipt().isEmpty(),result.toString()); var receipt = result.receipt().get(0);
             assertEquals(AppProtocol.GitTargetHandoffStatus.CONFIRMED,result.targetHandoff().status(),result.toString());
