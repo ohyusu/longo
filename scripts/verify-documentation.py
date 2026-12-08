@@ -82,7 +82,7 @@ def local_link_failures() -> list[str]:
                     and source.parent.relative_to(ROOT).as_posix() in PACKAGED_README_DIRS)
         for match in LINK.finditer(text):
             raw_target = match.group(1).strip()
-            hosted = packaged and raw_target.startswith(REPOSITORY_BLOB)
+            hosted = raw_target.startswith(REPOSITORY_BLOB)
             if not hosted and raw_target.startswith(("https://", "http://", "mailto:")):
                 continue
             line = text.count("\n", 0, match.start()) + 1

@@ -13,7 +13,7 @@ Each pair has reciprocal language links immediately after its title:
 - English: `English | [简体中文](LOCALIZATION.zh.md)`
 - Chinese: `[English](LOCALIZATION.md) | 简体中文`
 
-The documentation indexes and relative links between paired pages use the matching language. Link to the translated heading anchor, or to the page itself. Do not use untranslated placeholders.
+The documentation indexes and links between paired pages use the matching language, including GitHub main-branch links in standalone packages. Link to the translated heading anchor, or to the page itself. Every maintained page must also be reachable from its language’s root README using relative links so the checkout remains navigable without switching versions. Do not use untranslated placeholders.
 
 ## Writing and reviewing
 
