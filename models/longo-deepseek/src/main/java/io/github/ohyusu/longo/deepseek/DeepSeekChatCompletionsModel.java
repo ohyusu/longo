@@ -570,19 +570,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         return result;
     }
 
-    private static void closeBody(InputStream body, Throwable primaryFailure) {
-        if (body == null) {
-            return;
-        }
-        try {
-            body.close();
-        } catch (IOException closeFailure) {
-            if (primaryFailure != null && closeFailure != primaryFailure) {
-                primaryFailure.addSuppressed(closeFailure);
-            }
-        }
-    }
-
     @Override
     public void close() {
         boolean initiate;
@@ -1379,7 +1366,14 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         }
 
         private void closeResponseBody() {
-            closeBody(body.getAndSet(null), null);
+            InputStream responseBody = body.getAndSet(null);
+            if (responseBody != null) {
+                try {
+                    responseBody.close();
+                } catch (IOException ignored) {
+                    // Closing the response body must preserve the call's existing outcome.
+                }
+            }
         }
 
         private void setDeadline(ScheduledFuture<?> task) {
