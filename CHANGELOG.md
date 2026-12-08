@@ -4,6 +4,8 @@ English | [简体中文](CHANGELOG.zh.md)
 
 ## Unreleased
 
+- Java Session reads now report `ReadFailure.Reason.ITEM_LIMIT` when a fixed page exceeds
+  the requested number of items. Retry the same cursor with a higher item limit.
 - A strict model attempt that reports a charge above its reservation now stops even when
   the provider returns a retryable failure. Replay preserves the original charge and error
   evidence. Settled model calls also release pending window and retry timers.

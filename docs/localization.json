@@ -2,8 +2,8 @@
   "legacy": {},
   "pairs": {
     "CHANGELOG.md": {
-      "en": "b7ebba76469a91e28787c4c8857696de8f39820701bc1828613f5188c5e92125",
-      "zh": "e3d76b31a6b276e7003d8c3acdc8b364826383ffdd3af4c4cb494ac3f019b093"
+      "en": "2c970f1b880429de314d10a458525784af8b18372ae0f138d6a9d08485bfa614",
+      "zh": "2bc455fd8beaccb3e217d6dde7107bacdfa61b0d9c2506b38eb8f3be3d224265"
     },
     "CONTRIBUTING.md": {
       "en": "1d233afc507ede7094beebf53412a1db9fafd05b556d98f72e040d6657168b9a",
@@ -338,8 +338,8 @@
       "zh": "8676e81ea948bb4b37dadbfac8ff3af4fcbf22a684d7b1640e1717d17fb1977d"
     },
     "services/longo-client/README.md": {
-      "en": "9291f0b9d43a0d8c0bd23619d309f9e5366970a00c6e58ef200fd67eff0d2be5",
-      "zh": "16c00fa3986fe3348d378beb68346536b0e5874f8e3a52082b3825d84139b267"
+      "en": "d1d69b7029d424cb40e7aa97dbe0e1ef25b69a7d6a6d6dd205aa1efdd41d217e",
+      "zh": "b3d07ae703c1adc2aa6b77ea126d81b365efcce8ae48eaa75ad4d79edcb8da36"
     },
     "services/longo-http/README.md": {
       "en": "bfd8656027910b8169439d446c8a5c3254306fd877fc2ed4f06c93f03b94978d",

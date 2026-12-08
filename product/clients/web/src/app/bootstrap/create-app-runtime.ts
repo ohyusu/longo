@@ -390,17 +390,17 @@ async function initializeConnectedRuntime(
     }
     return page.nextCursor.length > 0;
   };
-  const findActiveSession = async (id: string, current: () => boolean): Promise<boolean> => {
+  const findActiveSession = async (id: string, current = () => true): Promise<SessionSummary | undefined> => {
     const visited = new Map<string, number>();
     while (current() && !knownSessions.has(id)) {
       const cursor = selectedProjection.getSnapshot().sessionDirectory.activeNextCursor;
-      if (cursor.length === 0) return false;
+      if (cursor.length === 0) return undefined;
       const { generation } = sessionCatalogWrites.capture("active");
       if (visited.get(cursor) === generation) throw new Error("The active task catalog cursor did not advance");
       visited.set(cursor, generation);
       await loadSessionDirectoryPage(false);
     }
-    return current() && knownSessions.has(id);
+    return current() ? knownSessions.get(id) : undefined;
   };
   const startupCatalogs = refreshSessions(true);
   const startupProductState = bootstrap.initialSessionId === undefined && capabilities.productState
@@ -421,8 +421,7 @@ async function initializeConnectedRuntime(
     startupProductState,
   ]);
   if (bootstrap.initialSessionId !== undefined
-    && (knownSessions.has(bootstrap.initialSessionId)
-      || await findActiveSession(bootstrap.initialSessionId, () => true))) {
+    && await findActiveSession(bootstrap.initialSessionId)) {
     sessionProjections.selectSession(bootstrap.initialSessionId);
   } else if (startupSessions[0] !== undefined) {
     sessionProjections.selectSession(startupSessions[0].sessionId);
@@ -430,11 +429,9 @@ async function initializeConnectedRuntime(
   if (pendingProductState !== undefined) {
     const pendingDraft = promptDraftFromProductState(pendingProductState.draft);
     const pendingSessionId = productSubmissionSessionId(pendingDraft);
-    if (productSubmissionId(pendingDraft).length > 0
-      && knownSessions.has(pendingSessionId)) {
-      // A previous run/start crossed the durable Session boundary without its
-      // response reaching the Renderer. Keep that exact draft in front rather
-      // than auto-selecting the newly discovered interrupted Session.
+    if (pendingSessionId.length > 0 && reusableProductSubmissionId(pendingDraft).length > 0) {
+      // The draft is saved before dispatch. Its target may be on a later page
+      // or may not exist yet if the transport never sent the original request.
       sessionProjections.newTask();
     }
   }
@@ -493,6 +490,9 @@ async function initializeConnectedRuntime(
       client, () => `workspace-search:${secureRandomUuid().replaceAll("-", "")}`,
     );
   };
+  // A newer navigation supersedes the request. The visible task still owns its
+  // Diff and history until a replacement is ready to display.
+  let sessionRequestGeneration = 0;
   let sessionLoadGeneration = 0;
   let transcriptWindow: {
     readonly sessionId: string;
@@ -605,12 +605,12 @@ async function initializeConnectedRuntime(
   const hydrateSession = async (
     sessionId: string,
     preserveCurrentState = false,
-    requestedTarget?: AppProjectionController,
     beforeApply?: () => void,
+    generation = ++sessionRequestGeneration,
   ): Promise<void> => {
-    const target = requestedTarget
-      ?? sessionProjections.controllerForSession(sessionId);
-    const generation = ++sessionLoadGeneration;
+    // Callers without a deferred selection already own the displayed task.
+    if (beforeApply === undefined) sessionLoadGeneration = generation;
+    const target = sessionProjections.controllerForSession(sessionId);
     const pendingInputs = sessionProjections.snapshotForSession(sessionId)?.pendingInputs;
     let opened: SessionOpenResult | undefined;
     let transcriptPage: SessionOpenResult["transcript"];
@@ -627,18 +627,19 @@ async function initializeConnectedRuntime(
         beforeSequence: 0,
         maxItems: capabilities.maxSessionTranscriptItems,
       });
-      if (generation !== sessionLoadGeneration) return;
+      if (generation !== sessionRequestGeneration) return;
       target.diagnosticCopy(
         "notification.productStateRestore",
         undefined,
         cause instanceof Error ? cause.message : "Session open error",
       );
     }
-    if (generation !== sessionLoadGeneration) return;
+    if (generation !== sessionRequestGeneration) return;
     // Keep the currently visible task readable while Java opens an uncached
     // target. The caller switches the independent Session projection only
     // after this authoritative read is ready; every projection write below
     // remains synchronous until the first optional refresh await.
+    sessionLoadGeneration = generation;
     pendingRestoredDiff = undefined;
     pendingLiveDiff = undefined;
     beforeApply?.();
@@ -709,6 +710,7 @@ async function initializeConnectedRuntime(
     transcriptWindow = undefined;
     runEvidenceWindow = undefined;
     if (fallbackSessionId === undefined) {
+      sessionLoadGeneration = ++sessionRequestGeneration;
       sessionProjections.newTask();
       return;
     }
@@ -976,7 +978,7 @@ async function initializeConnectedRuntime(
   const admissionsInFlight = new Set<string>();
   const admitComposer = async (
     retention: ComposerAdmissionRetention,
-    prepare: () => PromptDraft,
+    prepare: () => PromptDraft | Promise<PromptDraft>,
   ): Promise<ComposerAdmissionResult> => {
     const slot = retention.sourceState.sessionId;
     let state = retention.sourceState;
@@ -1023,7 +1025,7 @@ async function initializeConnectedRuntime(
     try {
       previousAttemptRetained = retainedComposerAdmission(state.draft) !== undefined;
       if (!capabilities.productState) throw new Error("Task admission requires retained Product State");
-      await retainExact(prepare());
+      await retainExact(await prepare());
       const prepared = retainedComposerAdmission(state.draft);
       if (prepared === undefined) throw new Error("Retained admission controls are unavailable");
       const sessionId = productSubmissionSessionId(state.draft);
@@ -1064,7 +1066,7 @@ async function initializeConnectedRuntime(
             },
             waitForTerminal: (runId) => terminalObserved ? Promise.resolve() : client.waitForTerminal(runId),
             refreshSessions: async () => { await refreshSessions(); },
-            session: (id) => knownSessions.get(id),
+            session: findActiveSession,
             recover: (sourceSessionId, targetSessionId) => {
               sent = true;
               return client.recoverSession({ sourceSessionId, targetSessionId, modelProfile: "INHERIT" });
@@ -1094,7 +1096,7 @@ async function initializeConnectedRuntime(
               return client.recoverSession({ sourceSessionId, targetSessionId, modelProfile: "INHERIT" });
             },
             refreshSessions: async () => { await refreshSessions(); },
-            session: (id) => knownSessions.get(id),
+            session: findActiveSession,
             select: selectTarget,
             start: () => startExact(prepared),
           },
@@ -1119,7 +1121,7 @@ async function initializeConnectedRuntime(
   };
 
   const submit = async (intent: ComposerIntent, options: ComposerAdmissionOptions): Promise<ComposerAdmissionResult> =>
-    admitComposer(options, () => {
+    admitComposer(options, async () => {
       const retained = retainedComposerAdmission(intent.draft);
       if (retained !== undefined) return intent.draft;
       const snapshot = projection.getSnapshot();
@@ -1157,7 +1159,14 @@ async function initializeConnectedRuntime(
           throw new Error("Another active Run requires an independent workspace");
         }
         if (sessionId.length === 0) throw new Error("Retained Session identity is unavailable");
-        const continuation = knownSessions.get(sessionId)?.continuation ?? "NORMAL";
+        let summary = knownSessions.get(sessionId);
+        if (!summary && snapshot.selectedSessionId === sessionId) {
+          summary = await findActiveSession(sessionId);
+          if (projection.getSnapshot().selectedSessionId !== sessionId) {
+            throw new Error("The submission's original draft slot is no longer selected");
+          }
+        }
+        const continuation = summary?.continuation ?? "NORMAL";
         if (continuation === "RECOVERY_REQUIRED") {
           throw new Error("This session has an incomplete commit boundary and requires recovery");
         }
@@ -1428,24 +1437,24 @@ async function initializeConnectedRuntime(
       },
       prefetchSession: prefetchTranscript,
       selectSession: async (id) => {
-        const target = sessionProjections.controllerForSession(id);
+        const generation = ++sessionRequestGeneration;
         try {
           // A Host-admitted task can already be selected or running before its first catalog summary.
           if (!knownSessions.has(id) && selectedProjection.getSnapshot().selectedSessionId !== id
             && sessionProjections.activeRunIdForSession(id).length === 0) {
-            const generation = ++sessionLoadGeneration;
-            if (!await findActiveSession(id, () => generation === sessionLoadGeneration)
-              || generation !== sessionLoadGeneration) return false;
+            if (!await findActiveSession(id, () => generation === sessionRequestGeneration)
+              || generation !== sessionRequestGeneration) return false;
           }
           const preserveLiveRun = sessionProjections.activeRunIdForSession(id).length > 0;
-          await hydrateSession(id, preserveLiveRun, target, () => {
+          await hydrateSession(id, preserveLiveRun, () => {
             sessionProjections.selectSession(id);
             transcriptWindow = undefined;
             runEvidenceWindow = undefined;
-          });
-          return selectedProjection.getSnapshot().selectedSessionId === id;
+          }, generation);
+          return generation === sessionRequestGeneration && selectedProjection.getSnapshot().selectedSessionId === id;
         } catch (cause) {
-          target.diagnosticCopy(
+          if (generation !== sessionRequestGeneration) return false;
+          controller.diagnosticCopy(
             "notification.operationRejected",
             undefined,
             cause instanceof Error ? cause.message : "Session hydration error",
@@ -1455,7 +1464,7 @@ async function initializeConnectedRuntime(
       },
       newSession: () => {
         sessionProjections.newTask();
-        sessionLoadGeneration++;
+        sessionLoadGeneration = ++sessionRequestGeneration;
         transcriptWindow = undefined;
         runEvidenceWindow = undefined;
       },
@@ -1475,11 +1484,10 @@ async function initializeConnectedRuntime(
             throw new Error("Session fork returned mismatched lineage");
           }
           await refreshSessions();
-          const target = knownSessions.get(targetSessionId);
+          const target = await findActiveSession(targetSessionId);
           if (target?.forkedFromSessionId !== sourceSessionId) {
             throw new Error("Session fork was not published in the authoritative task directory");
           }
-          sessionLoadGeneration++;
           transcriptWindow = undefined;
           runEvidenceWindow = undefined;
           sessionProjections.selectSession(targetSessionId);
@@ -2340,9 +2348,10 @@ async function initializeConnectedRuntime(
           if (settlingRunId.length > 0) await client.waitForTerminal(settlingRunId);
           if (sourceController.activeRunId().length > 0) throw new Error("The active run did not settle before recovery");
           await refreshSessions();
+          const source = await findActiveSession(sourceSessionId);
           const { recoverySessionId } = await import("./recovery-session-identity");
           return await admitComposer(retention, () => bindComposerAdmission(
-            recoveryPromptDraft(knownSessions.get(sourceSessionId)?.title ?? "", retention.sourceState.draft),
+            recoveryPromptDraft(source?.title ?? "", retention.sourceState.draft),
             `input_${secureRandomUuid()}`, recoverySessionId(sourceSessionId), "",
             { method: "run/start", intent: "RECOVERY", approvalPolicy: "REQUEST_APPROVAL",
               collaborationMode: "DEFAULT", transition: "safe-recovery", recoverySourceSessionId: sourceSessionId },

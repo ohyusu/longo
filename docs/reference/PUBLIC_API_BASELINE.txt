@@ -7401,6 +7401,8 @@ public final class io.github.ohyusu.longo.api.session.ReadFailure$Reason extends
     descriptor: Lio/github/ohyusu/longo/api/session/ReadFailure$Reason;
   public static final io.github.ohyusu.longo.api.session.ReadFailure$Reason BYTE_LIMIT;
     descriptor: Lio/github/ohyusu/longo/api/session/ReadFailure$Reason;
+  public static final io.github.ohyusu.longo.api.session.ReadFailure$Reason ITEM_LIMIT;
+    descriptor: Lio/github/ohyusu/longo/api/session/ReadFailure$Reason;
   public static io.github.ohyusu.longo.api.session.ReadFailure$Reason[] values();
     descriptor: ()[Lio/github/ohyusu/longo/api/session/ReadFailure$Reason;
 

@@ -44,7 +44,7 @@ CREATE 响应丢失时使用 `client.creationCommand(original)`，SUBMIT 响应�
 
 观察方法返回不可变的类型化结果，未知必需状态或变体会使读取失败，不改变原命令回执。`SnapshotPageRef.first(snapshot, collection)` 保留快照中的完整固定读取位置。`OutputCursor.first(turn)`、`EffectCursor.first(turn)` 保留范围、版本及视图标识；后来 observedAt 不会改变原前缀。只使用 `next(page)` 推进游标，不解析不透明 token。`EventCursor.after(snapshot)` 从服务签发的末尾位置开始，后续分页保留覆盖信息，事件序号不等于版本号。
 
-`PageReadLimits` 是本地接收限制，不会要求服务端截短分页。如果响应超限，客户端读取失败，游标保持原位置。读取材料必须提供 `PublicMaterialRef` 和 `ContentReadOptions` 字节上限；客户端检查 schema、类型、摘要及声明长度（如有），不自动访问资源地址。
+`PageReadLimits` 是本地接收限制，不会要求服务端截短分页。响应超过字节上限时返回 `BYTE_LIMIT`。整页字节数在上限内、条目数超限时返回 `ITEM_LIMIT`。两种情况下都可以保留原游标。读取材料必须提供 `PublicMaterialRef` 和 `ContentReadOptions` 字节上限；客户端检查 schema、类型、摘要及声明长度（如有），不自动访问资源地址。
 
 ### Client 重启后继续读取事件
 

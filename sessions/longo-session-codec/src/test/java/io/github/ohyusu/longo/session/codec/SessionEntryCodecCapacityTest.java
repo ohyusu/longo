@@ -1,5 +1,7 @@
 package io.github.ohyusu.longo.session.codec;
 
+import com.sun.management.ThreadMXBean;
+import java.lang.management.ManagementFactory;
 import java.util.Collections;
 import static io.github.ohyusu.longo.session.codec.SessionCodecFixtures.*;
 import static io.github.ohyusu.longo.session.codec.SessionEntryCodecException.Reason.*;
@@ -11,6 +13,7 @@ import io.github.ohyusu.longo.harness.session.SessionId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class SessionEntryCodecCapacityTest {
@@ -207,6 +210,25 @@ class SessionEntryCodecCapacityTest {
         assertEquals(338 - 5 + 16_777_216, raw.length);
         rejects(SESSION, raw, CAP, CONTENT_REPRESENTATION_UNAVAILABLE);
         rejects(textEntry(quote("x".repeat(4_194_305))), INVALID_RETAINED_ENTRY);
+    }
+
+    @Test
+    void entryBudgetRejectsAnEmbeddedResourceBeforeCopyingItsBytes() {
+        var counter = ManagementFactory.getThreadMXBean();
+        Assumptions.assumeTrue(counter instanceof ThreadMXBean);
+        var allocations = (ThreadMXBean) counter;
+        Assumptions.assumeTrue(
+                allocations.isThreadAllocatedMemorySupported() && allocations.isThreadAllocatedMemoryEnabled());
+
+        var resource = binary(new byte[4 * 1_048_576], null);
+        var message = entry(message(MessageRole.USER, List.of(MessageContent.resource(resource))));
+        SessionEntryCodec.encode(SESSION, textEntryValue("warmup"), 1024);
+        long before = allocations.getCurrentThreadAllocatedBytes();
+        var rejected = assertThrows(SessionEntryCodecException.class,
+                () -> SessionEntryCodec.encode(SESSION, message, 1024));
+        long allocated = allocations.getCurrentThreadAllocatedBytes() - before;
+        error(rejected, ENTRY_TOO_LARGE);
+        assertTrue(allocated < resource.byteLength(), () -> "Rejected attachment allocated " + allocated + " bytes");
     }
 
     @Test

@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -37,6 +38,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -117,6 +120,43 @@ class LocalSessionHttpV1Test {
                 permissions.set(ALL);
                 assertThat(material(http, "alice", ref.scope(), material.digest()).statusCode()).isEqualTo(200);
                 assertThat(model.calls.get()).isEqualTo(2);
+            }
+        }
+    }
+
+    @Test
+    void fixedPageItemLimitIsLocalAndTheSameCursorRemainsUsable() throws Exception {
+        try (HeldModel model = new HeldModel(false);
+                HarnessAgent agent = agent(model);
+                SessionHttpServer http = server(agent, new AtomicReference<>(ALL));
+                AgentClient client = client(http, "alice")) {
+            var scope = ParentScopeRef.of(await(client.creationScope()).scope());
+            var created = accepted(await(client.createSession(scope, CreateSessionRequest.defaults(), CommandKey.of("create"))));
+            SessionRef ref = created.result().sessionRef();
+            try (SessionHandle remote = client.session(ref);
+                    SessionHandle local = agent.sessionAccess(ALICE, OWNER, permission -> true).session(ref)) {
+                EventCursor cursor = EventCursor.after(await(remote.snapshot()));
+                var submitted = accepted(await(remote.submit(SubmitRequest.text("hello"), CommandKey.of("submit"))));
+                terminal(remote, submitted.result().turnRef());
+
+                var received = new ArrayList<List<SessionEvent>>();
+                for (SessionHandle handle : List.of(remote, local)) {
+                    var bounded = PageReadLimits.of(1, PageReadLimits.maximum().maxBytes());
+                    var failed = assertThrows(ExecutionException.class, () -> await(handle.events(cursor, bounded)));
+                    var read = assertInstanceOf(ReadFailure.class, failed.getCause());
+                    assertThat(read.reason()).isEqualTo(ReadFailure.Reason.ITEM_LIMIT);
+                    assertThat(read.errorDeclaration()).isEmpty();
+                    var bothExceeded = assertThrows(ExecutionException.class,
+                            () -> await(handle.events(cursor, PageReadLimits.of(1, 1))));
+                    assertThat(assertInstanceOf(ReadFailure.class, bothExceeded.getCause()).reason())
+                            .isEqualTo(ReadFailure.Reason.BYTE_LIMIT);
+                    var page = await(handle.events(cursor, PageReadLimits.maximum()));
+                    assertThat(page.events().size()).isGreaterThan(1);
+                    assertThat(page.sessionRef()).isEqualTo(ref);
+                    received.add(page.events());
+                }
+                assertThat(received.get(0)).isEqualTo(received.get(1));
+                assertThat(model.calls.get()).isOne();
             }
         }
     }
