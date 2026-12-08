@@ -24,8 +24,11 @@ await run(process.execPath, ["run", "check"], sdkRoot);
 await run(process.execPath, [
   join(projectRoot, "scripts/build-terminal-product-distribution.ts"), productRoot, "--host-only",
 ]);
-await run(process.execPath, [join(desktopRoot, "scripts/generate-desktop-supply-chain.ts")], desktopRoot);
 await run("bun", ["run", localDirectory ? "build:local-directory" : "build"], desktopRoot);
+// Frozen installs disable lifecycle scripts. Install the locked Electron distribution
+// explicitly before copying its platform-specific Chromium license into the package.
+await run("node", [join(desktopRoot, "node_modules/electron/install.js")], desktopRoot);
+await run(process.execPath, [join(desktopRoot, "scripts/generate-desktop-supply-chain.ts")], desktopRoot);
 await run("bun", ["run", "check:native-addons"], desktopRoot);
 
 async function run(

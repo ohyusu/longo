@@ -388,7 +388,10 @@ async function capture(executable: string, arguments_: readonly string[], cwd = 
     stderr: "pipe", ...(command.windowsVerbatimArguments === undefined ? {} : { windowsVerbatimArguments: command.windowsVerbatimArguments }) });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(),
     new Response(child.stderr).text(), child.exited]);
-  if (exitCode !== 0) throw new Error(`${executable} failed: ${stderr.trim()}`);
+  if (exitCode !== 0) {
+    const details = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
+    throw new Error(`${executable} failed with exit code ${String(exitCode)}${details ? "\n" + details : ""}`);
+  }
   return includeStderr ? `${stdout}${stderr}` : stdout;
 }
 
