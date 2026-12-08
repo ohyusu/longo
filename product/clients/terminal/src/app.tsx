@@ -920,11 +920,12 @@ function Footer({ snapshot }: { readonly snapshot: TerminalSnapshot }) {
     : snapshot.phase === "ready"
       ? `/implement <task> /new /recover /resume /permissions /artifact N /exit${recoveryControl}`
       : "Ctrl+C close";
-  const evidence = snapshot.diagnostic || usageSummary(snapshot.usage);
+  const usage = usageSummary(snapshot.usage);
   return (
-    <box height={1} paddingLeft={2} backgroundColor="#111936">
-      <text fg={snapshot.diagnostic ? "#fca5a5" : "#94a3b8"}>
-        {controls}{evidence ? ` · ${evidence}` : ""}
+    <box flexDirection="column" flexShrink={0} paddingLeft={2} backgroundColor="#111936">
+      {snapshot.diagnostic ? <text fg="#fca5a5" maxHeight={3}>{snapshot.diagnostic}</text> : null}
+      <text fg="#94a3b8" height={1} wrapMode="none" truncate>
+        {controls}{!snapshot.diagnostic && usage ? ` · ${usage}` : ""}
       </text>
     </box>
   );

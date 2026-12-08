@@ -28,7 +28,7 @@ test("a Windows sandbox admission refusal shows localized guidance without expos
   const { runtime, wire } = await open(host);
   wire.nextStartError = { code: -32005, message: "private server diagnostic", data: { reasonCode: "protocol.invalid-state" } };
   const result = await bounded(submit(runtime, { type: "send", draft: prompt("Start a task") }, ""));
-  expect(result.outcome).toBe("unconfirmed");
+  expect(result.outcome).toBe("rejected");
   expect(host.executions).toBe(0);
   expect(runtime.notices.getSnapshot()).toContainEqual(expect.objectContaining({
     titleCopy: { key: "notification.operationRejected" },
@@ -36,6 +36,15 @@ test("a Windows sandbox admission refusal shows localized guidance without expos
     detail: "",
   }));
   expect(JSON.stringify(runtime.notices.getSnapshot())).not.toContain("private server diagnostic");
+  const reopened = await open(host);
+  const restored = await reopened.runtime.actions.loadProductState("");
+  expect(restored.draft.parts).toEqual(prompt("Start a task").parts);
+  expect(await bounded(submit(reopened.runtime, { type: "send", draft: restored.draft }, "")))
+    .toMatchObject({ outcome: "accepted" });
+  const starts = host.requests.filter((request) => request.method === "run/start");
+  expect(starts).toHaveLength(2);
+  expect(starts[1]!.params).toEqual(starts[0]!.params);
+  expect(host.executions).toBe(1);
 });
 
 test("other invalid-state errors keep the original diagnostics and admission outcome", async () => {

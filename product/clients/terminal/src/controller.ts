@@ -13,7 +13,9 @@ import type {
 import { LongoAppClient } from "@ohyusu/longo-app-client";
 import { LongoSessionClient } from "@ohyusu/longo-app-client";
 import { secureRandomUuid } from "@ohyusu/longo-app-client";
-import { AppProtocolViolation, AppRemoteError, AppTransportClosed } from "@ohyusu/longo-app-client";
+import {
+  AppProtocolViolation, AppRemoteError, AppTransportClosed, WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE,
+} from "@ohyusu/longo-app-client";
 import {
   INTERRUPTED_RECOVERY_PROMPT,
   plainPromptSubmission,
@@ -179,7 +181,9 @@ export class TerminalController {
     } catch (cause) {
       if (cause instanceof AppRemoteError
         && cause.reasonCode === "protocol.invalid-state") {
-        this.projection.diagnostic(`Task was not started: ${cause.message}`);
+        this.projection.diagnostic(cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
+          ? "Task not started. This Windows host does not provide the required command sandbox. Use a macOS or Linux host with a supported sandbox."
+          : `Task was not started: ${cause.message}`);
         this.notify();
         return false;
       }

@@ -1289,6 +1289,8 @@ export const productMessagesZh = {
   "notification.windowsLocalSandboxUnavailable": "此任务需要本地命令沙箱，Windows 原生版本暂不支持。请在配有受支持沙箱的 macOS 或 Linux 系统上运行此任务。",
   "notification.historyLoadFailed": "无法加载更早的任务记录",
   "notification.historyLoadRetry": "当前记录保持不变。请稍后重试。",
+  "notification.linkedTaskUnavailable": "无法打开链接中的任务",
+  "notification.linkedTaskCheckProject": "请确认打开的是正确的项目，或在已归档的任务中查找。",
   "notification.sessionDirectoryLoadFailed": "无法加载更早的任务",
   "notification.sessionDirectoryLoadRetry": "当前任务列表保持不变，请重试。",
   "notification.approvalSubmitting": "批准决定正在提交",

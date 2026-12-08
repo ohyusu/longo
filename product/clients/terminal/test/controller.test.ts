@@ -238,6 +238,28 @@ describe("TerminalController empty Session restore", () => {
 });
 
 describe("TerminalController text controls", () => {
+  test("explains a native Windows sandbox refusal and keeps the task ready to retry", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_A");
+    await controller.initialize();
+    const original = client.startRun.bind(client);
+    const attempts: RunStartParams[] = [];
+    client.startRun = async (params) => {
+      attempts.push(params);
+      if (attempts.length === 1) {
+        throw new AppRemoteError(params.inputId, -32005, "protocol.invalid-state", "private server diagnostic");
+      }
+      return original(params);
+    };
+    expect(await controller.start("Review this file")).toBeFalse();
+    const rejected = controller.getSnapshot();
+    expect(rejected.phase).toBe("ready");
+    expect(rejected.diagnostic).toContain("macOS or Linux");
+    expect(rejected.diagnostic).not.toContain("private server diagnostic");
+    expect(await controller.start("Review this file")).toBeTrue();
+    expect(attempts[1]).toEqual(attempts[0]);
+  });
+
   test("keeps start admission visible and the original Session fixed until accepted", async () => {
     const client = new FakeClient();
     const controller = terminalController(client, "session_A");

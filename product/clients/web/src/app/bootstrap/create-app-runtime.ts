@@ -104,7 +104,7 @@ import {
 } from "./runtime-bootstrap-helpers";
 import { SessionCatalogWriteFence } from "./session-catalog-write-fence";
 import { startTerminalSessionRefresh } from "./terminal-session-refresh";
-import { writeSessionNavigation } from "../navigation/session-navigation";
+import { sessionNavigationId, writeSessionNavigation } from "../navigation/session-navigation";
 
 import {
   restoredTerminalEvent,
@@ -420,9 +420,14 @@ async function initializeConnectedRuntime(
     startupCatalogs,
     startupProductState,
   ]);
-  if (bootstrap.initialSessionId !== undefined
-    && await findActiveSession(bootstrap.initialSessionId)) {
-    sessionProjections.selectSession(bootstrap.initialSessionId);
+  if (bootstrap.initialSessionId !== undefined) {
+    if (await findActiveSession(bootstrap.initialSessionId)) {
+      sessionProjections.selectSession(bootstrap.initialSessionId);
+    } else {
+      sessionProjections.newTask();
+      if (sessionNavigationId() === bootstrap.initialSessionId) writeSessionNavigation("", "replace");
+      controller.diagnosticCopy("notification.linkedTaskUnavailable", "notification.linkedTaskCheckProject");
+    }
   } else if (startupSessions[0] !== undefined) {
     sessionProjections.selectSession(startupSessions[0].sessionId);
   }
@@ -1109,6 +1114,7 @@ async function initializeConnectedRuntime(
     } catch (cause) {
       if (cause instanceof AppRemoteError && cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
           && cause.reasonCode === "protocol.invalid-state") {
+        rejected = true;
         controller.diagnosticCopy("notification.operationRejected", "notification.windowsLocalSandboxUnavailable");
       } else {
         controller.diagnosticCopy("notification.operationRejected", undefined,

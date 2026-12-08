@@ -1306,6 +1306,8 @@ export const productMessagesEn = {
   "notification.windowsLocalSandboxUnavailable": "This task requires a local command sandbox. The native Windows host does not provide one. Use a macOS or Linux host with a supported sandbox.",
   "notification.historyLoadFailed": "Could not load earlier task history",
   "notification.historyLoadRetry": "The current history is unchanged. Try again later.",
+  "notification.linkedTaskUnavailable": "Could not open the linked task",
+  "notification.linkedTaskCheckProject": "Check that you opened the right project, or look in archived tasks.",
   "notification.sessionDirectoryLoadFailed": "Could not load earlier tasks",
   "notification.sessionDirectoryLoadRetry": unchangedTaskList,
   "notification.approvalSubmitting": "Submitting approval decision",
