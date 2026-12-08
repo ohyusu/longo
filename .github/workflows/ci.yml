@@ -219,7 +219,14 @@ jobs:
         run: sh scripts/verify-harnessbench-trial.sh
       - name: Verify reactor
         if: matrix.java != '17'
-        run: ./mvnw -B -ntp verify
+        # Retry transient artifact GET failures in Maven Resolver, not the
+        # reactor or its tests. Keep the same repositories and dependency graph.
+        run: >-
+          ./mvnw -B -ntp
+          -Daether.connector.http.retryHandler.count=5
+          -Daether.connector.http.retryHandler.interval=15000
+          -Daether.connector.http.retryHandler.intervalMax=120000
+          verify
       - name: Verify reactor and kernel coverage
         if: matrix.java == '17'
         run: |
