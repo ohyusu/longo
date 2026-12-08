@@ -10,7 +10,7 @@ import {
 import { assertCredentialAbsent } from "./smoke-credential-scan.js";
 import { packagedLayout } from "./packaged-layout.js";
 import { isSessionTitleRequest, titleMetadataResponse } from "./smoke-title-provider.js";
-import { collectSmokeProcessResult } from "./smoke-process-result.js";
+import { collectSmokeProcessResult, startupMetricSummary } from "./smoke-process-result.js";
 import type { AppResult } from "./smoke-process-result.js";
 
 const MAX_OUTPUT_BYTES = 262_144;
@@ -824,7 +824,7 @@ async function terminateProcess(child: ReturnType<typeof spawn>): Promise<void> 
   });
 }
 
-function runPackagedApp(
+async function runPackagedApp(
   environment: NodeJS.ProcessEnv,
   onOutput?: (output: string) => void,
 ): Promise<AppResult> {
@@ -854,7 +854,12 @@ function runPackagedApp(
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
-  return collectSmokeProcessResult(child, timeoutMs, MAX_OUTPUT_BYTES, onOutput);
+  const result = await collectSmokeProcessResult(child, timeoutMs, MAX_OUTPUT_BYTES, onOutput);
+  const timings = startupMetricSummary(result.output);
+  if (timings.length > 0) {
+    process.stdout.write(`[desktop-startup] ${mode === "1" ? "normal" : mode} ${timings}\n`);
+  }
+  return result;
 }
 
 async function assertDesktopOwnedHostExited(output: string): Promise<void> {
