@@ -258,7 +258,7 @@ export class SessionControlStore {
         this.state = rest;
         // Keep a reviewed proposal only when the exact authority revision and material still match.
         const reviews = this.state.reviews.flatMap(review => {
-          const match = interactions.find(item => JSON.stringify(item.interaction) === JSON.stringify(review.interaction.interaction));
+          const match = matchingInteraction(interactions, review.interaction);
           return match === undefined ? [] : [{ interaction: match, view: review.view }];
         });
         this.publish({ snapshot, ...(observed === undefined ? {} : { turn: observed }), outputs, interactions, reviews,
@@ -519,14 +519,17 @@ export class SessionControlStore {
   async review(observation: SessionDocument): Promise<void> {
     await this.action(async () => {
       if (!this.state.interactions.includes(observation)) throw new Error("Refresh the original interaction first");
+      const generation = this.observationGeneration;
       this.publish({ reviews: this.state.reviews.filter(review => review.interaction !== observation) });
       const interaction = sessionObject(observation.interaction); const ref = sessionObject(interaction.interactionRef);
       const turn = sessionObject(ref.turnRef); const session = sessionObject(turn.sessionRef);
       const view = requireSessionObservation(await this.client.preparedView({ scope: sessionText(session.scope), sessionId: sessionText(session.sessionId),
         turnId: sessionText(turn.turnId), interactionId: sessionText(ref.interactionId), expectedRevision: sessionText(interaction.revision),
         preparedCallRef: sessionText(interaction.preparedCallRef), preparedCallViewRef: sessionText(interaction.preparedCallViewRef) }));
-      if (!this.state.interactions.includes(observation)) throw new Error("Interaction selection changed; refresh before review");
-      this.publish({ reviews: [...this.state.reviews.filter(review => review.interaction !== observation), { interaction: observation, view }] });
+      if (generation !== this.observationGeneration) return;
+      const current = matchingInteraction(this.state.interactions, observation);
+      if (current === undefined) throw new Error("Interaction selection changed; refresh before review");
+      this.publish({ reviews: [...this.state.reviews.filter(review => review.interaction !== current), { interaction: current, view }] });
     });
   }
   async approve(review: SessionOperationReview): Promise<void> {
@@ -821,6 +824,11 @@ function checkActiveWorkBudget(commands: readonly SessionCommandCard[]): void {
 }
 function instructionSlot(ref: SessionTargetParams): string {
   return JSON.stringify([ref.scope, ref.sessionId]);
+}
+
+function matchingInteraction(interactions: readonly SessionDocument[], observed: SessionDocument): SessionDocument | undefined {
+  const material = stable(observed.interaction);
+  return interactions.find(current => stable(current.interaction) === material);
 }
 
 /** Same ReadCut.samePrefix projection, never permission to skip a current content read. */
