@@ -81,8 +81,8 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertNotIn("secrets: inherit", provider)
 
     def test_extended_reactor_retries_downloads_without_replaying_tests(self):
-        core = job_blocks((WORKFLOWS / "ci.yml").read_text())["core"]
-        steps = re.split(r"(?m)^      - ", core)[1:]
+        jobs = job_blocks((WORKFLOWS / "ci.yml").read_text())
+        steps = re.split(r"(?m)^      - ", jobs["core"])[1:]
         reactor = [step for step in steps if step.startswith("name: Verify reactor\n")]
         self.assertEqual(len(reactor), 1)
         step = reactor[0]
@@ -95,6 +95,14 @@ class WorkflowPolicyTest(unittest.TestCase):
             "-Daether.connector.http.retryHandler.intervalMax=120000",
             "verify",
         ])
+
+        postgres_steps = re.split(r"(?m)^      - ", jobs["session-postgres"])[1:]
+        postgres = [step for step in postgres_steps
+                    if step.startswith("name: Verify Session schema, concurrency and recovery\n")]
+        self.assertEqual(len(postgres), 1)
+        postgres_command = postgres[0].split("        run: >-\n", 1)[1].split()
+        self.assertEqual(postgres_command[:8], command[:3] + ["-Psession-postgres"] + command[3:])
+        self.assertEqual(postgres_command.count("verify"), 1)
 
     def test_automatic_runs_do_not_cancel_explicit_or_scheduled_validation(self):
         ci = (WORKFLOWS / "ci.yml").read_text()
