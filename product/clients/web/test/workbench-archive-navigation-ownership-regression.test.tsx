@@ -293,7 +293,8 @@ test.each([false, true])("the committed turn uses the Host's historical fork cap
   render(<ProjectionProvider store={runtime.projection}>
     <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
   </ProjectionProvider>);
-  const turn = await screen.findByTestId("committed-turn");
+  const turn = await waitFor(() =>
+    within(screen.getByTestId("committed-turn")).getByRole("article"));
   const name = /从这里创建任务分支|Branch task from here/iu;
   if (supported) {
     await userEvent.click(within(turn).getByRole("button", { name }));
