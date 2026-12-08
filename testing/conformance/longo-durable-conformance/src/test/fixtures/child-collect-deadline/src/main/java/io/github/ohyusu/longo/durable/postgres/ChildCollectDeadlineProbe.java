@@ -239,46 +239,49 @@ public final class ChildCollectDeadlineProbe {
 
     private static void parentLock(Fixture f) throws Exception {
         f.startOriginal(); f.faults.dropCollect.set(true); f.prepareCollect();
-        f.faults.holdObserve.set(true); f.controls.deliverChild();
-        require(f.faults.observeEntered.await(10, TimeUnit.SECONDS), "Original observe did not reach barrier");
-        // Keep the observer at its connection barrier until near the unchanged work deadline.
-        // Holding the parent lock sooner would also exceed the five-second lock budget of unrelated readers.
-        await(() -> !f.databaseNow().isBefore(f.prepared.deadline().minusSeconds(2)),
-                "original deadline enters bounded parent-lock window");
-        require(f.databaseNow().isBefore(f.prepared.deadline()), "Parent-lock window started after original deadline");
-        Instant blockedAt;
-        try (var c = f.database.getConnection()) {
+        f.faults.observeLockArmed.set(true); f.controls.deliverChild();
+        require(f.faults.observeLockAttempt.await(10, TimeUnit.SECONDS), "Production observe did not reach its parent lock");
+        int observePid = f.faults.observeBackendPid.get();
+        record LockWait(Instant startedAt, Instant sampledAt) {}
+        var lockSample = new AtomicReference<LockWait>();
+        try (var c = f.database.getConnection(); var monitor = f.database.getConnection();
+                var witness = monitor.prepareStatement("SELECT waitstart, statement_timestamp() AS sampled_at FROM pg_catalog.pg_locks"
+                        + " WHERE pid=? AND NOT granted AND waitstart IS NOT NULL"
+                        + " AND ?=ANY(pg_catalog.pg_blocking_pids(pid))")) {
             c.setAutoCommit(false);
             int blockerPid = c.unwrap(org.postgresql.PGConnection.class).getBackendPID();
+            require(observePid > 0 && observePid != blockerPid, "Original observe backend was not identified");
+            witness.setInt(1, observePid);
+            witness.setInt(2, blockerPid);
+            // Stage the real observer at its row-lock statement, and both test connections, before the
+            // bounded hold. Holding the parent earlier would exhaust unrelated readers' five-second lock budget.
+            await(() -> !f.databaseNow().isBefore(f.prepared.deadline().minusSeconds(2)),
+                    "original deadline enters bounded parent-lock window");
             try (var q = c.prepareStatement("SELECT session_id FROM cfa_durable_session_head WHERE scope_id=? AND session_id=? FOR UPDATE")) {
                 q.setString(1, f.domain); q.setString(2, f.session.sessionId());
                 try (var r = q.executeQuery()) { require(r.next(), "Original parent head absent"); }
             }
             require(f.databaseNow().isBefore(f.prepared.deadline()), "Fixture acquired original parent lock after deadline");
-            f.faults.observeLockArmed.set(true);
             f.faults.releaseObserve();
-            require(f.faults.observeLockAttempt.await(5, TimeUnit.SECONDS), "Production observe did not attempt actual parent lock");
-            int observePid = f.faults.observeBackendPid.get();
-            require(observePid > 0 && observePid != blockerPid, "Original observe backend was not identified");
-            // Record the database time in the same query that witnesses this exact wait edge.
-            var lockSample = new AtomicReference<Instant>();
             await(() -> {
-                var waiters = f.rows("SELECT clock_timestamp() AS blocked_at FROM pg_stat_activity"
-                        + " WHERE pid=? AND wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))",
-                        observePid, blockerPid);
-                if (waiters.isEmpty()) return false;
-                lockSample.set(waiters.get(0).instant("blocked_at"));
-                return true;
+                try (var waits = witness.executeQuery()) {
+                    if (!waits.next()) return false;
+                    Instant sampledAt = waits.getTimestamp("sampled_at").toInstant();
+                    if (sampledAt.isBefore(f.prepared.deadline().plusMillis(100))) return false;
+                    // This live wait must still exist after D and must have started before D.
+                    lockSample.set(new LockWait(waits.getTimestamp("waitstart").toInstant(), sampledAt));
+                    return true;
+                } catch (SQLException failure) {
+                    throw new IllegalStateException("Could not read the original parent-lock wait", failure);
+                }
             }, "original observe backend blocked by this fixture's parent lock");
-            blockedAt = lockSample.get();
-            require(blockedAt.isBefore(f.prepared.deadline()), "Original observe was not blocked before deadline: blockedAt="
-                    + blockedAt + " deadline=" + f.prepared.deadline());
-            await(() -> !f.databaseNow().isBefore(f.prepared.deadline().plusMillis(100)), "database deadline while parent lock is held");
+            require(lockSample.get().startedAt().isBefore(f.prepared.deadline()),
+                    "Original observe was not blocked before deadline: wait=" + lockSample.get() + " deadline=" + f.prepared.deadline());
             c.commit();
         }
         Observation late = f.awaitDelivery();
-        System.out.println("PARENT_LOCK_TIMING blockedAt=" + blockedAt + " deadline=" + f.prepared.deadline()
-                + " observedAt=" + late.observedAt());
+        System.out.println("PARENT_LOCK_TIMING blockedAt=" + lockSample.get().startedAt() + " deadline=" + f.prepared.deadline()
+                + " observedAt=" + late.observedAt() + " sampledAt=" + lockSample.get().sampledAt());
         require(!late.observedAt().isBefore(f.prepared.deadline()), "Observe sampled time before acquiring parent lock");
         require(f.awaitCollect().value().result().errorCode().equals("CHILD_SOURCE_UNAVAILABLE"),
                 "Parent lock crossing D created an on-time collection");
@@ -706,9 +709,10 @@ public final class ChildCollectDeadlineProbe {
             return (PreparedStatement) Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
                     new Class<?>[] { PreparedStatement.class }, (ignored, method, args) -> {
                         if (observeLockArmed.get() && method.getName().equals("executeQuery") && sql.contains("cfa_durable_session_head")
-                                && sql.contains("FOR NO KEY UPDATE") && calledFrom("PostgresChildController", "dispatch")) {
+                                && sql.contains("FOR NO KEY UPDATE") && calledFrom("PostgresChildController", "observe")) {
                             observeBackendPid.set(delegate.getConnection().unwrap(org.postgresql.PGConnection.class).getBackendPID());
                             observeLockAttempt.countDown();
+                            if (!observeReleased.await(30, TimeUnit.SECONDS)) throw new SQLException("Observe lock barrier expired");
                         }
                         Object result = invoke(delegate, method, args);
                         if (method.getName().equals("executeUpdate") && sql.startsWith("UPDATE cfa_durable_child_work SET delivery_ref=")
