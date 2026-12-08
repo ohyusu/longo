@@ -87,9 +87,13 @@ import java.util.function.Consumer;
  * continuation across a tool round without rendering it as assistant text.
  */
 public final class DeepSeekChatCompletionsModel implements AgentModel, AutoCloseable {
-    /** Stable Provider identifier stored with continuation evidence. */
+    /**
+     * Stable Provider identifier stored with continuation evidence.
+     */
     public static final String PROVIDER_ID = "deepseek";
-    /** Versioned protocol for opaque DeepSeek reasoning continuation. */
+    /**
+     * Versioned protocol for opaque DeepSeek reasoning continuation.
+     */
     public static final String CONTINUATION_PROTOCOL = "deepseek.reasoning-content/1";
     /** Provider explicitly omitted reasoning in a complete tool round. */
     public static final String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
@@ -514,10 +518,10 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     }
 
     /**
-     * Identifies the chat completions endpoint used for private continuation replay.
+     * Identifies the request endpoint associated with a DeepSeek continuation.
      *
-     * @param baseUrl configured DeepSeek base URL without credentials, query or fragment
-     * @return lowercase SHA-256 digest of the normalized request endpoint
+     * @param baseUrl configured DeepSeek base URL or chat completions endpoint
+     * @return SHA-256 digest of the normalized chat completions endpoint URI
      */
     public static String continuationRouteFingerprint(URI baseUrl) {
         return ExactTextDigests.sha256(endpoint(baseUrl).toString());
@@ -564,19 +568,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             throw new IllegalArgumentException(name + " must be positive");
         }
         return result;
-    }
-
-    private static void closeBody(InputStream body, Throwable primaryFailure) {
-        if (body == null) {
-            return;
-        }
-        try {
-            body.close();
-        } catch (IOException closeFailure) {
-            if (primaryFailure != null && closeFailure != primaryFailure) {
-                primaryFailure.addSuppressed(closeFailure);
-            }
-        }
     }
 
     @Override
@@ -894,7 +885,9 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         return end;
     }
 
-    /** Strict, bounded assembly of one indexed DeepSeek SSE response. */
+    /**
+     * Strict, bounded assembly of one indexed DeepSeek SSE response.
+     */
     private static final class DeepSeekStreamAccumulator {
         private final ModelCallContext context;
         private final Consumer<ModelStreamEvent> events;
@@ -1373,7 +1366,14 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         }
 
         private void closeResponseBody() {
-            closeBody(body.getAndSet(null), null);
+            InputStream responseBody = body.getAndSet(null);
+            if (responseBody != null) {
+                try {
+                    responseBody.close();
+                } catch (IOException ignored) {
+                    // Closing the response body must preserve the call's existing outcome.
+                }
+            }
         }
 
         private void setDeadline(ScheduledFuture<?> task) {
