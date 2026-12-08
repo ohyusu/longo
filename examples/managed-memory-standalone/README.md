@@ -55,7 +55,7 @@ java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient exe
 
 The actual trajectory requires four Provider calls: original P; exact claim A; history-only B without explicit Memory; and clean after revocation. Peer checks that A actually enters Provider, B actually inherits A, and clean excludes revoked derived content while retaining the same original USER message. Through two Sessions under the same owner, Client contributes, uses, derives `Output(B)` and revokes original P, verifying A and derived claims are unavailable, late contribution is definitively rejected and original key not admitted. Replaying successful commands preserves original receipts.
 
-After stopping and restarting Host, keep the same database, Release, keys, actor/owner and commandPrefix; update only the actual Client listening address. Second JVM reads only original commands and materials:
+After stopping and restarting Host, keep the same database, Release, keys, actor/owner and commandPrefix; update only the service base URI in the Client configuration. Second JVM reads only original commands and materials:
 
 ```sh
 java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/consumer-evidence /absolute/new/recovery-result.json

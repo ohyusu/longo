@@ -16,7 +16,7 @@ mvn -f ../../managed-child-standalone/host/pom.xml -Dmaven.repo.local="$LONGO_BR
 
 Save `$LONGO_BRANCH_CP`, `$LONGO_CHILD_CLIENT_CP` and `$LONGO_CHILD_HOST_CP` respectively: corresponding application JAR first, then ordered dependency JARs resolved by its standalone POM. Do not duplicate dependencies or use workspace classes. Release preparation, first start and RESTORE must use identical Host JAR bytes.
 
-Following original Child example README, prepare control directory, private credentials, model definitions, parent/target Release and source database. This scenario uses its own peer instead of original five-request peer:
+Following the [original Child example](../../managed-child-standalone/README.md), prepare control directory, private credentials, model definitions, parent/target Release and source database. This scenario uses its own peer instead of original five-request peer:
 
 ```sh
 python3 tools/child_model_peer.py /absolute/peer.json

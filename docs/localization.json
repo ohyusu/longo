@@ -210,8 +210,8 @@
       "zh": "7cd232692d27fdd8bdeb3ee5c3f06e717efef9c7e7ab5062b621cca48ca8be8c"
     },
     "examples/longo-example-harness/README.md": {
-      "en": "377ddcc85ddc5c441e98e7058f74368531f9f1e837539974b945967e35bf372d",
-      "zh": "eecd1f4e22512ea3cb41abfdaf70ea1c35022e83dc6dbf9212e8cb779afce56d"
+      "en": "903774318ec40a89f9d3e91c44eee304fd2889747fca6ad2f8e0eb9272b4270b",
+      "zh": "f532a07f847f6f06b922f11dbf37c3dea86e589dee874382ec828d67f173006f"
     },
     "examples/longo-example-managed/README.md": {
       "en": "b79658ec42d02f55c5be74b98d8001fa1bc2fdeb286385bb502545b4593030a6",
@@ -226,8 +226,8 @@
       "zh": "e66f30d3a349b95604393a9dc5a1e79cb994f419ce6a0b75a6823c18dfa7ce4e"
     },
     "examples/managed-child-standalone/README.md": {
-      "en": "9abb4485a1ac5da36d034da3a081531091e34bdd8d487605563ed0107bcdd9f6",
-      "zh": "c54ad0d90a56d2aafa2f3a3c6a684e0417b399555c3db8d88389f9db0f311145"
+      "en": "f72a2890b18177f5ddff035f0c96c38d926af8c1cfa4b17f37ba6ba74f62aca9",
+      "zh": "d4cc7c798883ba6d88296aa0ee002f5a88e22a8de3550e716611da073de93347"
     },
     "examples/managed-context-standalone/README.md": {
       "en": "2b366d21d24e7cb3dee2289860aaa7da344da805f48f887efb219f8eed117b84",
@@ -238,8 +238,8 @@
       "zh": "aad074fd7ab450d96667bb074f6126ecb0a2216b57c22b4e208b19afb894afbe"
     },
     "examples/managed-memory-standalone/README.md": {
-      "en": "af53ed681c87837e79a96514175b68f2906b98b4b3b354af1b961a589aa56574",
-      "zh": "2ac6a00089006b077364649d06731d562070f76e43f6e098db17bdf27a469756"
+      "en": "d6fe1ee5ff0d17df60d042916bde5940fed085e3a52de077e6de7adf30672ea0",
+      "zh": "d0d7456327d568407cde754d531702598d0ea2eba71f8df008d2029665666f3c"
     },
     "examples/managed-summary-standalone/README.md": {
       "en": "47d5398891e57ec0a4a724dbb0dfbc017381d1001017dfcf4b9b4259f6c753d1",
@@ -258,12 +258,12 @@
       "zh": "ba462ea12f96b06dca14b36fabf6cb86b65a90febc835f9f5c7bdb25d9056c35"
     },
     "examples/session-fork-standalone/README.md": {
-      "en": "bebb68fc3aa8981a36a599b50a522bf3dfb8746c70a6dc2872d57c1d9c3f3f2a",
-      "zh": "6f66bb9c80e1b894251114147ae84396ac61f8bfad8d1255348bb0f22766a609"
+      "en": "db186559a5ed5dbd41a4b30f12be6802b06ec1fd78015e199802738086abb822",
+      "zh": "eea672b3656ea8876331e5dfeb67f638b9c2653bb7ce1f71e34e03e44060ead6"
     },
     "examples/session-fork-standalone/managed/README.md": {
-      "en": "9357f522bfa1599852fc227f1abb32a6b4f53015a875d781906550cd1a073fbe",
-      "zh": "cdb0ef36c2e70a877ec547d9edfaa48cd7f18e1aea1f3d2dbae807ff7f2e573a"
+      "en": "a3d43785e9c3e6ffea1fedfadf04372421ddb2cdf1adee7a519a03389a1e8c8a",
+      "zh": "168327917de1479dc5c9ef1f21843b05b7d1ecbfdedbc58d2c07f69bfd1423d9"
     },
     "examples/skills-standalone/README.md": {
       "en": "6c91d5918ea23b093a4ca5b40b6d3ec710a17709a4a40894df43bc357a28119d",
@@ -338,8 +338,8 @@
       "zh": "2ec7401c12285939a7c397449401ce9ca5bcb128cb3c388b09054a81a558e548"
     },
     "scripts/managed-binary-consumer-src/README.md": {
-      "en": "77a89407c8fa1fa26254d19ef54635a2478923741670108fd6fab0809689300b",
-      "zh": "8676e81ea948bb4b37dadbfac8ff3af4fcbf22a684d7b1640e1717d17fb1977d"
+      "en": "ec33161cbb1b90837fe31bc3bbe8cf61157621f331d0b1d1c19775c1e1bc5804",
+      "zh": "9f8a33d14e6a09372cfa3d670d3991b7b4fc07ab4a804030996ee9ea955cf737"
     },
     "services/longo-client/README.md": {
       "en": "d1d69b7029d424cb40e7aa97dbe0e1ef25b69a7d6a6d6dd205aa1efdd41d217e",
@@ -358,12 +358,12 @@
       "zh": "5010ba75b429f13c24304095f72a6c57292536f5a24a00ad4acfad7d42153442"
     },
     "testing/conformance/longo-durable-conformance/CI_JOB_EXAMPLE.md": {
-      "en": "27c82edfe983e162309239b37c7cd9c44cbe5c82f132ebd1d50de7466b1ffa7f",
-      "zh": "a9a0717136321f64773091b8e95faa20397632c4ad4604ddc133716daab08eef"
+      "en": "629b03e56233d344c2eceb485d73a7101f83853a1c109e99abf4bc68afd67067",
+      "zh": "eb49ddbc234a06552435598bcf9a0f38a90cf04efbaf6874baf59ef907a0bca1"
     },
     "testing/conformance/longo-durable-conformance/MANAGED_SERVICE.md": {
-      "en": "a6350af981289dffc8b76a6922fe1384dda56cb090e7fa810df4c69b988e9d07",
-      "zh": "390d5cc49ba9c04929441d4e4ca01eaa969adc49988a3637747e9b0f77b90fc9"
+      "en": "5805aff2600674cd998b0f65ba618b205f182d8bc68573761e106e24a827cd24",
+      "zh": "54b2017b1f3187bb0251a7d3f6fbb3982b036899aab33a64bfce1ecbd4fd9b67"
     }
   },
   "schema": 1

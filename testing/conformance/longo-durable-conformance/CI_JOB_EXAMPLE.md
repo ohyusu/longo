@@ -48,15 +48,17 @@ External CI must support a stable client operation key and lookup by that key, o
 
 The test connects neither to a model service nor real remote CI. It requires real local PostgreSQL and built paired CF dependencies. "Offline" means controlled business dependencies, not omitting the database.
 
-Run the following commands from the Longo root with JDK 17. The example `CF_SOURCE` points to the neighboring CF repository; set it to the actual paired source location. Each project uses its own Maven wrapper. `LONGO_DURABLE_TEST_URL` must point to explicitly isolated test PostgreSQL, with a test role having `CREATEDB`. Each case creates a random database and preserves it for failure diagnosis; no other database is cleaned.
+Run the following commands from the Longo root with JDK 21 or later. `CF_SOURCE` must point to the paired CompileFlow checkout at the commit recorded by [upstream.ref](../../../integrations/compileflow/upstream.ref), not an arbitrary SNAPSHOT. See the [paired dependency guide](../../../integrations/compileflow/README.md). Each project uses its own Maven wrapper. `LONGO_DURABLE_TEST_URL` must point to explicitly isolated test PostgreSQL, with a test role having `CREATEDB`. Each case creates a random database and preserves it for failure diagnosis; no other database is cleaned.
 
 ```bash
 export TEST_M2="$PWD/target/ci-job-example-maven-cache"
 export CF_SOURCE="$PWD/../compileflow"
+export CF_REV="$(cat integrations/compileflow/upstream.ref)"
 mkdir -p "$TEST_M2"
 
 (
   cd "$CF_SOURCE"
+  test "$(git rev-parse HEAD)" = "$CF_REV"
   ./mvnw -B -ntp -Dmaven.repo.local="$TEST_M2" \
     -pl compileflow-durable/compileflow-durable-postgresql,compileflow-durable/compileflow-durable-runtime,compileflow-tbbpm \
     -am -DskipTests install
@@ -87,4 +89,4 @@ Assertions read native `cf_durable_effect` to check the single Effect, `dispatch
 
 The local CI stub stores one job through atomic file replacement; tests use only one client instance at a time. They verify reopening the client and Host, not multi-process concurrency, power-loss recovery or real CI integration authentication. Callbacks are injected through controlled methods. No HTTP Webhook server, signature verification or cross-tenant authorization is provided.
 
-Callbacks do not wake CF directly. Lookup follows the frozen `recoveryDelay`, so observation latency and lookup costs are real. This is an external-operation closed-loop reference using existing primitives, not a general event-driven await facility, scheduling platform or arbitrary Java call-stack continuation.
+Callbacks do not wake CF directly. Lookup follows the frozen `recoveryDelay`, so observation latency and lookup costs are real. This is an external-operation reconciliation reference using existing primitives, not a general event-driven await facility, scheduling platform or arbitrary Java call-stack continuation. For ordinary asynchronous business progress with an explicit durable Wait and callback, see the [asynchronous business operation example](../../../examples/durable-async-operation-standalone/README.md).

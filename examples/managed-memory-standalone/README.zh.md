@@ -1,10 +1,10 @@
-# Managed explicit Memory public consumer
+# Managed Memory 独立消费示例
 
 [English](README.md) | 简体中文
 
 这个独立应用使用公开 `ManagedApplications`、原 Managed Service、HTTP Client 和 PostgreSQL 事务域。Host 用普通 `prepare` 生成原 Agent 图，通过 `serve-memory` 显式组合 `MEMORY` 能力。没有新增 Memory 服务、配置格式、自动提取、向量检索或独立调度器。
 
-本示例的 Provider 是可审查的受控 HTTP peer，只验证实际输入、来源传播与撤销边界；它不代表模型质量、完整 Memory 资格或竞争优势。
+本示例使用可审查的受控 HTTP 模型服务，仅验证实际模型输入、来源关系传播和撤销边界，不代表真实模型质量或完整 Memory 验收。
 
 本示例验证同 owner 的双 Session、历史继承、原来源撤销，以及原数据库、Release、密钥和身份下的重启恢复。恢复不得新增模型调用。
 
@@ -55,7 +55,7 @@ java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient exe
 
 真实链路要求四次 Provider 调用：原 P；使用精确 claim A；没有显式 Memory 的 history-only B；撤销后的 clean。peer 检查 A 实际进入 Provider、B 实际继承 A、clean 排除被撤销派生内容且保留同一原 USER 消息。客户端通过同 owner 的两个 Session 贡献、使用、派生 `Output(B)` 并撤销原 P，验证 A 和派生 claim 均不可用、晚到贡献确定拒绝且原 key 未接纳。所有成功命令重放保持原回执。
 
-停止并重启 Host 后，保持同一数据库、Release、密钥、actor/owner 与 commandPrefix，只更新 Client 实际监听地址；第二 JVM 只读原命令和原材料：
+停止并重启 Host 后，保持同一数据库、Release、密钥、actor/owner 与 commandPrefix，只更新客户端配置中的服务地址；第二 JVM 只读原命令和原材料：
 
 ```sh
 java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/consumer-evidence /absolute/new/recovery-result.json

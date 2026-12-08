@@ -78,25 +78,3 @@ Local 保存的是当前进程 incarnation 的事实，不支持跨进程恢复�
 [Local v1 入口](../../services/longo-http/README.zh.md)；需要持久执行时按 Research 的显式 Managed 路径准备服务。
 通用 Managed READ 作者不提供强审批 WRITE；当前强审批由 Refund / Workspace 专门运行时承接。
 共同接口不代表相同持久保证，受控示例也不测量真实任务质量或首次集成成本。
-
-## English: first two turns
-
-This is a JDK 17+ embedded example with no CF, Managed service, database or cloud credential requirement.
-Run the commands above, then follow `EmbeddedOrderAgent`: create one Session, submit the first input, observe
-that exact Turn until terminal and read its output, then submit the next input with a new command key.
-Keep the original scope/key before sending; an unconfirmed reply requires lookup of that command.
-The deterministic model exercises the actual local Tool loop and does not measure live model quality.
-`SessionReads` provides cumulative-deadline observation and fixed-cut, aggregate-bounded message reads.
-A timeout never cancels the original work or mutates its future. Terminal progress, verification, effects,
-delivery and publication remain separate facts. The helper blocks its caller and owns no execution authority.
-
-`HarnessAgent` retains one process-local authority and owns its Session runners. A borrowed `SessionHandle`
-only detaches when closed. Models, tools and explicit host executors remain the application's responsibility.
-The owner admits at most 64 Sessions over its lifetime; this shared Session entry defaults to 128 accepted
-Turns per Session and permits lower CREATE limits. Completion, cancellation and closure do not replenish
-those totals. Per-Turn execution limits are frozen separately.
-
-Continue with the [independent Research application](../managed-application-standalone/README.zh.md) for your own
-READ business code and optional Managed recovery. Its default Local build has no CF or database dependency.
-The Managed READ factory publishes static tools over original definition resources; strong approval WRITE
-currently requires the dedicated Refund or Workspace runtime and its actual Host/target qualification.

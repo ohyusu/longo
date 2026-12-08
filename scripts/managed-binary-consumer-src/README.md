@@ -3,7 +3,7 @@
 English | [简体中文](README.zh.md)
 
 `scripts/verify_managed_binary_cutover.py` consumes two frozen Research HTTP
-distributions through their original ordered JAR classpaths. It uses existing
+distributions through their original ordered JAR classpaths. It uses the existing
 public Session and Management clients, the original pause consumer and the
 controlled provider. It does not build or replace production artifacts.
 
@@ -77,7 +77,7 @@ Run (three model, two tool) and six total Provider requests must match. This mod
 uses no native holds or Longo PAUSE/RESUME, and creates two Sessions/two Runs without
 the separate admission rollback scenario already covered by the other modes.
 
-All modes are PREVIEW controlled scenarios. Held/unheld cutovers do not qualify
+All modes are controlled PREVIEW verification scenarios, not an upgrade procedure for a production service. Held/unheld cutovers do not qualify
 simultaneous workers. The mixed mode covers only the exact ordinary READ hosts,
 fixed A/B bytes and compatible profile/codec used by the run. It does not qualify
 `createReviewed`, LIVE, shared-ingress admission through any replica, HA,

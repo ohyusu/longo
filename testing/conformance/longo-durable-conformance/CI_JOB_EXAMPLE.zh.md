@@ -48,15 +48,17 @@ var binding = CiJobToolExample.bind(
 
 测试不连接模型服务或真实远端 CI。它需要真实的本机 PostgreSQL 和已构建的配对 CF 依赖；“离线”指业务依赖受控，不表示省略数据库。
 
-使用 JDK 17，从 Longo 根目录运行以下命令。`CF_SOURCE` 示例指向相邻的 CF 仓库，请按实际配对源码位置设置；各项目使用自己的 Maven wrapper。`LONGO_DURABLE_TEST_URL` 必须指向明确隔离的测试 PostgreSQL，测试角色需要 `CREATEDB`；每个用例创建随机数据库，保留现场供失败诊断，不清理其他数据库。
+使用 JDK 21 或更高版本，从 Longo 根目录运行以下命令。`CF_SOURCE` 必须指向 [upstream.ref](../../../integrations/compileflow/upstream.ref) 固定提交的 CompileFlow 工作区，不能使用任意 SNAPSHOT。具体见[配套依赖指南](../../../integrations/compileflow/README.zh.md)；各项目使用自己的 Maven Wrapper。`LONGO_DURABLE_TEST_URL` 必须指向明确隔离的测试 PostgreSQL，测试角色需要 `CREATEDB`；每个用例创建随机数据库，保留现场供失败诊断，不清理其他数据库。
 
 ```bash
 export TEST_M2="$PWD/target/ci-job-example-maven-cache"
 export CF_SOURCE="$PWD/../compileflow"
+export CF_REV="$(cat integrations/compileflow/upstream.ref)"
 mkdir -p "$TEST_M2"
 
 (
   cd "$CF_SOURCE"
+  test "$(git rev-parse HEAD)" = "$CF_REV"
   ./mvnw -B -ntp -Dmaven.repo.local="$TEST_M2" \
     -pl compileflow-durable/compileflow-durable-postgresql,compileflow-durable/compileflow-durable-runtime,compileflow-tbbpm \
     -am -DskipTests install
@@ -87,4 +89,4 @@ export LONGO_DURABLE_TEST_USER='cfa_ci_fixture'
 
 本地 CI stub 用原子文件替换保存一个作业，测试只同时使用一个客户端实例；验证的是客户端与 Host 实例重开，不是多进程并发、断电恢复或真实 CI 接入认证。回调通过受控方法注入，未提供 HTTP Webhook 服务、签名校验或跨租户授权。
 
-回调不会直接唤醒 CF。这里按冻结的 `recoveryDelay` 查询，因此观察延迟和查询成本真实存在。这是利用现有原语完成的外部操作闭环参考，不是通用 event-driven await、定时任务平台或任意 Java 调用栈续接能力。
+回调不会直接唤醒 CF。这里按冻结的 `recoveryDelay` 查询，因此观察延迟和查询成本真实存在。这是利用现有原语核对外部操作结果的参考实现，不是通用事件驱动等待、定时任务平台或任意 Java 调用栈续接能力。对于通过显式持久化 Wait 与回调处理正常异步业务进度的场景，见[异步业务操作示例](../../../examples/durable-async-operation-standalone/README.zh.md)。
