@@ -55,7 +55,7 @@ If a buffer fills, the delivery closes that stream and reports `truncated=true`.
 
 Label preview text as temporary. When the committed result arrives through the original API, replace the preview and ignore late batches. Never execute partial tool arguments or infer success from `observationClosed`.
 
-After reconnection or restart, read committed results and durable events. The preview stream has no replay guarantee. If the application saves its own display snapshot, mark it non-authoritative; do not use it for recovery, billing or source adoption.
+After reconnection or restart, read committed results and durable events through the original authority. The transient tool-call and provider progress shown here can contain sensitive information; do not treat the general progress delivery as the redacted public Managed model-text preview. The preview stream has no replay guarantee. If the application saves its own display snapshot, mark it non-authoritative; do not use it for recovery, billing or source adoption.
 
 ## Standalone artifact consumption and targeted verification
 

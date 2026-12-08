@@ -2,7 +2,7 @@
 
 [English](OPENTELEMETRY.md) | 简体中文
 
-> 状态：Developer Preview。真实 backend、采样策略和长期基数/SLO 需要独立部署验收。
+> 状态：开发者预览。实际后端、采样策略、长期指标标签基数和 SLO 需独立部署验收。
 ## 1. 定位
 
 `longo-opentelemetry` 是独立可选 adapter。它订阅公开的、可重放的
@@ -36,9 +36,7 @@ AgentResult result = handle.await();
 telemetry.toCompletableFuture().join();
 ```
 
-`observe` 应在 `start` 后立即调用。`AgentLoopRunner` 会向晚订阅者重放完整的、
-受 Run budget 限制的事件历史，因此短暂竞态不会丢失开头；其他 Runner 必须满足同一
-`AgentRunHandle` 合同。
+`observe` 应在 `start` 后立即调用。`AgentLoopRunner` 会向较晚订阅的观察器重放保留的有界事件历史，正常记录的事件流不会因短暂订阅竞态而丢失开头。按负载配置 `AgentRunnerOptions.maxReplayEvents`（默认 10,000，范围 8–1,000,000）。事件流不完整或无效导致观察失败时，不能视为已成功采集 trace。其他运行器必须满足同一 `AgentRunHandle` 契约。
 
 观察完成 stage 只有在收到合法终态事件且 publisher 正常结束后才完成；
 schema 不支持、sequence 断裂、Run ID 不一致、重复 Run 起始或非法 Tool 终态会使观察 stage
@@ -93,7 +91,7 @@ Run/Turn/ToolCall ID、agent/model/tool name、error/reason code 都不会成为
 - exception class/message、runtime failure reason、attestation payload/digest；
 - 未列入映射表的任意属性。
 
-这是严格 allowlist，不是依赖字段名猜测的 denylist。agent/model/tool 名称是应用配置的
+这是严格的允许列表，不是按字段名猜测的禁止列表。agent/model/tool 名称是应用配置的
 可观测身份；若名称本身包含租户或个人信息，应用必须先修正命名策略。
 
 ## 5. Trace 上下文传播

@@ -74,7 +74,7 @@ Oracle 的 [`FileChannel.force`](https://docs.oracle.com/en/java/javase/17/docs/
 
 ## 格式、轮转与恢复
 
-首行是 `longo-audit<TAB>3`。后续每行是一条 canonical、LF 结尾、
+首行是 `compileflow-agent-audit<TAB>3`。后续每行是一条 canonical、LF 结尾、
 tab-separated 的 v3 record。文本字段逐个保存原始 Java UTF-16 code unit：每个 code unit
 按 big-endian 顺序写入两个字节，再编码为无 padding 的 canonical base64url。重开时
 拒绝奇数字节长度、不合法字符、padding 或非 canonical 编码；不做 charset replacement
@@ -92,9 +92,7 @@ tab-separated 的 v3 record。文本字段逐个保存原始 Java UTF-16 code un
 3. 使用一个不存在的新路径启动新 runner；
 4. 在外部资产清单中记录旧文件末尾 digest 与新文件的关联。
 
-禁止在 writer 运行时 rename、truncate、覆盖或删除文件。v3 文件内部的 hash chain
-能发现内容篡改和截断记录，但没有跨文件签名，因此归档系统应保存候选发布 provenance、
-末尾 digest 或额外签名。
+禁止在 writer 运行时 rename、truncate、覆盖或删除文件。v3 文件内部的哈希链可发现破坏原链的内容变更及不完整尾部记录，但没有独立保留的摘要或签名时，无法发现所有完整记录边界上的截断或攻击者重算整条链的行为。它没有跨文件签名，因此归档系统应独立保存发布来源、末尾摘要或额外签名。
 
 磁盘故障门禁必须显式运行，默认构建不会写满任何文件系统：
 

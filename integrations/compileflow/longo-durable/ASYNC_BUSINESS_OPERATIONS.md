@@ -24,7 +24,7 @@ The [standalone asynchronous operation example](../../../examples/durable-async-
 1. **Prepare Effect:** check the original Run and Effect, save the immutable request and derive its `operationId`. Do not execute the long operation here.
 2. **Wait:** register the original absolute deadline and a receipt-digest output. CompileFlow commits the Wait and its notification atomically.
 3. **Outbox:** a trusted receiver processes `WAIT_COMMITTED`. First acceptance checks the original deadline and current business permission. Repeated delivery must not dispatch another operation.
-4. **Callback:** save the immutable business receipt, then call `completeWait` with the expected Run ID and original encrypted Wait capability. An identical callback can be repeated; conflicting identity or result is rejected.
+4. **Callback:** save the immutable business receipt, then call `completeWait` with the expected Run ID and the original Wait capability recovered from protected storage. An identical callback can be repeated; conflicting identity or result is rejected.
 5. **Adopt Effect:** use the committed `WaitOutcome` to decide whether to adopt the original receipt. Restart does not create another request or renew its deadline. A late receipt remains a business fact but cannot reverse TIMED_OUT.
 
 There are three distinct facts: the business operation's receipt, the Wait decision, and adoption of the result by the process. The callback's receipt write and `completeWait` are separate transactions.

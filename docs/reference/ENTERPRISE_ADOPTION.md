@@ -71,10 +71,9 @@ This isolation covers HTTP request delivery. All three classes still share ingre
 
 ## 5. Mount reconciliation on the established enterprise entry point
 
-The [original business outcome reconciliation guide](DURABLE_OPERATIONS.md) provides the complete HTTP, permission, receipt and UI contract. An existing Managed service borrows its original execution capability directly:
+The [original business outcome reconciliation guide](DURABLE_OPERATIONS.md) provides the complete HTTP, permission, receipt and UI contract. Use the already assembled, running Managed service rather than assembling another service for the operations endpoint:
 
 ```java
-var service = ManagedAgentService.assemble(launch.domains(), launch.maximumDomains());
 var operations = service.operations(
         trustedDomain, currentRunAndResourceAccess, originalVersionProofs, existingAudit);
 existingHttpServer.createContext("/agent-operations",
