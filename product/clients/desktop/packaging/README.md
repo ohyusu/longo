@@ -1,5 +1,7 @@
 # Desktop packaging boundary
 
+English | [简体中文](README.zh.md)
+
 The Electron shell loads one shared Web renderer through its bundled Java Host:
 
 - `product/clients/web/dist` is copied into the Java Web module's static resources before Java packaging; there is no `desktop/ui`.

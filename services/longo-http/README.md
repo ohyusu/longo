@@ -1,15 +1,15 @@
 # Longo HTTP
 
-## 一个 Session 协议，借用原 authority
+English | [简体中文](README.zh.md)
 
-`SessionHttpServer` 只拥有 HTTP listener 和有界 worker，不创建会话索引、命令账本或执行循环。
-Local 与 Managed 使用同一个 version-one 请求 framing、严格 JSON 和传输处理；可用能力、原键接纳、
-命令回执、效果知识与持久性始终由原 Session authority 及其实际 profile 决定。
+## One Session protocol, borrowing the original authority
 
-`AgentClient` 是异步 typed `SessionAccess` 消费者。`SessionClient` 是同一 V1 协议的 first-party
-同步结构化消费者，不是另一套 wire。两者都只发送一次命令，不通过断连或取消本地等待撤销业务。
+`SessionHttpServer` owns only the HTTP listener and bounded workers. It creates no Session index, command ledger or execution loop.
+Local and Managed use the same version-one request framing, strict JSON and transport handling. Available capabilities, original-key admission, command receipts, effect knowledge and durability are always determined by the original Session authority and its actual profile.
 
-## Local 入口与生命周期
+`AgentClient` is an asynchronous typed `SessionAccess` consumer. `SessionClient` is the first-party synchronous structured consumer of the same V1 protocol, not a second wire protocol. Both send each command once; disconnecting or cancelling local observation does not undo business work.
+
+## Local entry point and lifecycle
 
 ```java
 try (HarnessAgent agent = HarnessAgent.of(definition, AgentHarness.builder().build());
@@ -19,93 +19,77 @@ try (HarnessAgent agent = HarnessAgent.of(definition, AgentHarness.builder().bui
 }
 ```
 
-`localV1` 固定绑定 loopback。关闭 HTTP 仅停止 listener 并确认 handler 结束，不关闭借用的 agent、
-取消或封存 Session。应用最终关闭 `HarnessAgent`；同一个原 Session 也可继续通过 Direct 入口访问。
-进程内 Session 容量来自 Harness owner 的全生命周期上限 64，而不是每个 listener 再建立一份配额和索引。
-关闭单个 Session 不归还保留回执所占的 owner slot。请求 worker 与等待队列分别由构造参数限额。
+`localV1` binds only to loopback. Closing HTTP stops the listener and confirms handler exit; it neither closes the borrowed agent nor cancels or seals Sessions. The application ultimately closes `HarnessAgent`; the same original Session can continue through Direct access.
+In-process Session capacity comes from the Harness owner's lifetime limit of 64, not a new quota and index per listener. Closing an individual Session does not return the owner slot occupied by retained receipts. Constructor parameters independently bound request workers and their waiting queue.
 
-一个 Local authority 首次 HTTP 装配后终生绑定同一 tenant/application；同域可以开多个 listener，
-它们共享原 creation scope、幂等回执和 owner 容量。异域装配在构造时拒绝，关闭 listener 不解除绑定。
-Local 是 PROCESS_LOCAL，不承诺跨进程恢复、持久存储、分布式容量或生产资格。
+After its first HTTP assembly, a Local authority remains bound to the same tenant/application throughout its lifetime. Multiple listeners in that domain share original creation scope, idempotent receipts and owner capacity. Cross-domain assembly is rejected at construction; listener closure does not remove the binding.
+Local is PROCESS_LOCAL and promises neither cross-process recovery, persistent storage, distributed capacity nor production qualification.
 
-## 当前身份、权限与接纳知识
+## Current identity, permission and admission knowledge
 
-受信任装配提供 `SessionRequestAuthenticator`，每次从实际凭据解析稳定 actor、原 owner binding 和当前权限。
-tenant/application 必须匹配 Local 的固定配置；完整 actor 与 binding 标识 owner，凭据轮换不改变身份。
-权限在进入原 authority 时再次检查；请求正文不能授予身份或权限。
-`SessionRequestAuthenticator`、`ManagementRequestAuthenticator` 及其 Principal / Permission 值保留为公开认证装配合同。
-原 `CommandIntentInput.IntentActor` / `ActorKind` 是精确支持的身份值；构造这些值仅验证结构，不认证调用者或授予业务权限。
+Trusted assembly supplies `SessionRequestAuthenticator`, which resolves the stable actor, original owner binding and current permissions from actual credentials on every request. Tenant/application must match the fixed Local configuration. The complete actor and binding identify the owner; credential rotation does not change identity. Permissions are checked again on entering the original authority; a request body grants neither identity nor permission.
+`SessionRequestAuthenticator`, `ManagementRequestAuthenticator` and their Principal / Permission values remain public authentication assembly contracts. Original `CommandIntentInput.IntentActor` / `ActorKind` are exactly supported identity values; constructing them validates structure only, not caller authentication or business authorization.
 
-所有命令保留原 `CFA-Command-Scope`、`Idempotency-Key` 和意图。响应丢失时使用原 scope/key 查询回执；
-`ABSENT_AT_READ` 只描述当前读点，不证明并发请求永不接纳。202 只表示接纳，取消的应用结果须独立观察，
-不能据此认定远端已停止、外部效果已撤销或业务成功。UNKNOWN 与 PARTIAL 不会被 HTTP 改写成成功或无效果。
+All commands retain their original `CFA-Command-Scope`, `Idempotency-Key` and intent. After response loss, look up the receipt using the original scope/key.
+`ABSENT_AT_READ` describes only the current observation point; it does not prove that a concurrent request will never be admitted. 202 means admission only. Observe cancellation's applied outcome independently; do not infer remote stop, external-effect rollback or business success. HTTP never rewrites UNKNOWN or PARTIAL into success or absence of effects.
 
-请求 framing、认证和权限失败使用原 V1 error declaration；接纳后投影或序列化异常保持 UNDETERMINED。
-不支持浏览器 ambient credential 或 CORS，拒绝 Origin、重复 JSON 字段、尾随 JSON 和超限正文。
-传输正文上限为 1 MiB；观察响应上限 4 MiB，材料响应上限 16 MiB，原 authority 可以要求更小的业务限额。
-HTTP 的服务入口认证不代替工具执行时的 `ToolAdmissionGate` 或业务目标权限。
+Request framing, authentication and permission failures use the original V1 error declaration. Projection or serialization failures after admission remain UNDETERMINED.
+Browser ambient credentials and CORS are unsupported. Origin, duplicate JSON fields, trailing JSON and oversized bodies are rejected.
+Transport request bodies are capped at 1 MiB, observation responses at 4 MiB and material responses at 16 MiB; the original authority may impose smaller business bounds.
+HTTP entry-point authentication does not replace `ToolAdmissionGate` or target business permissions during Tool execution.
 
-## 控制通道与传输资源
+## Control lane and transport resources
 
-构造参数 `workerThreads` / `queueCapacity` 限定普通请求的执行和排队；控制请求另有 2 个 worker、8 个排队位置。
-取消、暂停/恢复、Interaction 响应、Child settlement、Memory source revocation、关闭新工作、封存命令，
-以及独立管理入口的 policy 更新和 Release execution revocation 使用控制通道。两条通道仍调用同一个原 handler，
-正文解码、当前身份校验、权限复查、命令键和接纳结果没有旁路。阻塞的普通 authority、未收齐的普通正文和慢观察响应
-不会占用控制 worker。控制自身也有上限，不能把接纳当作已完成取消。
+HTTP uses three independent worker pools and queues:
 
-JDK 入口另有 2–4 个固定 worker、最多 128 个排队位置，只负责请求头解析和交换对象交接。
-路由确定后，请求体、鉴权、authority 调用和响应写入都归所选通道。队列满或关闭时直接关闭尚未交给 handler 的 exchange，
-不在入口线程写错误正文或排空未完成的输入，防止拒绝路径反过来占住入口。客户端没有收到命令回执时保留原 scope/key 查询，
-不能把断连推定为业务未接纳，尤其不能为此前不确定的请求生成新键。
+| Lane | Workers / queued requests | Operations |
+|---|---|---|
+| Ordinary | `workerThreads` / `queueCapacity` | Create, submit, configuration updates, snapshots, events, outputs, effects, materials and model progress |
+| Control | 2 / 8 | Cancel Turn or Context work, pause/resume, interaction responses, child settlement, Memory source revocation, close new work, seal commands, management policy updates and Release execution revocation |
+| Recovery observation | 2 / 8 | Creation and Session command lookup, pause state, Turn, Interaction, Context and Child work observations, management policy/command/Release execution eligibility reads |
 
-请求头在 JDK 调用应用 handler 之前读取，尚未完整的请求头不能按业务路由分配控制容量。
-公网部署必须在原 HTTP 入口设置连接数、头部大小/接收时限和正文/响应传输时限；本类不在进程中改写全局 JDK 属性，
-也不声称能单独隔离原始慢头连接洪泛。HTTP 关闭会停止入口与两条通道，丢弃尚未执行的排队 exchange，
-并在统一五秒窗口内确认实际 handler 退出；不响应中断的 authority 仍报告关闭未确认，调用者保留资源 owner 后再完成清理。
+Recovery observations can read original operations during ordinary request congestion. A blocked recovery read cannot occupy cancellation or approval workers. All lanes still use the original authenticated handler for request decoding, permission checks and command admission. Classification grants no authority; separate capacity is not a guaranteed response time or proof that a control has finished.
 
-## 观察与当前能力
+The JDK ingress uses 2–4 fixed workers and a queue of min(128, queueCapacity + 16) for header parsing and handoff. The selected lane reads the body, authenticates, calls the authority and writes the response. On exhaustion or closure, exchanges not yet delivered to a handler are closed directly; ingress does not write an error body or drain incomplete input. Without a receipt, retain the original scope/key for lookup rather than interpreting disconnect as nonadmission.
 
-`GET /v1/session-scope` 返回原 parent scope 和 profile offers；Session snapshot、Turn、outputs、effects、
-events 与命令 lookup 均通过现有 V1 路由读取。`SessionObservationCodec` 为 Direct 字节计量与 HTTP
-完整响应共用的 typed canonical writer。COMPLETE 仅表示该范围枚举完备，不表示业务效果全部确定。
+The JDK reads headers before invoking the application handler, so incomplete headers cannot be routed to business control capacity. Public deployments must bound connections, header size/reception time and body/response transport at ingress. This class does not change global JDK properties or provide standalone protection against slow-header floods. Closing HTTP retires ingress and all three lanes, discards queued exchanges, and confirms handler exit within one shared five-second window. If shutdown is unconfirmed, keep borrowed resources alive until cleanup completes.
 
-材料以原 Session scope 和 digest 定位原保留根，再校验当前 READ；同 owner 的另一个 Session 无权仅凭 CAS digest 读取。
-分页 token 由原 authority 验证，HTTP 不解码 token，也不以新读点替换过期或失效的固定页。
-Interaction、Context、Memory、Child work、Fork、配置更新和暂停能力由实际 profile 决定，HTTP 不合成支持或审批结果。
+## Observations and current capabilities
 
-| 路由 | 所需权限 | 原 typed operation |
+`GET /v1/session-scope` returns original parent scope and profile offers. Session snapshot, Turn, outputs, effects, events and command lookup use existing V1 routes. `SessionObservationCodec` is the typed canonical writer shared by Direct byte measurement and complete HTTP responses. COMPLETE means only that enumeration in that scope is complete, not that all business effects are known.
+
+Materials resolve the original retained root through original Session scope and digest, then check current READ. Another Session under the same owner cannot read solely by knowing a CAS digest.
+Pagination tokens are verified by the original authority; HTTP neither decodes them nor substitutes a new observation point for expired or invalid fixed pages.
+Interaction, Context, Memory, Child work, Fork, configuration update and pause capabilities follow the actual profile. HTTP fabricates neither capability support nor approval outcomes.
+
+| Route | Required permission | Original typed operation |
 |---|---|---|
 | `POST /v1/sessions/{sessionId}/turns/{turnId}/child-work` | `SUBMIT_CHILD` | `SessionHandle.submitChild` |
 | `POST /v1/sessions/{sessionId}/turns/{turnId}/child-work/settlements` | `SETTLE_CHILD_WORK` | `SessionHandle.settleChildWork` |
 | `GET /v1/sessions/{sessionId}/child-work/{originalCommandId}` | `READ` | `SessionHandle.childWork` |
 
-Child read 路径使用已分配的原 command ID，不使用幂等键。所有读取继续检查当前来源权限。
+Child read paths use the assigned original command ID, not the idempotency key. All reads continue checking current source permissions.
 
-## Managed 装配与验证
+## Managed assembly and verification
 
-两个 Managed 构造器接受已有 endpoint 和显式 listener 地址；
-[Managed Service](../longo-service/README.md) 注入已有 PG authority 与 CF 驱动。
-这些构造器以及 `SessionEndpoint`、`ManagementEndpoint`、`LocalSessionEndpoint` 是第一方 Host 协作面，
-不定义应用 endpoint 扩展 SPI。`SessionHttpServer.localV1` 和上述公开认证装配合同保持可用。
-可选管理路由必须配独立 management authenticator，不继承业务权限。关闭 HTTP 不关闭借用的业务或管理资源。
+The two Managed constructors accept an existing endpoint and explicit listener address. [Managed Service](../longo-service/README.md) injects the existing PG authority and CF driver.
+These constructors, `SessionEndpoint`, `ManagementEndpoint` and `LocalSessionEndpoint` are first-party Host collaboration surfaces, not an application endpoint extension SPI. `SessionHttpServer.localV1` and the public authentication assembly contracts above remain available.
+Optional management routes require a separate management authenticator and do not inherit business permissions. Closing HTTP does not close borrowed business or management resources.
 
 ```sh
 ./mvnw -B -ntp -pl services/longo-http -am test \
-  -Dtest=SessionHttpServerTest,LocalSessionHttpV1Test,SessionHttpShutdownTest \
+  -Dtest=SessionHttpServerTest,LocalSessionHttpV1Test,SessionHttpShutdownTest,SessionHttpRecoveryObservationIsolationTest \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-定向测试使用真实 loopback HTTP 和确定性模型，覆盖断连后的原回执、queued/active 取消、后继隔离、
-实际本地工具、固定页与材料、凭据轮换/撤权、跨域隔离、原 owner 容量和 HTTP handler 关闭。
-它们不等于远程 provider、持久恢复或所有 Managed profiles 的资格验收。
-## 模型进度预览
+Targeted tests use real loopback HTTP and deterministic models, covering original receipts after disconnection, queued/active cancellation, successor isolation, actual local Tools, fixed pages and materials, credential rotation/revocation, cross-domain isolation, original owner capacity and HTTP handler closure.
+`SessionHttpRecoveryObservationIsolationTest` separately verifies the three-lane capacity. These tests do not replace actual remote-provider, durable-recovery or Managed deployment verification.
 
-`GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress` 使用原 Bearer 身份、
-`CFA-Command-Scope` 和完整 Turn 目标。Java 的 `SessionHandle.modelProgress(turn)` /
-`SessionClient.modelProgress(turn)` 以及 App 协议 `turn/modelProgress` 消费同一个 typed observation。
-它是普通观察请求，不占用控制通道，也不提交模型调用或业务命令。
+## Model progress preview
 
-响应始终包含 `apiVersion: "1"` 和原 `turnRef`；可用时才包含 `preview`：
+`GET /v1/sessions/{sessionId}/turns/{turnId}/model-progress` uses the original Bearer identity, `CFA-Command-Scope` and complete Turn target. Java's `SessionHandle.modelProgress(turn)` / `SessionClient.modelProgress(turn)` and App protocol `turn/modelProgress` consume the same typed observation. It is an ordinary observation request, consumes no control capacity and submits neither model calls nor business commands.
+
+The response always contains `apiVersion: "1"` and original `turnRef`; `preview` is included only when available:
 
 ```json
 {
@@ -124,15 +108,9 @@ Child read 路径使用已分配的原 command ID，不使用幂等键。所有�
 }
 ```
 
-`throughSequence` 是当前观察内的十进制字符串，不是持久游标。`text` 是累计前缀，消费者用新快照替换旧值；
-新的 `observationId` 表示新的模型观察。文本最多 65,536 个 UTF-16 code units，仅包含 OutputTextDelta。
-ProviderEvent 和未提交的 ToolCallDelta 不进入这个公开视图。`truncated` 表示展示不完整，
-`observationClosed` 只表示观察已结束；最终完成、失败、取消和效果知识仍读取原 Turn / outputs / effects。
+`throughSequence` is a decimal string within the current observation, not a durable cursor. `text` is a cumulative prefix; consumers replace the old value with the new snapshot. A new `observationId` denotes a new model observation. Text is capped at 65,536 UTF-16 code units and contains only OutputTextDelta. ProviderEvent and uncommitted ToolCallDelta do not enter this public view. `truncated` means incomplete display; `observationClosed` means only that observation ended. Final completion, failure, cancellation and effect knowledge still come from the original Turn / outputs / effects.
 
-Managed Service 在读取缓存前后复查原 Session、Turn 和工具来源的当前内容披露权限。
-任务状态可读不等于业务衍生文本可读；资源撤权后返回省略 `preview` 的响应。
-原 owner / READ 权限失败仍使用原错误协议。消费者收到缺席预览或读取失败时清除旧前缀，
-并继续独立显示原 Turn 状态，不能把旧缓存当作后续披露授权。
+Managed Service rechecks current content-disclosure permissions on original Session, Turn and Tool sources before and after cache reads. Permission to read task state does not imply permission to read business-derived text; after resource revocation the response omits `preview`.
+Original owner / READ permission failures still use the original error protocol. Consumers clear the old prefix when preview is absent or reading fails, and independently display original Turn state rather than treating cached text as ongoing disclosure authorization.
 
-默认 Local Session 完成原 Turn 权限读取后返回无预览。Managed 默认装配、容量、保留期限和关闭顺序见
-[Managed Service](../longo-service/README.md#default-model-progress)。
+The default Local Session returns no preview after reading and authorizing the original Turn. See [Managed Service](../longo-service/README.md#default-model-progress) for Managed default assembly, capacity, retention and closure order.

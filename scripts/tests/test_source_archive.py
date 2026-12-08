@@ -104,11 +104,26 @@ class Case:
         output=self.root/(mode+'.tar.gz');output.write_bytes(gzip.compress(raw,mtime=0));return output
 
     def packaging_fixture(self):
-        for name in ['package-source-release.sh','check-release-source.sh','check-release-version.sh','verify-release-product-sources.sh','verify-source-archive.py','verify-current-protocol.py','release_source_policy.py','verify-client-license-materials.py']:
+        for name in ['package-source-release.sh','check-release-source.sh','check-release-version.sh','verify-release-product-sources.sh','verify-source-archive.py','verify-current-protocol.py','release_source_policy.py','verify-client-license-materials.py','verify-documentation.py','verify-documentation-localization.py']:
             source=SCRIPTS/name;self.write('scripts/'+name,source.read_bytes(),0o644)
         guard=(SCRIPTS/'verify-release-product-sources.sh').read_text().split("required_paths='",1)[1].split("'",1)[0].split()
         for name in guard:
             if not (self.repository/name).exists():self.write(name,b'SYNTHETIC infrastructure placeholder\n')
+        # Exercise the actual documentation checks with paired synthetic pages.
+        pairs = {}
+        for name in guard:
+            if not name.endswith('.md'):
+                continue
+            english = name[:-6] + '.md' if name.endswith('.zh.md') else name
+            chinese = english[:-3] + '.zh.md'
+            if english in pairs:
+                continue
+            en = f"# Example\n\nEnglish | [简体中文]({Path(chinese).name})\n\nSynthetic example.\n".encode()
+            zh = f"# 示例\n\n[English]({Path(english).name}) | 简体中文\n\n合成示例。\n".encode()
+            self.write(english, en)
+            self.write(chinese, zh)
+            pairs[english] = {'en': hashlib.sha256(en).hexdigest(), 'zh': hashlib.sha256(zh).hexdigest()}
+        self.write('docs/localization.json', json.dumps({'schema': 1, 'pairs': pairs, 'legacy': {}}).encode())
         # A source packager validates the exact retained license inventory, not just
         # the existence of the manifest. Use a synthetic, internally consistent fixture.
         base = 'packaging/licenses/bun-1.3.14/'
@@ -366,11 +381,46 @@ class SourceArchiveTest(unittest.TestCase):
         case=self.case('packager-healthy');case.packaging_fixture();process,path=case.pack()
         self.assertEqual(0,process.returncode,process.stderr.decode());self.assertTrue(path.exists());self.assertTrue(Path(str(path)+'.sha256').exists())
         self.assertIn('Release source verified:',process.stdout.decode());self.assertIn('Verified source archive:',process.stdout.decode())
+        self.assertEqual(2, process.stdout.count(b'Documentation localization verification passed.'))
+        self.assertEqual(2, process.stdout.count(b'Documentation verification passed:'))
         checked=case.check(path);self.assertEqual(0,checked.returncode,checked.stderr.decode())
         case=self.case('packager-bad-tag');case.packaging_fixture();process,path=case.pack(tag='v0.1.0-SNAPSHOT')
         self.assertNotEqual(0,process.returncode);self.assertIn(b'Release tag does not exist',process.stderr);self.assertFalse(path.exists())
         case=self.case('packager-missing-guard');case.packaging_fixture();(case.repository/'product/clients/desktop/main/index.ts').unlink();case.commit();process,path=case.pack()
         self.assertNotEqual(0,process.returncode);self.assertIn(b'missing required product input',process.stderr);self.assertFalse(path.exists())
+
+    def test_packager_rejects_unreviewed_or_missing_translation_and_invalid_links(self):
+        for defect in ('unreviewed', 'missing', 'broken-link', 'legacy'):
+            with self.subTest(defect=defect):
+                case = self.case('docs-' + defect)
+                case.packaging_fixture()
+                en = 'longo-protocol/README.md'
+                zh = 'longo-protocol/README.zh.md'
+                if defect == 'missing':
+                    (case.repository / zh).unlink()
+                elif defect == 'unreviewed':
+                    path = case.repository / en
+                    path.write_text(path.read_text(encoding='utf-8') + '\nChanged after review.\n', encoding='utf-8')
+                elif defect == 'broken-link':
+                    path = case.repository / en
+                    value = path.read_text(encoding='utf-8') + '\n[missing](absent.txt)\n'
+                    path.write_text(value, encoding='utf-8')
+                    manifest = case.repository / 'docs/localization.json'
+                    data = json.loads(manifest.read_text(encoding='utf-8'))
+                    data['pairs'][en]['en'] = hashlib.sha256(value.encode()).hexdigest()
+                    manifest.write_text(json.dumps(data), encoding='utf-8')
+                else:
+                    case.write('legacy.md', b'# Untranslated page\n')
+                    manifest = case.repository / 'docs/localization.json'
+                    data = json.loads(manifest.read_text(encoding='utf-8'))
+                    data['legacy']['legacy.md'] = 'en'
+                    manifest.write_text(json.dumps(data), encoding='utf-8')
+                case.commit()
+                process, path = case.pack()
+                self.assertNotEqual(0, process.returncode)
+                self.assertIn(b'Documentation', process.stdout + process.stderr)
+                self.assertFalse(path.exists())
+                self.assertFalse(Path(str(path) + '.sha256').exists())
 
     def test_tagged_packager_rejects_private_content_removed_from_tip(self):
         case = self.case('packager-private-history')

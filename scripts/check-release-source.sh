@@ -50,6 +50,8 @@ fi
 sh scripts/verify-release-product-sources.sh "$project_root"
 
 python3 scripts/release_source_policy.py --root "$project_root"
+python3 -B scripts/verify-documentation.py
+python3 -B scripts/verify-documentation-localization.py --require-complete
 
 worktree_status=$(git status --porcelain=v1 --untracked-files=all)
 if [ -n "$worktree_status" ]; then

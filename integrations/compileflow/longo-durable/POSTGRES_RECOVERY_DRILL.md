@@ -1,38 +1,25 @@
-# PostgreSQL 旧备份恢复演练
+# PostgreSQL old-backup recovery drill
 
-恢复数据库只能恢复该备份时点的本地事实。外部业务可能已经完成，旧 Run、旧预算或
-空 receipt 不能授权再次执行。恢复、应用工件兼容和原 writer 隔离归应用/部署层；
-CF 内核继续只执行准确的 native Process 协议。
+English | [简体中文](POSTGRES_RECOVERY_DRILL.zh.md)
 
-## 可重复的真实演练
+A database restore brings local records back to the backup time. It does not undo operations in another system. Before resuming a restored Run, isolate the original writer, resolve the original application deployment, and verify what happened in the target system. Neither an old budget nor a missing receipt grants permission to repeat an operation.
 
-`PostgresRestoreDrillConformanceTest#oldBackupRequiresWriterIsolationAndIndependentReceiptWatermarkBeforeRecovery`
-实际调用 PostgreSQL 的 `pg_dump` 和 `pg_restore`，不使用模拟快照。每次由 UUID 创建并清理
-三个专用数据库：CF+Longo source、CF+Longo restored、独立 business authority。只允许隔离和
-删除本次创建的数据库，不修改管理 URL 指向的数据库或其他共享业务数据库。
+## Repeatable real drill
 
-1. 同事务受理一个完成型 Tool 的 Agent Run，模型只生成一次 Tool 调用。原生 Tool 处于
-   RUNNING、目标业务尚未执行时，dump 全部 CF+Longo 表、schema 与 migration history。
-2. 放行业务；独立 target 在自己的事务中提交 mutation、永久 receipt 和 watermark。
-   source 的 Agent/Process/Session 完成，因此 source 与外部 authority 都比备份更新。
-3. 关闭原 Host，撤销业务 target 的原 writer 能力，并将本次 source 数据库设置为
-   `ALLOW_CONNECTIONS false`、终止 source 已有连接。验证旧 source 不可连接，晚到的
-   原 writer 业务修改在 target 事务内被拒绝；此 fence 属于应用，不写入 CF schema。
-4. 将旧 dump 恢复到另一个空库。验证原 admission 保持不变、Run 仍未完成、accepted prefix
-   回到备份时点，Session 尚未 settle。构造恢复 Host，但不开启 worker。
-5. UNKNOWN 或 UNVERIFIABLE 只保留待核实；不重派、不生成新业务 key，也不把空查询转换成
-   OPERATION_NOT_EXECUTED。独立 authority 的 exact scope/resource/business key/intent receipt
-   和 watermark 均验证后，才显式开启恢复 Host。
-6. 旧 RUNNING Effect 进入已有 native reconciliation，通过原业务 result 完成；验证业务修改
-   总计一次、模型总计一次、未 redispatch、投影/settle/release 完成，原 admission 仍可回放。
+`PostgresRestoreDrillConformanceTest#oldBackupRequiresWriterIsolationAndIndependentReceiptWatermarkBeforeRecovery` actually invokes PostgreSQL `pg_dump` and `pg_restore`, not simulated snapshots. Each run creates and cleans three dedicated databases by UUID: CF+Longo source, CF+Longo restored and independent business authority. Only databases created by this run may be isolated or deleted; do not modify database at management URL or other shared business databases.
 
-完成型 Tool 让本案例不需要恢复后的新模型调用。它不证明回滚 Provider 的本地计费记录就能
-恢复实际额度；含 Provider 调用的生产恢复仍要核对独立计费事实并重新授权预算。
+1. Admit a Run using a completing tool. The model makes exactly one tool call. While the Effect is RUNNING but the business operation has not executed, back up the CompileFlow and Longo schemas, tables and migration history.
+2. Let the operation proceed. The independent business database commits the change, permanent receipt and watermark in one transaction. The source Run, Process and Session finish. The source and target now both contain records newer than the backup.
+3. Stop the original Host. Revoke its write permission at the target, set the source database to `ALLOW_CONNECTIONS false`, and terminate its existing connections. Verify that the source cannot reconnect and that the target transaction rejects late writes from the old writer. The application owns this fencing rule.
+4. Restore the backup into an empty database. Verify that the admission is unchanged, the Run remains incomplete, and the accepted prefix and unsettled Session reflect the backup. Construct the recovery Host with workers stopped.
+5. Leave UNKNOWN or UNVERIFIABLE operations stopped. Do not issue another request, assign a new business key, or interpret an empty lookup as OPERATION_NOT_EXECUTED. Enable recovery only after checking the independent target's receipt against the original scope, resource, business key and intent, together with its watermark.
+6. Allow CompileFlow to reconcile the original RUNNING Effect using the verified result. Check that the entire exercise contains one business change and one model call, no repeated dispatch, completed projection and Session settlement/release, and a replayable original admission.
 
-## 运行
+Completing Tool avoids a new model call after recovery in this case. It does not prove restoring local Provider accounting records can restore actual allowance. Production recovery involving Provider calls still must check independent billing facts and reauthorize budget.
 
-预先启动一台本次测试专用的 PostgreSQL 17。管理角色需要创建/删除测试数据库、禁止测试
-source 新连接并终止其连接的权限。应用及 migration 依赖由当前两仓配对构建提供。
+## Run
+
+Start a dedicated PostgreSQL 17 for this test. Management role needs permission to create/delete test databases, deny new connections to test source and terminate its connections. Application and migration dependencies come from current paired builds of both repositories.
 
 ```sh
 export LONGO_RECOVERY_ADMIN_URL=jdbc:postgresql://127.0.0.1:53336/postgres
@@ -44,54 +31,29 @@ export LONGO_POSTGRES_BIN=/opt/homebrew/opt/postgresql@17/bin
   -Dtest=PostgresRestoreDrillConformanceTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-`LONGO_POSTGRES_BIN` 可指向环境预装的匹配 PostgreSQL 工具目录。口令仅通过子进程环境传递，
-不写入命令行或证据文件。缺少管理 URL 时测试被 JUnit 跳过；发布门禁必须拒绝该跳过结果。
+`LONGO_POSTGRES_BIN` may point to a preinstalled matching PostgreSQL tool directory. Password passes only through child-process environment, not command line or evidence files. Missing management URL causes JUnit skip; release gate must reject skip.
 
-每次执行保留 `target/postgres-restore-drill/<uuid>/`：
+Each run retains `target/postgres-restore-drill/<uuid>/`:
 
-- `old-cf-cfa.dump`：实际用于 restore 的测试快照；只含本次虚构数据。
-- `pg_dump.log`、`pg_restore.log`：实际工具执行结果。
-- `evidence.json`：快照 SHA-256、accepted prefix 水位、业务水位、隔离/fence 结果、
-  UNKNOWN/UNVERIFIABLE 阻断、dispatch/model/reconcile 计数和最终投影结论。
-- Surefire XML：精确测试方法、时间、失败和跳过情况。
+- `old-cf-cfa.dump`: actual restored test snapshot, containing only synthetic data from this run.
+- `pg_dump.log`, `pg_restore.log`: actual tool execution results.
+- `evidence.json`: snapshot SHA-256, accepted prefix watermark, business watermark, isolation/fence result, UNKNOWN/UNVERIFIABLE block, dispatch/model/reconcile counts and final projection judgment.
+- Surefire XML: exact test method, timing, failure and skip state.
 
-生产演练需要各真实 target 提供可验证的 writer fencing、幂等或准确结果查询。
-没有这些能力的旧请求仍是 UNKNOWN/UNVERIFIABLE，应保持停止并交由业务核实。
-本演练不能替代托管数据库 failover、网络分区、备份加密、跨区域恢复或长期容量验收。
+Production drills require verifiable writer fencing, idempotency or exact outcome lookup from each real target. Without these capabilities old requests remain UNKNOWN/UNVERIFIABLE and must remain stopped for business reconciliation. This drill cannot replace managed database failover, network partition, backup encryption, cross-region recovery or long-term capacity acceptance.
 
-## 提交确认与连接复用
+## Commit acknowledgment and connection reuse
 
-备份演练不能替代日常提交的持久性。CF 的事务提交不能替另一个业务库或证据库刷盘；
-每个拥有事务的组件都必须在对外确认前落实自己的提交合同。Longo 的模型记账、
-业务 receipt、独立 evidence 写入和 target-only refund authority 在自己的事务中
-仅把 `synchronous_commit=off` 提升为 `on`；local、remote_write、on、remote_apply
-都已等待本机 WAL 刷盘，因此保留其原备库等待策略。设置只在本事务有效，
-不修改连接池的永久默认值。借用 CF admission 事务的 evidence 写入继续由 CF 的原事务
-负责，不另开事务或提前 commit。
+Backup drills do not replace routine commit durability. CF commit cannot flush another business or evidence database. Every transaction-owning component must establish its own commit contract before external acknowledgment. Longo model accounting, business receipts, independent evidence writes and target-only refund authority upgrade only `synchronous_commit=off` to `on` within their own transactions. local, remote_write, on and remote_apply already wait for local WAL flush, so retain their original standby wait policy. Settings apply only to the current transaction, not permanent pool defaults. Evidence writes borrowing CF admission transaction remain owned by original CF transaction; no new transaction or early commit.
 
-模型记账和独立 evidence 写入在开启事务、执行第一条查询之前设置 READ COMMITTED，
-完成后恢复借来连接的原隔离级别。不要把隔离级别设置移到持久性查询之后；
-PostgreSQL 不允许在事务已有查询后改变该事务的隔离级别。
+Model accounting and independent evidence writes set READ COMMITTED when starting a transaction, before its first query, restoring borrowed connection's original isolation afterward. Do not move isolation setting after durability query; PostgreSQL forbids changing transaction isolation after a query.
 
-`PostgresAccountingCommitDurabilityConformanceTest` 使用真实 PostgreSQL，在 JDBC commit
-前读取实际服务端设置。它覆盖 off、local、remote_write、on、remote_apply 五种连接初始值，
-验证模型原 attempt、远端 WRITE 前的原意图登记、原业务 mutation 与 receipt，以及 SQL 失败
-回滚；连接归还时必须恢复初始同步设置、REPEATABLE READ 和 auto-commit。
-`PostgresEvidenceCommitDurabilityTest` 与 `TargetOnlyPostgresRefundAuthorityTest`
-另行验证 evidence 和目标业务 authority 的自有提交边界。
+`PostgresAccountingCommitDurabilityConformanceTest` uses real PostgreSQL and reads actual server settings before JDBC commit. It covers five initial connection values off, local, remote_write, on, remote_apply; verifies original model attempt, original intent registration before remote WRITE, original business mutation and receipt, and SQL failure rollback. Returned connection must restore initial synchronous setting, REPEATABLE READ and auto-commit. `PostgresEvidenceCommitDurabilityTest` and `TargetOnlyPostgresRefundAuthorityTest` separately verify owned commit boundaries of evidence and target business authority.
 
-运行本节回归必须显式提供指向隔离测试库的 `LONGO_DURABLE_TEST_URL`、
-`LONGO_DURABLE_TEST_USER` 和相应测试所需的管理 URL；缺环境而 skipped 不能算通过。
-这些测试证明事务设置、已提交原事实和连接恢复，不是断电、同步备库或主从切换演练。
-`on` 按部署配置等待同步备库；仍需要正确的 `fsync`、存储和数据库拓扑。
-提交 ACK 丢失仍是未知结果，必须查询原操作，不能据异常重派业务 WRITE。
+Running this regression requires explicit `LONGO_DURABLE_TEST_URL`, `LONGO_DURABLE_TEST_USER` pointing to isolated test databases and corresponding test management URL. Skips due to missing environment are not passes. These tests prove transaction settings, committed original facts and connection restoration, not power loss, synchronous standby or primary switch drills. `on` waits for synchronous standby according to deployment configuration; correct `fsync`, storage and database topology remain required. Lost commit ACK is still uncertain; query original operation rather than redispatching business WRITE after exception.
 
-参考 PostgreSQL 17 的 [WAL 配置](https://www.postgresql.org/docs/17/runtime-config-wal.html)、
-[SET TRANSACTION](https://www.postgresql.org/docs/17/sql-set-transaction.html)
-和 [set_config](https://www.postgresql.org/docs/17/functions-admin.html)。
+See PostgreSQL 17 [WAL configuration](https://www.postgresql.org/docs/17/runtime-config-wal.html), [SET TRANSACTION](https://www.postgresql.org/docs/17/sql-set-transaction.html) and [set_config](https://www.postgresql.org/docs/17/functions-admin.html).
 
-## 容量和公平性的独立证据
+## Independent capacity and fairness evidence
 
-现有 CF 回归已验证 dispatch/reconcile 容量隔离、预留 claim 槽、被阻塞调用下的余量获取、
-活跃 runtime 容量加一仍完成、lease renewal 分块和公平性。它们与本演练共同检查有限资源下的
-恢复路径，不提供吞吐、P99、RTO/RPO 或“生产压测已完成”的数值承诺。
+Existing CF regressions verify dispatch/reconcile capacity isolation, reserved claim slots, spare capacity acquisition under blocked calls, active runtime capacity plus one still completes, lease renewal batching and fairness. Along with this drill they check recovery paths under finite resources, not numerical promises for throughput, P99, RTO/RPO or completed production load testing.

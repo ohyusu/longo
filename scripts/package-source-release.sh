@@ -152,6 +152,8 @@ if [ ! -x "$extracted_source/mvnw" ]; then
 fi
 
 sh "$project_root/scripts/verify-release-product-sources.sh" "$extracted_source"
+python3 -B "$extracted_source/scripts/verify-documentation.py"
+python3 -B "$extracted_source/scripts/verify-documentation-localization.py" --require-complete
 
 forbidden_entry=$(find "$extracted_source" \
     \( -name '._*' -o -name '.DS_Store' -o -name '__MACOSX' \

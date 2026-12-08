@@ -1,6 +1,8 @@
 # Enterprise identity and bounded online READ
 
-This independent Maven consumer uses the public Managed application factory, the existing Session authority, the original CF execution, and a real loopback business HTTP API. It does not require this repository as its Maven parent. The deterministic model and mutable identity authority are controlled verification fixtures; they do not qualify a deployment for production.
+English | [简体中文](README.zh.md)
+
+This independent Maven application shows how to connect enterprise authentication, business-resource authorization and an HTTP reader to a Managed Agent. It uses the public Managed application factory, Session service and CompileFlow execution, without inheriting the repository POM. The deterministic model and configurable identity service are test fixtures, not production qualification.
 
 The application entry points below are distinct from the same-version verification code that builds qualification materials and writes evidence through internal codecs. Those internal types are not supported application APIs.
 
@@ -48,7 +50,7 @@ Do not discard a real business response just because authority was withdrawn whi
 
 ## Controlled verification
 
-Use Java 21 or newer for the complete Managed platform and this HTTP client owner. Install the matching Longo artifacts through the repository's normal verified build before building this independent consumer:
+Use Java 21 or newer for the complete Managed platform and this HTTP client owner. First [build the paired CompileFlow dependencies](../../integrations/compileflow/README.md), then install the matching Longo artifacts through the verified build before compiling this independent application:
 
 ```bash
 mvn -f examples/enterprise-read-standalone/pom.xml package dependency:copy-dependencies -DincludeScope=runtime
@@ -116,10 +118,10 @@ The consumer checks a real HTTP report read and public material, wrong-owner den
 
 `OriginalReadReleaseCheck accept <bundle>` validates that the original JAR closure can still load without live handles. Running `OriginalReadReleaseCheck reject <bundle>` with a deliberately changed copy of the consumer JAR verifies that a same-named implementation cannot substitute for the original release. Keep the original JAR unchanged for recovery.
 
-The sibling `ManagedProgressVerification`, `ManagedProgressDisclosureVerification` and `ManagedOperationsVerification` consumers, when present in this project, exercise their respective public progress and original operations routes against separate owned databases. Use a fresh `longo_progress_<run>` database for each progress verifier and `longo_operations_<run>` for the operations verifier. In each case the login role must own the database and have the same name. Their output is independent evidence; one passing consumer is not a substitute for the others.
+The project also includes `ManagedProgressVerification`, `ManagedProgressDisclosureVerification` and `ManagedOperationsVerification`. Each accepts the same four arguments and exercises its public progress or original-operation recovery API against a separate owned database. Use a fresh `longo_progress_<run>` database for each progress verifier and `longo_operations_<run>` for the operations verifier. In each case the login role must own the database and have the same name. Their output is independent evidence; one passing consumer is not a substitute for the others.
 
 ## Local owner lifecycle
 
 For Local adoption, reuse `AgentHarness` and the existing `HarnessAgent` ownership contract. A process may share immutable infrastructure while creating explicitly bounded owners for its logical sessions/tenants; an Agent owner is not required to be a process-wide service singleton. Local session/turn bounds are lifetime admission limits, not a pool in which closing a borrowed `SessionHandle` silently refunds a slot. Closing a handle detaches it and does not cancel, seal, delete or persist its business session.
 
-Choose owner boundaries and limits explicitly, stop borrowers before closing their owner, and create a fresh owner when the intended lifetime ends. Use Durable/Managed for sessions that must survive a process. This change adds no Local registry, second history store or replacement lifecycle state machine.
+Choose owner boundaries and limits explicitly, stop borrowers before closing their owner, and create a fresh owner when the intended lifetime ends. Use Durable/Managed for sessions that must survive a process.

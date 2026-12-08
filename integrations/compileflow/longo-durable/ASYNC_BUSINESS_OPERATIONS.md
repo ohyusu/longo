@@ -1,55 +1,55 @@
-# 普通异步业务操作与 Durable Tool 的边界
+# Asynchronous business operations and Durable tools
 
-## 执行边界
+English | [简体中文](ASYNC_BUSINESS_OPERATIONS.zh.md)
 
-当前 `DurableToolExecutor.execute(ToolInvocation, DurableEffectContext)` 返回一次权威 `ToolResult`。
-`DurableToolBinding` 的 manual、retry、reconcile 描述该 Effect 在故障后的恢复策略。reconcile 不是普通业务 pending 的状态查询循环。
+## Execution boundary
 
-`DurableAgentContinuation.Route` 的固定目的地为 STEP、PROVIDER、ADMISSION、APPROVAL、QUESTION、TOOL、FINALIZATION、DONE。
-interaction 字段仅对 APPROVAL / QUESTION 合法。`DurableAgentFrame` 使用显式 schemaVersion，Plain / Managed 的精确图源码和 deployment identity 随准备输入冻结。
-Managed Child collect 已能在同一前台 Tool occurrence 上组合 prepare / Wait / accept；普通 Host / legacy Inbox 的 Approval / Question 则有各自专用 Wait。支持 RESPOND 的 registered Session 当前 interaction 接口只支持 toolApproval，question binding 会在部署阶段被拒绝；共享 wait-description 识别 Question 不等同该 Session 已开放 Question 命令。当前缺少的是任意普通 Tool 返回 pending 后自动挂起原 Agent 图的**统一公共契约**，不是所有异步都必须新建独立 Run。
+A normal Durable tool call returns a single terminal `ToolResult` through `DurableToolExecutor.execute(ToolInvocation, DurableEffectContext)`. The binding's manual, retry and reconcile policies determine what happens after an execution failure. Reconciliation is not a polling loop for a business job that is still running normally.
 
-如果 `enqueue_job` 的成功边界明确只是“持久受理”，返回已受理的 jobRef 可以是合法 SUCCEEDED；不得把尚未达到该 Tool 成功契约的业务 pending 伪装成完成。
+Decide what the tool promises to finish. If `enqueue_job` promises only durable acceptance, returning an accepted job reference is a successful tool result. If the tool promises the final job result, acceptance alone is not success. For long waits, build an explicit business process with Effect, Wait and Effect rather than holding the tool thread.
 
-因此不能通过以下改法伪装通用异步能力：
+The bundled Agent flows already support specific waits. `DurableAgentContinuation.Route` contains STEP, PROVIDER, ADMISSION, APPROVAL, QUESTION, TOOL, FINALIZATION and DONE. An interaction is valid only in APPROVAL or QUESTION. The frame has an explicit schema version, and preparation fixes the original Plain or Managed process definition and deployment identity. Managed Child collection also has its own prepare/wait/accept path within the foreground tool occurrence. The registered Session's RESPOND capability currently supports tool approval, not questions; deployment rejects a question binding for that Session. There is no public general-purpose contract that automatically suspends the Agent flow when an arbitrary tool returns pending.
 
-- 从同步 executor 返回 UNKNOWN，然后用 reconciliation 轮询正常业务进度。
-- 将业务 pending 编码成成功文本，让模型推测何时再查询。
-- 在同步 Effect 中无限等待 Future 或睡眠轮询。
-- 额外建立同义的 Run / lease / retry 队列或修改已有 Frame 私有字段旁路流程。
+Avoid these alternatives:
 
-## 独立业务 Run 示例
+- Returning UNKNOWN for normal pending work, then polling it through a failure reconciler.
+- Returning success text before the promised result is available and relying on the model to decide when to poll.
+- Sleeping or waiting indefinitely for a future inside an Effect.
+- Maintaining a second execution queue, lease or retry mechanism, or editing internal frame state to bypass the process.
 
-独立 consumer 位于 [durable-async-operation-standalone](../../../examples/durable-async-operation-standalone/README.md)。
+## Standalone business Run example
 
-它直接消费公开 CF artifacts，用一张应用业务图组合：
+The [standalone asynchronous operation example](../../../examples/durable-async-operation-standalone/README.md) uses public CompileFlow artifacts. It shows how to submit an asynchronous business request and resume the original Run without holding a worker while waiting:
 
-1. **prepare Effect**：校验真实原 Run / Effect，持久冻结 Request，派生 operationId。只保存业务请求，不执行长操作。
-2. **原生 Wait**：注册冻结绝对 deadline 与 receiptDigest 输出；CF 自己原子提交 Wait 和通知。
-3. **原生 Outbox**：只有收到 WAIT_COMMITTED 的受信任接收端才可受理原业务操作。首次受理重新检查业务权限与原 deadline；重复 event 不重新派发。
-4. **精确业务回调**：记录不可变原 receipt，再使用 expectedRunId 与原加密 Wait capability 完成 native Wait。相同回调可重放，身份不符或相反结果拒绝。
-5. **adopt Effect**：按已提交 WaitOutcome 读取并采用精确原 receipt。重启不重新创建请求、不刷新截止、不重新执行业务；迟到 receipt 保留为外部事实，但不翻转 TIMED_OUT。
+1. **Prepare Effect:** check the original Run and Effect, save the immutable request and derive its `operationId`. Do not execute the long operation here.
+2. **Wait:** register the original absolute deadline and a receipt-digest output. CompileFlow commits the Wait and its notification atomically.
+3. **Outbox:** a trusted receiver processes `WAIT_COMMITTED`. First acceptance checks the original deadline and current business permission. Repeated delivery must not dispatch another operation.
+4. **Callback:** save the immutable business receipt, then call `completeWait` with the expected Run ID and original encrypted Wait capability. An identical callback can be repeated; conflicting identity or result is rejected.
+5. **Adopt Effect:** use the committed `WaitOutcome` to decide whether to adopt the original receipt. Restart does not create another request or renew its deadline. A late receipt remains a business fact but cannot reverse TIMED_OUT.
 
-业务 receipt、原生 Wait 裁决和最终采用是三个不同事实。回调先提交业务 receipt，再调用 `completeWait`，两步不在同一事务中。若原生 Wait 尚无已完成裁决，而完成调用取得 Run/Wait 锁后读取的权威时间已到达原 deadline，即使 receipt 已保存，也不能据此把原生超时改成完成。若 Wait 已按原生权威时间裁决为 COMPLETED，在原 Run/Wait 事实仍保留时，相同 canonical payload 可以在 deadline 之后重放；冲突 payload 仍被拒绝，后续是否继续执行由原 Run 状态决定。`resolvedAt` 是取得锁后读取的数据库权威时间，不是 JDBC commit 的完成时刻。`completeWait` 返回的 Run 状态不等于业务结果已经被 adopt。
+There are three distinct facts: the business operation's receipt, the Wait decision, and adoption of the result by the process. The callback's receipt write and `completeWait` are separate transactions.
 
-接入方必须用原 operation、receipt 和 Wait capability 重试未获确认的完成请求。业务 receipt 可以独立留存供审计，但它本身不是新的可靠投递队列；不能在仅保存 receipt 后声称原生 Wait 已完成，也不能为重试另建 Run 或重新派发业务。
+If the Wait has not completed and the database time sampled after acquiring the Run/Wait lock has reached the deadline, a stored receipt does not turn expiration into completion. If the Wait already completed in time, the same canonical completion payload can be replayed after the deadline while the original records remain retained. Conflicting payloads still fail; whether execution continues depends on the original Run. `resolvedAt` records the authoritative time after acquiring the lock, not the time JDBC commit returned. The Run state returned by `completeWait` does not establish that adoption has happened.
 
-Request / Prepared / Receipt / Outcome 使用强类型不可变记录。摘要使用严格 UTF-8 和带长度前缀的编码，拒绝非法 Unicode；进入 PostgreSQL 的业务文本同时拒绝 NUL。`implementationDigest` 在本例中是应用冻结声明，生产宿主仍须将声明绑定到准确部署工件，示例不自动证明 JAR 内容。
-示例 operationId 绑定原 Run / prepare Effect，其幂等范围是原 occurrence；跨新 Run 的退款、发票等业务去重必须另由业务意图键定义。
-CF 管理全部执行、Outbox 交付和超时；示例业务账本只保留应用事实。它没有新增通用 runtime 或应用调度器。
+Retry an unconfirmed completion using the original operation, receipt and Wait capability. A saved receipt by itself is not a reliable delivery queue. Do not create a new Run or issue another business request to retry the callback.
 
-## 验收与证据边界
+The example uses immutable Request, Prepared, Receipt and Outcome records. Their digest encoding is length-framed strict UTF-8; invalid Unicode is rejected, as is NUL in PostgreSQL business text. `implementationDigest` is a fixed declaration in the example; a deployment must bind it to actual application artifacts. The example's operation ID identifies one Run and prepare Effect. For deduplication across Runs (for example, a refund or invoice), use a separate stable business key. CompileFlow owns execution, Outbox delivery and timeout; the business ledger records application facts.
 
-`verify.py` 使用十二个独立 JVM 和一个专用 PostgreSQL 数据库。报告涵盖基础行为、同 Run 并发准备与原生 Effect 崩溃恢复。
-目标验收覆盖原生 Wait、Outbox 在受理后 ACK 丢失的重投、原 Run 恢复、重复/冲突/错误身份回调、历史按时完成后的晚恢复、超时后不采用迟到结果，以及已到期请求禁止派发。
+## Acceptance and evidence boundaries
 
-四对故障/恢复 JVM 覆盖 prepare、adopt 各自的两个不同窗口：业务 ledger 已 commit 而 Action 尚未返回；真实 Store `recordEffectResult` 已返回 ACCEPTED 而 worker 尚未收到 ACK。前者必须由原生租约回收产生 UNKNOWN，并由冻结 RETRY 策略调度**同一 Effect** 的 attempt 2；后者必须读取原 canonical result，保持 attempt 1 且不重入对应 Action。两者均验证原 Run、完整 Prepared/Outcome 摘要、原输入 envelope、业务 deadline、唯一 Wait 和单次业务受理。
+Run the standalone example's verifier against a dedicated PostgreSQL database. `verify.py` uses twelve independent JVMs, testing normal execution, concurrent preparation in one Run, Wait and Outbox recovery, duplicate/conflicting/wrong-identity callbacks, historical timely completion, expiration and rejection of already-expired dispatches.
 
-观察器只在实际 `EffectInvocation.current()` 范围记录入口/提交；Store proxy 先真实委托，绝不假造回执。`Runtime.halt` 的指定退出码与进程 PID 由父进程校验。CF 自己完成 lease、UNKNOWN、RETRY 和 continuation；测试不写 CF 表，也不把不确定结果声明成 NOT_EXECUTED。数据库原始 attempt/canonical result 与 Journal 事实保留在结果中，直接 ledger replay 的结果单独记录。
+The four prepare/adopt crash cases each test one of two points:
 
-四个窗口都有精确边界：它们验证进程死亡及 ACK 交回调用方前的中断，不等同模拟数据库主从切换、磁盘损坏或任意真实第三方系统的网络语义。报告字段 `wait_before_restart` 实际采样于**恢复 JVM 启动 CF workers 之前**，据此区分 Wait 已存在与尚未首次创建；它不是退出前的即时快照。恢复始终使用原 Prepared。
+| Crash point | Required recovery |
+|---|---|
+| Business ledger committed, before Action returned | Native lease reclamation produces UNKNOWN; the original RETRY plan schedules attempt 2 of the same Effect |
+| Store `recordEffectResult` returned ACCEPTED, before the worker received acknowledgment | Read the committed result, keep attempt 1 and do not reenter the Action |
 
-`verify-callback-ack.py` 单独验证回调确认边界。每个场景使用 setup、fault、recover 三个独立 JVM：先真实准备并关闭 workers，再在回调边界注入专用响应异常，正常释放资源并退出，最后由新 JVM 恢复。两个场景都跨过冻结的原 deadline：receipt 已提交而 Wait 未完成时按原生超时处理；Wait 已按时完成时保留原裁决并采用原结果。它验证受控响应失败与跨 JVM 恢复，不声称强制进程死亡、真实网络丢包或 JDBC commit 响应丢失。该门禁的实际运行结果与 `verify.py` 的 53 项分开记录。
+Both verify the original Run, complete Prepared/Outcome digests, original input, deadline, unique Wait and one business acceptance. Instrumentation records entry and commit inside actual `EffectInvocation.current()`; the Store proxy delegates the real write before injecting failure. The parent verifies the process PID and `Runtime.halt` exit code. The verifier does not modify CompileFlow tables or classify uncertainty as nonexecution. It retains native attempts, results and journal facts separately from direct ledger replay.
 
-验收使用本地可控业务 ledger 模拟一个持久接受 operationId 的外部服务，没有调用真实第三方 SaaS、付款或发布接口。
-测试结果不能将整个真实外部写响应丢失矩阵提升为完成。读取实际生成的 summary.json 才能确认一次验收是否成功；源码存在或编译通过不能替代运行证据。
+`wait_before_restart` is sampled before the recovery JVM starts workers, not immediately before the old process exits. It distinguishes an already existing Wait from one not yet created. Recovery always uses the original Prepared request.
+
+`verify-callback-ack.py` separately tests lost callback acknowledgment in three JVMs per case: prepare, inject the response failure and close normally, then recover. The original deadline passes in both cases. A saved receipt without a completed Wait leads to native timeout; a timely completed Wait retains its decision and the process adopts the original result. Record these results separately from the 53 cases in `verify.py`.
+
+These are controlled business-ledger tests, not calls to real payment, publication or SaaS APIs. The crash tests cover process death and acknowledgment loss at the specified points, not database failover, disk corruption or general third-party network behavior. The callback tests inject a controlled response error, not a process kill or lost JDBC commit response. Read the generated `summary.json` for the outcome of the actual run.

@@ -46,5 +46,7 @@ export async function verifyInstalledAppClient(consumer: string, packageName: st
   }
 
   await verify("package.json");
+  await verify("README.md");
+  await verify("README.zh.md");
   await verify("dist");
 }

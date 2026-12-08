@@ -1,5 +1,7 @@
 # Managed product installation (PREVIEW)
 
+English | [简体中文](README.zh.md)
+
 This package contains one ordered CF/Longo runtime closure and the existing
 `@ohyusu/longo-app-client` npm tarball. `bin/longo` launches the existing
 Managed service or Managed App Server in the foreground. The service remains
@@ -8,11 +10,7 @@ worker runtime, command ledger or configuration generator.
 
 ## Assemble and install
 
-Use an already resolved production JAR list from one isolated Maven repository
-and the SDK tarball already selected by its package verification. Assembly only
-copies these artifacts and checks their bytes. It does not invoke Maven, npm,
-Java, PostgreSQL or OCI. The existing `package_managed.py --output ...` command
-without `--product-classpath` retains its READ/Orders reference-package behavior.
+Prepare an ordered JSON array of 1–512 absolute production JAR paths, all from one isolated Maven repository. Select the verified SDK tarball and its SHA-256. Assembly copies these inputs and checks their bytes; it does not invoke Maven, npm, Java, PostgreSQL or OCI. Without `--product-classpath`, `package_managed.py --output ...` still builds the READ/Orders reference package.
 
 ```sh
 python3 scripts/package_managed.py \
@@ -68,10 +66,7 @@ export LONGO_WORKER_HOME="$LONGO_CONFIGURED_WORKER_HOME"
 "$LONGO_FINAL_INSTALL_DIRECTORY/bin/longo" web /absolute/private/product.json
 ```
 
-Each launcher uses `exec`, preserving Java's PID, signals and exit code. App
-Server stdout contains only protocol frames; integrity/version checks do not
-print to that stream. The actual Java bootstrap continues to validate release,
-runtime, permissions and qualification. There is no development bypass.
+The configuration file and worker home must be absolute, existing, non-symlink paths outside the installation. Each launcher uses `exec`, preserving Java's PID, signals and exit code. App Server stdout contains only protocol frames; integrity/version checks do not print to that stream. The Java bootstrap still validates the release, runtime, permissions and qualification.
 
 The trusted deployment can obtain the installed ordered artifacts and SDK:
 
@@ -103,7 +98,7 @@ set. The management setup is the existing public API:
 try (ManagementClient management = ManagementClient.open(new ManagementClient.Options(
         serviceUri, managementCredentials::currentToken, executionDomain,
         new IntentActor(issuer, operatorId, ActorKind.HUMAN),
-        Duration.ofSeconds(20), ManagementCodec.MAX_BYTES))) {
+        Duration.ofSeconds(20), 262_144))) {
     ReleaseAdmissionPolicy policy = management.policy().toCompletableFuture().join();
     ReleaseExecutionEligibility execution = management.executionEligibility(releaseRef)
             .toCompletableFuture().join();
@@ -111,9 +106,7 @@ try (ManagementClient management = ManagementClient.open(new ManagementClient.Op
 }
 ```
 
-The fragment uses the public `api.management`, `api.wire.CommandIntentInput`,
-`client` and `protocol.management` types, plus `java.time.Duration`; its URI,
-credential supplier and identity values come from the user's deployment.
+The fragment uses the public `api.management`, `api.wire.CommandIntentInput` and `client` types, plus `java.time.Duration`. The URI, credential supplier and identities come from the deployment. The last argument is the management response byte limit (256 KiB).
 
 | Intent | Existing public operation and recovery boundary |
 | --- | --- |
@@ -154,13 +147,7 @@ second-JVM recovery commands are in the example README and existing
 `scripts/verify_skill_promotion.py`; that verifier owns its test assembly and is
 not a launcher for an arbitrary installed production service.
 
-**Artifact boundary:** a method present in current source is not automatically
-available in an older Client JAR. Select matching Client, API and Protocol
-artifacts from the intended source version and verify the consumer against those
-actual bytes. Do not overlay the immutable
-installation or infer compatibility from a version label alone.
-The unchanged `bin/longo serve` production qualification checks still apply;
-client compilation, management credentials and example success issue no grant.
+Compile against matching Client, API and Protocol artifacts from the intended version. A method in current source may not exist in an older installed JAR. Do not overlay an existing installation to make the example compile. The `bin/longo serve` qualification checks still apply; a successful client build or management request does not qualify the deployment.
 
 ## First deployment and recovery
 

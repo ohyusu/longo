@@ -1,11 +1,13 @@
 # Longo App Server Alpha 协议契约
 
+[English](APP_SERVER_PROTOCOL.md) | 简体中文
+
 > 状态：**Incubating / 不发布**\
 > 版本：wire protocol `2`\
 > 适用范围：第一方 Coding Agent 客户端与宿主之间的 App Protocol 边界，由 stdio 或 WebSocket transport 承载。\
 > 非目标：通用 RPC 框架、MCP/A2A 替代品、多租户服务、Durable Session Server 或 OS sandbox。
 
-当前 AppProtocol 2 在 `session/workspaceReadiness` 返回必填的 `preparationFailure` 空或单元素数组；仅 `NOT_READY` 可携带已核实的当前准备尝试失败。元素绑定原 `operationId`、`attemptId`，原因仅为 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。这不新增 Session 终态，不授权重试，也不证明所有准备阶段的失败均可观察。`initialize` 提交的版本与服务端不匹配时返回 `VERSION_MISMATCH`。command-intent、WebSocket transport 与 Desktop 启动帧独立版本化。
+App Protocol 2 的 `session/workspaceReadiness` 返回必填字段 `preparationFailure`，为空数组或仅含一项。只有 `NOT_READY` 可以包含已核实的本次准备失败，记录原 `operationId` 和 `attemptId`，原因限于 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。它不表示会话已经结束，不允许据此重试，也不代表所有准备失败都能观察到。`initialize` 请求版本不匹配时返回 `VERSION_MISMATCH`。命令意图、WebSocket 传输和 Desktop 启动消息分别管理版本。
 
 ## 1. 产品边界
 
@@ -21,16 +23,9 @@ App Server ── projection/control ──► CodeAgentService ──► AgentR
                                       Code evidence       Runtime truth
 ```
 
-宿主通过 `CodeProductHost` 显式提供 model、policy、Session、workspace、execution backend 和资源
-生命周期。生产入口 `LongoAppServerMain` 只接受系统属性指定的 Host class，或恰好一个
-`ServiceLoader<CodeProductHost>` provider；零个或多个 provider 都在协议启动前 fail closed。Server 不做
-任意 classpath 扫描、不加载插件、不创建第二套 Agent/Tool/Session/Event 状态机。跨语言门禁使用这个
-生产入口和 test-only service，而不是另建 fixture main，因此同时验证真实 Host discovery 与 launcher。
+宿主通过 `CodeProductHost` 提供模型、策略、会话、工作区、执行后端及资源生命周期。`LongoAppServerMain` 从系统属性选择宿主类，或通过 `ServiceLoader<CodeProductHost>` 加载唯一实现；实现缺失或存在多个时，在协议启动前拒绝。服务端不扫描任意 classpath 或加载插件，不重复实现 Agent 执行、工具、会话和事件状态。跨语言测试使用正式启动入口及测试专用宿主，验证实际加载和启动行为。
 
-模块在默认 Reactor 中持续测试，但通过 `maven.deploy.skip`、Central exclusion、SBOM exclusion 和
-`scripts/release-modules.txt` 发布白名单明确排除在 0.1 SDK 发布面之外。Web、Desktop 与 Terminal 的
-产品交付资格分别绑定各自候选产物；协议测试和本地 Provider fixture 的结果应按其实际覆盖范围记录。
-在线 Provider、目标平台、签名、公证、长时间资源稳定性与独立安全复核需要各自的验证证据。
+模块参加默认 Maven 构建和测试，但 `maven.deploy.skip`、Central 与 SBOM 排除规则及 `scripts/release-modules.txt` 将它排除在 0.1 SDK 发布范围之外。Web、Desktop 和 Terminal 分别验证实际候选制品。协议及本地模型测试不能替代在线模型服务、目标平台、签名、公证、长期资源稳定性或独立安全审查。
 
 ## 2. 生命周期
 
@@ -191,11 +186,9 @@ occurrence 时返回 `ALREADY_COMMITTED`，并回传原 `runId`；不存在则�
 则拒绝。这个保证是 **Session-scoped、bounded reconciliation**，不是跨所有 Session、跨任意保留期的全局
 exactly-once，也不表示 Provider/Tool effect 可以依靠 `run/start` 去重。
 
-权限策略只决定该次运行的 Tool admission，不改变任务语义：`REQUEST_APPROVAL` 对每个文件编辑和命令请求
-exact-call 批准；`AUTO_REVIEW` 由 Host 自动放行 `apply_patch/write_file` 这类结构化、workspace-confined、
-带哈希前置条件的编辑，但命令和未知 mutation 仍请求批准；`FULL_ACCESS` 不弹出批准，并使用 Host 已配置的
-完整权限。默认 host command runner 不是 OS/network sandbox，因此 `AUTO_REVIEW` 不会把命令误标为低风险，
-`FULL_ACCESS` 也不构成隔离或安全保证。已开始运行的策略不可被客户端中途改写，Composer 的选择作用于后续运行。
+权限策略决定哪些工具调用需要审批。`REQUEST_APPROVAL` 对每次具体的文件编辑或命令请求审批。`AUTO_REVIEW` 允许满足哈希前置条件的工作区内结构化编辑，例如 `apply_patch/write_file`，但命令和影响未知的修改仍需审批。`FULL_ACCESS` 不弹出审批窗口，使用 Host 配置的完整权限。
+
+审批与命令隔离是两件事。未显式配置 OCI 时，本地 Product Host 为 `REQUEST_APPROVAL` 和 `AUTO_REVIEW` 选择操作系统沙箱，为 `FULL_ACCESS` 选择不受隔离的宿主进程。平台要求见[产品宿主](PRODUCT_HOST.zh.md)。客户端不能在任务运行中修改策略，当前选择只对后续 Run 生效。
 
 ### 4.1 Git 交付与已有收据
 
@@ -255,17 +248,17 @@ Runtime 的 `AgentResult.COMPLETED` 只表示 loop 接受了最终模型响应�
 
 - Runtime termination 与 product reason；
 - final text 的 SHA-256、字符数和 chunk 数；
-- 可选 structured output 的完整 chunk + digest；
-- 真实 change count、evidence truncation；
+- 可选结构化输出的完整 chunk + digest；
+- 真实 change count、evidence 截断；
 - verification relation、scope/current digest binding 和 admission；
 - backend/security capability facts；
 - opaque artifact evidence；
 - Runtime 累计 `usage`：input/output token 与 cost 均为无损十进制字符串，并分别携带
   `reported` 事实和三者共同决定的 `complete`。
 
-完整文本先发多个 `assistant/final-chunk`，再发 authoritative `assistant/final` marker；structured output
+完整文本先发多个 `assistant/final-chunk`，再发 authoritative `assistant/final` marker；结构化输出
 同理。最后才发 `run/completed` 或 `run/failed`。客户端按 `index` 拼接并验证 `compileflow.exact-text.v1`
-SHA-256，不能把 stream delta 当作最终内容。`eventProjectionComplete=false` 表示 Runtime event stream 未干净闭合，即使
+SHA-256，不能把 stream delta 当作最终内容。`eventProjectionComplete=false` 表示 Runtime 事件流未干净闭合，即使
 产品 outcome 本身仍可投影。终态 chunk 采用物理写完成后的单帧链式推进，而不是把完整答案一次性塞入
 writer queue；4,190,000 字符回归已经覆盖“terminal replay 发生在 writer 线程且总输出超过 4 MiB queue”
 的自背压死锁边界。
@@ -300,11 +293,11 @@ UTF-8 独立重算摘要、解析单一顶层对象并完整可滚动展示；�
 `warning/protocol-bound` 并自动拒绝；客户端不能批准截断参数。
 
 `approval/respond` 显式区分 `ONCE/SESSION/PROJECT`，先 claim identity。acknowledgement **物理写出后**才提交
-选定的 Project grant；随后先持久化 exact approval receipt，再发送 authoritative resolved 回执，只有该事件
+选定的 Project grant；随后先持久化 exact 审批回执，再发送 authoritative resolved 回执，只有该事件
 **物理写出后**才向 Runtime 释放决定并继续 Tool admission。acknowledgement 本身不证明授权已完成；容量竞争
 可由同一决定路径给出拒绝回执，其他提交或回执持久化失败保持 Tool admission 关闭。相同 approval 不能被第二次 claim。
 `SESSION` 只安装当前进程、完整逻辑 Session ID 下的内存授权，shutdown 清空，不写 Session journal/config/workspace，
-也不被 new/fork Session 继承。`PROJECT` 使用 workspace 外的 owner-private Runtime state，绑定 real canonical workspace，
+也不被 new/fork Session 继承。`PROJECT` 使用 workspace 外的 owner-private 运行时状态，绑定 real canonical workspace，
 不随 conversation resume/fork 复制，仓库文件不能自授予权限。
 
 审批输入与回执共同使用有界的多行理由：Java request 边界沿既有 `String.trim()` 规则只规范化一次，
@@ -321,7 +314,7 @@ patch；其他 Tool 只匹配工具名与完整参数 SHA-256。自动匹配仍�
 
 Execution evidence 与 Product ingress 是两个不同 lifecycle，不能混用：
 
-- `artifact://<opaque-id>` 只表示 task/workspace execution evidence。Server 仅接受 terminal outcome 已广告的
+- `artifact://<opaque-id>` 只表示 task/workspace execution evidence。Server 仅接受终态结果已广告的
   URI，Code artifact store 在每次 range read 中核验 metadata、identity、完整 digest 与实际返回 page 的
   同一快照；
 - `product-artifact://<opaque-id>` 只表示 run 前用户输入。它位于 workspace 外、owner-private，带
@@ -338,15 +331,14 @@ Diff 来自 terminal `ChangeSet` 的 immutable、path-sorted projection。cursor
 
 ## 8. Transport 与安全边界
 
-- backpressure 是 demand-aware：一个 Runtime 事件只有在前一个投影帧物理写出后才 request 下一项；
+- 背压是 demand-aware：一个 Runtime 事件只有在前一个投影帧物理写出后才 request 下一项；
 - final/structured terminal value 同样一次只推进一个已写帧，合法的 4 MiB 级答案不会让 writer 等待
   自己排空队列；
 - response 与 causal event 共用一个 writer，避免 response/event 反序；
 - output write、post-write transition 失败或满队列持续 5 秒会关闭 transport；原任务按 `survivesTransportClose()` 合同取消或解绑，不能把传输失败一概变成业务取消；
 - orderly close 最多等待 5 秒排空；任意 Java `OutputStream` 若永久阻塞，JVM 无法安全强杀，因此该模块
   只面向由单一客户端拥有的 dedicated subprocess，宿主/客户端必须拥有进程级终止；
-- Server 不提供 TLS、远程鉴权、credential broker 或 sandbox；Host command backend 仍不是 unattended
-  safe；
+- 服务端不提供 TLS、远程认证、凭据代理或命令隔离。执行方式由 Host 选择；无人值守使用前参阅[命令执行与恢复](EXECUTION_RELIABILITY.zh.md)；
 - 产品请求账本、terminal artifact eligibility 和连接 lifecycle 是 process-local，不提供跨进程业务恢复权威；同 epoch 传输重接遵守下文的原 authority 合同。进程重启后的可恢复性由原 Host/Session 执行合同决定，不能由连接缓存推导；
 - 普通 Local Product Session 可识别 committed tail 是否闭合；第一方 Terminal 对中断任务只允许用户确认后的显式分支恢复，并要求先核对 workspace。它不重放未记录 Tool/approval/Provider 中间态。
 
@@ -375,10 +367,10 @@ Java wire records 是唯一事实源：
 能力重核当前 workspace，搜索身份不冻结文件事实，也不成为执行或恢复凭据。
 
 `agentSkills` capability 独立协商，并给出 catalog result、active Skill 和 instruction Context 三项硬上限。
-Browser 只提交 Java-issued `skill-ref:<digest>` 与 `skillId`；Product resolver 重新绑定当前 package digest，
+Browser 只提交 Java-issued `skill-ref:<digest>` 与 `skillId`；Product resolver 重新绑定当前包摘要，
 只把 `@skill:<name>` marker、manifest digest 与 snapshot binding 写入标准 USER metadata。完整 instruction body
 由 Harness `ContextContributor` 在当前 Step 从 owner-private snapshot 物化；模型也可通过只读 `load_skill`
-显式渐进激活，再用 `read_skill_resource` 有界读取仍与原 package digest 一致的 supporting file。Skill 文本始终是
+显式渐进激活，再用 `read_skill_resource` 有界读取仍与原包摘要一致的 supporting file。Skill 文本始终是
 untrusted Context，`allowed-tools` 只是 advisory metadata，不能授予 Tool、Policy 或 filesystem authority。
 
 维护者在编译模块后运行：

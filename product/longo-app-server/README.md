@@ -1,8 +1,10 @@
 # Longo App Server
 
-`LongoAppServerMain` is the public stdio entry point for an external App Protocol consumer. It owns the App Server lifecycle and the single `CodeProductHost`; a client only reads/writes protocol frames and never starts a second runtime.
+English | [简体中文](README.zh.md)
 
-The smallest real Java/TypeScript consumer check is:
+Use `LongoAppServerMain` to connect a client to Longo through the App Protocol over standard input and output. The server manages one `CodeProductHost`. Clients send requests and receive responses and events; execution stays in the Java process.
+
+To test a Java server with the TypeScript client, run:
 
 ```sh
 sh scripts/verify-app-protocol-cross-language.sh
@@ -50,13 +52,13 @@ and treat the Java process as the sole execution authority.
 
 ## Request admission and shutdown
 
-After initialization, ordinary Host requests use a bounded invocation lane. Cancellation and interaction responses have a separate lane, so a slow read does not hold the JSONL reader or consume the control allowance. The current per-connection bounds are 32 ordinary requests and 8 controls. Queued calls, synchronous calls obtaining a stage, unfinished stages, and responses awaiting Writer admission count toward those bounds. Capacity rejection occurs before a new authority call. Once a response is enqueued, the existing Writer owns its frame and byte bounds.
+After initialization, the server handles ordinary requests separately from cancellations and answers to interactive requests. A slow ordinary request therefore does not consume a control slot or block the JSONL reader. Each connection allows up to 32 ordinary requests and 8 control requests, including queued calls, calls waiting for a completion stage, unfinished stages, and replies waiting to enter the output queue. If the limit is reached, the server rejects the request before calling the Host. The Writer enforces its own frame and byte limits after enqueueing.
 
 Use distinct RPC ids for concurrently outstanding requests and correlate each response by its id; responses can complete out of order. Wait for the preceding command receipt before sending a command that depends on it. A later cancel or response can overtake an unfinished ordinary request. For original Session RPCs, receiving a reply and reusing its id causes a fresh authority check. The original CommandKey and exact intent retain the business operation's identity; a transport id does not replace them.
 
 While an original RPC is awaiting Writer admission, an equivalent canonical retransmission shares its invocation and response; different content with that id is rejected. The temporary reservation is released atomically when the Writer accepts the frame, before output can become visible. It is an admission rule, not a durable business receipt or a cache of current Session authorization.
 
-Authority completion does not wait on output backpressure: publishing is handed to the same bounded invocation lanes. Initialization and shutdown keep their original protocol barriers and post-write actions. This is transport scheduling; the Host, Session authority, and original Run remain responsible for execution, authorization, approvals, and effect settlement.
+Finishing an operation does not wait for the client to read its output. The server hands the response to the bounded invocation lanes for publication. Initialization and shutdown still follow their protocol barriers and post-write actions. The Host, Session authority and original Run remain responsible for executing the operation, checking permissions, handling approvals and settling effects.
 
 Input EOF gives already-admitted replies a bounded opportunity to drain. Transport close drops unclaimed requests and detaches private response stages. It does not interrupt an entered Host call or cancel an authority's original Future. A legacy task returning after shutdown is handed to the original Run context for detach/cancel and one-time resource closure, after the shutdown acknowledgement or transport termination permits that cleanup. An entered call can outlive transport close.
 

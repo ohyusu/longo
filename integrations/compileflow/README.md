@@ -1,5 +1,7 @@
 # Build the paired CompileFlow dependencies
 
+English | [简体中文](README.zh.md)
+
 The Process bridge, Managed service and Longo Code source launcher use CompileFlow
 `2.0.0-SNAPSHOT` artifacts. [upstream.ref](upstream.ref) records the full public
 CompileFlow commit for this Longo checkout. The embedded SDK builds independently.

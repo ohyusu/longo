@@ -200,11 +200,12 @@ jobs:
           python3 -m unittest scripts.tests.test_current_protocol
           python3 scripts/verify-current-protocol.py
           sh scripts/verify-repository-boundaries.sh
-      - name: Verify documentation links and terminology
+      - name: Verify bilingual documentation
         if: matrix.java == '17'
         run: |
-          python3 -m unittest scripts.tests.test_documentation
+          python3 -m unittest scripts.tests.test_documentation scripts.tests.test_documentation_localization
           python3 scripts/verify-documentation.py
+          python3 scripts/verify-documentation-localization.py --require-complete
       - name: Verify frozen external JVM development corpus
         if: matrix.java == '17' && inputs.full_validation == true
         run: sh scripts/verify-harnessbench-external-corpus.sh

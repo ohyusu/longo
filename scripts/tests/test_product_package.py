@@ -116,6 +116,11 @@ class ProductPackageTest(unittest.TestCase):
                     else:
                         package.main()
                         self.assertTrue((output / 'package.sha256.json').is_file())
+                        manifest = json.loads((output / 'package.sha256.json').read_text())
+                        for name in ('README.md', 'README.zh.md'):
+                            self.assertEqual((ROOT / 'examples/longo-example-managed' / name).read_bytes(),
+                                             (output / name).read_bytes())
+                            self.assertEqual(hashlib.sha256((output / name).read_bytes()).hexdigest(), manifest[name])
                         self.assertEqual(self.first.read_bytes(), (output / 'lib' / (
                             'io.github.ohyusu.longo.' + self.first.name)).read_bytes())
 
@@ -166,7 +171,10 @@ class ProductPackageTest(unittest.TestCase):
         self.assemble()
         self.assertEqual(['lib/z-runtime-1.jar', 'lib/a-runtime-1.jar'], (self.output / 'classpath.list').read_text().splitlines())
         self.assertEqual(0, self.launch('verify').returncode)
-        for relative in ['classpath.list', 'sdk/sdk.tgz', 'bin/longo', 'distribution.json', 'package.sha256.json']:
+        for name in ('README.md', 'README.zh.md'):
+            self.assertEqual((ROOT / 'packaging/managed' / name).read_bytes(), (self.output / name).read_bytes())
+        for relative in ['classpath.list', 'sdk/sdk.tgz', 'bin/longo', 'distribution.json',
+                         'package.sha256.json', 'README.md', 'README.zh.md']:
             path = self.output / relative; original = path.read_bytes(); path.write_bytes(original + b'\n')
             result = subprocess.run(['/bin/sh', str(self.output / 'bin/longo'), 'verify'], capture_output=True)
             self.assertNotEqual(0, result.returncode, relative)

@@ -1,5 +1,7 @@
 # 执行可靠性与恢复契约
 
+[English](EXECUTION_RELIABILITY.md) | 简体中文
+
 `longo-code` 管理命令执行、工作区快照、补丁恢复与 artifact 证据。公开工具和写入前置条件见 [Code 契约](CODE_AGENT.zh.md)。
 
 ## 1. 目标与事实链
@@ -32,21 +34,11 @@ pre-dispatch: FAILED_BEFORE_DISPATCH
 post-dispatch: UNKNOWN_AFTER_DISPATCH
 ```
 
-settlement 同时记录 dispatch/process/workspace 三个正交状态、完整 stage history、observed child
-数量、root exit、observed-tree settlement、workspace before/after digest、原因和 exact occurrence 的
-backend cleanup 结果。`observedTreeSettled` 只陈述当前采集到的 ProcessHandle 均已退出；
-`cleanupProven` 还要求该 occurrence 的 backend cleanup 已验证。Host runner 使用
-`ProcessBuilder + ProcessHandle descendants` 做 best-effort 回收；JDK API 对 descendant snapshot 与
-PID reuse 存在竞态，且当前没有 Unix process-group ownership，因此 capability 固定为 false，不以
-“调用过 destroy”冒充已保证回收。WORKSPACE 的完成边界只覆盖 root exit、输出捕获、当时可观察的
-process tree 和 bounded workspace snapshot；这些事实齐全时可以发布 root-scoped `SUCCEEDED` 或
-`KNOWN_FAILURE`，但证据继续固定 `backendCleanupVerified=false / cleanupProven=false`，
-不得解释成封闭世界 effect containment。timeout、cancel、interrupt、捕获失败、观察到 live descendant
-或其他 post-dispatch 证据缺口仍为 UNKNOWN。
+结算记录分别跟踪命令派发、进程退出和工作区采集，包括各阶段记录、观察到的子进程、退出信息、执行前后的工作区摘要、原因以及本次命令的清理结果。`observedTreeSettled` 只表示观察到的所有 `ProcessHandle` 都已退出；`cleanupProven` 还要求执行后端确认清理完成。
 
-需要封闭 command world containment 的宿主必须选择能够证明 container occurrence cleanup 的机制；当前公开
-路径是完成连接/绑定/强制删除证明的 digest-pinned OCI command boundary。Host 只适合受信任、
-显式审批的 WORKSPACE 交互；它的成功事实不能被提升为 OS sandbox 或 complete effect containment。
+宿主进程执行器使用 `ProcessBuilder` 和 `ProcessHandle.descendants()` 尽力清理进程。子进程快照和 PID 复用存在竞态，而且执行器没有独立的 Unix 进程组。本地操作系统沙箱能够限制子进程的权限，但不能提供重启后可核验的清理凭证。因此两者均报告 `backendCleanupVerified=false / cleanupProven=false`。主进程退出、输出捕获、可观察的进程树以及有界工作区快照均完整时，可以返回 `SUCCEEDED` 或 `KNOWN_FAILURE`，但这不能证明所有子进程都已退出。超时、取消、中断、采集失败、观察到仍在运行的子进程或其他派发后证据缺失，都使结果保持 UNKNOWN。
+
+如果恢复流程需要确认原执行环境已经清理，使用固定镜像摘要的 OCI 容器。运行时检查引擎连接、工作区绑定和容器删除结果。不受隔离的宿主进程只适合受信任的命令；本地沙箱能限制权限，但不能提供持久化清理保证。权限策略如何选择执行方式见[产品宿主](PRODUCT_HOST.zh.md)。
 
 ## 3. Artifact boundary
 
@@ -82,18 +74,17 @@ operation 是 exact command digest、source 是 dispatch 前 workspace digest；
 
 重启恢复不重放 patch。`all new` 裁决为 completed，`all old` 裁决为 rolled back，严格 old/new
 混合才从已校验 backup 逆序恢复。任一第三状态、backup 缺失/过期、权限不能证明、journal 损坏、
-父路径 symlink 或恢复竞态都裁决为 `UNKNOWN`。UNKNOWN journal 在任意次数 reopen 后仍可见，且
+父路径符号链接或恢复竞态都裁决为 `UNKNOWN`。UNKNOWN journal 在任意次数 reopen 后仍可见，且
 同一进程后续 patch/command 也会重新扫描并 fail closed。
 
 ## 5. Workspace authority 与 occurrence evidence
 
-Code 不维护产品协作模式 profile 或静态 capability 布尔值：
+`CodeWorkspace` 控制文件与命令权限。产品协作模式和审批策略由宿主负责。
 
-- `readOnly()` 是 workspace authority 的唯一真相；
-- 默认 Host runner 提供临时 HOME、最小 env、workspace/journal/settlement 控制，但 occurrence 明确
-  报告 `HOST_PROCESS / UNCONFINED`；
-- `CodeWorkspace.Builder.isolateCommandsInContainer(...)` 选择关闭的 Code-private OCI command runner；
-  只有实际 dispatch 的 occurrence 及其 settlement 才进入最终 `execution.commandOccurrences`。
+- `readOnly()` 在执行前拒绝写入和命令。
+- 未指定隔离方式时，`CodeWorkspace` 使用宿主进程执行器。它提供临时 HOME、受限环境变量及工作区记录，但报告 `HOST_PROCESS / UNCONFINED`。
+- `CodeWorkspace.Builder.isolateCommandsLocally()` 在 macOS 上选择 Seatbelt，在 Linux 上选择 bubblewrap。写入限于工作区及私有执行目录，禁止联网，并保护仓库控制元数据。沙箱不可用或系统拒绝应用隔离策略时，不会以完整权限执行原命令。`LOCAL_OS_SANDBOX / SAME_HOST_OS_ENFORCED` 表示所选执行机制，不代表已经确认清理完成。
+- `CodeWorkspace.Builder.isolateCommandsInContainer(...)` 选择 OCI 执行器。只有实际派发的命令及其结算结果进入 `execution.commandOccurrences`。
 
 ### 5.1 Digest-pinned OCI command boundary
 
@@ -111,15 +102,14 @@ OCI 只隔离模型请求的 `run_command`。Provider 调用、Runtime、文件�
   都拒绝创建 workspace；sentinel 总会清理；
 - image 必须是 lowercase `name@sha256:<64 hex>`，platform 必须显式为 `linux/<arch>`；每次使用
   `--pull=never`，镜像获取属于单独的受信任宿主步骤；
-- 每条命令创建唯一命名容器，固定 `--network=none --read-only --cap-drop=ALL
-  --security-opt=no-new-privileges --init`，并以 workspace 目录的 Unix uid:gid 运行；CPU、memory、PID
+- 每条命令创建唯一命名容器，固定 `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --init`，并以 workspace 目录的 Unix uid:gid 运行；CPU、memory、PID
   来自同一有界 `OciResourceLimits`，默认是 `4`、`12g`、`1024`，显式配置仍受该类型的范围约束；
 - 仅 workspace、task-private HOME 与 task-private TMP 以可写 bind mount 进入容器；workspace 根 `.git`
   或 workspace 内 worktree gitdir/commondir 会以 readonly nested mount 覆盖，外部 Git metadata pointer
   fail closed；env file 与
   `--cidfile` 位于永不挂载的 owner-private host control directory。创建阶段必须在 10 秒内取得合法
   64 位 container ID，超时、异常 ID 或被中断都成为 `DISPATCH_OUTCOME_UNKNOWN`；
-- OCI workload 只从宿主继承 `LANG/LC_ALL`，Provider key、token、任意 caller allowlist、宿主
+- OCI workload 只从宿主继承 `LANG/LC_ALL`，Provider key、token、任意 caller 允许列表、宿主
   `PATH/JAVA_HOME/HOME` 均不跨边界；容器内 HOME/TMP/XDG 指向 task-private mount；
 - 不使用 `--rm` 代替结束证明。正常完成、timeout、cancel 与 interrupt 都执行
   `runtime rm --force <unique-name>`；只有控制命令 exit 0 且 client process 已退出，包装后的 Process
@@ -135,13 +125,13 @@ run/rm 契约见
 [podman-rm](https://docs.podman.io/en/latest/markdown/podman-rm.1.html)。
 
 控制面测试覆盖固定 argv、Host 控制目录不挂载、Provider 凭据不转发、连接固定、
-远端连接拒绝、双向绑定、Git metadata 只读 overlay、cid handshake、UNKNOWN、
+远端连接拒绝、双向绑定、Git 元数据只读 overlay、cid handshake、UNKNOWN、
 清理失败不结算以及 occurrence/digest 绑定。它们是可复现的 synthetic fixture。
 实际 OCI 资格必须另外记录候选、引擎、平台、镜像、任务、凭据隔离、清理与独立 verifier。
 单个环境或任务的结果不能外推到 Docker、native Linux rootless/rootful、cgroup、SELinux、
 Host crash 残留回收或恶意仓库逃逸，更不能作为跨平台无人值守 sandbox 保证。
 
-Workspace evidence 由 Git facts、observed/changed hashes、有界 source tree digest、command
+Workspace evidence 由 Git facts、observed/changed hashes、有界源码树 digest、command
 settlement、patch recovery 和 verification relation 组成。只有基于 workspace 打开时冻结的项目类型、
 被识别为 Maven/Gradle/Javac/`git diff --check` 的成功 argv 命令才验证它 settle 时的 tree；普通
 exit-zero 或 shell 命令不建立验证关系，任何后续 source change 都把关系从 CURRENT 变为 STALE。
@@ -162,12 +152,12 @@ exit-zero 或 shell 命令不建立验证关系，任何后续 source change 都
 
 ## 7. 明确保留的风险
 
-- Host runner 不是 sandbox，网络与 workspace 外 filesystem 仍由宿主权限决定；
+- 不受隔离的宿主进程具有宿主的文件系统和网络权限。本地沙箱限制写入并禁止联网，但不能隔离所有可读的宿主文件，也不能证明宿主崩溃后的清理已经完成；
 - `ProcessHandle.descendants()` 是竞态 snapshot，已 double-fork/脱离且未被观察的进程可能逃逸；
-- POSIX process group 只能回收仍留在该 group 的成员；子进程可新建 session/group，因此它可作为本地
+- POSIX 进程组只能回收仍留在该 group 的成员；子进程可新建 session/group，因此它可作为本地
   cleanup 改进，但不能单独把 `backendCleanupVerified` 置为 true；
 - journal 对 JVM/process crash 有证据，不宣称磁盘控制器、断电和目录项持久化的全局事务；
-- source tree digest 是有界、非原子扫描；超出 20,000 files / 256 MiB 时命令在 dispatch 前拒绝，
+- 源码树 digest 是有界、非原子扫描；超出 20,000 files / 256 MiB 时命令在 dispatch 前拒绝，
   并发宿主修改仍需 OS/worktree isolation；
 - artifact 默认保留七天且每 stream 16 MiB；到期/超限是明确事实，不是假装完整。
 - OCI flag 与清理语义的控制面夹具不替代真实平台 conformance；Docker、

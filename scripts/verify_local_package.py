@@ -97,7 +97,8 @@ def main():
     # Build uses the caller's explicit Maven settings/repository. Consumer JVMs do not inherit credentials.
     run(command, source, os.environ.copy(), evidence / 'build.log', 300)
     shutil.copyfile(source / 'target/local-session-consumer-1.0.0.jar', runtime / 'lib/io.github.ohyusu.longo.examples.local-session-consumer-1.0.0.jar')
-    shutil.copyfile(source / 'README.md', runtime / 'README.md')
+    for name in ('README.md', 'README.zh.md'):
+        shutil.copyfile(source / name, runtime / name)
     jars = sorted((runtime / 'lib').glob('*.jar'))
     require(jars and any('longo-http-' in p.name for p in jars) and any('longo-client-' in p.name for p in jars), 'HTTP_ARTIFACTS_MISSING')
     direct = [p for p in jars if 'longo-http-' not in p.name and 'longo-client-' not in p.name]

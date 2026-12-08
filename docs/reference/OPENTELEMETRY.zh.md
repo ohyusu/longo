@@ -1,5 +1,7 @@
 # OpenTelemetry 观察层运行契约
 
+[English](OPENTELEMETRY.md) | 简体中文
+
 > 状态：Developer Preview。真实 backend、采样策略和长期基数/SLO 需要独立部署验收。
 ## 1. 定位
 
@@ -38,7 +40,7 @@ telemetry.toCompletableFuture().join();
 受 Run budget 限制的事件历史，因此短暂竞态不会丢失开头；其他 Runner 必须满足同一
 `AgentRunHandle` 合同。
 
-观察完成 stage 只有在收到合法 terminal event 且 publisher 正常结束后才完成；
+观察完成 stage 只有在收到合法终态事件且 publisher 正常结束后才完成；
 schema 不支持、sequence 断裂、Run ID 不一致、重复 Run 起始或非法 Tool 终态会使观察 stage
 异常完成。合法的未派发 Tool 失败不创建 duration span；已派发 Tool 的终态必须匹配原 Turn、调用 ID 与名称。
 终态分类使用封闭枚举，非法值不会被复制到 trace。观察层可能已经导出此前合法的 span，
@@ -94,14 +96,12 @@ Run/Turn/ToolCall ID、agent/model/tool name、error/reason code 都不会成为
 这是严格 allowlist，不是依赖字段名猜测的 denylist。agent/model/tool 名称是应用配置的
 可观测身份；若名称本身包含租户或个人信息，应用必须先修正命名策略。
 
-## 5. 上下文传播的准确边界
+## 5. Trace 上下文传播
 
-`observe(handle)` 捕获调用点的 `Context.current()`，派生 Run span 以它为父级；也可
-显式传入 parent context。因为观察层消费的是已经产生的事件，它不能倒流时间，把
-已经调度的 Provider/Tool 自动埋点改成派生 Run span 的子节点。
+`observe(handle)` 默认将订阅线程上的 `Context.current()` 作为派生 `longo.run` span 的父上下文，
+也可以显式传入父上下文。观察器读取已经发生的事件，无法修改已经开始的模型或工具 span 的父节点。
 
-在处理请求的线程上捕获父上下文，然后将它传给观察器。这样即使在另一个线程订阅，
-`longo.run` 仍归属于原请求。
+在处理请求的线程上捕获父上下文，再传给观察器。即使在另一个线程订阅，也能保持与原请求的关联。
 
 ```java
 Context requestContext = Context.current();
@@ -123,7 +123,7 @@ var telemetry = observer.observe(handle, requestContext);
 - 未知 event code 可以保留为固定 event name 下的 code 属性，但其属性默认全丢弃；
 - failure/unknown span 使用 ERROR；正常业务取消不冒充系统异常，approval 事件不会创建独立 duration span；
 - 映射异常结束观察 stage，但绝不能反向伤害 Agent Run；
-- publisher fatal failure 不把 exception message 记录进 telemetry。
+- publisher fatal failure 不把 exception message 记录进遥测。
 
 ## 7. 真实 Collector 门禁
 

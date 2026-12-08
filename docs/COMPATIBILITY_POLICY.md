@@ -1,5 +1,7 @@
 # Longo compatibility policy
 
+English | [简体中文](COMPATIBILITY_POLICY.zh.md)
+
 The [public Java API inventory](reference/PUBLIC_API_BASELINE.txt) lists the
 supported types, generic signatures, erased descriptors and constants in the
 JARs declared by `scripts/release-modules.txt`. The release check generates

@@ -1,5 +1,7 @@
 # Longo Durable 实现与证据
 
+[English](DURABLE_CONFORMANCE.md) | 简体中文
+
 > 状态：Developer Preview；使用真实 PostgreSQL 故障矩阵核验 Agent facade。产品入口受理、工作区逻辑占用与历史部署保留仍须分别闭合。
 
 ## 1. 执行协议
@@ -8,81 +10,46 @@
 `RunLimits` 共用一份稳定协议：
 
 ```text
-ProcessDefinition.Classpath
-  = durable-agent
-  @ META-INF/longo/processes/durable-agent.tbbpm.xml
-PreparedStart
-  = same bundled source, pinned as ProcessDefinition.Inline
-
-Run input
-  = compact continuation referencing content-addressed evidence
-Evidence
-  = bindingDigest + immutable RunLimits/deadline + portable Agent causal state
-
-Step
-  = dynamic composition before admission
-  -> one immutable HarnessStepSnapshot
-
-Tool occurrence
-  = one generic Effect
-  + occurrence-frozen EffectRecoveryPlan
+Plain: durable-agent.tbbpm.xml
+Managed: durable-agent-managed-v1.tbbpm.xml
+  -> compact DurableAgentContinuation (runId, frameRef, route, recoveryPlan, interaction)
+  -> retained DurableAgentFrame (schema 4, binding, budget, state and observations)
+  -> historical deployment resolved by binding digest
 ```
 
-该内置流程走 CompileFlow Local definition 协议：Start 原子解析 classpath source，并按 definition digest
-注册 exact stored Process；源码语义变化会自然形成新的 durable process identity，不伪造
-`ProcessRef.Version`。只有独立发布到 managed catalog 的流程才使用 Version/Alias。Prompt、Tool inventory、
-Model、limits 与当前 JVM publication 不构成 Process definition identity。
+两个内置流程使用 CompileFlow 的 Local definition 协议，启动时按定义摘要保存确切流程源码。普通启动读取 Classpath 定义，准备后的启动使用对应 Inline 定义。流程语义变化产生新定义摘要；只有发布到托管目录的流程才使用 Version/Alias。`processVersion=null` 表示没有托管目录版本，不决定 Agent 行为。
 
-最新 Durable strict profile 要求 `while` 在 Process source 中可静态证明有界：外层 Agent loop 的
-`maxIterations=4096`、批内 Tool loop 的 `maxIterations=65536` 与公开 `RunLimits` 的全局硬上限一致；
-Tool admission loop 的 `maxIterations=131072` 覆盖每个 Tool 最多一次 policy Effect 加一次 approval Wait resume。
-每次调用更小的限制仍由持久 reducer 执行，结构上限不替代 invocation budget。
+Plain 的 agentLoop，以及 Managed 的 agentLoop、contextLoop、childLoop，均设置 `maxIterations=262144`。它们限制流程路由次数，不等于模型或工具调用次数。`RunLimits` 的模型轮次硬上限为 4,096，工具调用硬上限为 65,536；具体调用还受更小预算限制。
 
-CompileFlow 的 Local definition Run 在通用 `ProcessRunView` 中以 `processVersion=null` 表示“没有 managed
-catalog 版本归因”。Agent 不读取该字段决定任何语义：普通 Start 解析 classpath，冻结启动校验后提交同一内置源码，
-恢复权威是 CompileFlow 已提交的 `processId`/continuation，应用执行权威是 Frame 中的 binding digest。
+恢复使用 CompileFlow 保存的流程位置及续接状态，Longo 通过 Frame 中的绑定摘要解析原部署。源码见[普通流程](../../integrations/compileflow/longo-durable/src/main/resources/META-INF/longo/processes/durable-agent.tbbpm.xml)和 [Managed 流程](../../integrations/compileflow/longo-durable/src/main/resources/META-INF/longo/processes/durable-agent-managed-v1.tbbpm.xml)。
 
 ## 2. 唯一执行路径
 
 ```text
-prepareStep (replayable)
-  -> materializeStep (Effect/manual)
-  -> admitStep (replayable)
-  -> resolveProviderRecoveryPlan (replayable)
-  -> providerTurn (Effect/occurrence-frozen plan)
-  -> AgentCausalReducer
-     -> final candidate
-        -> finalizationEffect (Effect/manual)
-        -> reduceFinalization (replayable)
-           -> ACCEPT / CONTINUE / REJECT
-     -> prepareToolBatch (replayable; no Host gate means no Effect)
-        -> toolAdmissionLoop (bounded)
-           -> admitToolBatch (one Effect/manual per executable call)
-           -> REQUIRE_APPROVAL
-              -> toolApproval (CompileFlow Wait; no Effect lease)
-              -> applyToolApproval (replayable typed completion)
-     -> prepareTool
-        -> resolveRecoveryPlan (replayable)
-        -> executeTool (one generic Effect)
-        -> acceptTool
-           -> ordinary continuation / STOP / explicit Tool completion
-  -> next Step
+agentLoop (maxIterations=262144, until route == DONE)
+  -> projectSession (Effect, bounded retry)
+  -> recovery (replayable: read continuation.recoveryPlan)
+  -> route
+     STEP         -> materialize (Effect)
+     PROVIDER     -> provider (Effect)
+     ADMISSION    -> admission (Effect)
+     APPROVAL     -> toolApproval (Wait) -> applyApproval (Effect)
+     QUESTION     -> userQuestion (Wait) -> applyQuestion (Effect)
+     TOOL         -> tool (Effect)
+     FINALIZATION -> finalization (Effect)
+  -> next iteration
+DONE -> finish (Effect, bounded retry)
 ```
 
-Local 与 Durable 共享 `AgentCausalReducer`。Harness 先在一个 package-private `StepDraft` 中完成 Context、
-Tool exposure、projection、Model selection 与 options，随后只构造一次 immutable
-`HarnessStepSnapshot`；Admission 只能接受或拒绝这个 exact snapshot，不能重写它。
+上图是 Plain 主流程的路由图，省略等待前的变量清理和期限准备。Managed 还包括按能力启用的 Context、Child 控制器及专用 Child 收集路径。模型、工具、准入和最终决定的状态归约位于 `DurableAgentProcessActions` 内，而不是每个纯计算都对应一个 XML Action。Local 和 Durable 共用 `AgentCausalReducer`；Harness 创建不可变步骤快照，准入只接受或拒绝原快照。
 
 ## 3. Effect recovery ownership
 
-Agent 不定义第二套 recovery policy。`DurableModelBinding` 与 `DurableToolBinding` 都直接持有 CompileFlow
-`EffectRecoveryPlan`。稳定 Process 在 Provider/Tool occurrence 签发前把 exact binding 的闭合 plan 写入
-Process 状态，generic Effect 的 `recoveryPlanVariable` 读取该值；CompileFlow 随 occurrence 一并提交并持久化。
-Worker 只执行 Store claim 中的 frozen plan，不重新询问当前 deployment。默认 binding 都是 `MANUAL`；
-只有显式提供稳定 idempotency adapter 或 reconcile proof adapter 才能选择 `RETRY/RECONCILE`。
+模型和工具绑定包含 CompileFlow `EffectRecoveryPlan`。下一次操作的计划随续接状态保存，由流程的 recovery Action 读取，原生 Effect 通过 `recoveryPlanVariable` 固定它。恢复使用已保存计划，不根据当前配置重新决定。
 
-Provider 与 Tool 各只有一个静态 `reconcileAction` capability。若当前 plan 选择 `RECONCILE` 但 binding
-没有 reconciler，deployment 构造即失败关闭。
+默认绑定为 MANUAL，但 Longo 会将这种计划转换为仅核验已保存回执的恢复计划。装配、准入及最终决定也使用回执核验：最多 3 次核验、100 毫秒间隔、30 秒恢复期限。找到原结果时继续归约；没有足够证据时保持未知，不因此重发外部调用。显式 RETRY/RECONCILE 绑定才允许按应用定义的恢复策略处理外部操作。RECONCILE 绑定需要相应核验器。
+
+参见 [DurableAgentProcessActions](../../integrations/compileflow/longo-durable/src/main/java/io/github/ohyusu/longo/durable/runtime/DurableAgentProcessActions.java)。
 
 ## 4. 历史 deployment binding
 
@@ -93,12 +60,12 @@ Host 提供的 application deployment artifact digest；JVM runtime generation �
 generation 只有在仍能解析同一 semantic binding 与同一 application artifact 时才能恢复历史 Run，不能用
 同名 gate/provider 替换。
 
-当前 authorization、credential、sandbox permission 仍在每次真实 dispatch 的执行边界重新检查；历史 Snapshot
+当前授权、凭据、sandbox permission 仍在每次真实 dispatch 的执行边界重新检查；历史 Snapshot
 不是授权票据。
 
 ## 5. 产品 API
 
-- `DurableAgentActionBridge(source)`：以固定 bean 名 `compileflowDurableAgentActions` 服务 bundled Process；
+- `DurableAgentProcessActions` 以固定 bean 名 `compileflowDurableAgentActions` 接入内置流程，Host 负责装配；
 - `DurableAgentService`：分配一个 UUID scalar，同时作为 `RunId` 与 `ProcessRunId`；
 - `DurableAgentResult`：明确区分 Agent terminal、Process infrastructure failure、cancel、active 与 not-found。
 
@@ -114,10 +81,7 @@ identity/recovery handle，不是通用业务幂等键。
 初始证据列为保留根。Run 查询为空不能区分未创建与已被清理；只有产品证明存储世代和保留窗口未变，
 才能继续同一启动。应用工件校验仅保护冻结启动，不替代已有 Run 的 worker 版本部署与历史能力解析。
 
-Finalization gate 本身不进入 Frame。`reduceProvider` 只冻结已经通过本地 schema/state 校验的 candidate；
-`finalizationEffect` 调用历史 deployment 中的 gate，并只持久化闭合 decision；
-`reduceFinalization` 无 I/O 地确定性应用 `ACCEPT/CONTINUE/REJECT`。失败或超时不会伪造 decision，
-`CONTINUE` 会提交 candidate 与 Runtime-owned feedback 后回到干净的下一 Step。
+最终接纳 Gate 本身不保存在 Frame 中。`reduceProvider` 固定通过本地校验的候选回答；`finalization` 调用历史部署中的 Gate，保存原决定，再由 `reduceFinalization` 应用 ACCEPT、CONTINUE 或 REJECT。恢复通过 `reconcileFinalization` 读取原回执，不重新调用 Gate。缺少决定时不能假定通过。CONTINUE 保存候选回答和运行时反馈后进入下一步。
 
 成功的 `completesRun` Tool 是另一种已存在的显式完成合同：先校验该 Tool 自身的输出，再归约 STOP
 或成功完成；补齐同批后续 skipped 结果并提交稳定身份的最终消息，不再调用 Provider，也不进入模型
@@ -125,7 +89,7 @@ FinalizationGate 或 Agent 输出 schema。Local 与 Durable 共用纯结果分�
 终态诊断使用有界非空摘要。非纯文本完成输出形成确定的工具失败，避免在消息提交前抛出转换异常。
 
 Tool policy gate 是闭合三态：`ACCEPT / REJECT / REQUIRE_APPROVAL`。前两者在 bounded Effect 中提交；第三种
-只冻结 exact Tool call、policy、reason 与 deadline，然后进入 bundled Process 的 `toolApproval` Wait。
+只冻结 exact 工具调用、policy、reason 与 deadline，然后进入 bundled Process 的 `toolApproval` Wait。
 `DurableAgentWaitDescriptionProvider` 将该冻结请求作为 `WAIT_COMMITTED` attributes 发往受认证 Outbox；
 Product 必须保护 raw `WaitToken`，外部 UI 只持有自己的 interaction id。`DurableAgentService.completeApproval`
 用一次性 token 提交 `APPROVED / REJECTED / EXPIRED` 与 actor/reason；批准前不签发 Tool Effect，拒绝或过期

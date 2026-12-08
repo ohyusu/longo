@@ -1,21 +1,22 @@
 # Longo 运维与事件响应手册
 
+[English](OPERATIONS_RUNBOOK.md) | 简体中文
+
 生产接入方需在自己的部署环境中演练以下故障处置流程，并验证恢复结果。
 
 ## 1. 运行责任边界
 
-Longo 是嵌入式库，不拥有中心服务、Pager、SIEM、数据库、Provider、Collector
-或业务 Effect。应用必须指定以下角色；同一人可以兼任，但不得无人负责：
+Longo 提供嵌入式运行时及可选的 Managed 服务。部署方负责数据库、模型服务、监控告警、业务操作和事故处置。为下列职责指定负责人，小团队可以由同一人兼任：
 
 | 角色 | 责任 |
 |---|---|
-| Incident Commander | 定级、停止线、协调、时间线和解除事件 |
-| Runtime Owner | Agent/Event/Session/Durable 诊断与版本判断 |
-| Effect Owner | 外部 WRITE truth、幂等键、reconcile/compensation 决策 |
-| Security Owner | 凭据、数据暴露、供应链、取证和披露 |
-| Communications Owner | 用户/维护者通知、status/issue/advisory 文本 |
+| 事故负责人 | 确定等级、控制影响、协调调查和恢复 |
+| 运行时负责人 | 分析 Agent、事件、会话及 Durable 执行，核对版本 |
+| 业务操作负责人 | 核实外部写入、幂等键，决定核验及补偿 |
+| 安全负责人 | 凭据、数据泄漏、供应链、取证和漏洞披露 |
+| 沟通负责人 | 通知用户及维护者，更新事故状态和安全公告 |
 
-没有 Effect Owner 或无法查询外部业务真相时，不得自动恢复 `TOOL_OUTCOME_UNKNOWN`。
+无法核实外部业务结果，或没有负责该业务操作的人时，不得自行将 `TOOL_OUTCOME_UNKNOWN` 恢复为成功或重新执行。
 
 ### 1.1 企业正式处理入口
 
@@ -97,25 +98,23 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 1. 以 Run/Turn/ToolCall/effect key 定位一次 dispatch，不重新提交；
 2. 从目标业务系统按 idempotency key/provider request ID 查询可独立核验的提交事实；
-3. 只有明确 `NOT_COMMITTED` 才允许由业务策略决定重试；
-4. `COMMITTED` 只补录/reconcile，不再次执行；
-5. 仍为 `UNKNOWN` 时保持冻结并人工审查，不能用 timeout/exception 推断失败。
+3. 目标系统证明原操作未执行后，按原恢复契约、当前权限及剩余预算决定是否允许再次尝试。缺少回执不属于未执行证明。
+4. 目标系统确认结果后，核验并补齐原操作记录，不重复执行。永久业务拒绝也是一种已知结果。
+5. 结果仍未知时，停止受影响写入并核实。超时或异常不能证明未执行；只有明确配置的恢复契约才能允许自动重试。
 
 ### 6.2 Duplicate/unauthorized WRITE
 
 1. SEV-0，禁用 Tool/capability/Agent version；
 2. 保存 policy/approval exact payload、manifest/turn snapshot、Effect journal 和业务记录；
-3. 判断是 idempotency key、并发、replay、approval 或外部系统合同破坏；
+3. 判断是幂等键、并发、replay、approval 或外部系统合同破坏；
 4. compensation 只由 Effect Owner 执行，Runtime 不自动“反向调用”；
 5. 加负面回归与 crash-window proof 后才能恢复。
 
 ### 6.3 Session commit/tenant uncertainty
 
 1. 停止同 namespace+SessionId 的 append；
-2. 新连接 repeatable-read reload，检查 current version 和完整 transcript；
-3. 预期 batch 已存在则按成功 resolution；不存在且 current version 仍等于原 expectedVersion
-   才可重试原 batch；version 已被其他数据推进则进入冲突处理；不能根据“断连发生在 commit
-   调用前/后”的本地观测猜测数据库结果；
+2. 通过原会话存储重新读取。PostgreSQL 使用新连接及一致性快照，核对当前版本和受影响的完整记录。
+3. 原批次确切存在时，恢复原提交结果。只有一致性读取能证明批次不存在、版本仍等于原 expectedVersion，并且当前权限允许时，才重试原批次。如果其他提交已推进版本，先处理冲突。客户端观察到断连发生在 commit 前或后，不能证明数据库实际结果。
 4. 损坏、角色/ID/closure 异常时隔离，不自动截断或跳过；
 5. 检查 DataSource routing、DB role/TLS、migration version 和 namespace 配置。
 
@@ -129,9 +128,9 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 ### 6.5 Supply-chain/release compromise
 
-1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.md#development-and-release-checks)要求提供 OIDC 构建证明的版本，同时核验证明。
+1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.zh.md#开发和发布检查)要求提供 OIDC 构建证明的版本，同时核验证明。
 2. 对照 pinned action/dependency commit 和构建日志，确定首次受影响版本；
-3. 撤销发布 token/签名密钥/仓库 credential；
+3. 撤销发布 token/签名密钥/仓库凭据；
 4. 发布 GitHub Security Advisory，说明受影响/修复版本与可验证指标；
 5. 从受信 commit 重新构建、比较制品并产生新 provenance。
 
@@ -139,7 +138,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 1. 停止 migration job，不让实例自动反复执行；当前全新安装只允许完整初始 V1，runtime 不自动改库；
 2. 保存 Flyway history、数据库版本、schema/constraint 定义、`pg_stat_activity`、`pg_locks` 与完整错误；
-3. 如果目标不是空库，先确认它是否来自相同公开 artifact；不得用 `clean()`、手工改 checksum 或盲删数据
+3. 如果目标不是空库，先确认它是否来自相同公开 artifact；不得用 `clean()`、手工改校验和或盲删数据
    把未知数据库伪装成新安装；
 4. 空的隔离目标可以废弃后重建；有数据的目标必须保持只读、备份并由 data owner 判定恢复方案；
 5. 首个公开版本之后任何 schema 变化都必须新增 migration 并提供单独升级/回滚证据，不得修改已发布 V1。
@@ -147,8 +146,8 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 ### 6.7 PostgreSQL Session backup recovery
 
-1. 不在原库上原地恢复；创建访问策略等价的隔离目标库，记录 source commit、数据库版本、
-   migration history、备份时间、校验值和恢复工具版本；
+1. 不在原库上原地恢复；创建访问策略等价的隔离目标库，记录源码提交、数据库版本、
+   迁移历史、备份时间、校验值和恢复工具版本；
 2. 备份文件按生产数据同级保护，使用组织 KMS/访问审计；测试脚本只验证逻辑格式，不提供或
    冒充加密、保留策略与异地复制；
 3. 使用同 major 的受控 `pg_restore --single-transaction --exit-on-error`，owner/privilege 由目标
@@ -195,14 +194,14 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
    container removal 未验证都暂停该 workspace 的新 command；Host Provider 可以停止，但不要删除
    workspace、artifact control directory 或 runtime 日志；
 2. 记录 Product Host commit、runtime absolute path/client SHA、engine/context/version、image digest、
-   platform、workspace digest、Run/Turn/ToolCall 和 incident ID；Provider credential 不进入诊断命令；
+   platform、工作区摘要、Run/Turn/ToolCall 和 incident ID；模型服务凭据不进入诊断命令；
 3. 只列出 label 精确等于 `io.github.ohyusu.longo.boundary=command` 的容器，再按唯一
    `longo-<uuid>` 名称逐项核对创建时间、image digest、mount 与状态。不要运行全局
    `system prune`，也不要删除无关容器；
 4. 保存必要的 inspect/log 证据后，对精确目标执行 `docker|podman rm --force <name>`；只有 exit 0 才
    记录为已清理。daemon/context 不可达或删除失败时保持 UNKNOWN，并由容器平台 owner 恢复控制面；
 5. host crash 后的 label sweep 当前不是产品自动恢复功能。完成真实 engine/恶意 repo 复现、验证无
-   Provider credential 泄漏、补回归并确认同 label 无残留后，才恢复无人值守 command。
+   模型服务凭据泄漏、补回归并确认同 label 无残留后，才恢复无人值守 command。
 
 ## 7. 恢复与关闭条件
 
@@ -228,5 +227,4 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 - 每个 RC 必须完成一次 TM-04、TM-05、TM-06、TM-09、TM-10、TM-17 tabletop；
 - 没有值班 owner、告警接收方和数据保留策略的部署不满足 1.0 production gate。
 
-CISA 的运行建议强调集中、保护和监控日志，并指定危机响应角色；本项目提供开放事件和
-OTel 投影，但不会把宿主的 SIEM、Pager 和责任人隐藏进一个“自动运维”抽象。
+沿用应用已有的监控、事故管理和受保护审计存储，并为每项恢复决定明确负责人。

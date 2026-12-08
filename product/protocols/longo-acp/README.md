@@ -1,5 +1,7 @@
 # ACP v1 edge over the common Session
 
+English | [简体中文](README.zh.md)
+
 `LongoAcpAgent` projects the existing `SessionAccess` / `SessionHandle` authority. `AcpSessionFactory` opens an `AcpSessionBinding` from the original CREATE receipt and borrowed handle. The adapter owns a bounded connection map, active invocation and resource-close fence. History, command receipts, original Turn/Run identities and output references remain in the common Session; there is no ACP transcript or second Session ledger.
 
 This package implements a finite ACP **wire v1** profile: `initialize`, text prompts through `session/new` and `session/prompt`, `session/cancel`, and `session/close`, with a Host-defined Local cooperative provider/READ profile. It does not claim full ACP v1 conformance: [v1 Session setup](https://agentclientprotocol.com/protocol/v1/session-setup) requires stdio MCP support, while this profile rejects nonempty MCP configuration. The SDK is pinned to **0.80.0**, using its public transport, schema, errors and `acp-json-jackson3`; its Agent/Session behavior layer does not own Longo cancellation or rewrite Longo outcomes. The official SDK parent targets Java 17 and the published classes use major 61. Build validation on JDK 25 with `--release 17` is not a Java 17 execution matrix.

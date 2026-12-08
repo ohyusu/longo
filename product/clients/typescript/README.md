@@ -1,10 +1,10 @@
 # Longo App Protocol TypeScript client
 
-This directory contains the first-party, dependency-free runtime client for
-the incubating Longo App Protocol. It is deliberately private and
-is not a published package yet.
+English | [简体中文](README.zh.md)
 
-The Java Runtime owns semantic validation and writes. This client owns only:
+This is the TypeScript client for the Longo App Protocol. It has no JavaScript runtime dependencies and is currently used from the source repository, not published to npm.
+
+The Java process validates operations and manages execution. The client handles:
 
 - strict, bounded JSONL framing and response correlation;
 - protocol-version negotiation and bounded concurrent multi-task lifecycle;
@@ -34,19 +34,19 @@ build. Generated protocol declarations live in
 
 ## Installed package verification
 
-Build, create a local tarball, and consume it from a fresh directory:
+Build a local package and test it from a fresh directory:
 
 ```sh
 python3 scripts/verify-typescript-package.py
 ```
 
-This gate is also the final stage of `verify-typescript-client.sh`. It checks all
+This check is also the final stage of `verify-typescript-client.sh`. It checks all
 nine package-name exports under Node and Bun, shared constructor/error identity,
 strict external NodeNext declarations, and a browser build of the `./client`
 entry. Use `--output PATH` to retain verification evidence outside the checkout. It does not start
 a Java service, publish a package, or grant Managed/production qualification.
 
-`npm pack --ignore-scripts` requires a completed `bun run build`. Only `dist`
+`npm pack --ignore-scripts` requires a completed `bun run build`. Only `dist`, the two language editions of the README
 and normal package metadata are shipped. The generated protocol declarations
 are included under `dist/types`; no package export reaches checkout sources.
 Bun ESM splitting preserves shared class identity across the root and subpaths.
@@ -147,5 +147,5 @@ to the transport's exact process epoch, then call `reattachRuntime()` to read
 current Run facts. There is no remote auth,
 multi-tenant daemon, or public compatibility promise. Publication still
 requires the cross-language golden corpus, transport/race/soak evidence,
-security review, and two first-party consumers documented in
-`docs/reference/APP_SERVER_PROTOCOL.zh.md`.
+security review and the two first-party consumers described in the
+[App Server protocol reference](../../../docs/reference/APP_SERVER_PROTOCOL.md).

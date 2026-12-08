@@ -1,10 +1,12 @@
-# Managed Service 外部消费验收
+# Managed Service external consumer acceptance
 
-Managed READ 消费验收通过薄 Java Client 和 HTTP 调用独立服务 JVM，使用两个专用 PostgreSQL 数据库与现有 CF Durable worker。另一个控制恢复测试使用第三个专用数据库，直接消费实际 PG authority 与既有 recoverOnce 端口。模型为确定性测试模型，用于准确控制调用与故障窗口；工具真实读取 SQL 订单数据，独立 SQL oracle 核对调用次数和业务表。
+English | [简体中文](MANAGED_SERVICE.zh.md)
 
-## 运行
+Managed READ acceptance uses a thin Java Client and HTTP to call an independent service JVM with two dedicated PostgreSQL databases and existing CF Durable workers. A direct control-recovery test uses a third dedicated database and the actual PostgreSQL authority through recoverOnce; observation tests use a fourth database. Deterministic test model controls invocation and fault windows precisely. Tools actually read SQL order data; independent SQL oracle checks invocation counts and business tables.
 
-需要 Java 21 或 25、PostgreSQL 17，以及与本仓库配套的 CF `2.0.0-SNAPSHOT` 本地制品。先在 CF 仓库按其 Maven Wrapper 和仓库要求安装实际源码制品。下面的数据库必须是新建的专用测试数据库；fixture 创建迁移表、业务表和执行事实，不适用于业务数据库。
+## Run
+
+Requires Java 21 or 25, PostgreSQL 17 and local CF `2.0.0-SNAPSHOT` artifacts paired with this repository. First install actual source artifacts in the CF repository using its Maven Wrapper and repository requirements. The databases below must be newly created dedicated test databases. Fixtures create migration tables, business tables and execution facts; do not use business databases.
 
 ```sh
 export JAVA_HOME=/path/to/jdk-25
@@ -14,7 +16,7 @@ export LONGO_MANAGED_TEST_URL_B=jdbc:postgresql://127.0.0.1:5432/cfa_managed_tes
 export LONGO_MANAGED_CONTROL_TEST_URL=jdbc:postgresql://127.0.0.1:5432/cfa_managed_control_test
 export LONGO_MANAGED_OBSERVATION_TEST_URL=jdbc:postgresql://127.0.0.1:5432/cfa_managed_observation_test
 export LONGO_PROTOCOL_TEST_USER=postgres
-# 按本地数据库认证设置 LONGO_PROTOCOL_TEST_PASSWORD。
+# Set LONGO_PROTOCOL_TEST_PASSWORD for the local test database.
 export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
 ./mvnw -Pcompileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
@@ -22,26 +24,26 @@ export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-A、B、CONTROL、OBSERVATION 必须是四个不同的专用数据库。未设置 A URL 时跳过 8 项消费者用例，未设置 CONTROL URL 时跳过 1 项控制恢复用例，未设置 OBSERVATION URL 时跳过 5 项观察用例；跳过不是通过。A 已设置但 B 缺失时消费者用例会失败。每次改变发布 classpath 后使用新的专用测试数据库，因为数据库会保留原执行域、发布和资格声明的身份，不能删除 guard 或重标旧材料以绕过校验。同一测试内的 SIGKILL/新 JVM 恢复使用同一数据库、发布与稳定主体。
+A, B, CONTROL and OBSERVATION must be four distinct dedicated databases. Without A URL, 8 consumer cases skip; without CONTROL URL, 1 control-recovery case skips; without OBSERVATION URL, 7 observation cases skip. Skipping is not passing. If A is set but B is absent, consumer cases fail. Use a new dedicated test database whenever publication classpath changes: the database retains identities of original execution domain, publication and qualification declaration. Do not delete guards or relabel old materials to bypass validation. SIGKILL/new JVM recovery within one test uses the same database, publication and stable principal.
 
-## 场景与证据边界
+## Scenarios and evidence boundaries
 
-| 用例 | 实际验证 |
+| Case | Actual verification |
 |---|---|
-| 类型化独立客户端 | 消费者单独使用 `--release 21` 编译，compile classpath 仅 API/Protocol/Client；运行只增加 Protocol 声明的 jackson-core。关闭借用 handle 后原提交继续，SIGKILL/新服务 JVM 后查回原 create/submit receipt，完成两轮 SQL 读取；严格输出/材料、固定页、非空事件、真实READ/APPLIED及公开effect-evidence、PARTIAL Effects 和缺失 Interaction 的类型错误均由公开 API 消费 |
-| 正式 Main | 真实子 JVM 通过 ManagedServiceMain 加载受信 bootstrap，提供 HTTP create/submit/SQL 结果，正常关闭后宿主资源清理恰好一次 |
-| 两轮只读工具 | HTTP create/submit、第二轮已提交历史、4 次模型与 2 次 SQL 工具调用、公开内容摘要/长度/真实值、业务表不变 |
-| 同键并发 | 8 个客户请求得到同一原回执；改变 intent 拒绝；只执行一次 |
-| 丢响应并强杀 | 代理收到实际 202 后丢弃下行响应；杀死服务 JVM；新 JVM 查到同一回执并完成一次执行 |
-| 两个隔离域与固定观察 | Turn/command/material/cursor 跨域拒绝；commands/turns/interactions 原快照页在后续提交后字节不变；原 tail 返回新命令和 Turn 的非空真实事件，篡改 cursor 拒绝；新凭据保留原 owner，旧凭据不可读取 |
-| 取消与接纳边界 | 首 Turn 实际 BOUND 后取得 CONTROL_AUTHORITY_ACK，SQL 证实原 Run、delivery_seq ≥ 1 与 CANCEL_CALL_ACK；后 Turn 被同一 Session gate 留在 QUEUED 并 SESSION_ATOMIC 取消；同库新 JVM 的真实 worker 推进最终 CANCELLED，原回执保留且零模型/工具调用；过期 deadline 与超出规范字节限额不占接纳槽 |
-| 缺失历史部署 | 重启后原 create 回执仍可返回；新 key 在接纳前明确材料不可用，数据库接纳计数不变 |
+| Typed standalone client | Consumer compiles independently with `--release 21`; compile classpath only API/Protocol/Client, runtime adds only jackson-core declared by Protocol. Original submission continues after closing borrowed handle. After SIGKILL/new service JVM, recover original create/submit receipt and complete two SQL reads. Strict output/materials, fixed pages, nonempty events, actual READ/APPLIED, public effect-evidence, and typed errors for PARTIAL Effects and missing Interaction are consumed through public API |
+| Formal Main | Real child JVM loads trusted bootstrap through ManagedServiceMain, serves HTTP create/submit/SQL result, and cleans host resources exactly once on orderly close |
+| Two-turn read-only tool | HTTP create/submit, committed second-turn history, 4 model and 2 SQL tool calls, public content digest/length/actual value, unchanged business table |
+| Same-key concurrency | 8 client requests receive same original receipt; changed intent rejected; execute once only |
+| Lost response and forced kill | Proxy receives actual 202 and drops downstream response; kill service JVM; new JVM retrieves same receipt and completes one execution |
+| Two isolated domains and fixed observation | Cross-domain Turn/command/material/cursor denied; original commands/turns/interactions snapshot pages byte-stable after later submit; original tail returns nonempty actual events for new commands and Turn; tampered cursor rejected; new credentials preserve original owner, old credentials cannot read |
+| Cancellation and admission boundary | After first Turn actually BOUND, obtain CONTROL_AUTHORITY_ACK; SQL proves original Run, delivery_seq ≥ 1 and CANCEL_CALL_ACK. Later Turn remains QUEUED behind same Session gate and is SESSION_ATOMIC cancelled. Actual worker in new JVM with same DB advances final CANCELLED, original receipt preserved and zero model/tool calls. Expired deadline and excess canonical byte limit consume no admission slot |
+| Missing historical deployment | Original create receipt still returned after restart; new key explicitly reports unavailable materials before admission, database admission count unchanged |
 
-另有 `ManagedControlRecoveryConformanceTest` 1 项实际 PG 恢复端口测试：三个稳定主体的控制命令超过单批上限 2；当前权限撤销使前两项保持 PENDING，但不饿死后项；恢复权限后原命令在原 Run 上取得 ACK，原回执字节不变、总 Run 数为 3、模型/工具调用为零。该测试直接调用既有 recoverOnce，不经过 HTTP，也不证明独立进程重启或 Run 已达最终终态；这些边界由上表相应用例分别验证。
+`ManagedControlRecoveryConformanceTest` additionally tests one actual PG recovery-port case. Three stable principals' control commands exceed single-batch limit 2; current permission revocation leaves first two PENDING without starving later command. After restoring permission, original commands obtain ACK on original Runs, original receipt bytes unchanged, 3 total Runs and zero model/tool calls. This test directly calls existing recoverOnce without HTTP, and proves neither independent process restart nor final Run state; corresponding cases above verify those boundaries separately.
 
-## 审批写入、恢复及发布管理
+## Approved writes, recovery and publication management
 
-Managed conformance 使用独立数据库、受控模型与真实服务/worker。推荐从 Longo 仓库根目录运行测试编排器：
+Managed conformance uses independent database, controlled model and real service/worker. Run the test orchestrator from Longo repository root:
 
 ```sh
 python3 scripts/verify_managed_v2.py \
@@ -51,20 +53,20 @@ python3 scripts/verify_managed_v2.py \
   --evidence /absolute/new/directory/outside-checkout
 ```
 
-编排器创建并关闭自己拥有的 PostgreSQL 进程，输出每次运行的证据。使用 --test 和 --expected-tests 可选定单独的测试；精确选择范围以脚本参数和 JUnit 报告为准。不要将同名数据库复用于不同候选制品。
+Orchestrator creates and closes its own PostgreSQL process and outputs evidence for each run. Use --test and --expected-tests to select individual tests; exact selection follows script arguments and JUnit reports. Do not reuse same-named database across candidate artifacts.
 
-| 测试类 | 验证职责 |
+| Test class | Verification responsibility |
 |---|---|
-| ManagedV2ConsumerConformanceTest | 精确批准、业务键、丢 ACK、同意/拒绝、权限撤销、期限和 Effect 披露 |
-| ManagedV2CrashRecoveryConformanceTest | 独立进程强杀与原身份恢复 |
-| RegisteredManagedHostConformanceTest | 受信 Host、固定发布及目标权限边界 |
-| ManagedV3ReleaseConformanceTest | 原 Release 路由和不确定结果 |
-| ManagedV3AdmissionConformanceTest | 在线 Release 接纳策略 |
-| ManagedMainManagementConformanceTest | 正式 Main 的管理入口 |
-| ManagedReleaseDependenciesConformanceTest | Release 依赖的精确查询和交接 |
+| ManagedV2ConsumerConformanceTest | Exact approval, business key, lost ACK, approval/rejection, permission revocation, deadline and Effect disclosure |
+| ManagedV2CrashRecoveryConformanceTest | Independent process forced kill and original identity recovery |
+| RegisteredManagedHostConformanceTest | Trusted Host, pinned publication and target permission boundary |
+| ManagedV3ReleaseConformanceTest | Original Release routing and uncertain outcomes |
+| ManagedV3AdmissionConformanceTest | Online Release admission policy |
+| ManagedMainManagementConformanceTest | Formal Main management entry points |
+| ManagedReleaseDependenciesConformanceTest | Exact Release dependency lookup and handoff |
 
-测试类的环境变量和条件注解定义了实际数据库及场景范围。未提供环境变量导致的跳过不是通过；不能把单一测试的结果外推为其他故障窗口、JDK、生产角色或完整 Profile 的资格。
+Test-class environment variables and condition annotations define actual database and scenario scope. Missing-variable skips are not passes. Do not extrapolate a single test result to other fault windows, JDKs, production roles or full Profile qualification.
 
-## 安全与结果判定
+## Security and result judgment
 
-受控模型只证明协议和机制，不证明真实模型质量。业务执行证据以独立 SQL 事实、原 command receipt、原 Run 与 Effect 关联为准。已经派发但不可确认的写入保持 UNKNOWN；只读取原证据不得新增业务执行。所有候选的资格必须绑定实际制品、数据库、依赖与本次执行报告。
+Controlled models prove protocol and mechanism, not actual model quality. Business execution evidence is based on independent SQL facts, original command receipt and original Run/Effect association. Dispatched but unconfirmed writes remain UNKNOWN. Reading original evidence must not add business execution. Candidate qualification binds actual artifacts, database, dependencies and current execution report.

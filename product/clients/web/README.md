@@ -1,5 +1,7 @@
 # Longo Code Web
 
+English | [简体中文](README.zh.md)
+
 Local-first React workbench bundled into `longo-web`.
 
 The Product layer owns Session, Timeline, Composer and Review/Evidence. Third-party
@@ -34,9 +36,21 @@ was never saved or browser storage is unavailable. The first-party Java Host and
 SDK/Web are updated together: this handshake requires `runtime/attach` and stops
 on an older Host's `METHOD_NOT_FOUND`.
 
+## Session commands and portable task references
+
+The browser retains original Session commands and Git delivery intents in two separate, scope-bound journals. When multiple tabs use the same origin, Web Locks serialize each journal's read–modify–write operation. Authority requests run after releasing the lock. The Java Host still decides admission and execution; browser storage is not a Session store or proof of success.
+
+A browser without Web Locks cannot save new shared journal entries. It can still read existing records and open a task reference if that requires no storage change. Copying or saving a reference rereads the delivery journal first. A version-1 reference contains the exact Session or Turn target and that Session's retained original delivery requests, not a new command. Import checks the target and rejects conflicting operation IDs or review identities; any required write is serialized under the delivery lock. It does not submit the imported delivery. Keep references private if their commit messages contain business information.
+
+See [session-journal-storage.ts](src/product/session/session-journal-storage.ts), [session-task-reference.ts](src/product/session/session-task-reference.ts) and [session-control-store.ts](src/product/session/session-control-store.ts). These browser records help recover lost responses; use the original Host's receipts for the outcome.
+
+## Unit tests
+
+From this directory, run `bun run check` and `bun run test`. The test script uses Vitest and its jsdom configuration, not Bun's built-in test runner. On Node versions with a native Web Storage API, the Vitest workers disable that API so storage tests exercise jsdom's browser Storage and StorageEvent objects.
+
 ## Real source-product smoke
 
-With the repository-pinned Bun version, the two smoke commands launch the current
+With the repository-pinned Bun version, the three smoke commands launch the current
 Java source Host by default, not an older packaged release:
 
 ```bash
@@ -45,14 +59,9 @@ bun run smoke:active-recovery
 bun run smoke:response-loss-recovery
 ```
 
-The first proves the complete task → approval → patch → live Review → check →
-terminal Review → Git delivery loop against a disposable workspace and a local no-cost Provider. The
-second crashes and restores the Renderer during streaming, approval and governed
-tool execution. The third drops the Browser transport after Java acknowledges a
-new task, waits until the first Provider turn starts, kills and restarts the Java
-Host with a new WebSocket epoch, then proves that the retained structured draft
-reconciles as `ALREADY_COMMITTED` with one Session occurrence and no second
-Provider dispatch. `LONGO_HOST_LAUNCHER` may select another direct source Host;
-`LONGO_PRODUCT_LAUNCHER` explicitly selects a product executable. Packaged
-Desktop evidence remains owned by `product/clients/desktop` and never reuses a
-possibly stale release as source-product evidence.
+The tests use a disposable workspace and a local test provider without API charges:
+
+- `smoke:daily-workflow` checks the full path from creating a task and approving changes through reviewing the patch, running checks, and delivering it with Git.
+- `smoke:active-recovery` restarts the browser UI during streaming, approval, and tool execution, then checks that it reconnects to the original work.
+- `smoke:response-loss-recovery` drops the browser connection after Java accepts a task, waits for the first model call to start, and restarts the Java host. It checks that the saved draft is recognized as `ALREADY_COMMITTED` and that the model call is not repeated. `LONGO_HOST_LAUNCHER` may select another direct source Host;
+`LONGO_PRODUCT_LAUNCHER` explicitly selects a product executable. For tests of packaged Desktop builds, see [Longo Code Desktop](../desktop/README.md).

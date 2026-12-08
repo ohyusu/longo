@@ -1,5 +1,7 @@
 # Independent Branch Local HTTP consumer
 
+English | [简体中文](README.zh.md)
+
 This application imports the Longo BOM without inheriting the repository parent. It creates a consumer-owned deterministic model, a real Local authority and loopback HTTP listener, then issues every command and observation through the real AgentClient. It requires no database, CF runtime, external model credentials or test framework. It uses no reflection or internal authority access.
 
 The same-version verification program also uses internal codecs to compare original protocol bytes and export evidence. Those implementation types are not supported application APIs.

@@ -37,7 +37,7 @@ def verify(repository, output, args):
     client = repository / "product/clients/typescript"
     consumer = output / "consumer"
     shutil.copytree(repository / "scripts/typescript-package-consumer-src", consumer)
-    fixed_source_files = [client / name for name in ("package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md")]
+    fixed_source_files = [client / name for name in ("package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md", "README.zh.md")]
     for path in fixed_source_files:
         if not path.is_file():
             raise RuntimeError("Required package source input is missing: " + str(path))
@@ -89,6 +89,10 @@ def verify(repository, output, args):
         installed = consumer / "node_modules/@ohyusu/longo-app-client"
         if installed.is_symlink() or not installed.resolve().is_relative_to(consumer.resolve()):
             raise RuntimeError("Installed SDK must be a standalone copy")
+        for name in ("README.md", "README.zh.md"):
+            path = installed / name
+            if not path.is_file() or path.is_symlink() or path.read_bytes() != (client / name).read_bytes():
+                raise RuntimeError("Installed SDK README differs from source: " + name)
         package = json.loads((installed / "package.json").read_text())
         expected = {".", "./approval-evidence", "./approval-inspection", "./artifact-viewer", "./client",
                     "./delivery-evidence", "./platform", "./projection", "./prompt"}

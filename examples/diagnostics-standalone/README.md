@@ -1,5 +1,7 @@
 # Independent diagnostic recording and offline replay
 
+English | [简体中文](README.zh.md)
+
 This consumer depends on Longo Core and the optional `longo-diagnostics` Host adapter, with versions supplied by the Longo BOM. It executes a real controlled model → READ Tool → invalid-schema response chain, exports a payload-free diagnosis and an explicitly sensitive local replay file, then verifies the original two pure reductions in another JVM. It does not assess model quality, replay an entire Run, reauthorize work or execute recorded Tools.
 
 The same-version verification program uses an internal material encoder to write its evidence report. That encoder is not a supported application API.

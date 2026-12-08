@@ -57,7 +57,7 @@ async function readSnapshotInputs(root: string, files: readonly string[]): Promi
 
 async function inputs(): Promise<Input[]> {
   const files = [
-    ...["package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md"].map(name => join(sdk, name)),
+    ...["package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md", "README.zh.md"].map(name => join(sdk, name)),
     ...await regularFiles(join(sdk, "src")),
     ...await regularFiles(join(clients, "protocol/generated")),
   ].sort();
@@ -118,7 +118,7 @@ if (!await validSnapshot(snapshot, source)) {
     const artifact = join(staging, "package");
     await mkdir(artifact);
     await cp(join(buildRoot, "dist"), join(artifact, "dist"), { recursive: true });
-    for (const name of ["package.json", "README.md"]) await cp(join(buildRoot, name), join(artifact, name));
+    for (const name of ["package.json", "README.md", "README.zh.md"]) await cp(join(buildRoot, name), join(artifact, name));
     const builtManifest = JSON.parse((await readBuildFile(join(artifact, "package.json"))).toString("utf8"));
     for (const conditions of Object.values(builtManifest.exports) as Record<string, string>[]) {
       for (const entry of Object.values(conditions)) {

@@ -48,7 +48,7 @@ test("App Client rejects an over-budget aggregate source snapshot before install
     await mkdir(web);
     await writeFile(join(web, "package.json"), JSON.stringify({ dependencies: { "@ohyusu/longo-app-client": "file:./.app-client" } }));
     await writeFile(join(sdk, "package.json"), JSON.stringify({ name: "@ohyusu/longo-app-client", packageManager: "bun@" + Bun.version }));
-    for (const name of ["bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md"]) {
+    for (const name of ["bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md", "README.zh.md"]) {
       await writeFile(join(sdk, name), "{}");
     }
     // Every source is individually legal; their total is not.

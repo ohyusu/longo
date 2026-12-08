@@ -1,5 +1,7 @@
 # Continuous child Sessions
 
+English | [简体中文](README.zh.md)
+
 This independent application connects a coordinator to a separately owned researcher Agent through the common Session contract. It runs the same scenarios through direct Java access and Local HTTP with the first-party client. Both Agents use the actual DeepSeek adapter against a deterministic local SSE peer; the fixture does not measure online model quality.
 
 Run after installing the matching public Longo artifacts and BOM:
