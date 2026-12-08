@@ -1,12 +1,12 @@
-# 独立 Local Session 消费者
+# 独立 Local 会话应用
 
 [English](README.md) | 简体中文
 
-这个小应用导入 Longo BOM，不继承仓库 parent。它使用消费者拥有的一个模型和 read Tool，以及真实 Harness。不要求 CF compiler/runtime、Managed service、JDBC、数据库、外部模型凭据或测试库。
+本示例使用 Longo BOM，不继承仓库父 POM。应用自行提供模型和只读工具，通过真实 Harness 运行。无需 CompileFlow 编译器或运行时、Managed 服务、JDBC、数据库、真实模型凭据或测试库。
 
 首次开发多轮应用建议从[嵌入式两轮快速入门](https://github.com/ohyusu/longo/blob/main/examples/longo-example-harness/README.zh.md)开始，创建一个 Session，每轮等待完成后提交下一轮。本包再由独立构建的 Direct 和 HTTP 消费者执行相同公开合同；[Research 示例](https://github.com/ohyusu/longo/blob/main/examples/managed-application-standalone/README.zh.md)展示如何提供自己的 READ 业务代码。受控消费者证明其声明的协议和生命周期行为，而非首次集成成本或真实模型任务质量。
 
-在 Maven 仓库安装同版本 Longo 制品后，从仓库根目录运行：
+准备 JDK 17+、Maven 和 Python 3.9+。先在 Longo 仓库根目录运行 `./mvnw -B -ntp -pl :longo-bom,:longo-harness,:longo-http,:longo-client -am install` 安装配套制品和 BOM，再从仓库根目录执行验证器。输出必须是仓库之外的新目录，且其父目录已存在。使用与源码安装相同的 Maven 仓库及配置：
 
 ```sh
 python3 scripts/verify_local_package.py --output /absolute/new/local-consumer \
@@ -25,9 +25,11 @@ python3 scripts/verify_local_package.py --output /absolute/new/local-consumer \
 /absolute/new/local-consumer/runtime/bin/local-continuous-http
 ```
 
-两种入口通过公开 Session 和 content 合同执行同一 `SessionScenario`。这是同版本验证消费者：其回执比较、wire encoding 及证据导出也使用第一方实现类型。这些验证 helper 不属于受支持应用 API。受控 provider 暂停首个真实调用，同时另一 Session 使用同一 provider。场景覆盖八个并发同键 CREATE 和 SUBMIT 请求、intent 冲突、句柄 detach/re-attach、类型化 resource 输入及 metadata、精确已提交历史、任何 provider/tool 调用前的排队取消、close-new-work/seal、原回执 replay、固定分页和类型化输出。HTTP 入口启动 loopback `SessionHttpServer.localV1` 并使用真实 `AgentClient`，不替换 Session authority。
+`local-direct` 与 `local-http` 通过公开的会话和内容接口执行同一 `SessionScenario`。这是同版本验证消费者：其回执比较、wire encoding 及证据导出也使用第一方实现类型。这些验证 helper 不属于受支持应用 API。受控 provider 暂停首个真实调用，同时另一 Session 使用同一 provider。场景覆盖八个并发同键 CREATE 和 SUBMIT 请求、intent 冲突、句柄 detach/re-attach、类型化 resource 输入及 metadata、精确已提交历史、任何 provider/tool 调用前的排队取消、close-new-work/seal、原回执 replay、固定分页和类型化输出。HTTP 入口启动 loopback `SessionHttpServer.localV1` 并使用真实 `AgentClient`，不替换 Session authority。
 
 共享 Direct/HTTP 场景要求两个 Session、五个已接纳 Turn（三个完成、一个派发前取消、一个暂态流事件后 provider 失败）、七次实际 provider 调用和三次实际 read Tool 调用。流式文本乃至完整的流式 Tool 提案都不成为已采纳输出或派发 authority。采纳前读取的固定页在权威响应提交后仍为空；失败流不贡献 Tool 调用或已采纳输出。每个 driver 内部验证原回执字节；验证器跨 driver 比较语义结果和内容摘要，排除随机身份和时间戳。失败退出码非零，绝不转换为 skip。小场景每 500 ms 轮询，仍受声明的 fixed-cut 容量约束，不授予长 Session 观察资格。
+
+固定分页不会为满足客户端限制而截断：完整分页超出条目上限时返回 `ReadFailure.Reason.ITEM_LIMIT`，与 `BYTE_LIMIT` 分别判定。提高相应接收上限后用原游标重读，失败的读取不会推进游标。
 
 独立的 `local-continuous-direct` 和 `local-continuous-http` 进程执行同一持续观察场景：两个 Session、41 个已完成 Turn、82 次模型调用、41 次实际 Tool 入口，以及两个观察者的 160 次并发读取。32 个显式 snapshot 填满 owner 预算，第 33 个被拒绝而普通 Turn 读取继续。控制进展后旧 output/effect/snapshot 页保持字节完全相同，UNKNOWN 在新 cut 中变为 APPLIED。每个进程将实际固定页证据保存到 `continuous-evidence.json`。有界场景使用原 300 秒 token 生命周期，不证明无限历史保留或跨进程恢复。
 

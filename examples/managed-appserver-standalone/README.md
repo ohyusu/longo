@@ -20,16 +20,15 @@ second authority. It uses the public JSONL frames and the documented
 `cfa.command-intent/1` request body. A successful run prints
 `STATUS=PASS stage=CREATE_READY_SUBMIT_READ`; every configuration or protocol
 failure is reported with a stage code. A printed
-PASS covers the protocol sequence shown above.
+PASS covers the protocol sequence shown above, not successful model execution or completed workspace changes. The program uses fixed command keys for its original CREATE and SUBMIT. Use a dedicated test deployment and keep the original identities when investigating a lost response; do not treat repeating the example as a fresh independent task.
 
 ## Compile
 
-The fixture is intentionally outside the root reactor. First publish the exact
-local source closure to the local Maven repository, then compile this directory:
+The fixture has an independent POM. Use JDK 21+, [build the paired CompileFlow dependencies](../../integrations/compileflow/README.md), and retain the same Maven repository. From the Longo checkout, install the exact source artifacts with the Managed product profile, then build this example:
 
 ```sh
 cd /absolute/path/to/longo
-./mvnw -B -ntp -DskipTests -Dspotless.skip=true -Dspotless.check.skip=true \
+./mvnw -B -ntp -Pmanaged-product \
   -pl :longo-product-host,:longo-app-server -am install
 ./mvnw -B -ntp -f examples/managed-appserver-standalone/pom.xml package
 ```
@@ -69,8 +68,6 @@ java -cp "$LONGO_RUNTIME_CLASSPATH" \
 
 The managed host requires Java 21 or later, a current registered release, an
 existing Product catalog, an existing workspace and the exact worker `user.home`.
-An unsupported JDK or missing deployment input produces a blocking stage. If the
-App Server exits with an error, the consumer reports bounded child stderr and
-omits secrets and configuration contents.
+An unsupported JDK or missing deployment input produces a blocking stage. If the App Server exits with an error, the consumer retains up to 8,192 characters of child stderr. It also reports stage diagnostics. Treat these as private because a custom Host can log sensitive details; the example does not automatically redact arbitrary child logs or protocol failure details.
 
 Local integration can use the explicit `INTEGRATION_TEST_ONLY` assembly. Production deployment requires independent LIVE approval.

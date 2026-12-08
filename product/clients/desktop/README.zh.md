@@ -6,7 +6,7 @@ Longo Code Desktop 使用 Electron 运行共享 Web 界面。它启动本地 Jav
 
 ## Windows alpha 支持范围
 
-当前默认审批策略无法在 Windows 原生环境启动任务。Java Host 在第一次模型调用前创建命令沙箱；本地沙箱支持 macOS 和 Linux，可选 OCI 后端也需要 POSIX 宿主文件系统。
+当前默认审批策略无法在 Windows 原生环境启动任务。内置 Java Host 在创建新任务状态前检查所需命令运行器。本地沙箱支持 macOS 和 Linux，显式配置的 OCI 后端要求 POSIX 宿主文件系统及有效运行器。运行器存在并不证明隔离能够成功，见[执行可靠性](../../../docs/reference/EXECUTION_RELIABILITY.zh.md)。
 
 打包测试在提交任务前检查首次设置、界面启动及 Java 进程退出。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 

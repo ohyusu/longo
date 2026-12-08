@@ -12,7 +12,7 @@ The `soak` Maven profile runs in-process text and tool-call tests using the prod
 ## Workload and measurement
 
 - **text**: one immediately completed Provider turn;
-- **tool**: a Provider proposes one PURE Tool, Runtime completes schema/policy/tool/transcript boundaries, and a second Provider turn completes;
+- **tool**: a Provider proposes one `READ_ONLY` Tool, Runtime completes schema/policy/tool/transcript boundaries, and a second Provider turn completes;
 - default concurrency 32; extended verification concurrency 64;
 - warm up each workload and run in batches; validate termination and final text for every Run;
 - every 1,000 Runs, validate identity, schema, sequence and terminal state of the complete replay stream;

@@ -10,7 +10,7 @@ Skill bodies are always CONTEXT. `allowed-tools`, body and package scripts neith
 
 ## One complete verification command
 
-First make ordinary Maven repository resolve Longo `0.1.0-alpha.1` API, Protocol, Core, Harness, Skills, DeepSeek and BOM/POM. Application POM has no parent or reactor dependency. Verifier builds only standalone example, without installing Longo or starting database:
+Use JDK 17+, Maven and Python 3.9+. From the Longo repository root, install matching source artifacts using `./mvnw -B -ntp -pl :longo-bom,:longo-skills,:longo-deepseek -am install`. The example POM imports the BOM without a repository parent. Then run the verifier from the root; it builds the standalone example without installing Longo or starting a database:
 
 ```sh
 python3 scripts/verify_local_skills.py \
@@ -37,7 +37,7 @@ Verifier copies original example to output directory, packages independent POM a
 
 `SkillsMain inspect OUTPUT ROOT...` uses existing loader to output catalog/package/body digest. `SkillsMain run CONFIG RESULT` accepts application configuration version `example.skills-consumer/v1`. Verifier generates complete inspectable `consumer.json`, where `packages` pins Host catalog and `waves` expresses test requests and expected termination; credentials enter only through local files.
 
-This package verifies Local explicit per-Run activation and material consumption, not Managed Release closure, cross-JVM recovery, persistent Session default Skill, promotion/revocation, Memory authority or security sandbox qualification. Those capabilities require independent acceptance according to the main delivery plan; a passing example is not full Skills completion.
+This package verifies Local explicit per-Run activation and material consumption, not Managed Release closure, cross-JVM recovery, persistent Session default Skill, promotion/revocation, Memory authority or security sandbox qualification. The managed deployment, persistent lifecycle and security boundaries require their own verification.
 
 ## Pin complete package materials
 
@@ -56,4 +56,4 @@ var restored = SkillSnapshotCodec.read(manifest, chunks);
 
 Classes are in `io.github.ohyusu.longo.skill`; `CommandIntentInput` is in `io.github.ohyusu.longo.api.wire`. Example `research` must match actual package name. Original file-content limit 64MiB/512 files, each chunk≤16MiB, at most 256 packages, actual manifest encoding limit 256KiB. Missing/extra chunks, incorrect digest, path conflict and noncanonical encoding reject. Keep manifest and chunks together; API neither automatically saves files nor executes package scripts.
 
-`SkillReview`/`SkillReviewCodec` pin review subject, reviewer declaration, policy, individual check conclusions and validity interval. Structurally valid or PASS does not establish reviewer authentication, current source validity or execution authority. Typed Session/Memory-derived sources currently explicitly reject. Managed publication, rollback and emergency revocation remain under implementation; do not infer them from material readback.
+`SkillReview`/`SkillReviewCodec` pin review subject, reviewer declaration, policy, individual check conclusions and validity interval. Structurally valid or PASS does not establish reviewer authentication, current source validity or execution authority. Typed Session/Memory-derived sources currently explicitly reject. Managed reviewed-skill publication, admission-policy promotion/rollback and permanent Release execution revocation are separate operations. See the [Managed application example](../managed-application-standalone/README.md) for those operations and the original-receipt recovery rules. Material readback alone grants no execution permission.

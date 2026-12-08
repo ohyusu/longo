@@ -13,6 +13,8 @@ Core 用它检查工具结果 JSON 语法，HTTP 服务用它解码命令，客�
 | ContentMaterials | 精确公开材料字节及类型化内容 |
 | ProfileReaderV1 | 生效配置及可选能力 |
 | ErrorEnvelopeReader | 未经认证的错误声明 |
+| AgentObservationCodec / AgentRunLimitsCodec | 运行观察及执行限制 |
+| ManagementCodec | 版本化管理数据及回执 |
 
 io.github.ohyusu.longo.protocol.json 中的读取器保留原字节、数值字面量、解码字符串、成员顺序，以及属性缺失与 JSON null 的区别。版本相关解释在语法检查后进行。
 
@@ -34,4 +36,4 @@ ProfileReaderV1 保留生效配置中的原限制、执行和保留方式、材�
 
 ErrorEnvelopeReader 根据所选矩阵检查已知错误码，保留未知错误码用于诊断，拒绝未知的必需枚举值。它读取的是未经认证的声明。传输客户端还需核对来源、状态及请求上下文，才能判断本次命令是明确拒绝还是无法确认。
 
-Protocol 是必需的发布制品，自动模块名称为 io.github.ohyusu.longo.protocol，属于项目内部协调演进的实现接口，不是稳定通用 JSON 或内容 API。BOM 将它与 API 及项目内消费者固定为同一版本，不承诺任意混合版本兼容。发布二进制、源码、Javadoc 和 POM 时须满足[发布标准](../docs/reference/RELEASE_CRITERIA.zh.md)，包括独立消费者检查。
+Protocol 是 SDK 发布清单中的必需制品，自动模块名称为 io.github.ohyusu.longo.protocol，属于项目内部协调演进的实现接口，不是稳定通用 JSON 或内容 API。BOM 将它与 API 及项目内消费者固定为同一版本，不承诺任意混合版本兼容。二进制、源码、Javadoc 和 POM 均属于 SDK 发布清单，须满足[发布标准](../docs/reference/RELEASE_CRITERIA.zh.md)，包括独立消费者检查。

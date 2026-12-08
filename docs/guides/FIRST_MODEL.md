@@ -16,7 +16,7 @@ The adapter maps requests and responses. Longo owns the agent loop and tool exec
 
 ## Install the libraries
 
-Install JDK 17+ and Maven for the standalone project. Clone Longo and use the same source revision for all Longo artifacts. From the Longo repository root, install the BOM and required libraries with the Maven Wrapper:
+Install JDK 17+ and Maven for the standalone project. Clone Longo and use the same source revision for all Longo artifacts. On Windows, use `mvnw.cmd` in place of `./mvnw`. From the Longo repository root, install the BOM and required libraries with the Maven Wrapper:
 
 ```bash
 ./mvnw -B -ntp -pl :longo-bom,:longo-core,:longo-deepseek -am install
@@ -158,7 +158,7 @@ mvn -q exec:java
 
 A successful run prints one short answer; its wording depends on the model. The code checks the terminal outcome before printing the result. The request permits one model turn, no tools and a bounded duration; the adapter requests up to 256 output tokens. These controls do not guarantee a monetary cap. Timeout or cancellation does not establish that a dispatched request was never processed.
 
-The application closes the runner and the DeepSeek adapter. The adapter owns its request resources. The example neither persists history nor retries unknown calls.
+The application closes the runner and the DeepSeek adapter. The adapter owns its request resources. The example neither persists history nor retries unknown calls. To exercise the exact tutorial without a live service, run `python3 scripts/verify-first-model-guide.py --offline` from the Longo checkout with JDK 17+, Maven and the prepared dependency cache. The check builds both the source libraries and the standalone project and verifies successful and truncated responses using its own loopback service.
 
 ## Next steps
 

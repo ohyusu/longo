@@ -70,7 +70,7 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   Tool ordinal 不从字符串猜测；只有 completed/incomplete/failed terminal event 聚合出的完整 Response
   可以提交，终态前 EOF 保持 `UNKNOWN`；已观察的 Tool identity、类型和参数必须与终态一致，
   完整参数快照不得替换已有证据，终态后新增事件拒绝；
-- OpenAI blocking text/image/text 顺序和本地 assistant metadata 隔离：实际请求保持原始顺序，
+- Spring AI 的 OpenAI 桥接阻塞调用保留文本/图片/文本顺序，并隔离本地 assistant metadata：实际请求保持原始顺序，
   不把本地 `reasoningContent` 属性提升为 outbound reasoning；
 - OpenAI blocking tool call：response ID、ToolCall ID/name/arguments、finish reason、
   token usage 和 outbound tool definition；
@@ -122,7 +122,7 @@ Spring AI 2.1 通过有序 MessagePart 保留 USER/CONTEXT 输入中图片与文
 
 私有续接归属和实际模型调用标识是两项独立契约。`AgentModel.executionScope()` 将已知的非秘密执行绑定（端点及固定适配器配置）纳入原模型调用、Harness Step 和 Durable 绑定。即使请求不含续接数据，不同路由也不能接纳相同 Run/Turn 的旧账本结果。装饰器与独立证据读取器必须保持同一作用域。借用模型没有可信路由时仅限当前实例；未声明作用域的应用模型沿用原标识，由宿主保证逻辑 ID 绑定正确。新作用域不能补造旧账本的归属事实。
 
-Spring AI 仅声明路由时，重建后可以恢复私有续接数据，模型调用记账保留在原适配器实例。若要在新实例中恢复原记账结果，须声明同一路由，并用相同的 `executionSettings` 标识借用模型的配置。桥接层的默认参数工厂会另外核对可移植的默认聊天参数。修改输出上限或已声明的 SDK 超时会产生新的记账作用域。
+Spring AI 仅声明路由时，重建后可以恢复私有续接数据，模型调用记账保留在原适配器实例。若要在新实例中恢复原记账结果，须声明同一路由，并用相同的 `executionSettings` 标识借用模型的配置。对于可信绑定，默认参数工厂保存可移植聊天参数的快照，并独立纳入其摘要。宿主仍需维护 SDK 特有默认值、传输设置、自定义参数工厂和失败分类器的标识；Longo 不会自动检查任意借用的客户端。修改输出上限或已声明的 SDK 超时会产生新的记账作用域。
 
 原生 DeepSeek 绑定规范化的实际 HTTP 端点。内置 OpenAI 模型包显式指定端点及 `continuationScope(baseUrl)`；借用 SDK 的 OpenAI 适配器没有声明作用域时，只允许该实例内的私有续接。跨实例恢复需要可信非秘密路由标识。
 

@@ -17,6 +17,6 @@ SDK 中 `sendMessage` 完成表示入队而非物理写出。成功 `session/clo
 
 SDK 当前有无界 stdio 出站队列。本 package 是有限可信本地 peer Profile，不是恶意 peer 容量资格。它以单个有界 worker 池替换 SDK 同步 handler 调度器。Session 接纳限制 prompt/factory 工作；一个不等待的控制许可限制阻塞 close。并发 close 未获许可时，在改变该 Session fence 前返回 `INTERNAL_ERROR / CONTROL_CAPACITY`。取消在入口运行，不等待 prompt worker。Host 示例独立约束 provider worker 和 operation tracking。潜在 tool 所有权在交付模型结果前登记；尚未派发的计划操作保守地阻止停止确认。
 
-使用 `scripts/verify_acp_application.py` 运行 [examples/acp-standalone](../../../examples/acp-standalone/README.zh.md) 的独立应用消费者。单元覆盖还约束不确定接纳、拒绝取消、完成先赢的取消、物理退出延迟、待定输出投影及创建/关闭竞争。外部消费者使用公开制品与真实 SDK stdio transport，而非模块测试类。
+按[独立 ACP 应用示例](../../../examples/acp-standalone/README.zh.md)安装配套制品，再运行 `scripts/verify_acp_application.py`。单元覆盖还约束不确定接纳、拒绝取消、完成先赢的取消、物理退出延迟、待定输出投影及创建/关闭竞争。外部消费者使用公开制品与真实 SDK stdio transport，而非模块测试类。
 
-ACP v2 仍是长期适配目标，未从完整目标移除。官方[协议 README](https://github.com/agentclientprotocol/agent-client-protocol/blob/main/README.md) 将 v1 标为 stable；[v2 文档配置](https://github.com/agentclientprotocol/agent-client-protocol/blob/main/docs/docs.json) 将 v2 标为 Draft。[SDK 0.80.0 release 源码](https://github.com/agentclientprotocol/java-sdk/tree/v0.80.0) 是所选稳定实现。协议特有内容及 capabilities 留在接入层，共同 Session authority 不耦合于 v1。
+本适配器仅支持声明的 v1 功能范围。固定 SDK 实现见 [SDK 0.80.0 源码](https://github.com/agentclientprotocol/java-sdk/tree/v0.80.0)。扩展其他协议版本前必须分别验证。协议特有内容及 capabilities 留在接入层，共同 Session authority 不耦合于 v1。

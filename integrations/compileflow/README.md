@@ -6,8 +6,7 @@ The Process bridge, Managed service and Longo Code source launcher use CompileFl
 `2.0.0-SNAPSHOT` artifacts. [upstream.ref](upstream.ref) records the full public
 CompileFlow commit for this Longo checkout. The embedded SDK builds independently.
 
-From the Longo repository root, use a JDK 21 installation with both `java` and
-`javac` on `PATH`. The following commands use a separate checkout and Maven
+From the Longo repository root, select JDK 21 (set JAVA_HOME and PATH to that JDK, including java and javac). The following commands use a separate checkout and Maven
 repository, so another project's local SNAPSHOTs cannot satisfy the build.
 
 ```sh
@@ -26,8 +25,7 @@ export MAVEN_ARGS="-Dmaven.repo.local=$pair_dir/repository"
 )
 ```
 
-Keep `MAVEN_ARGS` set in the same shell when building Longo or an independent
-consumer. To compile the Managed service and run its unit tests, use:
+Keep `MAVEN_ARGS` set in the same shell for direct Maven builds of Longo or an independent consumer. For verification scripts that accept `--maven-repository`, explicitly pass `$pair_dir/repository`; scripts that launch Maven with a restricted environment do not inherit MAVEN_ARGS. To compile the Managed service and run its unit tests, use:
 
 ```sh
 ./mvnw -B -ntp -Pcompileflow-durable -pl :longo-service -am test
