@@ -64,7 +64,7 @@ Product Host 通过模型供应接口，或返回已启用计费的 `ProductMode
 
 计费和 Harness 共用 `ModelRequestProjection`，覆盖消息、工具调用、资源、续接内容、工具结果接纳事实、工具契约、选项及最终输出 schema。列表顺序、排序后的 Map 键、集合长度、可选字段是否存在均参与标识计算。工具原始输入和 schema 保留精确 UTF-16 码元；数值使用精确的十进制值，不转换为 double。
 
-计费独立于 Harness 证据绑定模型和策略。标识域为 `cfa-model-binding-v2` 和 `compileflow-provider-request-evidence/v3`。正常 Unicode 文本保留原 UTF-8 摘要；包含孤立代理码元的字符串使用不同的标记和精确码元。Agent 定义中的数值使用 `decimal-v2`，即归一化的带符号系数和 long 类型的 scale，避免 scale 溢出或展开指数。修正后的编码会改变包含数值的定义摘要。旧证据必须随原部署制品保留，不能视为与新标识域匹配。部署兼容性由宿主负责；CompileFlow 和 Longo 都不会自动迁移历史绑定。
+计费独立于 Harness 证据绑定模型和策略。计费在声明执行作用域时使用 `cfa-model-binding-v3`，否则仍使用 `cfa-model-binding-v2`。Harness 请求证据使用 `compileflow-provider-request-evidence/v3`。任一续接数据含路由指纹时，共用请求投影使用 `compileflow-model-request/v2`，否则保留 `compileflow-model-request/v1`。正常 Unicode 文本保留原 UTF-8 摘要；包含孤立代理码元的字符串使用不同的标记和精确码元。Agent 定义中的数值使用 `decimal-v2`，即归一化的带符号系数和 long 类型的 scale，避免 scale 溢出或展开指数。修正后的编码会改变包含数值的定义摘要。旧证据必须随原部署制品保留，不能视为与新标识域匹配。部署兼容性由宿主负责；CompileFlow 和 Longo 都不会自动迁移历史绑定。
 
 ## 执行作用域
 
