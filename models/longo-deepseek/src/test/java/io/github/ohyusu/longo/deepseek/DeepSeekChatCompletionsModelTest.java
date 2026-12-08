@@ -138,7 +138,8 @@ class DeepSeekChatCompletionsModelTest {
                                 new ProviderContinuation(DeepSeekChatCompletionsModel.PROVIDER_ID,
                                         Optional.of("deepseek-v4-flash"),
                                         DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL,
-                                        "private planning before the tool")), tool),
+                                        "private planning before the tool", Optional.of(DeepSeekChatCompletionsModel.continuationRouteFingerprint(
+                                            URI.create("http://127.0.0.1:" + server.getAddress().getPort()))))), tool),
                         List.of(), Map.of());
                 model.generate(request, context("facts-run", "facts-turn"), ignored -> {})
                     .toCompletableFuture().get(5, TimeUnit.SECONDS);
@@ -371,7 +372,8 @@ class DeepSeekChatCompletionsModelTest {
             AgentMessage assistant = AgentMessage.assistantWithContinuation(MessageId.of("assistant-tool-call"), "",
                     List.of(toolCall),
                     new ProviderContinuation(DeepSeekChatCompletionsModel.PROVIDER_ID, Optional.of("deepseek-v4-pro"),
-                            DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "private planning before the tool"));
+                            DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL, "private planning before the tool", Optional.of(DeepSeekChatCompletionsModel.continuationRouteFingerprint(
+                                            URI.create("http://127.0.0.1:" + server.getAddress().getPort())))));
             AgentMessage tool = AgentMessage.tool(MessageId.of("tool-result"), ToolCallId.of("call-list"), "empty",
                     new ToolResultFact("list_files", ToolResult.Outcome.SUCCEEDED, ToolResult.Disposition.CONTINUE, ""),
                     Map.of());

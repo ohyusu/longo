@@ -181,6 +181,7 @@ public final class AgentObservationCodec {
             .ifPresent(model -> value.put("modelId", model));
         value.put("protocol", continuation.protocol());
         value.put("payload", continuation.payload());
+        continuation.routeFingerprint().ifPresent(route -> value.put("routeFingerprint", route));
         return Map.copyOf(value);
     }
 
@@ -239,10 +240,11 @@ public final class AgentObservationCodec {
 
     private static ProviderContinuation decodeContinuation(Object value) {
         Map<String, Object> source = map(value, "providerContinuation");
-        requireFields(source, CONTINUATION_REQUIRED_FIELDS, Set.of("modelId"), "providerContinuation");
+        requireFields(source, CONTINUATION_REQUIRED_FIELDS, Set.of("modelId", "routeFingerprint"), "providerContinuation");
         return new ProviderContinuation(text(source, "providerId"),
                 source.containsKey("modelId") ? Optional.of(text(source, "modelId")) : Optional.empty(),
-                text(source, "protocol"), text(source, "payload"));
+                text(source, "protocol"), text(source, "payload"),
+                source.containsKey("routeFingerprint") ? Optional.of(text(source, "routeFingerprint")) : Optional.empty());
     }
 
     private static List<ToolCall> decodeToolCalls(Object value) {

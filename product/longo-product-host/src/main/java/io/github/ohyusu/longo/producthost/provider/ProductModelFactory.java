@@ -62,8 +62,17 @@ public final class ProductModelFactory {
                 "Provider capabilityProfile returned null");
     }
 
+    /** Exact DeepSeek route used by both the native adapter and history projection. */
+    public static String deepSeekContinuationRoute(ProductHostConfiguration configuration) {
+        return DeepSeekChatCompletionsModel.continuationRouteFingerprint(deepSeekBaseUrl(configuration));
+    }
+
+    private static URI deepSeekBaseUrl(ProductHostConfiguration configuration) {
+        return configuration.baseUrl().orElse(URI.create(DEEPSEEK_BASE_URL));
+    }
+
     private static ProductModelHandle deepSeek(ProductHostConfiguration configuration) {
-        URI baseUrl = configuration.baseUrl().orElse(URI.create(DEEPSEEK_BASE_URL));
+        URI baseUrl = deepSeekBaseUrl(configuration);
         DeepSeekChatCompletionsModel model = configuration.automaticDeepSeekOutputBudget()
                 ? DeepSeekChatCompletionsModel.withProviderManagedOutputBudget(baseUrl, configuration.apiKey(),
                         configuration.model(), configuration.maxOutputTokens(),

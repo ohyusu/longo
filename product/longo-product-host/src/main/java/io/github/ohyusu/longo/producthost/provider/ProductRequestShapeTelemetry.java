@@ -260,7 +260,9 @@ final class ProductRequestShapeTelemetry {
         }
 
         static String message(AgentMessage message) {
-            Fingerprint value = new Fingerprint("compileflow.product.request-shape.message.v1");
+            boolean scoped = message.providerContinuation().flatMap(continuation -> continuation.routeFingerprint()).isPresent();
+            Fingerprint value = new Fingerprint(scoped ? "compileflow.product.request-shape.message.v2"
+                    : "compileflow.product.request-shape.message.v1");
             value.text(message.id().value());
             value.text(message.role().name());
             value.integer(message.content().size());
@@ -276,6 +278,7 @@ final class ProductRequestShapeTelemetry {
                     value.optionalText(continuation.modelId());
                     value.text(continuation.protocol());
                     value.text(continuation.payload());
+                    if (scoped) value.optionalText(continuation.routeFingerprint());
                 });
             value.bool(message.toolResultPayload().isPresent());
             message.toolResultPayload().ifPresent(value::toolPayload);

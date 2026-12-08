@@ -109,7 +109,7 @@ final class SpringAiReplay {
         }
         String payload = JSON.writeValueAsString(envelope);
         return AgentMessage.assistantWithContinuation(visible.id(), visible.requireTextOnly(), visible.toolCalls(),
-                new ProviderContinuation(providerId, Optional.of(modelId), protocolId, payload));
+                new ProviderContinuation(providerId, Optional.of(modelId), protocolId, payload, Optional.of(routeHash)));
     }
 
     Optional<AssistantMessage> restore(AgentMessage visible) {
@@ -118,7 +118,8 @@ final class SpringAiReplay {
         }
         var candidate = visible.providerContinuation()
                 .filter(value -> providerId.equals(value.providerId()) && protocolId.equals(value.protocol())
-                        && value.modelId().filter(modelId::equals).isPresent());
+                        && value.modelId().filter(modelId::equals).isPresent()
+                        && value.routeFingerprint().map(routeHash::equals).orElse(true));
         if (candidate.isEmpty()) {
             return Optional.empty();
         }

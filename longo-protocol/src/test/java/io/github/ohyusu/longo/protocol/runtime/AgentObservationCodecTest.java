@@ -37,6 +37,15 @@ class AgentObservationCodecTest {
     }
 
     @Test
+    void continuationRouteSurvivesObservationCodecAndCannotBeDropped() {
+        var continuation = new io.github.ohyusu.longo.api.message.ProviderContinuation("provider",
+                java.util.Optional.of("model"), "protocol", "private", java.util.Optional.of("a".repeat(64)));
+        var message = io.github.ohyusu.longo.api.message.AgentMessage.assistantWithContinuation(
+                io.github.ohyusu.longo.api.identity.MessageId.of("assistant"), "visible", java.util.List.of(), continuation);
+        assertThat(AgentObservationCodec.decodeMessage(AgentObservationCodec.encodeMessage(message))).isEqualTo(message);
+    }
+
+    @Test
     void largePrecisionHasAnAlreadyLargeCoefficientAndIsNotRoundedOrTruncated() {
         String coefficient = "9".repeat(4096);
         ModelUsage usage = new ModelUsage(0, 0, new BigDecimal(coefficient));

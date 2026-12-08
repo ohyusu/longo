@@ -95,7 +95,10 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
      * Versioned protocol for opaque DeepSeek reasoning continuation.
      */
     public static final String CONTINUATION_PROTOCOL = "deepseek.reasoning-content/1";
-    private static final String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
+    /** Provider explicitly omitted reasoning in a complete tool round. */
+    public static final String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
+    /** Host deliberately withheld private state while projecting portable history. */
+    public static final String WITHHELD_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-withheld/1";
     private static final String OMITTED_CONTINUATION_PAYLOAD = "provider-omitted";
     private static final int MAX_TOOLS = 128;
     private static final int MAX_TOOL_CALLS = 4_096;
@@ -121,6 +124,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             JsonMapper.builder(JSON_FACTORY).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     private final HttpClient client;
     private final URI endpoint;
+    private final String routeFingerprint;
     private final String apiKey;
     private final String model;
     private final int maxOutputTokens;
@@ -180,6 +184,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             boolean automaticOutputBudget, DeepSeekReasoningEffort effort, Duration modelTimeout,
             Duration streamIdleTimeout) {
         this.endpoint = endpoint(Objects.requireNonNull(baseUrl, "baseUrl"));
+        this.routeFingerprint = ExactTextDigests.sha256(endpoint.toString());
         this.apiKey = singleLine(apiKey, "apiKey", 16_384);
         this.model = singleLine(model, "model", 256);
         if (maxOutputTokens < 1 || maxOutputTokens > 1_000_000) {
@@ -272,7 +277,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
 
         CompletableFuture<ModelResponse> result = new CompletableFuture<>();
         DeepSeekStreamAccumulator accumulator =
-                new DeepSeekStreamAccumulator(context, eventSink, model, effort.configurationValue());
+                new DeepSeekStreamAccumulator(context, eventSink, model, effort.configurationValue(), routeFingerprint);
         ActiveCall call;
         synchronized (callsFinished) {
             if (closed.get()) {
@@ -512,6 +517,11 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         return selected.isZero() ? Duration.ofMillis(1) : selected;
     }
 
+    /** @return fingerprint of the exact normalized DeepSeek request endpoint (no credentials) */
+    public static String continuationRouteFingerprint(URI baseUrl) {
+        return ExactTextDigests.sha256(endpoint(baseUrl).toString());
+    }
+
     private static URI endpoint(URI baseUrl) {
         String scheme = baseUrl.getScheme();
         String host = baseUrl.getHost();
@@ -708,7 +718,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         message.providerContinuation().ifPresent(continuation -> {
             validateContinuation(continuation);
             value.put("reasoning_content",
-                    OMITTED_CONTINUATION_PROTOCOL.equals(continuation.protocol()) ? "" : continuation.payload());
+                    CONTINUATION_PROTOCOL.equals(continuation.protocol()) ? continuation.payload() : "");
         });
         return value;
     }
@@ -716,9 +726,11 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     private void validateContinuation(ProviderContinuation continuation) {
         boolean recognizedProtocol = CONTINUATION_PROTOCOL.equals(continuation.protocol())
                 || OMITTED_CONTINUATION_PROTOCOL.equals(continuation.protocol())
-                && OMITTED_CONTINUATION_PAYLOAD.equals(continuation.payload());
+                && OMITTED_CONTINUATION_PAYLOAD.equals(continuation.payload())
+                || WITHHELD_CONTINUATION_PROTOCOL.equals(continuation.protocol()) && continuation.payload().isEmpty();
         if (!PROVIDER_ID.equals(continuation.providerId()) || !recognizedProtocol
-                || continuation.modelId().filter(value -> !model.equals(value)).isPresent()) {
+                || continuation.modelId().filter(model::equals).isEmpty()
+                || continuation.routeFingerprint().filter(routeFingerprint::equals).isEmpty()) {
             throw new IllegalArgumentException("DeepSeek continuation does not match this model binding");
         }
     }
@@ -888,6 +900,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         private final ModelCallContext context;
         private final Consumer<ModelStreamEvent> events;
         private final String configuredModel;
+        private final String routeFingerprint;
         private final String reasoningEffort;
         private final StringBuilder text = new StringBuilder();
         private final StringBuilder reasoning = new StringBuilder();
@@ -902,11 +915,12 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         private volatile ModelUsage usage = ModelUsage.unreported();
 
         private DeepSeekStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events,
-                String configuredModel, String reasoningEffort) {
+                String configuredModel, String reasoningEffort, String routeFingerprint) {
             this.context = context;
             this.events = events;
             this.configuredModel = configuredModel;
             this.reasoningEffort = reasoningEffort;
+            this.routeFingerprint = routeFingerprint;
         }
 
         private void accept(JsonNode chunk) {
@@ -1189,14 +1203,14 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             if (!reasoning.isEmpty()) {
                 message = AgentMessage.assistantWithContinuation(messageId, text.toString(), completed,
                         new ProviderContinuation(PROVIDER_ID, Optional.of(configuredModel), CONTINUATION_PROTOCOL,
-                                reasoning.toString()));
+                                reasoning.toString(), Optional.of(routeFingerprint)));
             } else if (completed.isEmpty()) {
                 message = AgentMessage.assistant(messageId, text.toString(), completed);
             } else {
                 metadata.put("deepseek.reasoning.omitted", "true");
                 message = AgentMessage.assistantWithContinuation(messageId, text.toString(), completed,
                         new ProviderContinuation(PROVIDER_ID, Optional.of(configuredModel),
-                                OMITTED_CONTINUATION_PROTOCOL, OMITTED_CONTINUATION_PAYLOAD));
+                                OMITTED_CONTINUATION_PROTOCOL, OMITTED_CONTINUATION_PAYLOAD, Optional.of(routeFingerprint)));
             }
             return new ModelResponse(message, responseId(), status, finishReason, usage, metadata);
         }

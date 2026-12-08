@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.openai;
 
+import io.github.ohyusu.longo.api.identity.ExactTextDigests;
 import io.github.ohyusu.longo.api.model.AgentModel;
 import io.github.ohyusu.longo.api.model.ModelCallContext;
 import io.github.ohyusu.longo.api.model.ModelCapabilities;
@@ -25,6 +26,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -51,6 +53,7 @@ public final class OpenAiResponsesModel implements AgentModel {
     private final boolean streaming;
     private final boolean promptCacheKeyEnabled;
     private final boolean singlePhysicalAttemptGuaranteed;
+    private final String routeFingerprint;
 
     private OpenAiResponsesModel(Builder builder) {
         // The SDK creates a service view with new options over the original borrowed transport.
@@ -62,6 +65,8 @@ public final class OpenAiResponsesModel implements AgentModel {
         streaming = builder.streaming;
         promptCacheKeyEnabled = builder.promptCacheKeyEnabled;
         singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
+        routeFingerprint = ExactTextDigests.sha256(builder.routeIdentity == null
+                ? "borrowed-client-instance:" + UUID.randomUUID() : builder.routeIdentity);
     }
 
     /**
@@ -112,7 +117,7 @@ public final class OpenAiResponsesModel implements AgentModel {
         RequestOptions requestOptions;
         try {
             ResponseCreateParams.Builder parametersBuilder =
-                    OpenAiRequestMapper.map(request, model, Instant.now(clock)).toBuilder();
+                    OpenAiRequestMapper.map(request, model, Instant.now(clock), routeFingerprint).toBuilder();
             if (promptCacheKeyEnabled) {
                 parametersBuilder.promptCacheKey(
                         promptCacheKey(model, context.promptCacheScope().orElse(context.runId().value())));
@@ -147,7 +152,7 @@ public final class OpenAiResponsesModel implements AgentModel {
                 return;
             }
             try {
-                result.complete(OpenAiResponseMapper.map(response, context));
+                result.complete(OpenAiResponseMapper.map(response, context, parameters.model().orElseThrow().asString(), routeFingerprint));
             } catch (RuntimeException invalid) {
                 result.completeExceptionally(OpenAiFailures.invalidResponse(response, invalid));
             }
@@ -250,7 +255,7 @@ public final class OpenAiResponsesModel implements AgentModel {
                     return;
                 }
                 try {
-                    result.complete(OpenAiResponseMapper.map(response, context));
+                    result.complete(OpenAiResponseMapper.map(response, context, parameters.model().orElseThrow().asString(), routeFingerprint));
                 } catch (RuntimeException invalid) {
                     result.completeExceptionally(OpenAiFailures.invalidResponse(response, invalid));
                 }
@@ -320,6 +325,7 @@ public final class OpenAiResponsesModel implements AgentModel {
         private boolean streaming;
         private boolean promptCacheKeyEnabled = true;
         private boolean singlePhysicalAttemptGuaranteed;
+        private String routeIdentity;
 
         private Builder(OpenAIClientAsync client, String model) {
             this.client = Objects.requireNonNull(client, "client");
@@ -383,6 +389,20 @@ public final class OpenAiResponsesModel implements AgentModel {
          */
         public Builder singlePhysicalAttemptGuaranteed() {
             singlePhysicalAttemptGuaranteed = true;
+            return this;
+        }
+
+        /**
+         * Enables replay across adapter reconstruction on the same host-qualified route.
+         * The route identity must be non-secret and include the actual endpoint and any
+         * account/tenant boundary owned by the host. Without it, private replay is
+         * confined to this adapter instance; a borrowed SDK does not expose its route.
+         *
+         * @param value non-secret exact route identity
+         * @return this builder
+         */
+        public Builder continuationScope(String value) {
+            routeIdentity = requireText(value, "routeIdentity", 4_096);
             return this;
         }
 

@@ -61,7 +61,9 @@ public final class ModelRequestProjection {
 
     private static long encode(Encoder out, ModelRequest request) {
         Objects.requireNonNull(request, "request");
-        out.text("compileflow-model-request/v1");
+        out.scoped = request.messages().stream().anyMatch(message ->
+                message.providerContinuation().flatMap(value -> value.routeFingerprint()).isPresent());
+        out.text(out.scoped ? "compileflow-model-request/v2" : "compileflow-model-request/v1");
         out.number(request.messages().size());
         request.messages().forEach(out::message);
         out.number(request.tools().size());
@@ -99,6 +101,7 @@ public final class ModelRequestProjection {
         private final MessageDigest digest;
         private final byte[] textBuffer;
         private long size;
+        private boolean scoped;
 
         private Encoder(MessageDigest digest) {
             this.digest = digest;
@@ -133,6 +136,7 @@ public final class ModelRequestProjection {
                 optionalText(value.modelId());
                 text(value.protocol());
                 text(value.payload());
+                if (scoped) optionalText(value.routeFingerprint());
             });
             presence(message.toolResultPayload());
             message.toolResultPayload().ifPresent(payload -> {

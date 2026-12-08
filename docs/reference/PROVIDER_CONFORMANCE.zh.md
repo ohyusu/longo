@@ -125,6 +125,20 @@ Spring AI 2.1 提供有序 MessagePart 与流式分片元数据。OpenAI 路径�
 同 scope 的工具轮保留有界、版本化的私有 envelope，验证正文和工具 ID、名称、参数完全一致后才恢复有序 parts；
 当前仅资格化 Chat Completions 普通 reasoning 和 Anthropic signed/redacted thinking，不把未知 opaque
 payload、part 属性或分片当作可执行终态，也不保留最终普通回答的私有推理。
+Longo 的统一 `ProviderContinuation` 归属由 Provider、Protocol、精确 Model selector 和可选
+`routeFingerprint` 组成；路由指纹是非秘密 route identity 的 SHA-256，不包含凭据。
+Scoped 新记录的指纹进入 Session/Observation codec、请求身份及容量计量；无指纹的旧记录仍可精确读取、
+重新编码及计算原请求身份，但不凭空升级其授权。旧版严格 reader 不保证读取带新字段的记录。
+原生 DeepSeek 绑定规范化后的实际 HTTP endpoint，原生 OpenAI Product pack 显式设置 endpoint
+及 `continuationScope(baseUrl)`；借用 SDK 的通用 OpenAI adapter 若未设置 scope，仅允许该 adapter
+实例内的私有续接。宿主需要跨重建精确恢复时，应声明可信、非秘密的路由身份。
+OpenAI 无匹配 scope 时只发送可移植历史；DeepSeek 直接 adapter 拒绝无匹配 scope 的 continuation。
+DeepSeek Product Host 在历史投影中删除不匹配的普通回答私有状态，对工具轮保留可移植调用/结果及
+独立的 `deepseek.reasoning-content-withheld/1` 本地标记（发送空 reasoning 字段），不伪造模型原始推理，
+不修改原 Session 记录。该回退不是精确续接；真实 Provider 可能要求原始 reasoning 而拒绝请求。
+已签发的 Spring AI 私有 envelope 已有 route hash，可按原有精确 scope 验证读取，新记录同时保存统一字段。
+第一方 endpoint 指纹不代表账户/租户隔离证明，不能从密钥推导、或猜测账户身份；
+Durable binding 的 endpoint/account contract 仍由宿主维护。
 Longo Core 不依赖 Spring AI 类型或 SDK 序列化格式。是否启用并行提议仍取决于具体模型和已验证的请求形态；
 升级时重跑协议语料，并通过独立在线门禁验证真实服务。
 OpenAI Responses adapter 由独立模块提供；
