@@ -1394,8 +1394,8 @@ export const productMessagesZh = {
 
 export type ProductMessageKey = keyof typeof productMessagesZh;
 
-// Chinese uses the same translation for one and many. Keep the keys shared with the English singular catalog.
-const singularMessageKeys = [
+// Require an explicit English singular translation for every key in this list.
+export const singularMessageKeys = [
   "session.time.minutes",
   "session.time.hours",
   "session.time.days",
@@ -1436,6 +1436,3 @@ const singularMessageKeys = [
 ] as const satisfies readonly ProductMessageKey[];
 
 export type ProductSingularMessageKey = typeof singularMessageKeys[number];
-export const productSingularMessagesZh = Object.fromEntries(
-  singularMessageKeys.map(key => [key, productMessagesZh[key]]),
-) as Pick<typeof productMessagesZh, ProductSingularMessageKey>;
