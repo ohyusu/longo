@@ -2,9 +2,9 @@
 
 English | [简体中文](README.zh.md)
 
-This project has no repository parent POM. It uses public capabilities through the Longo BOM and explicitly versioned `longo-mcp`. The Host composes one fixed MCP stdio READ provider via `AgentHarness.builder().toolProvider(provider)`. The actual model adapter is DeepSeek, with a controlled SSE verification service. The example requires local Java, Node.js and Maven only.
+Connect a trusted MCP stdio READ tool to a Local application. This project has no repository parent POM. It uses public capabilities through the Longo BOM and explicitly versioned `longo-mcp`. The Host composes one fixed MCP stdio READ provider via `AgentHarness.builder().toolProvider(provider)`. The actual model adapter is DeepSeek, with a controlled SSE verification service. The example requires JDK 17+, Node.js/npm, Maven and Python 3.9+. It does not require a database or live model credentials.
 
-Run in a new output directory outside the repository after the delivery process installs the required public artifacts:
+From the repository root install the matching artifacts using `./mvnw -B -ntp -Pmcp -pl :longo-bom,:longo-harness,:longo-mcp,:longo-deepseek -am install`. Run the verifier from the repository root, with an output directory that does not yet exist outside the repository:
 
 ```sh
 python3 scripts/verify_mcp_application.py \

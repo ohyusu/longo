@@ -1,4 +1,4 @@
-# Managed Summary independent application
+# Managed Summary: standalone HTTP example
 
 English | [简体中文](README.zh.md)
 
@@ -10,11 +10,11 @@ The controlled HTTP model peer verifies the actual four requests: original foreg
 
 The Summary and foreground share original Run budgets. The read-only SQL observer correlates actual provider entry files with original attempt, usage and logical-result rows; reservations alone are not counted as provider calls. This example does not qualify online model quality, economics, production readiness or crash windows.
 
-Build the installed product versions first. Then build the independent artifacts:
+Use JDK 21+, Maven and Python 3.9+. Follow the [Host setup](host/README.md) to install matching product and CompileFlow artifacts into the same Maven repository. From this example directory, build the independent client and Host artifacts:
 
 ```sh
 mvn -f pom.xml package dependency:build-classpath -Dmdep.outputFile=dependencies.txt
 mvn -f host/pom.xml package dependency:build-classpath -Dmdep.outputFile=dependencies.txt
 ```
 
-Supply explicit JAR-only classpaths consisting of each application JAR followed by its resolved dependencies. The client closure must contain neither service nor CF runtime artifacts. See `host/README.md` for the runtime configuration and ownership contract.
+Supply explicit JAR-only classpaths consisting of each application JAR followed by its resolved dependencies. The client closure must contain neither service nor CF runtime artifacts. See the [Host setup](host/README.md) for classpath construction, the dedicated database, and the runner.

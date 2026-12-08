@@ -4,7 +4,7 @@ English | [简体中文](README.zh.md)
 
 This independent application connects a coordinator to a separately owned researcher Agent through the common Session contract. It runs the same scenarios through direct Java access and Local HTTP with the first-party client. Both Agents use the actual DeepSeek adapter against a deterministic local SSE peer; the fixture does not measure online model quality.
 
-Run after installing the matching public Longo artifacts and BOM:
+From the Longo repository root, install the matching artifacts and BOM with `./mvnw -B -ntp -pl :longo-bom,:longo-harness,:longo-http,:longo-client,:longo-deepseek -am install`. Run the verifier from the repository root (JDK 17+, Maven, Python 3.9+):
 
 ```sh
 python3 scripts/verify_child_session.py \

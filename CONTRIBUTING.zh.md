@@ -14,11 +14,11 @@ Longo `0.1.0-alpha.1` 是开发者预览版。欢迎修复缺陷、改进文档�
 
 - 默认 SDK 使用 JDK 17+；Desktop 源码启动器和 Managed 产品需要 JDK 21+ 及[配套的 CompileFlow 依赖](integrations/compileflow/README.zh.md)；
 - 仓库内置 Maven Wrapper（Maven 3.9.13），常规 SDK 构建无需单独安装 Maven。验证独立应用能否使用发布制品时，需要另外安装 Maven；
-- 第一方 TypeScript、Web 或 Desktop 变更使用 Bun 1.3.14。使用各客户端目录内的锁文件，不要用不同 Bun 版本重新生成；
+- 第一方 TypeScript、Web 或 Desktop 变更使用 Bun 1.3.14；Desktop 和 Web 工具还需要 Node.js 22.12.0+。使用各客户端目录内的锁文件，不要用不同 Bun 版本重新生成；
 - 仓库及离线发布检查需要 Git、Python 3.9+ 和 ripgrep（`rg`）；其他发布工具见[发布指南](docs/RELEASING.zh.md)；
 - 默认测试使用固定的测试数据，不需要模型 API 密钥；首次下载依赖需要网络或已有的本地缓存。
 
-开发时先运行与改动有关的检查。提交 pull request 前，运行默认构建及下文要求的覆盖率、文档检查。
+运行与改动有关的检查。只修改文档叙述时，运行两项文档检查；修改示例步骤或代码时，还要运行受影响的示例。Java 变更需要相关模块测试及默认构建，内核变更还需要覆盖率检查。CI 会在 pull request 上执行完整的适用检查。
 
 | 变更范围 | 命令 |
 |---|---|
@@ -36,7 +36,7 @@ Java 格式检查目前只处理行尾空白和文件末尾换行。编辑时请
 
 PrinceOfSpace 2.2.0 曾改变带转义字符的 Java 字符串的实际运行值，因此暂不启用结构化格式化。回归测试使用根 POM 的实际格式配置，分别编译并运行格式化前后的临时 Java 程序，对比转义 JSON、反斜杠、Unicode、文本块和字符字面量的 UTF-16 值。CI 在各受支持的 JDK 上执行此测试，今后启用其他结构化格式化工具前也必须通过。格式检查不改变编译及测试行为。
 
-提交审查前，运行 CI 使用的覆盖率和文档检查：
+如果修改内核或跨模块运行行为，运行 CI 使用的覆盖率和文档检查：
 
 ```bash
 ./mvnw -B -ntp -Pcoverage verify
@@ -73,7 +73,7 @@ sh scripts/verify-release-candidate.sh
 
 公共 API 变更必须说明迁移影响、序列化和事件 schema 影响，以及为什么不能保持 package-private。包名应体现实际功能，而不是访问权限。仅用于项目内部跨模块协作的 public 类型应放在对应功能包中，并记录在 `scripts/unsupported-public-api-prefixes.txt`。
 
-文档必须与当前实现一致。使用相对链接，说明前置条件及限制，并将示例链接到可运行代码。新增、移动或删除文档后执行 `python3 scripts/verify-documentation.py`。
+文档必须与当前实现一致。说明前置条件、预期结果及限制，链接可运行源码及同语言页面。修改独立模型接入教程时，使用 JDK 17+ 和 Maven 运行 `python3 scripts/verify-first-model-guide.py`；它使用本地测试服务，不调用真实模型。
 
 英文与简体中文文档的工作流程、术语及审查检查见 [文档与双语维护](docs/LOCALIZATION.zh.md)。
 

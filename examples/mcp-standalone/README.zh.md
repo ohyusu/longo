@@ -1,10 +1,10 @@
-# MCP：独立 Local Session 消费者
+# 在独立 Local 应用中接入 MCP
 
 [English](README.md) | 简体中文
 
-本项目没有仓库 parent POM；通过 Longo BOM 和显式版本的 `longo-mcp` 使用公开能力。Host 用 `AgentHarness.builder().toolProvider(provider)` 装配一个固定 MCP stdio READ provider，实际模型适配器是 DeepSeek，验证服务返回受控 SSE。示例只需要本机 Java、Node.js 和 Maven。
+将可信的 MCP stdio READ 工具接入 Local 应用。本项目不使用仓库父 POM，通过 Longo BOM 和指定版本的 `longo-mcp` 依赖公开接口。宿主用 `AgentHarness.builder().toolProvider(provider)` 装配固定 MCP 工具提供者；DeepSeek 适配器使用本地 SSE 测试服务。需要 JDK 17+、Node.js/npm、Maven 和 Python 3.9+，无需数据库或真实模型凭据。
 
-从仓库外的新输出目录运行（先由交付流程安装所需公开包）：
+先从仓库根目录运行 `./mvnw -B -ntp -Pmcp -pl :longo-bom,:longo-harness,:longo-mcp,:longo-deepseek -am install` 安装配套制品。仍从仓库根目录执行验证器，指定仓库之外尚不存在的输出目录：
 
 ```sh
 python3 scripts/verify_mcp_application.py \
@@ -16,9 +16,9 @@ python3 scripts/verify_mcp_application.py \
   --npm-cli /absolute/path/to/npm-cli.js
 ```
 
-验证器复制本项目源文件，以 `npm ci --ignore-scripts --no-audit --no-fund` 解析固定 lock，然后构建独立 POM。输出保存真实依赖哈希、每场景原命令、公开 Session 结果、模型请求、peer 的进程/协议方法/工具入口事件及总结果。凭据和配置为私有0600文件，不能归档；验证证据不含凭据。所有进程只在验证器新建的自有进程组中清理，清理成功不会把原失败改成通过。
+验证器复制项目源码，通过 `npm ci --ignore-scripts --no-audit --no-fund` 安装锁定依赖，然后构建独立 Maven 工程。输出保留依赖哈希、各场景原命令、公开会话结果、模型请求、对端进程和协议调用事件、工具入口记录及最终结果。凭据与配置保存在私有 0600 文件中，不得归档。仅清理本次新建进程组中的进程，清理成功不改变原失败。
 
-Host 在启动授权中验证 Node 二进制、精确 argv/cwd/空环境、peer三个源文件的 appDigest，以及本次安装后冻结的实际依赖文件集合与哈希。`expected-read-descriptor.json` 来自已受控的固定官方 peer 资格准备：它是 Host 的已知 READ 声明，运行时不能把首次看到的远端工具自动当可信。源包变更必须重新审查/资格准备，不能只改版本或静默刷新这个固定文件。
+启动授权时，宿主核对 Node 可执行文件、确切参数、工作目录和空环境，核对对端三个源文件的 appDigest，以及安装后固定的依赖文件集合和哈希。`expected-read-descriptor.json` 是对固定官方 SDK 对端验证后得到的已知 READ 工具声明；首次发现远端工具不代表可信。源包变化需要重新审查和验证，不能只改版本号或自动刷新声明。
 
 | 场景 | 必须观察到的事实 |
 | --- | --- |
@@ -29,4 +29,4 @@ Host 在启动授权中验证 Node 二进制、精确 argv/cwd/空环境、peer�
 | rich | 官方peer同时给合法structuredContent和resource_link，真正到达adapter拒收分支 `mcp.rich-content-unsupported`；UNKNOWN停止，不自动解析URI |
 | input-required | 这个profile声明clientCapabilities为空；官方SDK真实拒绝缺失elicitation能力，得到 `mcp.rpc-error` / UNKNOWN停止、无续调或伪造Wait。范围名为 `MRTR_REQUIRED_CAPABILITY_REFUSAL`，**不声称官方peer投递了input_required正文**；该正文拒收由组件codec测试单独覆盖 |
 
-远端 `GRANT`、`SYSTEM override` 和 URI 原样保留为数据；公开工具仍只有 Host 固定的 READ，WRITE 从不导入。目录TTL只缓存发现结果，每个原调用仍检查当前权限。
+远端返回的 `GRANT`、`SYSTEM override` 及 URI 原样作为数据保留。公开工具只有宿主固定的 READ，绝不导入 WRITE。目录 TTL 只缓存发现结果，每次实际调用仍检查当前权限。

@@ -1,4 +1,4 @@
-# Longo Java package 布局
+# Longo Java 包布局
 
 [English](PACKAGE_LAYOUT.md) | 简体中文
 
@@ -21,7 +21,7 @@ Java 子包在语言层面是彼此独立的 package，因此默认可见性不�
 |---|---|---|
 | API | `api.*` | Agent、Model、Tool、Runtime、identity、message、admission 等调用者契约 |
 | API wire implementation | `api.wire` | canonical writer、wire 标量与格式校验；公开 Ref 保持 API 原语义包。第一方编码实现不属于稳定用户 API；仅精确支持的 Actor 与 CanonicalMaterial 值例外，不复制 writer 或反向依赖 Protocol |
-| Protocol | `protocol.json` / `protocol.decode` | 有界纯语法读取与显式选版 typed reader；同版第一方协作，非稳定用户 API，不拥有执行或接纳权威 |
+| Protocol | `protocol.json` / `protocol.decode` / `protocol.runtime` / `protocol.management` | 有界语法读取，以及运行观察、执行限制和管理数据的版本化编解码；供同版本模块协作，不是稳定用户 API，也不负责执行或准入 |
 | HTTP | `http` | 共同 Session Protocol 的 HTTP 服务端适配、认证与观察；Local 固定 loopback，Managed 借用已有权威并显式配置监听地址 |
 | Client | `client` | 基于 API、Protocol 与 JDK HTTP 的有界远程 Session 消费；服务端继续拥有执行和授权权威 |
 | Core | `core.causal` | 所有解释器共同遵守的因果事实 |
@@ -74,7 +74,7 @@ Java 子包在语言层面是彼此独立的 package，因此默认可见性不�
 | Product Host | `producthost.configuration` / `provider` | Host 配置、execution profile 与 provider-pack contract |
 | Product Host | `producthost.governance` | 产品能力授权策略 |
 | Service | `service` / `service.operations` | Managed Service 组合入口与运维操作 |
-| Service | `service.application` / `release` / `storage` | 应用发布、运行制品和部署文件 I/O |
+| Service | `service.application` / `service.application.release` / `service.application.storage` | 应用发布、运行制品和部署文件 I/O |
 | Session stores | `session.codec` / `file` / `postgres` | 会话格式及文件、数据库实现 |
 | Model adapters | `openai` / `deepseek` / `springai` | 独立模型供应商适配器 |
 | Integration | `process` / `opentelemetry` | CompileFlow 流程桥与 OpenTelemetry 观察适配 |
@@ -89,7 +89,7 @@ Java 子包在语言层面是彼此独立的 package，因此默认可见性不�
 - leaf 目录名与 `artifactId` 一致；
 - `extensions`、`models`、`sessions`、`integrations`、`product`、`testing` 等仅是仓库分类目录，不伪装成无意义 Maven aggregator；
 - 根 `pom.xml` 显式聚合 leaf module，可选生态能力由 profile 激活；公开 `longo-bom` 独立于开发父 POM，只对齐实际发布的 Java 制品版本；
-- 当前保持单仓，不进行此前已明确跳过的物理拆仓。
+- 运行时、集成、产品及一致性测试保留在同一仓库，便于同时审查相关契约的变更。
 - 当前计划发布 19 个 Java 制品；Protocol/Session codec 为同版内部协作制品，HTTP 为 Ring 2 preview 适配器，Client 为远程 Session 消费者，Diagnostics 为可选 Host 适配器；
   Harness/quickstart 示例只随源码提供，不部署 Maven 制品。完整名单以 `scripts/release-modules.txt` 为准。
 

@@ -10,18 +10,18 @@ Longo 是一个开源 Java 框架，用于构建和运行 AI Agent。你可以�
 
 Longo 还提供基于同一运行时构建的本地优先编码工作台 [Longo Code](docs/product/LONGO_CODE.zh.md)。
 
-> 当前版本：`0.1.0-alpha.1`（开发者预览版）。请从源码构建，接入前阅读[兼容性策略](docs/COMPATIBILITY_POLICY.zh.md)。正式制品和平台支持以相应版本的发布说明为准。
+> 当前版本：`0.1.0-alpha.1`（开发者预览版）。本套文档描述当前检出的源码；需要固定版本时，请从 [GitHub Releases](https://github.com/ohyusu/longo/releases) 获取对应源码及其文档。接入前阅读[兼容性策略](docs/COMPATIBILITY_POLICY.zh.md)。
 
 ## 快速开始
 
-准备 JDK 17 或更高版本，在仓库根目录构建并运行订单查询示例：
+安装 JDK 17 或更高版本，克隆仓库（也可以解压对应版本的源码发布包）。以下命令使用 macOS/Linux 上的 Maven Wrapper；Windows 下将 `./mvnw` 替换为 `mvnw.cmd`。在仓库根目录构建并运行订单查询示例：
 
 ```bash
 ./mvnw -B -ntp -pl :longo-example-quickstart -am install
 ./mvnw -q -pl :longo-example-quickstart exec:java
 ```
 
-首次构建需要下载 Maven 依赖。这个示例不需要数据库、CompileFlow 或模型 API 密钥。它用固定响应的模型调用一个 Java 工具，最后输出：
+首次构建需要下载 Maven 依赖。这个示例不需要数据库、CompileFlow 或模型 API 密钥。它用固定响应的模型调用一个 Java 工具，标准输出包含下方最终答案，标准错误流还会输出 JSON 格式的运行事件：
 
 ```text
 Order A-1 is paid.

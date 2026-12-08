@@ -1,4 +1,4 @@
-# Managed Summary Host 与受控 peer
+# Managed Summary 宿主与测试环境
 
 [English](README.md) | 简体中文
 
@@ -6,7 +6,9 @@
 
 `ManagedSummaryHost` 提供 `install CONFIG`、`prepare CONFIG` 和 `serve CONFIG`。Runner 创建自己拥有的 peer 和 Host 进程；调用者提供明确专用的 PostgreSQL 数据库。创建名为 `longo_summary_<run>` 的 loopback 数据库，并使用同名 owner 连接。只读 observer 使用 `PATH` 中的 `psql`。它不会启停 PostgreSQL 或修改数据库凭据。
 
-Runner 配置使用 schema `example.summary-independent-run/1`，包含 `schema`、`java`、`hostClasspathFile`、`clientClasspathFile`、`jdbcUrl`、`jdbcUser` 和 `jdbcPasswordFile`。运行时路径必须是绝对路径。Profile 模板是明确的开发声明，不代表生产资格。
+准备 JDK 21+、Maven 和 Python 3.9+。在 Longo 仓库根目录[构建配套 CompileFlow 依赖](../../../integrations/compileflow/README.zh.md)，保持相同 Maven 仓库配置，再用 `./mvnw -B -ntp -Pcompileflow-durable -pl :longo-bom,:longo-client,:longo-service -am install` 安装匹配的制品。之后[构建两个独立应用](../README.zh.md)。每个 classpath 文件只有一行：先写应用 JAR 的绝对路径，再写该应用 `dependencies.txt` 中解析出的依赖 JAR 路径，使用本机 classpath 分隔符连接。不要包含类目录、通配符或测试制品。从本宿主目录运行下方脚本。
+
+运行配置使用 schema `example.summary-independent-run/1`，包含 `schema`、`java`、`hostClasspathFile`、`clientClasspathFile`、`jdbcUrl`、`jdbcUser` 和 `jdbcPasswordFile`。运行时路径必须是绝对路径。Profile 模板是明确的开发声明，不代表生产资格。
 
 ```sh
 python3 tools/run_summary.py CONFIG NEW_EVIDENCE_DIRECTORY

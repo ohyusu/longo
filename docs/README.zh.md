@@ -16,8 +16,8 @@
 
 - [在当前权限下调用业务服务](../examples/enterprise-read-standalone/README.zh.md)
 - **接入文件或 PostgreSQL 会话存储**：[文件 SessionStore](../sessions/longo-session-file/README.zh.md) · [PostgreSQL Session 运行契约](reference/POSTGRES_SESSION.zh.md)
-- **通过 Direct 或 HTTP 使用 Local 会话**：[独立 Local Session 消费者](../examples/local-session-standalone/README.zh.md) · [Longo Client](../services/longo-client/README.zh.md) · [Longo HTTP](../services/longo-http/README.zh.md)
-- **接入 MCP 工具**：[MCP：独立 Local Session 消费者](../examples/mcp-standalone/README.zh.md) · [MCP Client / Local READ](../integrations/longo-mcp/README.zh.md)
+- **通过 Direct 或 HTTP 使用 Local 会话**：[独立 Local 会话应用](../examples/local-session-standalone/README.zh.md) · [Longo Client](../services/longo-client/README.zh.md) · [Longo HTTP](../services/longo-http/README.zh.md)
+- **接入 MCP 工具**：[在独立 Local 应用中接入 MCP](../examples/mcp-standalone/README.zh.md) · [MCP Client / Local READ](../integrations/longo-mcp/README.zh.md)
 - **通过 ACP 接入外部客户端**：[独立 Local ACP 应用](../examples/acp-standalone/README.zh.md) · [共同 Session 上的 ACP v1 接入层](../product/protocols/longo-acp/README.zh.md)
 - [为会话选择技能](../examples/skills-standalone/README.zh.md)
 - **使用记忆、检索与上下文摘要**：[独立应用中的显式 Local Memory](../examples/memory-standalone/README.zh.md) · [独立应用中的显式工具文本预览](../examples/context-preview-standalone/README.zh.md) · [Local Context 应用](../examples/context-operation-standalone/README.zh.md)
@@ -38,8 +38,8 @@
 - **核验结果未知的业务操作**：[原业务结果核验：接入与操作指南](reference/DURABLE_OPERATIONS.zh.md) · [业务操作如何安全恢复](../integrations/compileflow/longo-durable/BUSINESS_RECOVERY.zh.md)
 - **等待异步业务操作完成**：[原生异步业务操作的独立消费例证](../examples/durable-async-operation-standalone/README.zh.md) · [异步业务操作与 Durable 工具](../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.zh.md)
 - **展示模型生成进度**：[Durable 模型进度的独立消费示例](../examples/durable-model-progress-standalone/README.zh.md) · [Durable 模型进度预览](../integrations/compileflow/longo-durable/TRANSIENT_MODEL_PROGRESS.zh.md)
-- **Managed 子会话、上下文与记忆**：[Managed Child：公开作者入口与 HTTP 消费者](../examples/managed-child-standalone/README.zh.md) · [Managed Context 独立消费者](../examples/managed-context-standalone/README.zh.md) · [独立受控 Host](../examples/managed-context-standalone/host/README.zh.md) · [Managed explicit Memory public consumer](../examples/managed-memory-standalone/README.zh.md)
-- **Managed 摘要与会话分支**：[Managed Summary 独立应用](../examples/managed-summary-standalone/README.zh.md) · [Managed Summary Host 与受控 peer](../examples/managed-summary-standalone/host/README.zh.md) · [Managed Branch：真实 Child 历史上的公开分支消费者](../examples/session-fork-standalone/managed/README.zh.md)
+- **Managed 子会话、上下文与记忆**：[委托 Managed 子会话处理任务](../examples/managed-child-standalone/README.zh.md) · [执行 Managed 上下文操作](../examples/managed-context-standalone/README.zh.md) · [独立受控 Host](../examples/managed-context-standalone/host/README.zh.md) · [使用 Managed 显式记忆](../examples/managed-memory-standalone/README.zh.md)
+- **Managed 摘要与会话分支**：[生成 Managed 会话摘要](../examples/managed-summary-standalone/README.zh.md) · [Managed Summary Host 与受控 peer](../examples/managed-summary-standalone/host/README.zh.md) · [从 Managed 子会话历史创建分支](../examples/session-fork-standalone/managed/README.zh.md)
 - [PostgreSQL 恢复演练](../integrations/compileflow/longo-durable/POSTGRES_RECOVERY_DRILL.zh.md)
 
 ## 使用或扩展 Longo Code
@@ -48,7 +48,7 @@
 - **桌面端**：[Longo Code Desktop](../product/clients/desktop/README.zh.md) · [Desktop 打包边界](../product/clients/desktop/packaging/README.zh.md)
 - [终端](../product/clients/terminal/README.zh.md)
 - [Web 界面](../product/clients/web/README.zh.md)
-- **Java 产品宿主与编码工具**：[第一方 Coding 产品宿主与开发者分发](reference/PRODUCT_HOST.zh.md) · [本地编码工具与执行](reference/CODE_AGENT.zh.md)
+- **Java 产品宿主与编码工具**：[配置和运行 Java 产品宿主](reference/PRODUCT_HOST.zh.md) · [本地编码工具与执行](reference/CODE_AGENT.zh.md)
 - **App Server、协议及 TypeScript 客户端**：[Longo App Server](../product/longo-app-server/README.zh.md) · [Longo App Server Alpha 协议契约](reference/APP_SERVER_PROTOCOL.zh.md) · [Longo App Protocol TypeScript 客户端](../product/clients/typescript/README.zh.md)
 - [接入 Managed App Server](../examples/managed-appserver-standalone/README.zh.md)
 
@@ -66,12 +66,12 @@
 
 - [运维与应急手册](reference/OPERATIONS_RUNBOOK.zh.md)
 - **可观测性与持久审计**：[OpenTelemetry 观察层运行契约](reference/OPENTELEMETRY.zh.md) · [持久审计运行契约](reference/PERSISTENT_AUDIT.zh.md)
-- **安全政策与威胁模型**：[安全政策](../SECURITY.zh.md) · [Longo Threat Model](reference/THREAT_MODEL.zh.md)
+- **安全政策与威胁模型**：[安全政策](../SECURITY.zh.md) · [Longo 威胁模型](reference/THREAT_MODEL.zh.md)
 - [报告缺陷与寻求帮助](../SUPPORT.zh.md)
 
 ## 测试与评测
 
-- **评测基线与性能测试**：[Coding + Cost + Causal + Chaos Evaluation Baseline](reference/EVALUATION_BASELINE.zh.md) · [Local Runtime 性能与资源基线](reference/PERFORMANCE_BASELINE.zh.md)
+- **评测基线与性能测试**：[评测方法及基线](reference/EVALUATION_BASELINE.zh.md) · [Local Runtime 性能与资源基线](reference/PERFORMANCE_BASELINE.zh.md)
 - **编码任务评测 HarnessBench**：[Longo Code HarnessBench v1 契约](reference/HARNESSBENCH.zh.md) · [Longo Code HarnessBench](../evals/code/README.zh.md)
 - [可靠性与故障注入评测](reference/ADVERSARIAL_RELIABILITY_BENCHMARK.zh.md)
 - [评测中的模型请求计量](../evals/code/provider-meter-host-src/README.zh.md)

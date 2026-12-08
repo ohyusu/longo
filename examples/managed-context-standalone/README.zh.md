@@ -1,24 +1,24 @@
-# Managed Context 独立消费者
+# Managed Context：独立 HTTP 检索示例
 
 [English](README.md) | 简体中文
 
-客户端经公开 Client 和 Session 契约消费 Managed Retrieval，不依赖仓库 parent 或 CF worker。独立 Host 与验收驱动使用同版本协议实现生成和校验材料，内部编码器不是应用扩展 API。本示例只验证声明的 Retrieval 场景。
+通过本示例，在前台轮次执行期间准备检索候选材料，并在之后的轮次中显式采用。独立 HTTP 客户端使用公开 Client 与 Session 契约，Maven 工程不依赖仓库父 POM 或 CompileFlow worker。宿主和验证器使用同版本的内部编解码器生成并核对证据；这些实现类型不是应用扩展 API。
 
-客户端验证一条完整轨迹：
+客户端验证以下完整执行过程：
 
 1. 创建显式声明检索策略的 PG Session，提交前台 Turn。
-2. 在真实模型请求被门控时，8 次并发提交同一准备命令，验证原回执相同。
+2. 在真实模型请求等待放行期间，并发提交同一准备命令 8 次，验证均返回原回执。
 3. 来源读取开始后释放前台；观察 `publication=SEALED`、前台成功、整体仍 `RUNNING`。
 4. 后继 Turn 完成时原来源仍 `RUNNING`；记录后继历史位置。
 5. 释放原来源，观察原工作成功及旧 Run 结算，确认旧 publication 和后继历史均不被改写。
 6. 新 Turn 通过 `SubmitRequest.withContext` 使用精确候选，验证实际回答、采用记录及 context revision。
 7. 原 Host 正常停止并确认资源释放后，使用同数据库、密钥、发布包和依赖重新启动；第二 Client JVM 查询原5个命令、采用记录及输出材料，核对回执字节、原digest/长度/正文与入口计数未增加。
 
-预期入口计数为 Provider 3、source 1、rank 1、Tool 0；三个原生 Run 完成。回执恢复、撤源、CAS、回滚和强杀窗口由对应的独立一致性测试验证。
+预期实际入口计数为模型 3 次、来源读取 1 次、排序 1 次、工具 0 次；三个原生 Run 均完成。回执恢复、撤源、CAS、回滚和强杀窗口由对应的独立一致性测试验证。
 
 ## 构建与运行
 
-在配套版本的公共制品完成安装后，从独立目录运行：
+先按[宿主配置指南](host/README.zh.md)安装配套依赖并准备专用数据库。分别在本目录（或新副本）和 `host/` 中构建客户端与宿主。宿主运行脚本会协调首次启动、客户端执行、停止、重启及只读核验。手动执行下方命令时，须先启动第一个宿主：只执行一次 `exercise`，正常停止原宿主，使用同一配置重启，仅将 `sessionBaseUri` 更新为新 READY 地址，之后执行 `verify`。在未重启的同一个宿主上连续执行两个命令，不能视作重启验证：
 
 ```sh
 mvn -B package dependency:copy-dependencies -DoutputDirectory=target/runtime

@@ -2,7 +2,9 @@
 
 English | [简体中文](README.zh.md)
 
-This application consumes the public Session API directly and through the Local HTTP client. Its POM imports the Longo BOM and has no repository parent, testkit, CF Durable, database, or product desktop dependency. Source Memory is enabled by the Host; every Turn selects exact required claim versions. `withoutMemory()` adds no explicit recall and does not clear the provenance of selected conversation history.
+Use explicitly selected Memory claims in a Local application, through either direct Java calls or the Local HTTP client. Its POM imports the Longo BOM and has no repository parent, testkit, CF Durable, database, or product desktop dependency. Source Memory is enabled by the Host; every Turn selects exact required claim versions. `withoutMemory()` adds no explicit recall and does not clear the provenance of selected conversation history.
+
+From the repository root, install matching artifacts with `./mvnw -B -ntp -pl :longo-bom,:longo-harness,:longo-http,:longo-client,:longo-deepseek -am install`. Use JDK 17+, Maven and Python 3.9+; run the verifier from the root with a new output directory outside the repository:
 
 ```sh
 python3 scripts/verify_memory.py --output /absolute/new/external/directory \

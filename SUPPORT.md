@@ -29,8 +29,7 @@ A useful report contains:
 - the exact command or minimal reproducer;
 - expected and actual behavior;
 - the smallest relevant log, exception or event sequence;
-- whether a Provider, database, container runtime or optional Maven profile was
-  involved;
+- whether a provider, database, container runtime or optional Maven profile was involved; for Longo Code startup failures, include the selected approval policy and command launcher, without credentials;
 - whether an external Tool may have been dispatched before the failure.
 
 Remove credentials, prompts, model transcripts, Tool arguments, session data

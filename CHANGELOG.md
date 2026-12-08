@@ -4,6 +4,9 @@ English | [简体中文](CHANGELOG.zh.md)
 
 ## Unreleased
 
+- Added English and Simplified Chinese documentation throughout the project, a runnable standalone Java model tutorial, and CI checks for documentation navigation and executable examples.
+- Longo Code checks the selected command launcher before admitting a new task. An unsupported approval policy or missing configured launcher is rejected before the task is recorded; this check does not launch a container or establish its readiness.
+- Desktop platform evidence retains the validated unpacked application with executable permissions and symbolic links, and reports packaged startup measurements.
 - A strict model attempt that reports a charge above its reservation now stops even when
   the provider returns a retryable failure. Replay preserves the original charge and error
   evidence. Settled model calls also release pending window and retry timers.
