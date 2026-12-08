@@ -198,8 +198,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 3. 只列出 label 精确等于 `io.github.ohyusu.longo.boundary=command` 的容器，再按唯一
    `longo-<uuid>` 名称逐项核对创建时间、image digest、mount 与状态。不要运行全局
    `system prune`，也不要删除无关容器；
-4. 保存必要的 inspect/log 证据后，对精确目标执行 `docker|podman rm --force <name>`；只有 exit 0 才
-   记录为已清理。daemon/context 不可达或删除失败时保持 UNKNOWN，并由容器平台 owner 恢复控制面；
+4. 保存必要的检查、日志及原执行域记录。使用绑定原引擎连接与确切容器 ID 的产品恢复入口，见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。若已可能发出启动请求，必须先取得引擎退出凭证，再非强制删除并确认原 ID 不存在。不得用强制删除或按名称查询不到容器伪造清理证据。原边界无法核实时保持 UNKNOWN，由容器平台负责人恢复控制面；
 5. host crash 后的 label sweep 当前不是产品自动恢复功能。完成真实 engine/恶意 repo 复现、验证无
    模型服务凭据泄漏、补回归并确认同 label 无残留后，才恢复无人值守 command。
 

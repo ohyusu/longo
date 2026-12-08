@@ -308,9 +308,7 @@ CPU、memory、PID 使用同一有界资源档案，并固定 `GIT_OPTIONAL_LOCK
 可选 index refresh 与交互提示。初始化会把当前 Docker unix endpoint，或 Podman unix/loopback Machine SSH
 endpoint 与 identity 固定为显式参数；远端连接拒绝。随后在同一 image/connection 上执行随机双向 sentinel，
 证明 daemon 看到的 workspace 与宿主是同一绑定；根 `.git`/worktree metadata 以只读 overlay 重新挂载，
-控制面 HOME/config/identity 永不进入 workload。v3 policy fingerprint 绑定上述稳定事实，10 秒 container-ID handshake，
-并在每个正常/异常结束后以
-`rm --force` exit 0 作为删除证明。完整状态机、测试事实和未证明边界见
+控制面 HOME、配置及身份不进入工作负载。`oci-command-v5` 策略指纹绑定上述事实；10 秒创建握手在启动前持久化原容器 ID。若已可能发出启动请求，清理必须取得退出凭证，再非强制删除，并确认按原 ID 查询的容器列表为空。清理未确认时工作区仍被占用。完整状态机、测试事实和未证明边界见
 [Execution Reliability & Recovery](EXECUTION_RELIABILITY.zh.md)。
 
 第一方产品通过 App Protocol 的 `RunCollaborationMode` 提供 `DEFAULT` / `PLAN`，其中 PLAN 仅在 Host 声明 `PLAN_RUNS` 时准入。

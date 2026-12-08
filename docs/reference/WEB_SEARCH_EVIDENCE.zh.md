@@ -1,4 +1,4 @@
-# Web Search and Evidence
+# Web 搜索与证据
 
 [English](WEB_SEARCH_EVIDENCE.md) | 简体中文
 
@@ -115,11 +115,9 @@ SHA-256、最终 redirect URL、retrievedAt、总字节数和 UTF-8 边界安全
 WebSearchBackend backend = DeepSeekWebSearchBackend
     .builder(hostCredential)
     .build();
-WebPageFetcher fetcher = /* optional SSRF-safe adapter */;
 
 WebSearchToolProvider web = WebSearchToolProvider
     .builder(backend)
-    .pageFetcher(fetcher)
     .evidenceStore(new InMemoryWebEvidenceStore())
     .build();
 
@@ -131,9 +129,7 @@ AgentHarness harness = AgentHarness.builder()
 Host/Governance 另行把 Tool name 映射到 `network.search` / `network.fetch`。Backend/fetcher/store 的 identity、
 capabilities 和 timeout 都进入 `ContributionIdentity.revision`，因此可执行语义变化不会复用旧 Harness identity。
 
-当前 Product Host 对所有 `READ_ONLY` Tool 直接放行，并只授予 workspace capabilities；它尚未把 Tool name 映射
-到 `network.search` / `network.fetch`。因此 DeepSeek adapter 已是 first-party 可组合 Provider，但没有被偷偷接进
-Product 默认运行路径。Product 接入必须先补齐这条 authority 映射和用户侧开关/凭证来源。
+此示例只装配搜索，不配置页面获取器。如需获取网页正文，通过 `.pageFetcher(fetcher)` 提供明确配置、具备 SSRF 防护的 `WebPageFetcher`。Product Host 拒绝未映射的工具名称，读取操作也必须检查对应能力是否已获授权。Web 搜索尚未接入 Product 默认执行路径；接入时需要明确的 `network.search` / `network.fetch` 权限映射、用户配置及凭据来源。
 
 ### DeepSeek adapter 的确定性约束
 

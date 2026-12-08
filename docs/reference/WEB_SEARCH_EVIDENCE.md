@@ -102,11 +102,9 @@ Performs UTF-8 exact literal search only in retained content, without network ca
 WebSearchBackend backend = DeepSeekWebSearchBackend
     .builder(hostCredential)
     .build();
-WebPageFetcher fetcher = /* optional SSRF-safe adapter */;
 
 WebSearchToolProvider web = WebSearchToolProvider
     .builder(backend)
-    .pageFetcher(fetcher)
     .evidenceStore(new InMemoryWebEvidenceStore())
     .build();
 
@@ -117,7 +115,7 @@ AgentHarness harness = AgentHarness.builder()
 
 Host/Governance separately maps Tool names to `network.search` / `network.fetch`. Backend/fetcher/store identity, capabilities and timeouts contribute to `ContributionIdentity.revision`, so changes in executable semantics do not reuse an old Harness identity.
 
-The current Product Host directly permits all `READ_ONLY` Tools and grants only workspace capabilities; it does not yet map Tool names to `network.search` / `network.fetch`. The DeepSeek adapter is therefore a first-party composable Provider but is not silently wired into the default Product execution path. Product integration must first implement this authority mapping, a user-facing switch and credential source.
+The example composes search without a page fetcher. To enable page retrieval, supply an explicitly configured, SSRF-safe `WebPageFetcher` through `.pageFetcher(fetcher)`. Product Host denies unmapped tool names and checks the exact granted capability before admitting reads. Web search is not wired into the default Product execution path. Product integration requires explicit `network.search` / `network.fetch` authority mappings, user-facing configuration and a credential source.
 
 ### Deterministic constraints of the DeepSeek adapter
 

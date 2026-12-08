@@ -94,7 +94,7 @@ OCI 只隔离模型请求的 `run_command`。Provider 调用、Runtime、文件�
 - runtime 必须是 workspace 与所有可写挂载之外的绝对 `docker`/`podman` executable；初始化时绑定
   client binary SHA-256，并把 policy version、client digest、image digest、platform 与资源上限写入
   command occurrence digest；
-- 初始化只用宿主标准配置发现一次连接，之后所有 run/rm 都显式固定 Docker unix endpoint，或 Podman
+- 初始化只用宿主标准配置发现一次连接，之后所有创建、启动及清理操作都显式固定 Docker unix endpoint，或 Podman
   unix endpoint / loopback Podman Machine SSH endpoint 与绝对 identity；ambient context/host/SSH 环境不参与 workload control，远端 TCP/SSH fail closed；
 - 正式捕获 baseline 前，用同一 connection/image/workspace mount 执行随机双向 sentinel；容器必须读到
   宿主 nonce，且其输出必须在宿主以普通文件精确可见。任何 split daemon/world、只单向可见或输出截断
@@ -106,22 +106,12 @@ OCI 只隔离模型请求的 `run_command`。Provider 调用、Runtime、文件�
 - 仅 workspace、task-private HOME 与 task-private TMP 以可写 bind mount 进入容器；workspace 根 `.git`
   或 workspace 内 worktree gitdir/commondir 会以 readonly nested mount 覆盖，外部 Git metadata pointer
   fail closed；env file 与
-  `--cidfile` 位于永不挂载的 owner-private host control directory。创建阶段必须在 10 秒内取得合法
-  64 位 container ID，超时、异常 ID 或被中断都成为 `DISPATCH_OUTCOME_UNKNOWN`；
+  `--cidfile` 位于永不挂载的 owner-private host control directory。创建阶段必须在 10 秒内取得合法的 64 字符十六进制容器 ID，并在发出启动请求前持久化该 ID。超时、异常 ID 或中断均为 `DISPATCH_OUTCOME_UNKNOWN`；容器名称暂时不存在不能证明丢失响应的创建请求不会迟到。
 - OCI workload 只从宿主继承 `LANG/LC_ALL`，Provider key、token、任意 caller 允许列表、宿主
   `PATH/JAVA_HOME/HOME` 均不跨边界；容器内 HOME/TMP/XDG 指向 task-private mount；
-- 不使用 `--rm` 代替结束证明。正常完成、timeout、cancel 与 interrupt 都执行
-  `runtime rm --force <unique-name>`；只有控制命令 exit 0 且 client process 已退出，包装后的 Process
-  才报告 terminated。删除失败即保持未 settle，Command Tool 返回 UNKNOWN，不能降格为普通失败。
+- OCI 策略 `oci-command-v5` 将原执行域记录保留在私有控制目录。若已可能发出启动请求，清理时必须取得引擎退出凭证（`kill --signal=KILL` 后成功执行 `wait` 并返回数字退出状态）。持久化执行域已清空的记录，再按原容器 ID 非强制执行 `rm`；随后要求 `ps --all --no-trunc --filter=id=<container-id> --format={{.ID}}` 成功返回未截断的空结果。创建不确定时名称不存在、强制删除成功，都不足以证明工作负载退出。若迟到启动与删除发生竞争，需重新取得退出凭证。清理无法确认时，工作区仍被占用，命令结果保持 UNKNOWN。
 
-Docker 官方文档说明 `--cidfile` 在创建时写出 container ID，`--pull=never` 禁止隐式拉取，
-`--read-only`/resource/capability/init 等 flag 的语义见
-[docker container run](https://docs.docker.com/reference/cli/docker/container/run/)；
-`docker rm --force` 会向主进程发送 SIGKILL 后删除容器，见
-[docker container rm](https://docs.docker.com/reference/cli/docker/container/rm/)。Podman 的同类
-run/rm 契约见
-[podman-run](https://docs.podman.io/en/latest/markdown/podman-run.1.html) 与
-[podman-rm](https://docs.podman.io/en/latest/markdown/podman-rm.1.html)。
+[OCI 命令执行器](../../product/longo-code/src/main/java/io/github/ohyusu/longo/code/execution/OciContainerCommandRunner.java) 实现上述创建、启动、退出及删除流程。产品命令执行器不使用强制删除作为退出凭证：OCI 运行时不可用时，即便存储已被删除，也可能无法确认工作负载已退出。独立评测器使用另一套范围更窄的清理契约。
 
 控制面测试覆盖固定 argv、Host 控制目录不挂载、Provider 凭据不转发、连接固定、
 远端连接拒绝、双向绑定、Git 元数据只读 overlay、cid handshake、UNKNOWN、

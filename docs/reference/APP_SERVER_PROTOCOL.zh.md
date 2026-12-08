@@ -350,6 +350,8 @@ Java wire records 是唯一事实源：
 - `product/clients/protocol/generated/app-protocol.ts`
 - `product/clients/protocol/golden/app-protocol-v2-corpus.json`
 
+构建在 `process-classes` 阶段根据已编译的协议记录生成 `app-protocol.sha256`。`AppProtocolSchema.runtimeSha256()` 从定义该类的 JAR 中读取指纹，不在 classpath 上寻找其他制品的摘要。开发阶段的独立 class 文件或缺少该资源的 JAR 直接根据 Schema 计算。内置指纹无效或读取失败时拒绝继续。
+
 产品 Host 另可协商 `productState` 与 `productArtifacts` capability，并通过
 `product/state/read` / `product/state/update` 暴露 revision-CAS 的 UI 偏好与
 结构化 Composer 草稿。该状态不是 Agent/Session 真相；协议只包含

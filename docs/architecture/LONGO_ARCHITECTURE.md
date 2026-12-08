@@ -347,7 +347,7 @@ Optional modules add specific detail through their own `reasonCode`, rather than
 
 ### 6.4 Events
 
-Execution, session, approval, attestation and product modules use a shared bounded event envelope with their own event codes. Observer failures are isolated from execution. An observer can report progress or a settled fact; it cannot decide whether a tool runs or change the terminal result.
+Execution, session, approval, attestation and product modules use a shared bounded event envelope with their own event codes. Observer failures are isolated from execution. An observer can report progress or a settled fact; it cannot decide whether a tool runs or change the terminal result. Raw Agent events can contain model text, tool arguments and provider attributes. They are not a redacted telemetry format; use the [OpenTelemetry projection](../reference/OPENTELEMETRY.md) or an explicitly reviewed observer when exporting them.
 
 ## 7. Kernel implementation
 
@@ -606,7 +606,7 @@ Resource discovery, prompt templates and remote agent delegation need separate d
 
 The [MCP client](../../integrations/longo-mcp/README.md) implements a bounded Local READ tool profile for the `2026-07-28` stdio protocol. It does not expose Resources/Prompts authority APIs, Tasks, WRITE or durable MRTR recovery. The optional unpublished `longo-mcp-conformance` module directly exercises a pinned official TypeScript SDK v2 peer; broader protocol tests do not imply these features are exposed by the client. MCP Tasks and A2A Task are not CompileFlow Durable operations.
 
-Code's command mechanisms are separate from this interface. `CommandRunner` selects the unconfined host process, local OS sandbox or configured OCI backend. A general Harness execution-environment interface would require independent consumers with demonstrated shared behavior.
+Code's command mechanisms are separate from this interface. `CommandRunner` selects the unconfined host process, local OS sandbox or configured OCI backend. A general Harness execution-environment interface would require independent consumers with demonstrated shared behavior. The [execution reliability contract](../reference/EXECUTION_RELIABILITY.md) specifies the current OCI domain lifecycle and required cleanup evidence.
 
 ### 8.11 Session history and model context
 
