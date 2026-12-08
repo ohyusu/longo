@@ -253,6 +253,10 @@ class AppProtocolContractTest {
             .isEqualTo(AppProtocolSchema.typeScript());
         assertThat(Files.readString(root.resolve("product/clients/protocol/golden/app-protocol-v2-corpus.json")))
             .isEqualTo(AppProtocolSchema.goldenCorpus());
+        try (var digest = AppProtocolSchema.class.getResourceAsStream("app-protocol.sha256")) {
+            assertThat(digest).isNotNull();
+            assertThat(java.util.HexFormat.of().formatHex(digest.readAllBytes())).isEqualTo(AppProtocolSchema.sha256());
+        }
         assertThat(AppProtocolSchema.method("initialize")).isPresent();
         assertThat(AppProtocolSchema.method("runtime/initialize")).isEmpty();
     }
