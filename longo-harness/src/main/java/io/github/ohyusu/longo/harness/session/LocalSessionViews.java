@@ -427,7 +427,8 @@ final class LocalSessionViews {
         tokens.values().removeIf(p -> !p.expires.isAfter(now));
     }
     private void requireBounds(int size, int bytes, PageReadLimits bounds) {
-        if (size > bounds.maxItems() || bytes > bounds.maxBytes()) throw ReadFailure.of(ReadFailure.Reason.BYTE_LIMIT);
+        if (bytes > bounds.maxBytes()) throw ReadFailure.of(ReadFailure.Reason.BYTE_LIMIT);
+        if (size > bounds.maxItems()) throw ReadFailure.of(ReadFailure.Reason.ITEM_LIMIT);
     }
     @SuppressWarnings("unchecked") private static <T> List<T> cast(List<?> value) { return (List<T>) value; }
     private void retain(Cut cut, PublicMaterialRef ref, byte[] bytes, PublicContent value) {

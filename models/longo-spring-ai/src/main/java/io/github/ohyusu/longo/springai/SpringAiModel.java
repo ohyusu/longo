@@ -103,15 +103,25 @@ public final class SpringAiModel implements AgentModel {
         this.chatModel = Objects.requireNonNull(builder.chatModel, "chatModel");
         this.capabilities = Objects.requireNonNull(builder.capabilities, "capabilities");
         this.invocationMode = Objects.requireNonNull(builder.invocationMode, "invocationMode");
-        this.optionsFactory = Objects.requireNonNull(builder.optionsFactory, "optionsFactory");
         this.failureClassifier = Objects.requireNonNull(builder.failureClassifier, "failureClassifier");
         this.executor = Objects.requireNonNull(builder.executor, "executor");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
         this.replay = builder.replay;
-        this.executionScope = ExactTextDigests.sha256("spring-ai-execution-v1:"
-                + (replay == null ? "borrowed-model-instance:" + UUID.randomUUID() : replay.executionScope())
-                + ":" + invocationMode + ":" + singlePhysicalAttemptGuaranteed);
+        boolean qualified = replay != null && builder.executionSettings != null;
+        String route = qualified ? replay.executionScope() : "borrowed-model-instance:" + UUID.randomUUID();
+        var configured = Objects.requireNonNull(builder.optionsFactory, "optionsFactory");
+        String defaults = "none";
+        if (qualified && configured instanceof DefaultSpringAiChatOptionsFactory factory) {
+            var snapshot = factory.snapshot();
+            this.optionsFactory = snapshot;
+            defaults = snapshot.defaultsDigest();
+        } else {
+            this.optionsFactory = configured;
+        }
+        this.executionScope = ExactTextDigests.sha256("spring-ai-execution-v2:" + route + ":" + defaults + ":"
+                + builder.executionSettings + ":" + invocationMode + ":" + singlePhysicalAttemptGuaranteed + ":"
+                + capabilities.toolCalling() + ":" + capabilities.structuredOutput());
     }
 
     /**
@@ -848,6 +858,7 @@ public final class SpringAiModel implements AgentModel {
         private Executor executor = DEFAULT_DISPATCH_EXECUTOR;
         private boolean singlePhysicalAttemptGuaranteed;
         private SpringAiReplay replay;
+        private String executionSettings;
 
         private Builder(ChatModel chatModel) {
             this.chatModel = Objects.requireNonNull(chatModel, "chatModel");
@@ -948,6 +959,21 @@ public final class SpringAiModel implements AgentModel {
         public Builder continuationScope(SpringAiReplayProtocol protocol, String providerId, String modelId,
                 String routeIdentity) {
             replay = new SpringAiReplay(protocol, providerId, modelId, routeIdentity);
+            return this;
+        }
+
+        /**
+         * Identifies host-owned dispatch settings beyond the portable chat options, such as a
+         * transport timeout, a custom options factory, or a failure classifier. Reuse the same
+         * value only for equivalent settings. Cross-instance accounting requires this identity
+         * and an explicit continuation route. The private continuation route is independent.
+         *
+         * @param identity stable non-secret configuration identity, excluding credentials
+         * @return this builder
+         */
+        public Builder executionSettings(String identity) {
+            executionSettings = ExactTextDigests.sha256(
+                    ApiValues.requireNonBlankContent(identity, "executionSettings", 4_096));
             return this;
         }
 

@@ -24,7 +24,7 @@ function harness(source: SafeRecoverySession = {
         });
       }),
       refreshSessions: vi.fn(async () => { order.push("refresh"); }),
-      session: (sessionId: string) => sessions.get(sessionId),
+      session: async (sessionId: string) => sessions.get(sessionId),
       select: vi.fn(async (sessionId: string) => { order.push(`select:${sessionId}`); }),
       start: vi.fn(async (sessionId: string) => { order.push(`start:${sessionId}`); }),
     },

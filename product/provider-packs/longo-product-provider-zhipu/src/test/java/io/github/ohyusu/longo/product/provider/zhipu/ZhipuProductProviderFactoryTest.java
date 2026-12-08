@@ -21,6 +21,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ZhipuProductProviderFactoryTest {
     @Test
+    void bindsEffectiveSettingsAcrossModelReconstruction() {
+        var factory = new ZhipuProductProviderFactory();
+        var config = new ProductProviderConfiguration("glm-fixture", "first", Optional.empty(), Duration.ofSeconds(10), 128);
+        try (var first = factory.create(config);
+                var rotated = factory.create(new ProductProviderConfiguration(config.model(), "rotated",
+                        config.baseUrl(), config.modelTimeout(), config.maxOutputTokens()));
+                var shorterOutput = factory.create(new ProductProviderConfiguration(config.model(), "first",
+                        config.baseUrl(), config.modelTimeout(), 64));
+                var shorterTimeout = factory.create(new ProductProviderConfiguration(config.model(), "first",
+                        config.baseUrl(), Duration.ofSeconds(5), config.maxOutputTokens()))) {
+            var original = first.model().executionScope();
+            assertThat(original).isPresent().isEqualTo(rotated.model().executionScope());
+            assertThat(shorterOutput.model().executionScope()).isNotEqualTo(original);
+            assertThat(shorterTimeout.model().executionScope()).isNotEqualTo(original);
+        }
+    }
+
+    @Test
     void servicePackPublishesTheZhipuIdentity() {
         assertThat(ServiceLoader.load(ProductProviderFactory.class))
             .extracting(ProductProviderFactory::providerId)

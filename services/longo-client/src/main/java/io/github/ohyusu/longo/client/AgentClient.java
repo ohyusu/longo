@@ -19,8 +19,10 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * Asynchronous typed access to a trusted Session authority. Each command is sent once.
@@ -627,17 +629,24 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
                 .equals(interaction));
         }
 
+        private <T> CompletionStage<T> observePage(String path, PageReadLimits limits, Function<byte[], T> decode,
+                Consumer<T> requireCursorMatch, ToIntFunction<T> itemCount) {
+            return observe(path, ref.scope(), null, Math.min(limits.maxBytes(), options.maxPageBytes()), decode, value -> {
+                requireCursorMatch.accept(value);
+                if (itemCount.applyAsInt(value) > limits.maxItems()) {
+                    throw ReadFailure.of(ReadFailure.Reason.ITEM_LIMIT);
+                }
+                return true;
+            });
+        }
+
         @Override
         public CompletionStage<OutputPage> outputs(OutputCursor cursor, PageReadLimits page) {
             Objects.requireNonNull(cursor, "cursor");
             target(cursor.turnRef().sessionRef());
             Objects.requireNonNull(page, "page");
-            return observe(turnPath(cursor.turnRef()) + "/outputs?cursor="
-                    + SessionHttpTransport.segment(cursor.token()), ref.scope(), null, Math.min(page.maxBytes(),
-                            options.maxPageBytes()), ObservationReader::outputs, value -> {
-                cursor.requirePage(value);
-                return value.items().size() <= page.maxItems();
-            });
+            return observePage(turnPath(cursor.turnRef()) + "/outputs?cursor=" + SessionHttpTransport.segment(cursor.token()),
+                    page, ObservationReader::outputs, cursor::requirePage, value -> value.items().size());
         }
 
         @Override
@@ -645,12 +654,8 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             Objects.requireNonNull(cursor, "cursor");
             target(cursor.turnRef().sessionRef());
             Objects.requireNonNull(page, "page");
-            return observe(turnPath(cursor.turnRef()) + "/effects?cursor="
-                    + SessionHttpTransport.segment(cursor.token()), ref.scope(), null, Math.min(page.maxBytes(),
-                            options.maxPageBytes()), ObservationReader::effects, value -> {
-                cursor.requirePage(value);
-                return value.items().size() <= page.maxItems();
-            });
+            return observePage(turnPath(cursor.turnRef()) + "/effects?cursor=" + SessionHttpTransport.segment(cursor.token()),
+                    page, ObservationReader::effects, cursor::requirePage, value -> value.items().size());
         }
 
         @Override
@@ -690,11 +695,8 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             Objects.requireNonNull(cursor, "cursor");
             target(cursor.sessionRef());
             Objects.requireNonNull(page, "page");
-            return observe(sessionPath(ref) + "/events?cursor=" + SessionHttpTransport.segment(cursor.token()), ref.scope(), null, Math.min(page.maxBytes(),
-                    options.maxPageBytes()), ObservationReader::events, value -> {
-                cursor.requirePage(value);
-                return value.events().size() <= page.maxItems();
-            });
+            return observePage(sessionPath(ref) + "/events?cursor=" + SessionHttpTransport.segment(cursor.token()),
+                    page, ObservationReader::events, cursor::requirePage, value -> value.events().size());
         }
 
         @Override

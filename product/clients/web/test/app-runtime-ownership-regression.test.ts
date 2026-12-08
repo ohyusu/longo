@@ -1,3 +1,9 @@
+import { createElement } from "react";
+import { act, cleanup, render } from "@testing-library/react";
+import { resolvePlatformBridge } from "@/platform/platform-bridge";
+import { Workbench } from "@/product/shell/workbench";
+import { ProjectionProvider } from "@/projection/react/projection-context";
+import { sessionNavigationId, writeSessionNavigation } from "@/app/navigation/session-navigation";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   AppRemoteError,
@@ -155,6 +161,45 @@ test("an older paged selection cannot replace a newer new-task navigation", asyn
     expect(runtime.projection.getSnapshot().selectedSessionId).toBe("");
     expect(opens).toEqual([first.sessionId]);
   } finally { page.resolve(last); await releaseFixture(transport); }
+});
+
+test.each(["selected", "new"] as const)("Forward retains the %s task when Back is still loading an older page", async (destination) => {
+  const page = deferred<DirectoryPage>();
+  const { transport, first, later, last, pageReads, opens } = pagedNavigationFixture(() => page.promise);
+  const originalUrl = window.location.href;
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    const current = destination === "selected" ? first.sessionId : "";
+    if (current === "") runtime.actions.newSession();
+    writeSessionNavigation(later.sessionId, "replace");
+    writeSessionNavigation(current, "push");
+    const select = vi.spyOn(runtime.actions, "selectSession");
+    render(createElement(ProjectionProvider, { store: runtime.projection, children: createElement(
+      Workbench, { platform: resolvePlatformBridge(), actions: runtime.actions, notices: runtime.notices },
+    ) }));
+    async function traverse(direction: "back" | "forward") {
+      await act(async () => {
+        const restored = new Promise<void>(resolve => window.addEventListener("popstate", () => resolve(), { once: true }));
+        window.history[direction]();
+        await bounded(restored);
+      });
+    }
+    await traverse("back");
+    await vi.waitFor(() => expect(pageReads).toEqual(["", "opaque-page-two"]));
+    await traverse("forward");
+    expect(sessionNavigationId() ?? "").toBe(current);
+    await act(async () => { page.resolve(last); await bounded(select.mock.results[0]!.value); });
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(current);
+    expect(opens).toEqual([first.sessionId]);
+  } finally {
+    page.resolve(last);
+    cleanup();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", originalUrl);
+    await releaseFixture(transport);
+  }
 });
 
 test("a refreshed active directory may legitimately issue the same opaque cursor", async () => {

@@ -1,20 +1,26 @@
 package io.github.ohyusu.longo.springai;
 
 import java.math.BigDecimal;
-import java.util.Optional;
-import io.github.ohyusu.longo.api.model.ModelRequest;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
-import org.springframework.ai.model.tool.StructuredOutputChatOptions;
-import org.springframework.ai.tool.ToolCallback;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+
+import io.github.ohyusu.longo.api.identity.ExactTextDigests;
+import io.github.ohyusu.longo.api.model.ModelRequest;
+
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.model.tool.StructuredOutputChatOptions;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.ToolCallback;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Maps only stable, provider-neutral options; custom provider options use an SPI.
  */
 public final class DefaultSpringAiChatOptionsFactory implements SpringAiChatOptionsFactory {
+    private static final JsonMapper OPTIONS_JSON = JsonMapper.builder().build();
     private static final Set<String> SUPPORTED_OPTIONS = Set.of("model", "temperature", "maxTokens", "topP", "topK",
             "frequencyPenalty", "presencePenalty", "stopSequences");
     private final ChatOptions providerDefaults;
@@ -28,6 +34,30 @@ public final class DefaultSpringAiChatOptionsFactory implements SpringAiChatOpti
 
     DefaultSpringAiChatOptionsFactory(ChatOptions providerDefaults) {
         this.providerDefaults = providerDefaults;
+    }
+
+    DefaultSpringAiChatOptionsFactory snapshot() {
+        if (providerDefaults == null) {
+            return this;
+        }
+        var builder = providerDefaults.mutate();
+        var stops = providerDefaults.getStopSequences();
+        if (stops != null) {
+            builder.stopSequences(List.copyOf(stops));
+        }
+        return new DefaultSpringAiChatOptionsFactory(builder.build());
+    }
+
+    // Only the portable request options belong here. SDK-specific settings may contain credentials.
+    String defaultsDigest() {
+        if (providerDefaults == null) {
+            return "none";
+        }
+        var fields = Arrays.asList(providerDefaults.getModel(), providerDefaults.getTemperature(),
+                providerDefaults.getMaxTokens(), providerDefaults.getTopP(), providerDefaults.getTopK(),
+                providerDefaults.getFrequencyPenalty(), providerDefaults.getPresencePenalty(),
+                providerDefaults.getStopSequences());
+        return ExactTextDigests.sha256(OPTIONS_JSON.writeValueAsString(fields));
     }
 
     @Override

@@ -14,6 +14,7 @@ import io.github.ohyusu.longo.api.wire.CommandIntentCodec;
 import io.github.ohyusu.longo.api.wire.CommandIntentInput;
 import io.github.ohyusu.longo.api.wire.CommandReceiptCodec;
 import io.github.ohyusu.longo.api.wire.PublicContentCodec;
+import io.github.ohyusu.longo.api.wire.SessionObservationCodec;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
 import io.github.ohyusu.longo.protocol.decode.ObservationReader;
 import com.sun.net.httpserver.HttpExchange;
@@ -449,6 +450,36 @@ class AgentClientContractTest {
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(ReadFailure.class);
             assertThat(calls).hasValue(3);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void itemLimitCanBeRaisedOnTheOriginalOutputAndEffectCursors() throws Exception {
+        var turn = ObservationReader.turn(bytes(turnJson("RUNNING")
+                .replace("\"count\":\"0\"", "\"count\":\"2\"")
+                .replace("\"unknown\":\"0\"", "\"unknown\":\"2\"")));
+        var ids = List.of("first", "second");
+        var outputs = OutputPage.of("outputs-1", turn.readCut(), ids.stream()
+                .map(id -> OutputRef.of(id, OutputRef.Kind.MESSAGE, "sha256:" + "a".repeat(64), 1, "application/json"))
+                .toList(), Optional.empty());
+        var effects = EffectPage.of("effects-1", turn.readCut(), ids.stream()
+                .map(id -> EffectObservation.of(OperationRef.of(SESSION.scope(), id), 8, EffectObservation.EffectKind.WRITE,
+                        EffectObservation.EffectKnowledge.UNKNOWN, EffectObservation.DispatchKnowledge.MAY_HAVE_DISPATCHED,
+                        List.of())).toList(), Optional.empty());
+        var replies = java.util.Map.of("cursor=outputs-1", SessionObservationCodec.encode(outputs).bytes(),
+                "cursor=effects-1", SessionObservationCodec.encode(effects).bytes());
+        HttpServer server = server(exchange -> respond(exchange, 200, replies.get(exchange.getRequestURI().getRawQuery())));
+        try (AgentClient client = client(server, () -> "credential"); SessionHandle handle = client.session(SESSION)) {
+            var outputCursor = OutputCursor.first(turn);
+            var effectCursor = EffectCursor.first(turn);
+            var one = PageReadLimits.of(1, 65_536);
+            var two = PageReadLimits.of(2, one.maxBytes());
+            assertReadReason(handle.outputs(outputCursor, one), ReadFailure.Reason.ITEM_LIMIT);
+            assertReadReason(handle.effects(effectCursor, one), ReadFailure.Reason.ITEM_LIMIT);
+            assertThat(await(handle.outputs(outputCursor, two))).isEqualTo(outputs);
+            assertThat(await(handle.effects(effectCursor, two))).isEqualTo(effects);
         } finally {
             server.stop(0);
         }

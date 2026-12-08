@@ -11,7 +11,7 @@ export interface InterruptAndSendDependencies {
   readonly cancel: (runId: string) => Promise<{ readonly accepted: boolean; readonly reason: string }>;
   readonly waitForTerminal: (runId: string) => Promise<unknown>;
   readonly refreshSessions: () => Promise<void>;
-  readonly session: (sessionId: string) => InterruptAndSendSession | undefined;
+  readonly session: (sessionId: string) => Promise<InterruptAndSendSession | undefined>;
   readonly recover: (sourceSessionId: string, targetSessionId: string) => Promise<unknown>;
   readonly select: (sessionId: string) => Promise<void>;
 }
@@ -44,18 +44,18 @@ export async function interruptAndSend({
   await dependencies.waitForTerminal(runId);
   await dependencies.refreshSessions();
 
-  const source = dependencies.session(sessionId);
+  const source = await dependencies.session(sessionId);
   if (source === undefined) throw new Error("The stopped task is no longer available");
 
   let targetSessionId = sessionId;
   let continuation = source.continuation;
   if (continuation === "RECOVERY_REQUIRED") {
     targetSessionId = createSessionId(sessionId);
-    let recovered = dependencies.session(targetSessionId);
+    let recovered = await dependencies.session(targetSessionId);
     if (recovered === undefined) {
       await dependencies.recover(sessionId, targetSessionId);
       await dependencies.refreshSessions();
-      recovered = dependencies.session(targetSessionId);
+      recovered = await dependencies.session(targetSessionId);
     }
     if (recovered?.forkedFromSessionId !== sessionId) {
       throw new Error("The stopped task could not prepare a safe continuation");

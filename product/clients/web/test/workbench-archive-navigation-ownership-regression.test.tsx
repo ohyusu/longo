@@ -216,3 +216,19 @@ test("typing keeps the task directory stable and navigation saves the latest dra
     state.sessionId === "" && state.draft.parts.some((part) =>
       part.type === "text" && part.text === "one more"))).toBe(true);
 });
+
+test("a history entry for an unavailable task keeps the address on the visible task", async () => {
+  const app = await setup();
+  window.history.replaceState(null, "", "/?fixture=changes-ready&session=removed-task");
+  selectRow(app.later.id);
+  await waitFor(() => expect(new URL(window.location.href).searchParams.get("session")).toBe(app.later.id));
+  await act(async () => {
+    const popped = new Promise<void>(resolve => window.addEventListener("popstate", () => resolve(), { once: true }));
+    window.history.back();
+    await popped;
+  });
+  await waitFor(() => expect(app.selectSession).toHaveBeenCalledWith("removed-task"));
+  expect(app.runtime.projection.getSnapshot().selectedSessionId).toBe(app.later.id);
+  expect(new URL(window.location.href).searchParams.get("session")).toBe(app.later.id);
+  expect(new URL(window.location.href).searchParams.get("fixture")).toBe("changes-ready");
+});
