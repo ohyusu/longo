@@ -2,6 +2,7 @@ package io.github.ohyusu.longo.producthost;
 
 import java.io.UncheckedIOException;
 import io.github.ohyusu.longo.appserver.LongoAppServer;
+import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -9,6 +10,8 @@ import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -127,6 +130,43 @@ class ProductCredentialAppProtocolTest {
                 assertThat(persisted)
                     .isNotEmpty()
                     .allSatisfy(content -> assertThat(content).doesNotContain(CREDENTIAL_CANARY));
+            }
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void unavailableLocalSandboxDoesNotCreateEmptyTasks() throws Exception {
+        Path sessions = runtimeRoot.resolve("sessions");
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of(
+                "LONGO_PROVIDER", "deepseek", "LONGO_MODEL", "deepseek-v4-flash",
+                "DEEPSEEK_API_KEY", CREDENTIAL_CANARY, "LONGO_WORKSPACE", workspace.toString(),
+                "LONGO_SESSION_DIRECTORY", sessions.toString(),
+                "LONGO_PRODUCT_STATE_FILE", runtimeRoot.resolve("state/ui.json").toString()), workspace);
+        LongoCodeProductHost host = new LongoCodeProductHost(configuration);
+        try (Connection connection = new Connection(new LongoAppServer("unavailable-local", host))) {
+            connection.send(request("init", "initialize",
+                    "{\"protocolVersion\":\"2\",\"clientVersion\":\"sandbox-admission\",\"capabilities\":{" + capabilities() + "}}"));
+            connection.response("init");
+            connection.event("initialized");
+            String platform = System.getProperty("os.name");
+            try {
+                System.setProperty("os.name", "Windows Server 2022");
+                for (String policy : List.of("REQUEST_APPROVAL", "AUTO_REVIEW")) {
+                    connection.send(request(policy, "run/start", "{\"prompt\":" + promptJson("Original objective")
+                            + ",\"inputId\":\"input-" + policy + "\",\"sessionId\":\"session-" + policy + "\","
+                            + "\"intent\":\"NORMAL\",\"approvalPolicy\":\"" + policy + "\","
+                            + "\"collaborationMode\":\"DEFAULT\",\"modelProfileId\":\"\",\"metadata\":{}}"));
+                    assertThat(connection.response(policy).at("/error/code").intValue()).isEqualTo(-32005);
+                }
+            } finally {
+                System.setProperty("os.name", platform);
+            }
+            for (String policy : List.of("REQUEST_APPROVAL", "AUTO_REVIEW")) {
+                SessionId session = SessionId.of("session-" + policy);
+                assertThat(host.sessionStore().containsActive(session)).isFalse();
+                assertThat(host.taskBriefStore().orElseThrow().read(session.value()).revision()).isZero();
             }
         }
     }

@@ -1294,6 +1294,7 @@ public final class AppServerRuntime {
                             AppProtocol.RunStartOutcome.ALREADY_COMMITTED)), () -> {});
         }
         requireRunAdmissionCapacity(request, params.sessionId());
+        host.requireRunApprovalPolicy(approvalPolicy);
         CodePromptResolution prompt = Objects.requireNonNull(host.resolvePrompt(params.prompt(), params.sessionId(),
                         intent), "CodeProductHost returned no prompt resolution");
         AgentMessage message = initialUserMessage(prompt, inputId, params);

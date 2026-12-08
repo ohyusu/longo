@@ -122,6 +122,7 @@ import io.github.ohyusu.longo.code.evidence.CodeDeliveryRecoveryState;
 import io.github.ohyusu.longo.code.evidence.CodeRunOutcome;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import io.github.ohyusu.longo.code.workspace.CodeEditingProtocol;
+import io.github.ohyusu.longo.code.execution.CommandRunner;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.RunLimits;
@@ -295,6 +296,16 @@ public class LongoCodeProductHost implements CodeProductHost {
     }
 
     @Override
+    public void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {
+        if (configuration.commandContainer().isPresent() || approvalPolicy == CodeApprovalPolicy.FULL_ACCESS) return;
+        try {
+            CommandRunner.requireLocalSandboxPlatform();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @Override
     public CodeTask open(CodeTaskRequest request) {
         return open(request, Optional.empty());
     }
@@ -343,6 +354,7 @@ public class LongoCodeProductHost implements CodeProductHost {
             throw new IllegalStateException(
                     "Provider credential is not configured; add it in Longo Code Settings before running a task");
         }
+        requireRunApprovalPolicy(approvalPolicy);
         WorkspaceRunLeases.RunLease runLease = execution.isPresent()
                 ? WorkspaceRunLeases.resumeRunLease(executionEnvironment.workspace(),
                         UUID.fromString(execution.orElseThrow().runId().value()))

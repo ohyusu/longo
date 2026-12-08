@@ -66,21 +66,22 @@ final class LocalSandboxCommandRunner implements CommandRunner.Dispatcher {
 
     static LocalSandboxCommandRunner create(Path workspace, Path executionHome, Path executionTemporaryDirectory,
             Path executionControlDirectory) throws IOException {
-        String operatingSystem = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (operatingSystem.contains("mac")) {
-            return create(Backend.MACOS_SEATBELT, MACOS_SANDBOX_EXEC, workspace, executionHome,
-                    executionTemporaryDirectory, executionControlDirectory);
-        }
-        if (operatingSystem.contains("linux")) {
-            Path launcher = LINUX_BWRAP_PATHS
-                .stream()
+        Backend backend = platformBackend();
+        Path launcher = switch (backend) {
+            case MACOS_SEATBELT -> MACOS_SANDBOX_EXEC;
+            case LINUX_BUBBLEWRAP -> LINUX_BWRAP_PATHS.stream()
                 .filter(LocalSandboxCommandRunner::trustedExecutable)
                 .findFirst()
                 .orElseThrow(() -> new IOException(
                         "Local command sandbox is unavailable: install bubblewrap or configure the OCI boundary"));
-            return create(Backend.LINUX_BUBBLEWRAP, launcher, workspace, executionHome, executionTemporaryDirectory,
-                    executionControlDirectory);
-        }
+        };
+        return create(backend, launcher, workspace, executionHome, executionTemporaryDirectory, executionControlDirectory);
+    }
+
+    static Backend platformBackend() throws IOException {
+        String operatingSystem = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (operatingSystem.contains("mac")) return Backend.MACOS_SEATBELT;
+        if (operatingSystem.contains("linux")) return Backend.LINUX_BUBBLEWRAP;
         if (operatingSystem.startsWith("windows")) {
             throw new WindowsLocalSandboxUnavailableException();
         }

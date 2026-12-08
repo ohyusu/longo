@@ -860,6 +860,11 @@ class LongoAppServerTest {
         AtomicBoolean resolved = new AtomicBoolean();
         CodeProductHost host = new CodeProductHost() {
             @Override
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy) {
+                throw new AssertionError("Committed task reconciliation must not require a new execution backend");
+            }
+
+            @Override
             public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission,
                     String targetSessionId) {
                 resolved.set(true);

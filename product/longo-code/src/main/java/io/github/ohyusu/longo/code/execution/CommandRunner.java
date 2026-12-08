@@ -30,6 +30,16 @@ public final class CommandRunner {
     }
 
     /**
+     * Checks that this operating system has a local sandbox implementation before creating task state.
+     * Constructing the runner still verifies the installed launcher and directories.
+     *
+     * @throws IOException when this platform has no local sandbox implementation
+     */
+    public static void requireLocalSandboxPlatform() throws IOException {
+        LocalSandboxCommandRunner.platformBackend();
+    }
+
+    /**
      * Creates the platform-native, network-denied local command sandbox.
      */
     public static CommandRunner localSandbox(Path workspace, Path executionHome, Path executionTemporaryDirectory,

@@ -133,11 +133,11 @@ jobs:
             target/local-sandbox-evidence.json
           if-no-files-found: error
           retention-days: 14
-      - name: Verify combined product Provider protocols without paid models
+      - name: Verify Provider protocols and task admission without paid models
         shell: bash
         run: >-
           ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test
-          -Dtest=ProductProviderRuntimeTest
+          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks
           -Dsurefire.failIfNoSpecifiedTests=false
       - name: Select the JDK bundled with the Local Desktop distribution
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0

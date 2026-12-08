@@ -52,6 +52,7 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
             if "actions/setup-java@" in step:
                 version = re.search(r"java-version: '(\d+)'", step).group(1)
             if "-Dtest=ProductProviderRuntimeTest" in step:
+                self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks", step)
                 self.assertEqual(version, "21")
                 self.assertIn("        shell: bash\n", step)
                 provider_checked = True
