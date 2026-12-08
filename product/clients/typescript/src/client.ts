@@ -2785,6 +2785,13 @@ function isOptionalCanonicalDecimal(value: unknown): value is string {
     && /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value));
 }
 
+function isSessionTitle(value: unknown): value is string {
+  // Persisted titles follow Java String.trim(), which preserves Unicode space separators.
+  return isCanonicalText(value, 160)
+    && !containsUnsafeDisplayCharacters(value)
+    && !/[\n\t]/u.test(value);
+}
+
 function assertSessionListResult(
   value: unknown,
   params: SessionListParams,
@@ -2831,9 +2838,7 @@ function assertSessionListResult(
         "executionEnvironment",
       ])
       || !isBoundedText(session.sessionId, 160)
-      || !isBoundedText(session.title, 160)
-      || /[\p{Cc}\p{Cf}]/u.test(session.title)
-      || containsUnsafeDisplayCharacters(session.title)
+      || !isSessionTitle(session.title)
       || !isIsoInstant(session.updatedAt)
       || !isIntegerInRange(session.messageCount, 1, Number.MAX_SAFE_INTEGER)
       || !isBoundedDisplayText(session.provider, 64, false)
@@ -3027,7 +3032,7 @@ function assertSessionRenameResult(
     || typeof value.renamed !== "boolean"
     || value.sessionId !== params.sessionId
     || (value.renamed
-      ? !isBoundedDisplayText(value.title, 160, false)
+      ? !isSessionTitle(value.title)
       : value.title !== "")) {
     throw violation(
       "client.result-invalid",
@@ -3150,9 +3155,7 @@ function assertSessionLineageResult(
         "executionEnvironment",
       ])
       || !isBoundedText(session.sessionId, 160)
-      || !isBoundedText(session.title, 160)
-      || /[\p{Cc}\p{Cf}]/u.test(session.title)
-      || containsUnsafeDisplayCharacters(session.title)
+      || !isSessionTitle(session.title)
       || !isIsoInstant(session.updatedAt)
       || !isIntegerInRange(session.messageCount, 1, Number.MAX_SAFE_INTEGER)
       || !isBoundedDisplayText(session.provider, 64, false)

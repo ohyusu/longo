@@ -103,6 +103,17 @@ public interface ModelAttemptStore {
                 throw new IllegalArgumentException("Strict accounting requires a trusted Provider upper bound");
             }
         }
+
+        /**
+         * Checks a reported charge against this attempt's trusted upper bound.
+         *
+         * @param usage usage of this physical attempt
+         * @return whether the reported cost exceeds the reservation under strict accounting
+         */
+        public boolean exceedsStrictCostBound(ModelUsage usage) {
+            return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && usage.costReported()
+                    && usage.cost().compareTo(cost.amount()) > 0;
+        }
     }
 
     /**
@@ -186,6 +197,17 @@ public interface ModelAttemptStore {
             if ((outcome == Outcome.KNOWN_RESPONSE) != response.isPresent()) {
                 throw new IllegalArgumentException("Exactly a known response carries a response");
             }
+        }
+
+        /**
+         * Returns the accounting error for a known failure while preserving the Provider's original decision.
+         *
+         * @return error code exposed when this failure is terminal
+         * @throws IllegalStateException when this attempt has no known failure
+         */
+        public String accountedFailureCode() {
+            FailureDecision decision = failure.orElseThrow(() -> new IllegalStateException("Expected a known failure"));
+            return reservation.exceedsStrictCostBound(decision.usage()) ? "MODEL_COST_BOUND_VIOLATED" : decision.errorCode();
         }
     }
 
@@ -400,8 +422,7 @@ public interface ModelAttemptStore {
         if (retryAfter.isNegative()) {
             throw new IllegalArgumentException("Negative retry delay");
         }
-        boolean exceededBound = reservation.policy().costMode() == ModelAttemptPolicy.CostMode.STRICT
-                && usage.costReported() && usage.cost().compareTo(reservation.cost().amount()) > 0;
+        boolean exceededBound = reservation.exceedsStrictCostBound(usage);
         return knownFailureCode.map(code -> new FailureDecision(code, now,
                 !exceededBound && reservation.identity().number() < reservation.policy().maxAttempts()
                 && reservation.policy().retryableFailureCodes().contains(code)

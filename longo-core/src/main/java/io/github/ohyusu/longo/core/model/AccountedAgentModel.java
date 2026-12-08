@@ -133,7 +133,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             if (attempt.outcome() == Outcome.KNOWN_FAILURE && !canRetryBefore(attempt, context.deadline())) {
                 var failure = attempt.failure().orElseThrow();
                 return Optional.of(
-                        new AcceptedOutcome(Optional.empty(), Optional.of(terminalFailureCode(attempt)), failure.observedAt(),
+                        new AcceptedOutcome(Optional.empty(), Optional.of(attempt.accountedFailureCode()), failure.observedAt(),
                                 failure.providerResponseId(), failureUsage(attempt)));
             }
             if (attempt.outcome() != Outcome.NO_USABLE_RESPONSE && attempt.outcome() != Outcome.KNOWN_FAILURE) {
@@ -526,7 +526,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             Attempt settled) {
         var decision = settled.failure().orElseThrow();
         if (!canRetryBefore(settled, context.deadline())) {
-            String code = terminalFailureCode(settled);
+            String code = settled.accountedFailureCode();
             result.completeExceptionally(
                     new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, code,
                             code, null, decision.providerResponseId(), Optional.empty(),
@@ -540,16 +540,6 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         } else {
             scheduleWhilePending(result, wait, () -> start(request, context, sink, binding, estimate, number + 1, result));
         }
-    }
-
-    private String terminalFailureCode(Attempt attempt) {
-        var failure = attempt.failure().orElseThrow();
-        return exceedsStrictBound(attempt, failure.usage()) ? "MODEL_COST_BOUND_VIOLATED" : failure.errorCode();
-    }
-
-    private boolean exceedsStrictBound(Attempt attempt, ModelUsage usage) {
-        return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && usage.costReported()
-                && usage.cost().compareTo(attempt.reservation().cost().amount()) > 0;
     }
 
     private ModelUsage failureUsage(Attempt accepted) {
@@ -590,7 +580,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             unknown |= !observed.costReported();
         }
         ModelUsage usage = response.usage().plus(earlierUsage);
-        if (exceedsStrictBound(accepted, response.usage())) {
+        if (accepted.reservation().exceedsStrictCostBound(response.usage())) {
             throw new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "MODEL_COST_BOUND_VIOLATED",
                     "MODEL_COST_BOUND_VIOLATED", null, response.providerResponseId(), Optional.empty(), usage);
         }

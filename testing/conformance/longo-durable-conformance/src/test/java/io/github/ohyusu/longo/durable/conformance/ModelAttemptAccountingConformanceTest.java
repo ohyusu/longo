@@ -4,11 +4,19 @@ import io.github.ohyusu.longo.api.runtime.AgentResult;
 import io.github.ohyusu.longo.core.model.ModelAttemptEvidence;
 import io.github.ohyusu.longo.core.model.ModelRequestIdentity;
 import io.github.ohyusu.longo.durable.effect.DurableEffectContext;
+import io.github.ohyusu.longo.durable.model.ManagedAccountedModels;
 import io.github.ohyusu.longo.durable.evidence.DurableEvidenceStore;
 import io.github.ohyusu.longo.durable.protocol.DurableAgentProcess;
 import io.github.ohyusu.longo.durable.protocol.DurableAgentStateCodec;
 import io.github.ohyusu.longo.durable.runtime.DurableAgentProcessActions;
 import java.lang.reflect.Proxy;
+import io.github.ohyusu.longo.protocol.runtime.AgentObservationCodec;
+import java.security.MessageDigest;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.TreeMap;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -79,6 +87,50 @@ class ModelAttemptAccountingConformanceTest {
         DurablePostgresFixture.migrate(database);
     }
 
+    @ParameterizedTest
+    @EnumSource(ModelAttemptPolicy.CostMode.class)
+    void managedFailureSelectionRetainsOriginalChargeAndReplaysTheAccountedCode(ModelAttemptPolicy.CostMode mode)
+            throws Exception {
+        String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var store = PostgresModelAttemptStore.managed(database, tenant, 5);
+        var context = new ModelCallContext(RunId.of(run), TurnId.of("call"), Instant.now().plusSeconds(60),
+                () -> false, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            store.bindRun(connection, run, UUID.randomUUID().toString(), context.runLimits(), context.deadline());
+            connection.commit();
+        }
+        var calls = new AtomicInteger();
+        var usage = new ModelUsage(7, 3, new BigDecimal("0.30"));
+        var provider = model(ignored -> {
+            calls.incrementAndGet();
+            return CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "BAD_REQUEST", "Provider declined", null, Optional.of("provider-receipt"), Optional.empty(), usage));
+        });
+        var policy = new ModelAttemptPolicy("metered", mode, false, Duration.ofSeconds(5), 1, Set.of());
+        var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("input"), "go")), List.of(), Map.of());
+        Function<PostgresModelAttemptStore, AgentModel> bind = ledger -> ManagedAccountedModels.bind(provider,
+                ContributionIdentity.of("provider", "1"), "a".repeat(64), policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.20"), true), ledger, Clock.systemUTC(),
+                EffectRecoveryPlan.reconcile(1, 3, Duration.ofMillis(10), Duration.ofSeconds(20))).model().model();
+        String expected = mode == ModelAttemptPolicy.CostMode.STRICT ? "MODEL_COST_BOUND_VIOLATED" : "BAD_REQUEST";
+        for (var ledger : List.of(store, PostgresModelAttemptStore.managed(database, tenant, 5))) {
+            assertThatThrownBy(() -> bind.apply(ledger).generate(request, context, event -> {}).toCompletableFuture().join())
+                    .cause().isInstanceOfSatisfying(ModelExecutionException.class, error -> {
+                        assertThat(error.errorCode()).isEqualTo(expected);
+                        assertThat(error.providerResponseId()).contains("provider-receipt");
+                        assertThat(error.usage()).isEqualTo(usage);
+                    });
+            var failure = ledger.observeCall(run, "call").get(0).attempt().failure().orElseThrow();
+            assertThat(failure.errorCode()).isEqualTo("BAD_REQUEST");
+            var selected = ledger.selectedOutcome(ModelRequestIdentity.digest(provider.id(), policy.identity(), request),
+                    context).orElseThrow();
+            assertThat(selected.observedAt()).isEqualTo(failure.observedAt());
+            assertThat(selected.failureCode()).contains(expected);
+            assertThat(calls).hasValue(1);
+        }
+    }
+
     @Test
     void terminalFailureIdentityAndUsageSurviveStoreReconstruction() {
         for (boolean costReported : new boolean[] {false, true}) {
@@ -99,6 +151,88 @@ class ModelAttemptAccountingConformanceTest {
                     Optional.of("late"), ModelUsage.zero()))
                 .isEqualTo(failed);
             assertThat(reopened.find(reservation.identity())).contains(failed);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void replayRecognizesLegacyChargeAtVersionLimit(boolean withResponse) throws Exception {
+        String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var store = new PostgresModelAttemptStore(database, tenant, 5);
+        var reservation = reservation(run, "call", "0.4", Instant.now().plusSeconds(30));
+        assertThat(store.reserve(reservation)).isTrue();
+        var id = reservation.identity();
+        var response = answer("charge", "0.2");
+        var usage = response.usage();
+        for (int i = 0; i < 15; i++) {
+            store.recordUsage(id, "charge", ModelUsage.tokens(i, 0));
+        }
+
+        var json = JsonMapper.builder().build();
+        var reversed = new TreeMap<String, Object>(Comparator.reverseOrder());
+        reversed.putAll(AgentObservationCodec.encodeUsage(usage));
+        byte[] oldUsage = json.writeValueAsBytes(reversed);
+        reversed.clear();
+        reversed.putAll(AgentObservationCodec.encodeResponse(response));
+        byte[] oldResponse = withResponse ? json.writeValueAsBytes(reversed) : null;
+        var hash = MessageDigest.getInstance("SHA-256");
+        hash.update(oldUsage);
+        if (withResponse) hash.update(oldResponse);
+        try (var connection = database.getConnection();
+                var insert = connection.prepareStatement(
+                        "INSERT INTO cfa_model_usage_evidence(tenant,run_id,call_id,attempt_no,charge_id,digest,usage,response) "
+                                + "VALUES (?,?,?,1,'charge',?,?,?)")) {
+            insert.setString(1, tenant);
+            insert.setString(2, run);
+            insert.setString(3, id.callId());
+            insert.setString(4, HexFormat.of().formatHex(hash.digest()));
+            insert.setBytes(5, oldUsage);
+            insert.setBytes(6, oldResponse);
+            assertThat(insert.executeUpdate()).isEqualTo(1);
+        }
+
+        var reopened = new PostgresModelAttemptStore(database, tenant, 5);
+        if (withResponse) {
+            assertThat(reopened.respond(id, response).response()).contains(response);
+            var different = new ModelResponse(response.message(), response.providerResponseId(), response.status(),
+                    "next", usage, response.metadata());
+            assertThatThrownBy(() -> reopened.respond(id, different))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("bound exhausted");
+        } else {
+            reopened.recordUsage(id, "charge", usage);
+            assertThatThrownBy(() -> reopened.respond(id, response))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("bound exhausted");
+        }
+        assertThat(reopened.observeCall(run, id.callId()).get(0).usageObservations()).hasSize(16);
+        assertThatThrownBy(() -> reopened.recordUsage(id, "charge", ModelUsage.tokens(20, 0)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("bound exhausted");
+    }
+
+    @Test
+    void newChargeHashesCanonicalUsageAndNestedResponseBytes() throws Exception {
+        String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var store = new PostgresModelAttemptStore(database, tenant, 5);
+        var reservation = reservation(run, "call", "0.4", Instant.now().plusSeconds(30));
+        assertThat(store.reserve(reservation)).isTrue();
+        var response = answer("charge", "0.2");
+        store.respond(reservation.identity(), response);
+        var writer = JsonMapper.builder().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
+        byte[] usage = writer.writeValueAsBytes(AgentObservationCodec.encodeUsage(response.usage()));
+        byte[] result = writer.writeValueAsBytes(AgentObservationCodec.encodeResponse(response));
+        var hash = MessageDigest.getInstance("SHA-256");
+        hash.update(usage);
+        try (var connection = database.getConnection();
+                var query = connection.prepareStatement(
+                        "SELECT digest,usage,response FROM cfa_model_usage_evidence WHERE tenant=? AND run_id=?")) {
+            query.setString(1, tenant);
+            query.setString(2, run);
+            try (var row = query.executeQuery()) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getString(1)).isEqualTo(HexFormat.of().formatHex(hash.digest(result)));
+                assertThat(row.getBytes(2)).containsExactly(usage);
+                assertThat(row.getBytes(3)).containsExactly(result);
+                assertThat(row.next()).isFalse();
+            }
         }
     }
 

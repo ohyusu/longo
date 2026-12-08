@@ -75,6 +75,8 @@ class WorkflowPolicyTest(unittest.TestCase):
         ci = job_blocks((WORKFLOWS / "ci.yml").read_text())
         for name in ("evaluation", "session-postgres"):
             self.assertIn("inputs.full_validation == true", ci[name])
+        self.assertIn("if: matrix.java == '17' && inputs.full_validation != true\n"
+                      "        run: python3 evals/evaluation_baseline.py --validate-only", ci["core"])
         provider = (WORKFLOWS / "provider-conformance.yml").read_text()
         self.assertIn("inputs.use_free_provider_quota == true", provider)
         self.assertIn("default: false", provider)
