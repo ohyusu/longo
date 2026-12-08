@@ -47,6 +47,8 @@ Desktop 默认使用 Longo 用户数据目录，也可通过 `--user-data-dir` �
 
 桌面实包测试先检查首次配置界面能否打开、渲染进程能否启动，以及关闭应用后 Java 进程是否退出，然后才提交任务。各版本的结果见 [Desktop 平台验证中的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 
+在限制非特权用户命名空间的 Ubuntu 验证机上，桌面测试仅为本次解包的 Electron 可执行文件加载临时 AppArmor 配置，使 Chromium 能启用沙箱，命令退出后即移除配置。该测试验证解包应用的运行情况。在发行版默认策略下启动已安装的 DEB 或 AppImage，还需单独验证。
+
 Longo Code 仍为 Developer Preview。源码运行、模型效果、签名安装包和生产部署资格
 分别属于不同验收范围。当前版本不承诺任意远程工作区、所有模型与工具组合或自动化生产交付。
 发行和平台支持以实际验证为准，见[发布标准](../reference/RELEASE_CRITERIA.zh.md)。
