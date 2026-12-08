@@ -139,10 +139,31 @@ class StepDigestsTest {
         return new ResolvedTool(ContributionIdentity.of("tools", "v1"), builder.build());
     }
 
+    @Test
+    void modelExecutionScopeChangesStepIdentityAndRejectsUnscopedEvidence() {
+        var first = scopedModel(Optional.of("a".repeat(64)));
+        var same = scopedModel(Optional.of("a".repeat(64)));
+        var other = scopedModel(Optional.of("b".repeat(64)));
+        assertEquals(snapshot(first, List.of(), List.of(), REQUEST, List.of()).digest(),
+                snapshot(same, List.of(), List.of(), REQUEST, List.of()).digest());
+        assertNotEquals(snapshot(first, List.of(), List.of(), REQUEST, List.of()).digest(),
+                snapshot(other, List.of(), List.of(), REQUEST, List.of()).digest());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                new ResolvedModel(first.provider(), first.model(), accounted("policy-v1").attemptEvidence()));
+    }
+
     private static ResolvedModel model() {
+        return scopedModel(Optional.empty());
+    }
+
+    private static ResolvedModel scopedModel(Optional<String> scope) {
         return new ResolvedModel(ContributionIdentity.of("model", "v1"), new AgentModel() {
             public String id() {
                 return "model";
+            }
+
+            public Optional<String> executionScope() {
+                return scope;
             }
 
             public ModelCapabilities capabilities() {

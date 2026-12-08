@@ -65,7 +65,7 @@ public final class ManagedAccountedModels {
             ModelExecutionException failure) {
         if (bindingContract(binding).isEmpty()) return false;
         ManagedAccountedModel model = requireClosure(binding);
-        String requestBinding = ModelRequestIdentity.digest(model.id(), model.policy().identity(), request);
+        String requestBinding = ModelRequestIdentity.digest(model.id(), model.executionScope(), model.policy().identity(), request);
         return model.store.isManagedBudgetFailure(requestBinding, context, failure);
     }
 
@@ -74,7 +74,7 @@ public final class ManagedAccountedModels {
             ModelCallContext context, ModelAttemptEvidence.AcceptedOutcome outcome) {
         if (bindingContract(binding).isEmpty()) return false;
         ManagedAccountedModel model = requireClosure(binding);
-        String requestBinding = ModelRequestIdentity.digest(model.id(), model.policy().identity(), request);
+        String requestBinding = ModelRequestIdentity.digest(model.id(), model.executionScope(), model.policy().identity(), request);
         return model.store.originalBudgetRejection(requestBinding, context, outcome);
     }
 

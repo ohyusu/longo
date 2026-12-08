@@ -129,6 +129,11 @@ Longo 的统一 `ProviderContinuation` 归属由 Provider、Protocol、精确 Mo
 `routeFingerprint` 组成；路由指纹是非秘密 route identity 的 SHA-256，不包含凭据。
 Scoped 新记录的指纹进入 Session/Observation codec、请求身份及容量计量；无指纹的旧记录仍可精确读取、
 重新编码及计算原请求身份，但不凭空升级其授权。旧版严格 reader 不保证读取带新字段的记录。
+私有续接归属与物理调用身份是两个独立合同：`AgentModel.executionScope()` 将已知的非秘密
+执行绑定（端点及适配器固定配置）纳入原始模型调用、Harness step 和 Durable binding 身份。
+即使请求未携带续接，另一路由也不能采用相同 Run/Turn 的原账本结果。调用包装层和独立证据 reader
+须保留同一 scope；没有可信路由的借用模型仅限实例内作用域。未声明 scope 的应用模型保留原身份格式，
+由宿主保证其逻辑 ID 的绑定正确性。新 scope 不会给旧账本补造归属事实。
 原生 DeepSeek 绑定规范化后的实际 HTTP endpoint，原生 OpenAI Product pack 显式设置 endpoint
 及 `continuationScope(baseUrl)`；借用 SDK 的通用 OpenAI adapter 若未设置 scope，仅允许该 adapter
 实例内的私有续接。宿主需要跨重建精确恢复时，应声明可信、非秘密的路由身份。

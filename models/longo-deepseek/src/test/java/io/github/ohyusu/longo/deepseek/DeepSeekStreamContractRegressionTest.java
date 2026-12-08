@@ -163,6 +163,12 @@ class DeepSeekStreamContractRegressionTest {
         String stream = chunk(Map.of("reasoning_content", "PRIVATE_ROUTE_A"), null, null)
                 + chunk(Map.of("content", "answer"), "stop", usage(17, 3)) + DONE;
         try (Fixture source = new Fixture(stream); Fixture target = new Fixture(stream)) {
+            assertThat(source.model.executionScope()).isNotEqualTo(target.model.executionScope());
+            try (var reconstructed = new DeepSeekChatCompletionsModel(
+                    URI.create("http://127.0.0.1:" + source.server.getAddress().getPort()), "fixture-key",
+                    MODEL, 4_096, DeepSeekReasoningEffort.HIGH, Duration.ofSeconds(10))) {
+                assertThat(reconstructed.executionScope()).isEqualTo(source.model.executionScope());
+            }
             AgentMessage saved = await(source.generate(request(), new CopyOnWriteArrayList<>())).message();
             var continuation = saved.providerContinuation().orElseThrow();
             assertThat(continuation.routeFingerprint()).contains(

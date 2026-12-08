@@ -34,3 +34,25 @@ Accounting and Harness evidence share an explicit `ModelRequestProjection`: ever
 A decorated model binds its generation entry and its authorized `ModelAttemptEvidence` reader explicitly through `ResolvedModel`; both retain the same model identity and the captured immutable accounting policy. Generation always calls the declared entry, and accepted-outcome import calls the declared reader. Neither path unwraps a tracing, authorization or routing decorator. The compatibility constructors still recognize a direct accounted adapter at assembly time. For Product composition, `ProductModelHandle.owned` accepts an assembly callback returning `Invocation(model, attemptEvidence)`: apply the supplied Host instrumentation to the physical Provider before adding accounting and logical decorators. The handle remains the sole owner of Provider closure; an evidence role does not acquire a second lifecycle.
 
 Identity encoding also preserves Java strings containing isolated UTF-16 surrogates. Normal Unicode text retains its existing UTF-8 digest; the isolated-surrogate path uses a disjoint marker followed by exact code units. Agent definition numbers use `decimal-v2`, a normalized signed coefficient and a long scale, preserving exact numeric equality without scale overflow or exponent expansion. This necessary correction changes definition digests containing numeric values. Applications retain the original deployment artifacts for historical bindings; CF and Longo do not add automatic version compatibility or migration routing.
+
+
+### Execution scope
+
+A logical model ID names a model binding in a definition. It is not proof that
+two clients use the same endpoint or transport configuration. An adapter may
+provide an immutable, non-secret SHA-256 `AgentModel.executionScope()`.
+Accounting, detached evidence readers, prepared Harness steps and Durable
+binding identity retain this scope. A changed scope cannot adopt an original
+physical-attempt outcome, even if the Run, Turn, logical model ID and request
+are identical. Decorators must forward it without substitution.
+
+Unscoped application models keep their existing request identity; their Host
+must distinguish incompatible bindings through the model ID and deployment
+contract. First-party native and bridge adapters provide scopes. Borrowed
+OpenAI/Spring AI models without a qualified route are instance-scoped:
+reconstructing one does not prove ownership of an old attempt. Use explicit
+non-secret route identity for qualified reconstruction. Never derive route or
+execution scope from API keys. Endpoint identity is not proof of account or
+tenant identity. The Managed release/binding contract separately retains
+declared endpoint, account and credential-slot identity. Old unscoped attempt
+evidence is not silently rebound to a newly scoped adapter.

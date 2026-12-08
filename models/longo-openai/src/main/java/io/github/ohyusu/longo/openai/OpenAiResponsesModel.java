@@ -54,6 +54,7 @@ public final class OpenAiResponsesModel implements AgentModel {
     private final boolean promptCacheKeyEnabled;
     private final boolean singlePhysicalAttemptGuaranteed;
     private final String routeFingerprint;
+    private final String executionScope;
 
     private OpenAiResponsesModel(Builder builder) {
         // The SDK creates a service view with new options over the original borrowed transport.
@@ -67,6 +68,9 @@ public final class OpenAiResponsesModel implements AgentModel {
         singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
         routeFingerprint = ExactTextDigests.sha256(builder.routeIdentity == null
                 ? "borrowed-client-instance:" + UUID.randomUUID() : builder.routeIdentity);
+        executionScope = ExactTextDigests.sha256("openai-execution-v1:" + routeFingerprint + ":"
+                + model.length() + ":" + model + ":" + streaming + ":" + promptCacheKeyEnabled
+                + ":" + singlePhysicalAttemptGuaranteed);
     }
 
     /**
@@ -85,6 +89,11 @@ public final class OpenAiResponsesModel implements AgentModel {
     @Override
     public String id() {
         return id;
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return Optional.of(executionScope);
     }
 
     @Override

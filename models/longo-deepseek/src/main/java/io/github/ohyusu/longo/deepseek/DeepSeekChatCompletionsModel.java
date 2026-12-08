@@ -125,6 +125,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     private final HttpClient client;
     private final URI endpoint;
     private final String routeFingerprint;
+    private final String executionScope;
     private final String apiKey;
     private final String model;
     private final int maxOutputTokens;
@@ -183,7 +184,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     DeepSeekChatCompletionsModel(URI baseUrl, String apiKey, String model, int maxOutputTokens,
             boolean automaticOutputBudget, DeepSeekReasoningEffort effort, Duration modelTimeout,
             Duration streamIdleTimeout) {
-        this.endpoint = endpoint(Objects.requireNonNull(baseUrl, "baseUrl"));
+        this.endpoint = DeepSeekRoute.endpoint(Objects.requireNonNull(baseUrl, "baseUrl"));
         this.routeFingerprint = ExactTextDigests.sha256(endpoint.toString());
         this.apiKey = singleLine(apiKey, "apiKey", 16_384);
         this.model = singleLine(model, "model", 256);
@@ -195,6 +196,9 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         this.effort = Objects.requireNonNull(effort, "effort");
         this.modelTimeout = positive(modelTimeout, "modelTimeout");
         this.streamIdleTimeout = positive(streamIdleTimeout, "streamIdleTimeout");
+        this.executionScope = ExactTextDigests.sha256("deepseek-execution-v1:" + routeFingerprint + ":"
+                + this.model.length() + ":" + this.model + ":" + effort.configurationValue() + ":"
+                + maxOutputTokens + ":" + automaticOutputBudget + ":" + this.modelTimeout + ":" + this.streamIdleTimeout);
         this.id = PROVIDER_ID + ':' + model + ":thinking-" + effort.configurationValue();
         this.parserExecutor = callExecutor("sse");
         this.deliveryExecutor = callExecutor("delivery");
@@ -227,6 +231,11 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     @Override
     public String id() {
         return id;
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return Optional.of(executionScope);
     }
 
     @Override
@@ -524,33 +533,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
      * @return SHA-256 digest of the normalized chat completions endpoint URI
      */
     public static String continuationRouteFingerprint(URI baseUrl) {
-        return ExactTextDigests.sha256(endpoint(baseUrl).toString());
-    }
-
-    private static URI endpoint(URI baseUrl) {
-        String scheme = baseUrl.getScheme();
-        String host = baseUrl.getHost();
-        boolean secureTransport =
-                "https".equalsIgnoreCase(scheme) || ("http".equalsIgnoreCase(scheme) && loopback(host));
-        if (!baseUrl.isAbsolute() || baseUrl.isOpaque() || host == null || !secureTransport
-                || baseUrl.getRawQuery() != null || baseUrl.getRawFragment() != null || baseUrl.getUserInfo() != null) {
-            throw new IllegalArgumentException(
-                    "DeepSeek base URL requires HTTPS; HTTP is allowed only for literal loopback tests");
-        }
-        String value = baseUrl.toString();
-        while (value.endsWith("/")) {
-            value = value.substring(0, value.length() - 1);
-        }
-        if (!value.endsWith("/chat/completions")) {
-            value += "/chat/completions";
-        }
-        return URI.create(value);
-    }
-
-    private static boolean loopback(String host) {
-        return host != null
-                && (host.equalsIgnoreCase("localhost") || host.equals("127.0.0.1") || host.equals("[::1]")
-                || host.equals("::1") || host.equals("[0:0:0:0:0:0:0:1]") || host.equals("0:0:0:0:0:0:0:1"));
+        return ExactTextDigests.sha256(DeepSeekRoute.endpoint(baseUrl).toString());
     }
 
     private static String singleLine(String value, String name, int maximum) {

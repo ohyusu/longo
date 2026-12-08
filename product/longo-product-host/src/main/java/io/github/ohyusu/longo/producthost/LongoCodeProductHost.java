@@ -1506,6 +1506,11 @@ public class LongoCodeProductHost implements CodeProductHost {
             }
 
             @Override
+            public Optional<String> executionScope() {
+                return delegate.executionScope();
+            }
+
+            @Override
             public ModelCapabilities capabilities() {
                 return delegate.capabilities();
             }

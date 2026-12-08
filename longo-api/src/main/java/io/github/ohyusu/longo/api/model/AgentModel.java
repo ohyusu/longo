@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.api.model;
 
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 
@@ -18,6 +19,18 @@ public interface AgentModel {
      * {@return stable provider/model identity captured when an agent is built}
      */
     String id();
+
+    /**
+     * Non-secret, stable SHA-256 identity of the actual execution binding
+     * beyond the logical model ID. Adapters that know the route supply it;
+     * an empty value leaves binding qualification to the Host's model ID.
+     * Decorators must preserve the scope. Never derive it from credentials.
+     *
+     * @return optional lowercase hexadecimal SHA-256 execution scope
+     */
+    default Optional<String> executionScope() {
+        return Optional.empty();
+    }
 
     /**
      * {@return capabilities used to reject unsupported agent definitions}

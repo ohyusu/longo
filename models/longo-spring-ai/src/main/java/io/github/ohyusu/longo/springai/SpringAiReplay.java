@@ -61,6 +61,11 @@ final class SpringAiReplay {
         this.routeHash = ExactTextDigests.sha256(ApiValues.requireText(routeIdentity, "routeIdentity", 4_096));
     }
 
+    String executionScope() {
+        return ExactTextDigests.sha256(protocolId + ":" + providerId.length() + ":" + providerId
+                + ":" + modelId.length() + ":" + modelId + ":" + routeHash);
+    }
+
     void requireModel(String effectiveModel) {
         if (!modelId.equals(effectiveModel)) {
             throw new IllegalArgumentException("Spring AI continuation scope requires the exact configured model");

@@ -60,6 +60,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
@@ -95,6 +96,7 @@ public final class SpringAiModel implements AgentModel {
     private final Clock clock;
     private final boolean singlePhysicalAttemptGuaranteed;
     private final SpringAiReplay replay;
+    private final String executionScope;
 
     SpringAiModel(Builder builder, Clock clock) {
         this.id = Objects.requireNonNull(builder.id, "id");
@@ -107,6 +109,9 @@ public final class SpringAiModel implements AgentModel {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
         this.replay = builder.replay;
+        this.executionScope = ExactTextDigests.sha256("spring-ai-execution-v1:"
+                + (replay == null ? "borrowed-model-instance:" + UUID.randomUUID() : replay.executionScope())
+                + ":" + invocationMode + ":" + singlePhysicalAttemptGuaranteed);
     }
 
     /**
@@ -141,6 +146,11 @@ public final class SpringAiModel implements AgentModel {
     @Override
     public String id() {
         return id;
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return Optional.of(executionScope);
     }
 
     @Override

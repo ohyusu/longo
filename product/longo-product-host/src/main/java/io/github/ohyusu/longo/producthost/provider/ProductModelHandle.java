@@ -87,7 +87,8 @@ public final class ProductModelHandle implements AutoCloseable {
         AgentModel declared = model();
         Invocation result = Objects.requireNonNull(assembly.apply(Objects.requireNonNull(physicalInstrumentation,
                         "physicalInstrumentation")), "assembled invocation");
-        if (!declared.id().equals(result.model().id()) || !declared
+        if (!declared.id().equals(result.model().id())
+                || !declared.executionScope().equals(result.model().executionScope()) || !declared
             .capabilities()
             .equals(result.model().capabilities())) {
             throw new IllegalArgumentException("Product model assembly changed its declared contract");
@@ -104,7 +105,8 @@ public final class ProductModelHandle implements AutoCloseable {
             Objects.requireNonNull(attemptEvidence, "attemptEvidence");
             attemptEvidence.ifPresent(evidence -> {
                 Objects.requireNonNull(evidence.policy(), "attemptEvidence.policy");
-                if (!model.id().equals(evidence.modelId())) {
+                if (!model.id().equals(evidence.modelId())
+                        || !model.executionScope().equals(evidence.modelExecutionScope())) {
                     throw new IllegalArgumentException("Product model evidence identity differs from generation entry");
                 }
             });

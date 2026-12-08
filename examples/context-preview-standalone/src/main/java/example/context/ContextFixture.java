@@ -83,6 +83,7 @@ final class ContextFixture {
     static AgentModel measured(AgentModel delegate,List<Map<String,Object>> usage){
         return new AgentModel(){
             public String id(){return delegate.id();}
+            public java.util.Optional<String> executionScope(){return delegate.executionScope();}
             public ModelCapabilities capabilities(){return delegate.capabilities();}
             public CompletionStage<ModelResponse> generate(ModelRequest request,ModelCallContext context,Consumer<ModelStreamEvent> sink){
                 long start=System.nanoTime();return delegate.generate(request,context,sink).thenApply(response->{usage.add(Map.of("runId",context.runId().value(),"providerTurnId",context.turnId().value(),"usage",usage(response.usage()),"elapsedNanos",System.nanoTime()-start));return response;});

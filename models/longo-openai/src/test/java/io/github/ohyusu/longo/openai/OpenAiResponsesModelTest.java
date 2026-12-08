@@ -799,6 +799,7 @@ class OpenAiResponsesModelTest {
             try {
                 var switched = OpenAiResponsesModel.builder(otherClient, "gpt-native")
                         .continuationScope(other.url("/v1").toString()).build();
+                assertThat(switched.executionScope()).isNotEqualTo(model.executionScope());
                 other.enqueue(jsonResponse(textResponse("resp_other", "msg_other", "done", 2, 1)));
                 switched.generate(new ModelRequest(List.of(saved,
                         AgentMessage.user(MessageId.of("next"), "continue")), List.of(), Map.of()),
@@ -810,6 +811,9 @@ class OpenAiResponsesModelTest {
             }
         }
         var resumed = OpenAiResponsesModel.builder(client, "gpt-native").continuationScope(ROUTE).build();
+        assertThat(resumed.executionScope()).isEqualTo(model.executionScope());
+        assertThat(OpenAiResponsesModel.builder(client, "gpt-native").build().executionScope())
+                .isNotEqualTo(OpenAiResponsesModel.builder(client, "gpt-native").build().executionScope());
         server.enqueue(jsonResponse(textResponse("resp_resume", "msg_resume", "done", 2, 1)));
         resumed.generate(new ModelRequest(List.of(saved, AgentMessage.user(MessageId.of("next"), "continue")),
                 List.of(), Map.of()), context(), ignored -> {}).toCompletableFuture().join();
