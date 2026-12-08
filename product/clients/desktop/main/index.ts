@@ -1499,10 +1499,8 @@ async function checkProductConfiguration(
   if (!isProductConfigurationInput(input)) return unsupported("desktop.productConfigInvalid");
   try {
     const baseUrl = input.provider === "openai-compatible" ? input.baseUrl : undefined;
-    const credentialConfigured = input.apiKey.length > 0
-      || environmentCredentialConfigured(input.provider, baseUrl)
-      || await desktopCredentialStore(input.provider, baseUrl).has(input.provider);
-    if (!credentialConfigured) return unsupported("desktop.credentialMissing");
+    const credential = input.apiKey || await productProviderCredential(input.provider, baseUrl);
+    if (credential === undefined) return unsupported("desktop.credentialMissing");
     const candidate: ProductConfigurationView = {
       provider: input.provider,
       model: input.model,
@@ -1510,14 +1508,10 @@ async function checkProductConfiguration(
       baseUrl: input.provider === "openai-compatible" ? input.baseUrl : "",
       credentialConfigured: true,
     };
-    const environmentName = credentialEnvironmentName(input.provider);
-    const credentialEnvironment = input.apiKey.length > 0
-      ? { [environmentName]: input.apiKey }
-      : await javaHostCredentialEnvironment(candidate);
     const environment = productHostEnvironment(
       process.env,
       candidate,
-      credentialEnvironment,
+      { [credentialEnvironmentName(input.provider)]: credential },
       app.getPath("userData"),
       activeWorkspace ?? process.cwd(),
       BUNDLED_PRODUCT_PROVIDERS,
@@ -1569,31 +1563,24 @@ function desktopCredentialStore(provider: ProductProvider, baseUrl?: string): De
 }
 
 async function javaHostCredentialEnvironment(
-  configuration?: ProductConfigurationView,
+  configuration: ProductConfigurationView,
 ): Promise<Record<string, string>> {
-  const configured = configuration === undefined ? await getProductConfiguration() : supported(configuration);
-  if (!configured.supported || configured.value === null) return {};
-
   const credentialEnvironment: Record<string, string> = {};
   for (const provider of PRODUCT_PROVIDERS) {
     // A compatible Provider also needs its endpoint metadata. That metadata is
     // intentionally scoped to the active configuration, so an inactive custom
     // key alone cannot publish a usable model profile.
-    if (provider === "openai-compatible" && configured.value.provider !== provider) continue;
+    if (provider === "openai-compatible" && configuration.provider !== provider) continue;
     try {
-      const credential = await productProviderCredential(provider, configured.value.baseUrl);
+      const credential = await productProviderCredential(provider, configuration.baseUrl);
       if (credential !== undefined) {
         credentialEnvironment[credentialEnvironmentName(provider)] = credential;
       }
     } catch (cause) {
       // A damaged inactive credential must not prevent the configured Provider
       // from starting. Its connection remains absent until the user replaces it.
-      if (provider === configured.value.provider) throw cause;
+      if (provider === configuration.provider) throw cause;
     }
-  }
-  const activeEnvironmentName = credentialEnvironmentName(configured.value.provider);
-  if (configured.value.credentialConfigured && credentialEnvironment[activeEnvironmentName] === undefined) {
-    throw new Error(`The configured ${configured.value.provider} credential is unavailable`);
   }
   return credentialEnvironment;
 }
@@ -1602,14 +1589,7 @@ async function javaHostProcessEnvironment(
   workspace: string,
   selected?: ProductConfigurationView,
 ): Promise<NodeJS.ProcessEnv> {
-  let configuration = productEnvironmentConfiguration();
-  if (configuration === undefined && selected !== undefined) {
-    // A credential can be removed while the startup surface opens.
-    configuration = {
-      ...selected,
-      credentialConfigured: await hasProductCredential(selected.provider, selected.baseUrl),
-    };
-  }
+  let configuration = productEnvironmentConfiguration() ?? selected;
   if (configuration === undefined) {
     const configured = await getProductConfiguration();
     if (!configured.supported) throw new Error(configured.reason);
@@ -1624,7 +1604,8 @@ async function javaHostProcessEnvironment(
   const credentials = await javaHostCredentialEnvironment(configuration);
   return productHostEnvironment(
     process.env,
-    configuration,
+    // A login or logout can finish after onboarding inspected the secure store.
+    { ...configuration, credentialConfigured: credentials[credentialEnvironmentName(configuration.provider)] !== undefined },
     credentials,
     app.getPath("userData"),
     workspace,

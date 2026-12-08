@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import * as ts from "typescript";
+import { credentialEnvironmentName } from "../main/product-credential-scope.js";
 import { compiledCredentialMode } from "../scripts/packaged-credential-mode.js";
 
 describe("Desktop packaging mode", () => {
@@ -181,7 +182,8 @@ function smokeConfigurationFixture(
       reads += 1;
       return { supported: true, value: saved };
     },
-    javaHostCredentialEnvironment: async () => ({}),
+    credentialEnvironmentName,
+    javaHostCredentialEnvironment: async () => ({ DEEPSEEK_API_KEY: "test-packaged-key" }),
     productHostEnvironment: (_environment: unknown, selected: typeof saved) => selected,
     app: { getPath: () => "/isolated/user-data" },
     BUNDLED_PRODUCT_PROVIDERS: "deepseek,openai",
