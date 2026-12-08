@@ -87,13 +87,9 @@ import java.util.function.Consumer;
  * continuation across a tool round without rendering it as assistant text.
  */
 public final class DeepSeekChatCompletionsModel implements AgentModel, AutoCloseable {
-    /**
-     * Stable Provider identifier stored with continuation evidence.
-     */
+    /** Stable Provider identifier stored with continuation evidence. */
     public static final String PROVIDER_ID = "deepseek";
-    /**
-     * Versioned protocol for opaque DeepSeek reasoning continuation.
-     */
+    /** Versioned protocol for opaque DeepSeek reasoning continuation. */
     public static final String CONTINUATION_PROTOCOL = "deepseek.reasoning-content/1";
     /** Provider explicitly omitted reasoning in a complete tool round. */
     public static final String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
@@ -898,9 +894,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         return end;
     }
 
-    /**
-     * Strict, bounded assembly of one indexed DeepSeek SSE response.
-     */
+    /** Strict, bounded assembly of one indexed DeepSeek SSE response. */
     private static final class DeepSeekStreamAccumulator {
         private final ModelCallContext context;
         private final Consumer<ModelStreamEvent> events;
