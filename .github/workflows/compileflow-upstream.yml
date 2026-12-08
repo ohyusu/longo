@@ -176,6 +176,11 @@ jobs:
             -Dlongo.test.postgres.password=postgres \
             -Dlongo.test.postgres.database=compileflow_agent_session \
             -Dlongo.test.postgres.allowClean=true clean verify
+      - name: Qualify managed checkout permissions under ordinary and private creation masks
+        run: |
+          python3 scripts/verify-managed-checkout-permissions.py \
+            --worker-jdk "$JAVA_HOME_17_X64" --maven-repo "$PAIRED_M2" \
+            --output "$RUNNER_TEMP/managed-checkout-permissions"
       - name: Run explicitly requested live Provider boundaries
         if: inputs.live_providers == true
         env:
@@ -230,5 +235,7 @@ jobs:
             models/longo-openai/target/failsafe-reports/
             models/longo-spring-ai/target/failsafe-reports/
             product/longo-product-host/target/failsafe-reports/
+            ${{ runner.temp }}/managed-checkout-permissions/*/TEST-*.xml
+            ${{ runner.temp }}/managed-checkout-permissions/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
