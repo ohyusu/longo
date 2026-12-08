@@ -70,12 +70,12 @@ longo-opentelemetry -> longo-api + OpenTelemetry API
 - App Server projects authoritative Code/Runtime facts only. Protocol lifecycle, request ledger and wire DTOs do not enter Core.
 - Terminal maintains only a bounded disposable view. Renderer, React and process supervision do not enter the Java Runtime.
 - Product Host includes DeepSeek. Other providers are loaded through `ServiceLoader`. Desktop's `desktop-product-providers` profile adds OpenAI and Zhipu to the runtime; Anthropic is supplied by a separate Spring AI extension pack.
-- Session Store does not control Effect truth.
+- A Session Store preserves conversation history; it does not establish whether an external Effect actually occurred.
 - Configured Governance gates can record attestation before dispatch; they are not a substitute for the host's authorization or isolation.
 - MCP, ACP and OpenTelemetry are optional integrations. ACP connects external clients; it is not an A2A delegation implementation. No first-party A2A adapter is shipped. The OpenTelemetry adapter observes public events without entering Core.
 - The current CompileFlow bridge uses public CompileFlow APIs such as ProcessEngine and is not part of the default reactor.
 - Production modules and external conformance in the current Durable preview depend only on public CompileFlow APIs.
-- The Durable kernel must not depend on Agent.
+- CompileFlow’s generic Durable kernel must not depend on Longo’s Agent model.
 
 ## Conformance test locations
 
@@ -87,7 +87,7 @@ longo-opentelemetry -> longo-api + OpenTelemetry API
 - Session: [FileSessionStoreTest.java](../../sessions/longo-session-file/src/test/java/io/github/ohyusu/longo/session/file/FileSessionStoreTest.java)
 - Product Session: [ProductSessionStoreTest.java](../../product/longo-product-host/src/test/java/io/github/ohyusu/longo/producthost/session/ProductSessionStoreTest.java)
 - ACP Product edge: [LongoAcpAgentInteropTest.java](../../product/protocols/longo-acp/src/test/java/io/github/ohyusu/longo/acp/LongoAcpAgentInteropTest.java)
-- Product provider pack factory tests: [OpenAiProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-openai/src/test/java/io/github/ohyusu/longo/product/provider/openai/OpenAiProductProviderFactoryTest.java)、[ZhipuProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-zhipu/src/test/java/io/github/ohyusu/longo/product/provider/zhipu/ZhipuProductProviderFactoryTest.java)、[AnthropicProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-anthropic/src/test/java/io/github/ohyusu/longo/product/provider/anthropic/AnthropicProductProviderFactoryTest.java)
+- Product provider pack factory tests: [OpenAiProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-openai/src/test/java/io/github/ohyusu/longo/product/provider/openai/OpenAiProductProviderFactoryTest.java), [ZhipuProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-zhipu/src/test/java/io/github/ohyusu/longo/product/provider/zhipu/ZhipuProductProviderFactoryTest.java), and [AnthropicProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-anthropic/src/test/java/io/github/ohyusu/longo/product/provider/anthropic/AnthropicProductProviderFactoryTest.java)
 - PostgreSQL Session: [PostgresSessionStoreIT.java](../../sessions/longo-session-postgres/src/test/java/io/github/ohyusu/longo/session/postgres/PostgresSessionStoreIT.java)
 - OpenTelemetry: [OpenTelemetryAgentObserverTest.java](../../integrations/longo-opentelemetry/src/test/java/io/github/ohyusu/longo/opentelemetry/OpenTelemetryAgentObserverTest.java)
 - Loop-runner load/resource: [AgentLoopRunnerSoakTest.java](../../testing/longo-soak-tests/src/test/java/io/github/ohyusu/longo/soak/AgentLoopRunnerSoakTest.java)

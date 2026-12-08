@@ -63,19 +63,19 @@ longo-mcp        -> longo-api, longo-protocol, longo-harness
 longo-opentelemetry -> longo-api + OpenTelemetry API
 ```
 
-- API JDK-only；
-- Core 不依赖 Spring、Provider 实现、DB、外部协议 SDK 或 CompileFlow；当前复用第一方 `protocol` 的严格 JSON 读取与纯值编解码。`protocol` 的生产依赖为 API 与 Jackson Core，连接管理、RPC request ledger、产品 Session 生命周期仍由外层拥有；
-- 原生 OpenAI Responses 与 Spring AI 都只适配 model boundary，不执行工具；Spring 只是可选生态桥接层；
-- Code 是公共 Runtime 上的产品模块；文件工具强制 workspace 边界，command 的 OS sandbox 仍由宿主拥有；
-- App Server 只投影 Code/Runtime 权威事实；协议 lifecycle、request ledger 和 wire DTO 不进入 Core；
-- Terminal 只维护 bounded disposable view；渲染器、React 和 process supervisor 不进入 Java Runtime；
+- `longo-api` 仅依赖 JDK。
+- `longo-core` 不依赖 Spring、具体模型提供方、数据库、外部协议 SDK 或 CompileFlow。它复用 `longo-protocol` 的严格 JSON 解析和数据编解码；后者的生产依赖只有 API 和 Jackson Core。连接管理、RPC 请求记录及产品会话的生命周期仍由外层负责。
+- 原生 OpenAI Responses 与 Spring AI 适配器只处理模型请求和响应，不负责工具执行。Spring AI 是可选集成。
+- Code 是基于公共运行时构建的产品模块。文件工具将访问限制在工作区内，命令执行的操作系统沙箱仍由宿主负责。
+- App Server 只将 Code 和运行时提供的权威事实映射到协议，不另行定义执行结果。协议生命周期、请求记录和传输数据结构不进入 Core。
+- Terminal 只保存有大小上限、可重新获取的展示数据。渲染器、React 和进程管理不进入 Java 运行时。
 - Product Host 内置 DeepSeek。其他提供方通过 `ServiceLoader` 加载。Desktop 的 `desktop-product-providers` profile 将 OpenAI 和智谱（Zhipu）加入运行时，Anthropic 由独立的 Spring AI 扩展包提供。
-- Session Store 不控制 Effect truth；
-- 已配置的治理检查可以在派发前记录证明，但不能替代宿主的授权或隔离措施；
-- MCP、ACP 与 OpenTelemetry 是可选集成。ACP 连接外部客户端，并非 A2A 委派实现。目前未提供内置 A2A 适配器。OpenTelemetry 适配器观察公开事件，不进入 Core；
-- CompileFlow 桥接使用 ProcessEngine 等公开 CompileFlow API，不参加默认 Maven 构建；
-- 当前 Durable preview 生产模块与外部 conformance 只依赖公开 CompileFlow API；
-- Durable 内核不得依赖 Agent。
+- Session Store 保存会话历史，但不能据此认定某个外部操作（Effect）确实已经发生。
+- 已配置的治理检查可在派发前记录证明，但不能替代宿主的授权或隔离措施。
+- MCP、ACP 与 OpenTelemetry 是可选集成。ACP 用于连接外部客户端，不负责 A2A 委派。目前未提供内置 A2A 适配器。OpenTelemetry 通过公开事件收集观测数据，不进入 Core。
+- CompileFlow 集成使用 ProcessEngine 等公开 API，不参与默认 Maven 构建。
+- 当前持久执行预览版的生产模块及外部一致性测试只使用 CompileFlow 的公开 API。
+- CompileFlow 的通用持久执行内核不得依赖 Longo 的 Agent 模型。
 
 ## 一致性测试位置
 
