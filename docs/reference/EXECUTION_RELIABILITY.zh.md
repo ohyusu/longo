@@ -18,8 +18,7 @@ Tool Invocation
   → restart recovery or explicit UNKNOWN
 ```
 
-`KNOWN_FAILURE` 只表示可以证明没有 dispatch，或已 dispatch 但 process tree、输出与 workspace
-均已 settle 后得到的确定失败。只要 dispatch 后任一证明缺失，就返回 `UNKNOWN / STOP`，而不是
+`KNOWN_FAILURE` 只表示可以证明没有派发，或派发后观察到的进程树、输出与有界工作区快照均已结算，从而确认失败；这不证明未被观察到的子进程已经退出。只要 dispatch 后任一证明缺失，就返回 `UNKNOWN / STOP`，而不是
 普通 failure、success 或 retry hint。
 
 ## 2. Command settlement
@@ -79,7 +78,7 @@ operation 是 exact command digest、source 是 dispatch 前 workspace digest；
 
 ## 5. Workspace authority 与 occurrence evidence
 
-`CodeWorkspace` 控制文件与命令权限。产品协作模式和审批策略由宿主负责。
+`CodeWorkspace` 控制文件与命令权限。产品协作模式和审批策略由宿主负责。预留新任务状态前，内置 Local 产品宿主检查所配置的 OCI 运行器及宿主文件系统；未配置 OCI 时，检查所需的本地沙箱程序。执行机制不可用就拒绝新任务。打开执行器时仍需再次检查运行器和实际执行环境；前置检查不启动进程、不证明容器就绪，也不证明已清理。已提交的同一输入按原始回执处理，不再次准入。
 
 - `readOnly()` 在执行前拒绝写入和命令。
 - 未指定隔离方式时，`CodeWorkspace` 使用宿主进程执行器。它提供临时 HOME、受限环境变量及工作区记录，但报告 `HOST_PROCESS / UNCONFINED`。

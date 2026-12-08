@@ -43,7 +43,7 @@ Desktop 默认使用 Longo 用户数据目录，也可通过 `--user-data-dir` �
 模型凭据通过 Host 管理，客户端不拥有运行时密钥或权限。不同操作系统的安全存储和沙箱能力
 需要独立验证。详见[威胁模型](../reference/THREAT_MODEL.zh.md)。
 
-当前 alpha 的 Windows 原生桌面端无法按默认审批策略启动任务。Java Host 在第一次调用模型前创建命令沙箱。本地沙箱支持 macOS 和 Linux，可选的 OCI 后端也要求宿主使用 POSIX 文件系统。
+创建新任务记录之前，Java 宿主先检查所选审批策略需要的命令运行器。配置 OCI 后，宿主文件系统和运行器必须受支持；未配置 OCI 时，除 `FULL_ACCESS` 外的策略要求本地沙箱（macOS Seatbelt 或 Linux bubblewrap）。Windows 原生环境不支持这一默认沙箱路径。前置检查不启动容器，也不证明隔离一定成功；打开执行器时仍需核对实际执行环境。未配置 OCI 时，`FULL_ACCESS` 选择明确不隔离的宿主进程方式，这并不代表 Windows 平台已经完成资格验证。
 
 桌面实包测试先检查首次配置界面能否打开、渲染进程能否启动，以及关闭应用后 Java 进程是否退出，然后才提交任务。各版本的结果见 [Desktop 平台验证中的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 

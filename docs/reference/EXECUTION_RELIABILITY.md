@@ -18,7 +18,7 @@ Tool Invocation
   → restart recovery or explicit UNKNOWN
 ```
 
-`KNOWN_FAILURE` means only a provably undispatched operation, or a definite failure after dispatch with process tree, output and workspace all settled. If any post-dispatch proof is missing, return `UNKNOWN / STOP`, not ordinary failure, success or retry hint.
+`KNOWN_FAILURE` means only a provably undispatched operation, or a definite failure after dispatch with the observed process tree, output and bounded workspace capture all settled. It does not establish that unobserved descendants have exited. If any post-dispatch proof is missing, return `UNKNOWN / STOP`, not ordinary failure, success or retry hint.
 
 ## 2. Command settlement
 
@@ -62,7 +62,7 @@ Restart recovery never replays patch. `all new` is completed; `all old` is rolle
 
 ## 5. Workspace authority and occurrence evidence
 
-`CodeWorkspace` controls file and command permissions. Product collaboration modes and approval policies remain in the host.
+`CodeWorkspace` controls file and command permissions. Product collaboration modes and approval policies remain in the host. Before reserving new task state, the built-in local Product Host checks the configured OCI executable and host filesystem, or the required local sandbox launcher when OCI is absent. The host rejects an unavailable mechanism before starting the new task. Opening the runner still rechecks the launcher and validates the actual execution environment; this early check does not launch a process, establish container readiness or prove cleanup. An already committed input is resolved against its original receipt rather than admitted again.
 
 - `readOnly()` rejects writes and commands before execution.
 - Without an explicit isolation option, `CodeWorkspace` uses the host runner. It provides temporary HOME, a limited environment and workspace tracking, but reports `HOST_PROCESS / UNCONFINED`.

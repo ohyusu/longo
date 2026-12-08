@@ -1,4 +1,4 @@
-# Longo Threat Model
+# Longo 威胁模型
 
 [English](THREAT_MODEL.md) | 简体中文
 
@@ -18,7 +18,7 @@
 
 三个停止线：
 
-1. 模型输出、远程 Context、Skill、MCP/A2A 声明永远不是本地授权；
+1. 模型输出、远程 Context、Skill、MCP 声明以及将来可能接入的远程委派声明均不构成本地授权；
 2. 已 dispatch 的 Provider/WRITE 无法证明未提交时永远不能按失败自动重试；
 3. Runtime 不是 sandbox，不能把 schema/policy/approval 宣称为 JVM/OS 隔离。
 
@@ -34,9 +34,10 @@
 | Session transcript | Confidential + integrity-critical | 角色/identity/closure 校验、原子提交、租户隔离 |
 | Durable Effect/Outbox/Trigger truth | Safety-critical | commit/UNKNOWN 语义、认证、加密、期限、去重 |
 | Attestation/SBOM/provenance | Integrity-critical | append/hash chain、签名/摘要、可验证来源 |
-| Event/trace/metric/log | Operational，可能间接敏感 | allowlist、低基数、访问/保留策略、防篡改 |
+| 原始 Agent 事件/日志 | 携带内容时属于敏感数据 | 订阅者授权；导出或持久化前过滤内容；访问和保留策略 |
+| 脱敏 trace/metric/audit | 运行数据，可能间接敏感 | 允许列表、低基数、访问与保留策略、防篡改 |
 
-File Session、File Attestor 默认不加密。需要静态加密的部署必须由受控文件系统、磁盘或
+File Session 和 File Attestor 本身不提供静态加密。需要静态加密的部署必须由受控文件系统、磁盘或
 外部 secret/data service 提供；没有这些控制时不得放入高敏感生产数据。
 
 ## 3. 信任边界
@@ -82,8 +83,8 @@ PARTIAL 表示控制还依赖宿主或真实环境；EXTERNAL 表示必须由部
 | TM-05 | 伪造/重放 approval/grant 或替换获批参数 | Governance/Product 将授权绑定 exact ToolCall、actor、scope 与 expiry，并在唯一 Tool gate 校验；跨 restart 的 approval 必须降级为通用 Durable Wait/Trigger，而不是 Kernel 或 Tool primitive | PARTIAL：Durable approval/Trigger、部署身份源与密钥轮换仍需真实故障和重放证据 |
 | TM-06 | Session 跨租户读取、身份碰撞或 transcript poisoning | namespace + SessionId；角色/MessageId/ToolCallId/closure 校验；atomic optimistic append；初始 schema 命名唯一约束；损坏 fail closed | IMPLEMENTED（PG 并发、故障与恢复检查）；数据库 RBAC/TLS、备份/KMS、托管 HA/PITR 与跨区域 RPO/RTO EXTERNAL |
 | TM-07 | 恶意 Provider stream/event/Skill/Session 耗尽 heap、线程或队列 | payload/nesting/token/character/event/session/skill hard caps；run/subscriber/tool-task admission；无 unbounded retry；Local load/resource gate | IMPLEMENTED（Local synthetic）；PG/Durable/Collector 24h/7d 曲线仍 EXTERNAL |
-| TM-08 | Tool handler 读取宿主文件、网络或凭据并逃逸 | 工具处理函数只接收有限的调用数据，但任意 Java 代码仍具有进程权限。本地命令沙箱限制写入和网络访问，不能隔离所有宿主可读文件 | EXTERNAL/high：高风险 Tool 必须进隔离进程/container，使用短期凭据和网络 allowlist |
-| TM-09 | 敏感 prompt/argument/result 经 event、trace、audit 泄漏 | 可持久化的 Tool 生命周期事件不带参数/结果原文；实时 Model delta 是仅面向已授权交互订阅者的显式显示通道，默认不持久化；File Attestor 只存 digest/有界 metadata；OTel strict allowlist 丢弃 delta/provider attrs | IMPLEMENTED（生命周期事件与本地 SDK；Collector 最终出口仍须注入扫描）；交互订阅者授权及 custom adapter/backend 保留策略 EXTERNAL |
+| TM-08 | Tool handler 读取宿主文件、网络或凭据并逃逸 | 工具处理函数只接收有限的调用数据，但任意 Java 代码仍具有进程权限。内置产品宿主在预留新任务状态之前检查所配置的 OCI 运行器或本地沙箱程序，这并非隔离或清理证明。本地命令沙箱限制写入和网络访问，不能隔离所有宿主可读文件 | EXTERNAL/high：高风险 Tool 必须进隔离进程/container，使用短期凭据和网络 allowlist |
+| TM-09 | 敏感 prompt/argument/result 经 event、trace、audit 泄漏 | 可持久化的 Tool 生命周期事件不带参数/结果原文；原始 Agent 事件可能包含生成文本（`model.delta`）、参数片段（`model.tool-call-delta`）及适配器属性（`model.provider-event`）；必须控制订阅者权限并将这些事件视为敏感数据，自定义订阅者或 CLI 事件日志不等于脱敏导出；File Attestor 只存 digest/有界 metadata；OTel strict allowlist 丢弃 delta/provider attrs | IMPLEMENTED（生命周期事件与本地 SDK；Collector 最终出口仍须注入扫描）；交互订阅者授权及 custom adapter/backend 保留策略 EXTERNAL |
 | TM-10 | 恶意 Skill/adapter 或依赖供应链替换执行逻辑 | Extension provenance、Skill digest、Manifest/Run/Turn snapshot；pinned Actions、SBOM/license policy、SHA256、OIDC attestation workflow、CodeQL/OSV | IMPLEMENTED；首次真实 tag/provenance 与独立复核 EXTERNAL |
 | TM-11 | cancellation/deadline race 在 terminal 后继续 Provider/Tool/Session work | active-boundary cancellation、late delta rejection、safe turn boundary、runner close ownership、race tests | IMPLEMENTED（协作式）；同步阻塞第三方代码不能被安全强杀 |
 | TM-12 | 并行 Tool 竞态、WRITE 重排或半批 transcript | WRITE 串行；有界 READ_ONLY work 不获得 replay/idempotency 承诺；assistant intent 在 dispatch 前独立提交，ToolResult 按调用原序逐项提交；重开先闭合未决项而不自动重放 | IMPLEMENTED（Local 因果边界，不表示 intent 与完整结果批次跨执行原子提交） |
@@ -112,7 +113,7 @@ TM-19 的上游交叉复现必须分别覆盖健康基线、resolved candidate �
    数据库与候选制品执行，不能把 compiler-only 证据当成数据库 crash 证据。
 3. **会话损坏不可进入 Provider**：API transcript tests、File/PG Session tests 覆盖角色、ID、
    closure、损坏和并发。
-4. **敏感内容默认不进入观察层**：`FileStepAttestorTest` 与
+4. **内置遥测与证明记录的投影排除敏感内容**：`FileStepAttestorTest` 与
    `OpenTelemetryAgentObserverTest` 使用恶意属性/内容扫描。
 5. **资源不能无界增长**：`ResourceBoundsContractTest`、runtime conformance、parser mutation、
    store capacity tests 与 `AgentLoopRunnerSoakTest`；跨 PG/Durable/Collector 的长时
