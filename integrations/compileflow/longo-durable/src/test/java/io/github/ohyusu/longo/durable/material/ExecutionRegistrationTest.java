@@ -174,6 +174,41 @@ class ExecutionRegistrationTest {
     }
 
     @Test
+    void sameEndpointAndSelectorCannotAdoptAnotherAccountOrCredentialBinding() throws Exception {
+        var original = registration();
+        var old = original.modelBindings().get("model1");
+        var draft = deployment(EffectKind.WRITE);
+        var retained = draft.withExecutionRegistration(original);
+        original.validateSessionBinding(binding());
+        String identity = DurableAgentBindingIdentity.create(retained).digest();
+        var variants = List.of(
+                new ResolvedModelBinding(old.modelSlot(), old.endpointUri(), old.endpointAuthorityId(),
+                        "another-account", old.credentialSlot(), old.credentialRef(), old.resolverContractRef(),
+                        old.audience()),
+                new ResolvedModelBinding(old.modelSlot(), old.endpointUri(), "another-endpoint-authority",
+                        old.accountId(), old.credentialSlot(), old.credentialRef(), old.resolverContractRef(),
+                        old.audience()),
+                new ResolvedModelBinding(old.modelSlot(), old.endpointUri(), old.endpointAuthorityId(),
+                        old.accountId(), old.credentialSlot(),
+                        new CredentialRef(old.credentialRef().authorityId(), "another-credential"),
+                        old.resolverContractRef(), old.audience()));
+        for (var variant : variants) {
+            var changed = new ExecutionRegistration(original.releaseRef(), original.resourceBindings(),
+                    Map.of("model1", variant), original.resolvedDefaults(), original.modelRoutes(),
+                    original.toolRoutes());
+            changed.validateRelease(release());
+            assertThat(ExecutionRegistration.read(changed.bytes())).isEqualTo(changed);
+            assertThat(changed.digest()).isNotEqualTo(original.digest());
+            assertThat(DurableAgentBindingIdentity.create(draft.withExecutionRegistration(changed)).digest())
+                    .isNotEqualTo(identity);
+            assertThatThrownBy(() -> changed.validateSessionBinding(binding()))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> retained.withExecutionRegistration(changed))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void defaultsAndOriginalOperationNamespaceAreIncludedInRegisteredIdentity() throws Exception {
         var x = registration();
         var original = x.resolvedDefaults();
