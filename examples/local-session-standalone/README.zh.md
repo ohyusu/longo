@@ -4,7 +4,7 @@
 
 这个小应用导入 Longo BOM，不继承仓库 parent。它使用消费者拥有的一个模型和 read Tool，以及真实 Harness。不要求 CF compiler/runtime、Managed service、JDBC、数据库、外部模型凭据或测试库。
 
-首次开发多轮应用建议从[嵌入式两轮快速入门](../longo-example-harness/README.zh.md)开始，创建一个 Session，每轮等待完成后提交下一轮。本包再由独立构建的 Direct 和 HTTP 消费者执行相同公开合同；[Research 示例](../managed-application-standalone/README.zh.md)展示如何提供自己的 READ 业务代码。受控消费者证明其声明的协议和生命周期行为，而非首次集成成本或真实模型任务质量。
+首次开发多轮应用建议从[嵌入式两轮快速入门](https://github.com/ohyusu/longo/blob/main/examples/longo-example-harness/README.zh.md)开始，创建一个 Session，每轮等待完成后提交下一轮。本包再由独立构建的 Direct 和 HTTP 消费者执行相同公开合同；[Research 示例](https://github.com/ohyusu/longo/blob/main/examples/managed-application-standalone/README.zh.md)展示如何提供自己的 READ 业务代码。受控消费者证明其声明的协议和生命周期行为，而非首次集成成本或真实模型任务质量。
 
 在 Maven 仓库安装同版本 Longo 制品后，从仓库根目录运行：
 
@@ -61,7 +61,7 @@ builder 复用已有 `ChildSessionOptions`、`MemoryOptions`、`ContextOptions` 
 | 每次 SUBMIT 输入 | 默认及上限 262,144 字节；CREATE 可请求更低值 | 规范编码的用户输入及 metadata，而非 provider token 或 HTTP 总 wire bytes |
 | 每 Session 保留输入 | 16,777,216 字节 | 累计接纳的规范输入，终态结算不重置 |
 
-实现见 [LocalSessionAccess.creationPlan](../../longo-harness/src/main/java/io/github/ohyusu/longo/harness/session/LocalSessionAccess.java)、[LocalProfiles](../../longo-harness/src/main/java/io/github/ohyusu/longo/harness/session/LocalProfiles.java) 和 [AgentSession.submit](../../longo-harness/src/main/java/io/github/ohyusu/longo/harness/session/AgentSession.java)。较底层的 `HarnessAgent.openSession(int)` 入口允许保留 1–1024 个 Turn；该独立上限不提高共同 Session API 的 CREATE offer。
+实现见 [LocalSessionAccess.creationPlan](https://github.com/ohyusu/longo/blob/main/longo-harness/src/main/java/io/github/ohyusu/longo/harness/session/LocalSessionAccess.java)、[LocalProfiles](https://github.com/ohyusu/longo/blob/main/longo-harness/src/main/java/io/github/ohyusu/longo/harness/session/LocalProfiles.java) 和 [AgentSession.submit](https://github.com/ohyusu/longo/blob/main/longo-harness/src/main/java/io/github/ohyusu/longo/harness/session/AgentSession.java)。较底层的 `HarnessAgent.openSession(int)` 入口允许保留 1–1024 个 Turn；该独立上限不提高共同 Session API 的 CREATE offer。
 
 逐 Turn 的 `RunLimits` 独立于这些 Session 累计额度，管控该 Turn 执行。Turn 捕获原 SUBMIT 时的配置；未启用可选 Session update 时使用 `RunLimits.defaults()`。后续更新影响之后的接纳。可选 update 及 USER pause 额度也是独立选择的累计 capabilities；完成 Turn 或释放 pause cause 不回补额度。
 
