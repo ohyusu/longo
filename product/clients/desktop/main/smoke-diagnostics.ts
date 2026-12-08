@@ -1,5 +1,6 @@
 /** Collects visible product text across light DOM and open mechanical renderer roots. */
-export function smokeRenderedTextExpression(): string {
+export function smokeRenderedTextExpression(selector?: string): string {
+  const root = selector === undefined ? "document.body" : `document.querySelector(${JSON.stringify(selector)})`;
   return `(() => {
     const collect = (root) => {
       // ShadowRoot is a DocumentFragment, not an HTMLElement. Reading only
@@ -18,7 +19,8 @@ export function smokeRenderedTextExpression(): string {
       }
       return text;
     };
-    return document.body === null ? '' : collect(document.body);
+    const root = ${root};
+    return root === null ? '' : collect(root);
   })()`;
 }
 

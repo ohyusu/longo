@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { smokeSessionSelectionExpression } from "../main/smoke-session-selection.js";
+import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "../main/smoke-session-selection.js";
 
 test("foreground timing requires native and Renderer focus before starting the measurement", () => {
   const source = readFileSync(new URL("../main/index.ts", import.meta.url), "utf8");
@@ -90,4 +90,68 @@ test("a changed selection after rAF must wait for the next matching frame", asyn
   view.frame();
   view.timer(0);
   assert.equal(await view.pending, 16);
+});
+
+function restoredProjectView() {
+  const answer = "Cross-project task resume is verified.";
+  class Shadow {
+    textContent = answer;
+    querySelectorAll() { return []; }
+  }
+  const markdown = new Shadow();
+  class Element {
+    innerText = "";
+    dataset = { sessionId: "task-1", sessionSwitching: "false" };
+    querySelectorAll(selector: string) {
+      return selector === "*" ? [{ shadowRoot: markdown }] : [];
+    }
+  }
+  const row = new Element();
+  const rows: Element[] = [];
+  const timeline = new Element();
+  const body = Object.assign(new Element(), { innerText: answer });
+  const location = { href: "http://localhost/?session=task-1" };
+  const expression = smokeProjectTaskRestorationExpression("task-1", answer);
+  const sample = () => runInNewContext(expression, {
+    URL, location, HTMLElement: Element, ShadowRoot: Shadow,
+    document: {
+      body,
+      querySelector: (selector: string) => selector === '[role="log"][data-timeline-scroll]' ? timeline : null,
+      querySelectorAll: (selector: string) => selector === '[data-session-selected="true"]' ? rows : [],
+    },
+  });
+  return { rows, row, location, markdown, sample };
+}
+
+test("restoration waits for the deferred rail even when the target answer is already rendered", () => {
+  const view = restoredProjectView();
+  assert.equal(view.sample(), "selected row missing");
+  view.rows.push(view.row);
+  assert.equal(view.sample(), "restored");
+});
+
+test("restoration requires the exact route and exactly one settled selected task", () => {
+  const view = restoredProjectView();
+  view.rows.push(view.row);
+  view.location.href = "http://localhost/";
+  assert.equal(view.sample(), "route missing");
+  view.location.href = "http://localhost/?session=task-2";
+  assert.equal(view.sample(), "different route");
+  view.location.href = "http://localhost/?session=task-1";
+  view.row.dataset.sessionId = "task-2";
+  assert.equal(view.sample(), "different selected row");
+  view.row.dataset.sessionId = "task-1";
+  view.row.dataset.sessionSwitching = "true";
+  assert.equal(view.sample(), "selection unsettled");
+  view.row.dataset.sessionSwitching = "false";
+  view.rows.push(view.row);
+  assert.equal(view.sample(), "multiple selected rows");
+});
+
+test("the matching answer must appear inside the restored timeline, including its open Markdown root", () => {
+  const view = restoredProjectView();
+  view.rows.push(view.row);
+  assert.equal(view.sample(), "restored");
+  view.markdown.textContent = "A different answer";
+  assert.equal(view.sample(), "transcript answer missing");
 });

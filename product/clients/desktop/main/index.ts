@@ -64,7 +64,7 @@ import { runHostConfigurationTransition, stopHostOwner } from "./host-configurat
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
 import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
-import { smokeSessionSelectionExpression } from "./smoke-session-selection.js";
+import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "./smoke-session-selection.js";
 import {
   boundedDiagnostic,
   reportNativeDiagnostic,
@@ -3814,12 +3814,16 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     return;
   }
   if (generation === 3) {
-    await waitForSmokeText("Cross-project task resume is verified.", 20_000);
-    const selected = await window.webContents.executeJavaScript(`(() => {
-      const row = document.querySelector('[data-session-selected="true"]');
-      return row instanceof HTMLElement ? row.dataset.sessionId ?? '' : '';
-    })()`);
-    if (selected !== smokeProjectSessionId) throw new Error("replacement Host selected another task");
+    const expression = smokeProjectTaskRestorationExpression(smokeProjectSessionId, "Cross-project task resume is verified.");
+    let observation = "Renderer unavailable";
+    await waitForSmokeRenderer(async () => {
+      if (activeWorkspace !== smokeProjectSourceWorkspace) {
+        observation = "source workspace inactive";
+        return false;
+      }
+      observation = await window.webContents.executeJavaScript(expression);
+      return observation === "restored";
+    }, () => `exact cross-project task restoration (${observation})`, 20_000);
     smokeTrace("project-switch-task-restored");
     setImmediate(() => app.quit());
     return;
@@ -3852,7 +3856,7 @@ async function waitForSmokeCopy(copy: RegExp, label: string, timeoutMs = 15_000)
 
 async function waitForSmokeRenderer(
   probe: () => Promise<unknown>,
-  label: string,
+  label: string | (() => string),
   timeoutMs = 15_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -3886,7 +3890,7 @@ async function waitForSmokeRenderer(
     }
   }
   throw new Error(
-    `${label} did not become ready within ${String(timeoutMs)}ms`
+    `${typeof label === "string" ? label : label()} did not become ready within ${String(timeoutMs)}ms`
       + readinessDiagnostic
       + (visibleText.length === 0 ? "" : `; visible product text: ${visibleText}`),
   );
