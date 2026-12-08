@@ -55,7 +55,9 @@ The /branches picker uses session/lineage. At its 512-entry bound, it preserves 
 
 Java projects a fixed transcript containing USER/ASSISTANT text and restricted tool status, not system/context messages, private continuation or raw tool output. Restored text is labelled COMMITTED, including assistant text accompanying calls; only the current digest-verified output is labelled FINAL RESPONSE.
 
-The transcript's COMPLETED/INCOMPLETE status does not measure coding success. An INCOMPLETE Session rejects normal submission in terminal and Host. Use /recover (or /recover --current-model-profile) to call session/recover. Java preserves the original tail in a new latest-tip recovery branch and returns a workspace reconciliation draft. Review and explicitly submit it. Unknown effects remain unknown; missing results do not authorize repeat writes. The RECOVERY start consumes the branch at its first new USER commit. If interrupted again, prepare another recovery branch rather than retrying blindly.
+The Host classifies each committed Session version for continuation. Use `/recover` on an interrupted Session to preserve its history in a new recovery branch. Use `/recover --current-model-profile` when that branch should use the current model settings. Review the recovery draft before submitting it. Reconcile uncertain workspace effects before repeating a write. If you reopen an unused recovery branch with `--session-id` or `/resume`, submit your own instructions or use `/recover` to load the suggested draft in that branch. The first new USER commit consumes the recovery start. A further interruption requires a new recovery branch.
+
+Refreshing with `/history` preserves a prepared `/verify` submission while the same Session version is selected. If another turn advances the journal, review the new history before preparing verification again.
 
 In READY, /fork preserves the source model profile. /fork --current-model-profile explicitly uses current provider/model/reasoning/output settings in the new branch. The source remains unchanged; completion displays the actual bound profile.
 

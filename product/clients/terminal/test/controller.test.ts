@@ -13,6 +13,7 @@ import type {
   ProjectTaskSearchResult,
   RunTextControlParams,
   RunStartParams,
+  RunStartedResult,
   RunInputReceipt,
   SessionLineageParams,
   SessionLineageResult,
@@ -158,6 +159,10 @@ describe("TerminalController empty Session restore", () => {
         } else if (request.method === "session/authority") {
           send({ jsonrpc: "2.0", id: request.id, result: {
             available: false, mode: "UNAVAILABLE", intentVersion: "", defaultCreateRequest: {},
+          } });
+        } else if (request.method === "session/lineage") {
+          send({ jsonrpc: "2.0", id: request.id, result: {
+            found: false, selectedSessionId: empty.sessionId, rootSessionId: "", totalSessions: 0, truncated: false, sessions: [],
           } });
         } else if (request.method === "session/transcript") {
           transcriptReads.push(request.params as SessionTranscriptParams);
@@ -783,6 +788,126 @@ describe("TerminalController text controls", () => {
     });
   });
 
+  test.each(["initialize", "resume", "history"] as const)(
+    "restores the host-issued recovery intent on %s", async (entry) => {
+      const client = new FakeClient();
+      client.incomplete = true;
+      const directory = await client.listSessions({ limit: 2, archived: false, cursor: "" });
+      const recovery = { ...directory.sessions[0]!, messageCount: 5, continuation: "RECOVERY" as const };
+      const family = await client.sessionLineage({ sessionId: recovery.sessionId, limit: 512 });
+      client.sessionLineage = async () => ({ ...family, sessions: [family.sessions[0]!, recovery] });
+      client.listSessions = async () => ({ ...directory, sessions: [recovery] });
+      const controller = terminalController(client, entry === "resume" ? "session_new" : recovery.sessionId);
+      await controller.initialize();
+      if (entry === "resume") {
+        await controller.openSessionPicker();
+        expect(await controller.chooseSession()).toBeTrue();
+      }
+      if (entry === "history") expect(await controller.refreshSessionTranscript()).toBeTrue();
+      const draft = await controller.recoverSession();
+      expect(draft).toBeString();
+      expect(await controller.recoverSession()).toBe(draft);
+      expect(controller.getSnapshot().sessionId).toBe(recovery.sessionId);
+      expect(await controller.start(draft!)).toBeTrue();
+      expect(client.runStarts[0]).toMatchObject({ sessionId: recovery.sessionId, intent: "RECOVERY" });
+      expect(client.recoveries).toHaveLength(0);
+    },
+  );
+
+  test("honors a required recovery even when the transcript ends in assistant text", async () => {
+    const client = new FakeClient();
+    const family = await client.sessionLineage({ sessionId: "session_recent", limit: 512 });
+    client.sessionLineage = async () => ({ ...family, sessions: [family.sessions[0]!, {
+      ...family.sessions[1]!, completion: "INCOMPLETE", continuation: "RECOVERY_REQUIRED",
+    }] });
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    expect(await controller.start("Continue interrupted work")).toBeFalse();
+    expect(client.runStarts).toHaveLength(0);
+    expect(controller.getSnapshot().sessionCompletion).toBe("INCOMPLETE");
+  });
+
+  test("keeps the verification draft bound to the same committed snapshot across history reads", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    const draft = controller.prepareDeliveryRecovery();
+    expect(await controller.refreshSessionTranscript()).toBeTrue();
+    expect(await controller.start(draft ?? "")).toBeTrue();
+    expect(client.runStarts[0]?.intent).toBe("DELIVERY_RECOVERY");
+  });
+
+  test("a delayed history response cannot restore an older completed snapshot", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    const read = client.readSessionTranscript.bind(client);
+    const older = await read({ sessionId: "session_recent", snapshotVersion: -1, beforeSequence: 0, maxItems: 16 });
+    let release!: (page: SessionTranscriptResult) => void;
+    client.readSessionTranscript = () => new Promise(resolve => { release = resolve; });
+    const pending = controller.refreshSessionTranscript();
+    client.readSessionTranscript = read;
+    client.incomplete = true;
+    expect(await controller.refreshSessionTranscript()).toBeTrue();
+    release(older);
+    expect(await pending).toBeFalse();
+    const state = controller.getSnapshot();
+    expect(state.conversation.at(-1)?.content).toBe("Interrupted task prompt");
+    expect(state.sessionCompletion).toBe("INCOMPLETE");
+    expect(await controller.start("Continue")).toBeFalse();
+    expect(client.runStarts).toHaveLength(0);
+  });
+
+  test("history keeps the same-version directory requirement without lineage support", async () => {
+    const client = new FakeClient({ steer: true, followUp: true, sessionLineage: false });
+    const directory = await client.listSessions({ limit: 1, archived: false, cursor: "" });
+    const required = { ...directory.sessions[0]!, completion: "INCOMPLETE" as const, continuation: "RECOVERY_REQUIRED" as const };
+    client.listSessions = async () => ({ ...directory, sessions: [required] });
+    client.sessionLineage = async () => { throw new Error("Unexpected lineage request"); };
+    const controller = terminalController(client, "session_new");
+    await controller.initialize();
+    expect(await controller.continueMostRecent()).toBeTrue();
+    expect(await controller.refreshSessionTranscript()).toBeTrue();
+    expect(controller.getSnapshot().conversation.at(-1)?.role).toBe("assistant");
+    expect(controller.getSnapshot().sessionCompletion).toBe("INCOMPLETE");
+    expect(await controller.start("Continue")).toBeFalse();
+    expect(client.runStarts).toHaveLength(0);
+  });
+
+  test("a newer completed version clears the prior verification draft", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    expect(controller.prepareDeliveryRecovery()).toBeString();
+    const prior = await client.readSessionTranscript({ sessionId: "session_recent", snapshotVersion: -1, beforeSequence: 0, maxItems: 16 });
+    const answer = { ...prior.items.at(-1)!, sequence: 5, messageId: "new-answer", content: "New committed answer" };
+    client.readSessionTranscript = async () => ({ ...prior, snapshotVersion: 5, beforeSequence: 6, items: [...prior.items, answer] });
+    expect(await controller.refreshSessionTranscript()).toBeTrue();
+    expect(controller.getSnapshot().sessionCompletion).toBe("COMPLETED");
+    expect(controller.getSnapshot().deliveryRecoveryPrepared).toBeFalse();
+    expect(await controller.start("Another task")).toBeTrue();
+    expect(client.runStarts[0]?.intent).toBe("NORMAL");
+  });
+
+  test.each(["unchanged", "unavailable", "read-failed"] as const)(
+    "duplicate start acknowledgement consumes verification intent when history is %s", async mode => {
+      const client = new FakeClient({ steer: true, followUp: true, sessionTranscript: mode !== "unavailable" });
+      const controller = terminalController(client, "session_new");
+      await controller.initialize();
+      expect(await controller.continueMostRecent()).toBeTrue();
+      const draft = controller.prepareDeliveryRecovery();
+      expect(draft).toBeString();
+      if (mode === "read-failed") client.readSessionTranscript = async () => { throw new Error("History unavailable"); };
+      client.startRun = async params => {
+        client.runStarts.push(params);
+        return { runId: "original-run", inputId: params.inputId, outcome: "ALREADY_COMMITTED" };
+      };
+      expect(await controller.start(draft!)).toBeTrue();
+      expect(controller.getSnapshot().phase).toBe("ready");
+      expect(controller.getSnapshot().deliveryRecoveryPrepared).toBeFalse();
+      expect(client.runStarts.map(start => start.intent)).toEqual(["DELIVERY_RECOVERY"]);
+    });
+
   test("does not prepare partial-delivery recovery without Runtime support", async () => {
     const client = new FakeClient({
       steer: true,
@@ -862,6 +987,8 @@ describe("TerminalController canonical completion", () => {
             sendEvent(initialized.event);
           } else if (request.method === "session/authority") {
             respond(await facts.request(request.method));
+          } else if (request.method === "session/lineage") {
+            respond(await facts.sessionLineage(request.params as unknown as SessionLineageParams));
           } else if (request.method === "session/transcript") {
             const params = request.params as unknown as SessionTranscriptParams;
             const page = await facts.readSessionTranscript(params);
@@ -1048,6 +1175,8 @@ class FakeClient {
     inputId: "msg_accepted_steer",
     placement: "STEERING",
   };
+  private readonly lineageCapability: boolean;
+  private readonly transcriptCapability: boolean;
   private readonly steerCapability: boolean;
   private readonly followUpCapability: boolean;
   private readonly deliveryRecoveryCapability: boolean;
@@ -1057,10 +1186,14 @@ class FakeClient {
     readonly steer: boolean;
     readonly followUp: boolean;
     readonly deliveryRecovery?: boolean;
+    readonly sessionLineage?: boolean;
+    readonly sessionTranscript?: boolean;
   } = {
     steer: true,
     followUp: true,
   }, autoComplete = false) {
+    this.lineageCapability = capabilities.sessionLineage ?? true;
+    this.transcriptCapability = capabilities.sessionTranscript ?? true;
     this.steerCapability = capabilities.steer;
     this.followUpCapability = capabilities.followUp;
     this.deliveryRecoveryCapability = capabilities.deliveryRecovery ?? true;
@@ -1102,13 +1235,13 @@ class FakeClient {
           sessionRename: true,
           sessionArchive: true,
           sessionDelete: true,
-          sessionLineage: true,
+          sessionLineage: this.lineageCapability,
           sessionFork: true,
           sessionModelProfileFork: true,
           sessionHistoricalFork: true,
           sessionRecovery: true,
           deliveryRecovery: this.deliveryRecoveryCapability,
-          sessionTranscript: true,
+          sessionTranscript: this.transcriptCapability,
           sessionInputs: true,
           sessionRunEvidence: true,
           productState: false,
@@ -1378,11 +1511,7 @@ class FakeClient {
     });
   }
 
-  startRun(params: RunStartParams): Promise<{
-    readonly runId: string;
-    readonly inputId: string;
-    readonly outcome: "STARTED";
-  }> {
+  startRun(params: RunStartParams): Promise<RunStartedResult> {
     this.runStarts.push(params);
     return Promise.resolve({
       runId: `run-${this.runStarts.length}`,

@@ -74,6 +74,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -102,6 +103,7 @@ public final class ProductSessionStore implements SessionStore {
     private final ProductExecutionEnvironment defaultExecutionEnvironment;
     private final ProductModelProfile defaultModelProfile;
     private final Optional<ProductArtifactIngressStore> artifactIngress;
+    private final BiPredicate<SessionId, SessionEntry> requiresRecovery;
 
     public ProductSessionStore(Path directory, Path workspace, ProductModelProfile defaultModelProfile) {
         this(directory, workspace, defaultModelProfile, Optional.empty());
@@ -109,6 +111,12 @@ public final class ProductSessionStore implements SessionStore {
 
     public ProductSessionStore(Path directory, Path workspace, ProductModelProfile defaultModelProfile,
             Optional<ProductArtifactIngressStore> artifactIngress) {
+        this(directory, workspace, defaultModelProfile, artifactIngress, (id, tail) -> false);
+    }
+
+    public ProductSessionStore(Path directory, Path workspace, ProductModelProfile defaultModelProfile,
+            Optional<ProductArtifactIngressStore> artifactIngress, BiPredicate<SessionId, SessionEntry> requiresRecovery) {
+        this.requiresRecovery = Objects.requireNonNull(requiresRecovery, "requiresRecovery");
         this.artifactIngress = Objects.requireNonNull(artifactIngress, "artifactIngress");
         Objects.requireNonNull(directory, "directory");
         Objects.requireNonNull(workspace, "workspace");
@@ -195,12 +203,9 @@ public final class ProductSessionStore implements SessionStore {
         }
         requireActive(path);
         CatalogMetadata current = validateBinding(sessionId, readMetadata(path));
+        requireRunAdmission(sessionId, current, CodeRunIntent.NORMAL);
         if (current.modelProfile().equals(selectedProfile)) {
             return current.modelProfile();
-        }
-        SessionPage page = join(store(sessionId).page(SessionCursor.start(sessionId), 1));
-        if (page.head().version() > 0 && completion(sessionId, page) != CodeSessionCompletion.COMPLETED) {
-            throw new IllegalStateException("An incomplete Session cannot change its model profile");
         }
         // The checkpoint is a derived, Provider/model-specific cache. Clear it
         // before publishing a new profile so a failed metadata write can only
@@ -340,7 +345,7 @@ public final class ProductSessionStore implements SessionStore {
             }
             return;
         }
-        CodeSessionCompletion state = completion(sessionId, page);
+        CodeSessionCompletion state = completion(sessionId, metadata, page, true);
         if (state == CodeSessionCompletion.COMPLETED) {
             if (intent == CodeRunIntent.RECOVERY) {
                 throw new IllegalStateException("A completed Session must use normal admission");
@@ -476,15 +481,17 @@ public final class ProductSessionStore implements SessionStore {
             List<SessionEntry> selectedEntries =
                     journalEntries(snapshot.entries().subList(0, Math.toIntExact(sourceVersion)));
             SessionEntry selectedTail = selectedEntries.get(selectedEntries.size() - 1);
+            boolean completed = completedBoundary(sourceSessionId, source, selectedTail, true);
             if (purpose == SessionPurpose.RECOVERY) {
-                if (isCompletedTurnBoundary(selectedTail)) {
+                if (completed) {
                     throw new IllegalStateException("Recovery requires an incomplete committed Session tip");
                 }
-            } else if (requestedSourceVersion == -1 && !isCompletedTurnBoundary(selectedTail)) {
+            } else if (requestedSourceVersion == -1 && !completed) {
                 throw new IllegalStateException(
                         "An incomplete latest Session tip cannot be forked normally; use session/recover");
-            } else {
-                requireCompletedTurnBoundary(selectedTail);
+            } else if (!completed) {
+                throw failure("session.fork-version-not-turn-boundary",
+                        "Historical forks require a completed visible assistant version");
             }
             Instant createdAt = Instant.now();
             CatalogMetadata target = new CatalogMetadata(FORMAT_VERSION, targetSessionId.value(), workspace,
@@ -701,7 +708,7 @@ public final class ProductSessionStore implements SessionStore {
                     throw failure("session.catalog-title-missing", "Committed session has no initial user title");
                 }
                 BasicFileAttributes data = regularAttributes(dataPath(id), "Session data path");
-                CodeSessionCompletion completion = completion(id, page);
+                CodeSessionCompletion completion = completion(id, metadata, page, false);
                 summaries.add(
                         new CodeSessionSummary(id, title, data.lastModifiedTime().toInstant(), page.head().version(),
                                 metadata.modelProfile().providerId(), metadata.modelProfile().model(),
@@ -1505,7 +1512,7 @@ public final class ProductSessionStore implements SessionStore {
             throw failure("session.catalog-title-missing", "Committed Session has no initial user title");
         }
         BasicFileAttributes data = regularAttributes(dataPath(id), "Session data path");
-        CodeSessionCompletion completion = completion(id, page);
+        CodeSessionCompletion completion = completion(id, metadata, page, false);
         return new CodeSessionSummary(id, title, data.lastModifiedTime().toInstant(), page.head().version(),
                 metadata.modelProfile().providerId(), metadata.modelProfile().model(),
                 metadata.modelProfile().reasoningEffort(), metadata.modelProfile().maxOutputTokens(), completion,
@@ -1526,7 +1533,7 @@ public final class ProductSessionStore implements SessionStore {
         return CodeSessionContinuation.RECOVERY_REQUIRED;
     }
 
-    private CodeSessionCompletion completion(SessionId sessionId, SessionPage firstPage) {
+    private CodeSessionCompletion completion(SessionId sessionId, CatalogMetadata metadata, SessionPage firstPage, boolean forAdmission) {
         long version = firstPage.head().version();
         SessionEntry tail;
         if (version == 1) {
@@ -1540,7 +1547,7 @@ public final class ProductSessionStore implements SessionStore {
             }
             tail = tailPage.entries().get(0);
         }
-        return isCompletedTurnBoundary(tail)
+        return completedBoundary(sessionId, metadata, tail, forAdmission)
                 ? CodeSessionCompletion.COMPLETED
                 : CodeSessionCompletion.INCOMPLETE;
     }
@@ -1840,11 +1847,13 @@ public final class ProductSessionStore implements SessionStore {
         return Optional.empty();
     }
 
-    private static void requireCompletedTurnBoundary(SessionEntry entry) {
-        if (!isCompletedTurnBoundary(entry)) {
-            throw failure("session.fork-version-not-turn-boundary",
-                    "Historical forks require a completed visible assistant version");
+    private boolean completedBoundary(SessionId sessionId, CatalogMetadata metadata, SessionEntry tail, boolean forAdmission) {
+        // A recovery branch inherits its source prefix, not the source's terminal evidence record.
+        if (metadata.sessionPurpose() == SessionPurpose.RECOVERY && metadata.forkedFromVersion() == tail.sequence()) {
+            return false;
         }
+        // Catalog callers batch the authority reads. An admission must check the exact cut while holding its package lock.
+        return isCompletedTurnBoundary(tail) && (!forAdmission || !requiresRecovery.test(sessionId, tail));
     }
 
     private static boolean isCompletedTurnBoundary(SessionEntry entry) {

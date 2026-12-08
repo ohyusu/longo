@@ -6,9 +6,12 @@ import java.util.stream.Stream;
 import io.github.ohyusu.longo.harness.session.SessionCursor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import static io.github.ohyusu.longo.session.file.FileSessionFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -81,6 +84,67 @@ class FileSessionStoreProcessContractTest {
                 terminate(process);
             }
         }
+    }
+
+    @Test
+    void cancellingReadersWaitingOnJvmAndProcessLocksLeavesTheSessionUsable() throws Exception {
+        Path journal = directory.resolve("journal");
+        var original = entry(1, "m", "消息 😀");
+        var store = new FileSessionStore(journal);
+        store.append(SESSION_ID, 0, List.of(original)).toCompletableFuture().join();
+        var cursor = store.page(SessionCursor.start(SESSION_ID), 1).toCompletableFuture().join().cursor();
+
+        Path ready = directory.resolve("ready");
+        CountDownLatch processLock = new CountDownLatch(1);
+        CountDownLatch jvmLocks = new CountDownLatch(2);
+        var io = new FileIo() {
+            @Override
+            void before(Point point, Path path) {
+                if (point == Point.LOCK_ACQUIRE) {
+                    processLock.countDown();
+                } else if (point == Point.JVM_LOCK_ACQUIRE) {
+                    jvmLocks.countDown();
+                }
+            }
+        };
+        var readers = new FileSessionStore(journal, MAX_SESSION_BYTES, io, new FileBFaults.Reports());
+        var processResult = interruptedRead(readers);
+        var jvmResult = interruptedRead(readers);
+        Thread processWaiter = new Thread(processResult);
+        Thread jvmWaiter = new Thread(jvmResult);
+        Process writer = launch("kill-before-move", journal, ready, directory.resolve("unused"), "unused",
+                directory.resolve("output"));
+        try {
+            awaitReady(ready, writer);
+            processWaiter.start();
+            assertThat(processLock.await(10, TimeUnit.SECONDS)).isTrue();
+            jvmWaiter.start();
+            assertThat(jvmLocks.await(10, TimeUnit.SECONDS)).isTrue();
+            jvmWaiter.interrupt();
+            assertThat(jvmResult.get(5, TimeUnit.SECONDS)).isTrue();
+            processWaiter.interrupt();
+            assertThat(processResult.get(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            processWaiter.interrupt();
+            jvmWaiter.interrupt();
+            terminate(writer);
+            processWaiter.join(5_000);
+            jvmWaiter.join(5_000);
+        }
+
+        var reopened = new FileSessionStore(journal);
+        reopened.append(SESSION_ID, 1, List.of(entry(2, "m2", "下一条"))).toCompletableFuture().join();
+        assertThat(reopened.page(cursor, 1).toCompletableFuture().join().entries()).containsExactly(original);
+        assertThat(reopened.head(SESSION_ID).toCompletableFuture().join().version()).isEqualTo(2);
+    }
+
+    private static FutureTask<Boolean> interruptedRead(FileSessionStore store) {
+        return new FutureTask<>(() -> {
+            Throwable error = failure(() -> store.head(SESSION_ID).toCompletableFuture().join());
+            assertThat(error).isInstanceOf(FileSessionStoreException.class)
+                    .hasCauseInstanceOf(FileLockInterruptionException.class);
+            return Thread.currentThread().isInterrupted();
+        });
     }
 
     private static Process launch(String mode, Path journal, Path ready, Path start, String id, Path output)

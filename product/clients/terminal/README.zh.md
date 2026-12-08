@@ -55,7 +55,9 @@ OpenAI 兼容网关需先配置完整 URL（含路径），或在 auth 命令中
 
 Java 投影固定会话记录，仅包含 USER/ASSISTANT 文本及受限工具状态，不包含系统或上下文消息、私有续接及原始工具输出。恢复文本标为 COMMITTED，包括工具轮伴随的助手文本；只有当前经摘要验证的输出标为 FINAL RESPONSE。
 
-记录尾部 COMPLETED/INCOMPLETE 不等于编码成功。INCOMPLETE 会话在终端和 Host 均拒绝普通提交。使用 /recover（或 /recover --current-model-profile）调用 session/recover，由 Java 将原尾部保存在新建的最新位置恢复分支，并返回工作区核验草稿。用户检查后明确提交；未知操作仍未知，缺失结果不授予重复写入权限。RECOVERY 启动的首个新 USER 提交消耗原分支。再次中断时准备新恢复分支，不盲目重试。
+Host 根据每个已提交的 Session 版本判断如何续接。会话中断后，使用 `/recover` 将原有记录保存在新的恢复分支中。如需在该分支中使用当前模型配置，可用 `/recover --current-model-profile`。请先检查恢复草稿再提交。重复写入前，先核实上次操作对工作区的影响。用 `--session-id` 或 `/resume` 重新打开尚未使用的恢复分支时，可以直接提交恢复指令，也可以用 `/recover` 在该分支载入建议草稿。首条新提交的 USER 消息会消耗本次恢复资格。再次中断时需要新建恢复分支。
+
+在同一 Session 版本上，`/history` 刷新会保留已准备的 `/verify` 提交方式。如果其他轮次已推进会话版本，请先检查新记录，再准备验证。
 
 READY 状态下 /fork 保留原模型配置，/fork --current-model-profile 显式使用当前模型服务、模型、推理及输出设置创建分支。原会话不变，完成消息显示实际绑定配置。
 

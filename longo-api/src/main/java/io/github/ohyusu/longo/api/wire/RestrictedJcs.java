@@ -43,10 +43,13 @@ final class RestrictedJcs {
     }
 
     /**
-     * The supplier must return owned bytes; typed callers use Embedded.data().
+     * The immutable source supplies its byte length without making an owned copy.
      */
-    static Value base64(Supplier<byte[]> source) {
-        return new Base64Value(Objects.requireNonNull(source, "source"));
+    static Value base64(int byteLength, Supplier<byte[]> source) {
+        if (byteLength < 0) {
+            throw new IllegalArgumentException("Base64 input length must not be negative");
+        }
+        return new Base64Value(byteLength, Objects.requireNonNull(source, "source"));
     }
 
     static byte[] encode(Value value, int maxBytes) {
@@ -118,12 +121,15 @@ final class RestrictedJcs {
         }
     }
 
-    private record Base64Value(Supplier<byte[]> source) implements Value {
+    private record Base64Value(int byteLength, Supplier<byte[]> source) implements Value {
         @Override
         public void write(Sink sink) {
-            byte[] bytes = Objects.requireNonNull(source.get(), "source bytes");
-            long encodedLength = 4L * ((bytes.length + 2L) / 3L);
+            long encodedLength = 4L * ((byteLength + 2L) / 3L);
             sink.reserve(encodedLength + 2L);
+            byte[] bytes = Objects.requireNonNull(source.get(), "source bytes");
+            if (bytes.length != byteLength) {
+                throw new IllegalArgumentException("Base64 input length changed");
+            }
             sink.octet('"');
             for (int index = 0; index < bytes.length; index += 3) {
                 int remaining = bytes.length - index;

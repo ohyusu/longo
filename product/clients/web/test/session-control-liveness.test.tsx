@@ -76,6 +76,34 @@ test.each(["workspace", "prepared", "preview", "reconcile"] as const)(
     expect(f.store.getSnapshot().reviews).toEqual([]);
   });
 
+test.each(["unchanged", "new revision", "different material"] as const)(
+  "a pending review settles against the %s interaction returned by the next poll", async change => {
+    const held = deferred<unknown>();
+    let interaction = observed.interaction;
+    const f = fixture({ preparedView: () => held.promise,
+      interaction: async () => ({ declaration: { interaction: structuredClone(interaction) } }) });
+    await f.store.select(turnTarget);
+    const initial = f.store.getSnapshot().interactions[0]!;
+    const pending = f.store.review(initial);
+    if (change === "new revision") interaction = { ...interaction as object, revision: "8" };
+    if (change === "different material") interaction = { ...interaction as object, preparedCallViewRef: `sha256:${"f".repeat(64)}` };
+    await f.store.refresh();
+    const latest = f.store.getSnapshot().interactions[0]!;
+    expect(latest).not.toBe(initial);
+    held.resolve({ declaration: reviewView });
+    await pending;
+    expect(f.methods.offer).not.toHaveBeenCalled();
+    if (change === "unchanged") {
+      const [review] = f.store.getSnapshot().reviews;
+      expect(review?.interaction).toBe(latest);
+      await f.store.approve(review!);
+      expect(f.methods.offer.mock.calls[0]?.[0]).toMatchObject({ method: "interaction/respond",
+        params: { ...turnTarget, request: { expectedRevision: "7", decision: { kind: "APPROVE", preparedCallRef } } } });
+    } else {
+      expect(f.store.getSnapshot().reviews).toEqual([]);
+    }
+  });
+
 test("reject does not need a slow prepared view, while approval still requires the exact completed review", async () => {
   const held = deferred<unknown>(); const f = fixture({ preparedView: vi.fn(() => held.promise) });
   await f.store.select(turnTarget); const read = f.store.review(observed);

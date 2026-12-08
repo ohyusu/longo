@@ -3,6 +3,7 @@ package io.github.ohyusu.longo.producthost;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.appserver.session.*;
 import io.github.ohyusu.longo.harness.session.SessionId;
+import io.github.ohyusu.longo.producthost.delivery.ProductWorkspaceRevertService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,16 @@ class ProductTaskOutcomeProjectionTest {
             assertThat(projected.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY_REQUIRED);
             assertThat(projected.taskOutcome()).isEqualTo(CodeTaskOutcome.UNKNOWN);
         }
+    }
+
+    @Test
+    void revertingFilesDoesNotTurnAnUnknownRuntimeResultIntoANormalContinuation() {
+        var summary = summary();
+        var evidence = evidence(summary, "MODEL_OUTCOME_UNKNOWN");
+        var revert = new ProductWorkspaceRevertService.RevertedRun(summary.sessionId(), evidence.runId());
+        var projected = ProductTaskOutcomeProjection.withTaskOutcome(summary, evidence, Set.of(), Set.of(revert));
+        assertThat(projected.taskOutcome()).isEqualTo(CodeTaskOutcome.REVERTED);
+        assertThat(projected.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY_REQUIRED);
     }
 
     private static CodeSessionSummary summary() {
