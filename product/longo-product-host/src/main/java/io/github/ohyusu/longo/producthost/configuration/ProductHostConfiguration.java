@@ -3,6 +3,8 @@ package io.github.ohyusu.longo.producthost.configuration;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import io.github.ohyusu.longo.code.execution.OciResourceLimits;
+import io.github.ohyusu.longo.code.execution.CommandRunner;
+import io.github.ohyusu.longo.appserver.task.CodeApprovalPolicy;
 import io.github.ohyusu.longo.appserver.task.ProductHostStartupDiagnostic;
 import io.github.ohyusu.longo.deepseek.DeepSeekReasoningEffort;
 import io.github.ohyusu.longo.producthost.configuration.ProductModelProfile.OutputBudgetMode;
@@ -317,6 +319,20 @@ public final class ProductHostConfiguration {
 
     public Optional<CommandContainer> commandContainer() {
         return commandContainer;
+    }
+
+    /**
+     * Requires the configured or policy-selected command launcher before a new task is recorded.
+     *
+     * @param approvalPolicy requested run approval policy
+     * @throws IOException when the selected command mechanism is unavailable
+     */
+    public void requireCommandRuntime(CodeApprovalPolicy approvalPolicy) throws IOException {
+        if (commandContainer.isPresent()) {
+            CommandRunner.requireOciRuntimeExecutable(commandContainer.orElseThrow().runtime());
+        } else if (approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
+            CommandRunner.requireLocalSandboxLauncher();
+        }
     }
 
     public ProductModelProfile modelProfile() {

@@ -122,7 +122,6 @@ import io.github.ohyusu.longo.code.evidence.CodeDeliveryRecoveryState;
 import io.github.ohyusu.longo.code.evidence.CodeRunOutcome;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import io.github.ohyusu.longo.code.workspace.CodeEditingProtocol;
-import io.github.ohyusu.longo.code.execution.CommandRunner;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.RunLimits;
@@ -297,9 +296,8 @@ public class LongoCodeProductHost implements CodeProductHost {
 
     @Override
     public void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {
-        if (configuration.commandContainer().isPresent() || approvalPolicy == CodeApprovalPolicy.FULL_ACCESS) return;
         try {
-            CommandRunner.requireLocalSandboxPlatform();
+            configuration.requireCommandRuntime(approvalPolicy);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
