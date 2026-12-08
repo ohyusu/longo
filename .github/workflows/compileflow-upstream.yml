@@ -209,6 +209,7 @@ jobs:
           -pl :longo-openai,:longo-spring-ai,:longo-product-host -am
           -Pmanaged-product,live-providers verify
       - name: Require fresh complete evidence from the captured sources
+        id: verified_evidence
         run: |
           reports_not_before=$(python3 -c 'import json,os; print(json.load(open(os.environ["PAIRED_MANIFEST"]))["reportsNotBefore"])')
           python3 scripts/verify-durable-conformance.py \
@@ -217,6 +218,11 @@ jobs:
           python3 scripts/verify-paired-sources.py verify --manifest "$PAIRED_MANIFEST" \
             --evidence target/durable-conformance-evidence.json \
             --output target/paired-source-evidence.json
+          {
+            echo 'reports<<EOF'
+            jq -er '.evidence[].reports[].path' target/paired-source-evidence.json
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
       - name: Export only this run's verified upstream Maven inputs
         env:
           COMPILEFLOW_UPSTREAM_REF: ${{ steps.upstream.outputs.ref }}
@@ -240,6 +246,7 @@ jobs:
           path: |
             target/durable-conformance-evidence.json
             target/paired-source-evidence.json
+            ${{ steps.verified_evidence.outputs.reports }}
             ${{ runner.temp }}/paired-sources.json
             integrations/compileflow/longo-process/target/surefire-reports/
             sessions/longo-session-postgres/target/failsafe-reports/
