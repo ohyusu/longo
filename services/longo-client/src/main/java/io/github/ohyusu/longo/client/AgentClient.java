@@ -6,6 +6,7 @@ import io.github.ohyusu.longo.api.session.*;
 import io.github.ohyusu.longo.api.wire.CommandIntentCodec;
 import io.github.ohyusu.longo.api.wire.SessionConfigurationCodec;
 import io.github.ohyusu.longo.api.wire.CommandIntentInput;
+import io.github.ohyusu.longo.api.wire.ForkCodec;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
 import io.github.ohyusu.longo.protocol.decode.ChildWorkReader;
 import io.github.ohyusu.longo.protocol.decode.MemoryReader;
@@ -65,19 +66,9 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
         requireOpen();
         Objects.requireNonNull(request, "request");
         CommandLookupRef lookup = creationLookup(scope, key);
-        var intent = new CommandIntentInput.CreateSession(scope.value(), actor,
-                new CommandIntentInput.CreateRequest(request.releaseRef(),
-                        request
-                            .requiredGuarantees()
-                            .map(values -> values
-                                .stream()
-                                .map(value -> new CommandIntentInput.RequiredGuarantee(value.id(), value.version()))
-                                .toList()),
-                        request
-                            .requestedLimits()
-                            .map(value -> new CommandIntentInput.RequestedLimits(value.maxAcceptedTurns(),
-                                    value.maxQueuedTurns(), value.maxInputBytesPerCommand()))), Optional.empty());
-        return command("/v1/sessions", lookup, intent, CommandReceipt.Kind.CREATE_SESSION, CommandReceipt.SessionCreated.class, receipt -> true);
+        var intent = new CommandIntentInput.CreateSession(scope.value(), actor, ForkCodec.creation(request), Optional.empty());
+        return command("/v1/sessions", lookup, intent, CommandReceipt.Kind.CREATE_SESSION, CommandReceipt.SessionCreated.class,
+                receipt -> CreationReplies.matchesProfile(intent.request(), receipt));
     }
 
     /** Sends exactly once under the original creation scope/key; a lost reply does not allocate a replacement identity. */
@@ -86,7 +77,7 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
         requireOpen();Objects.requireNonNull(request,"request");var lookup=creationLookup(scope,key);
         var input=new CommandIntentInput.ForkSession(scope.value(),actor,request,Optional.empty());
         return command("/v1/session-forks",lookup,input,CommandReceipt.Kind.FORK_SESSION,CommandReceipt.SessionForked.class,
-                receipt->ForkReplies.matches(request,receipt));
+                receipt->CreationReplies.matches(request,receipt));
     }
 
     @Override

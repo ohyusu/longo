@@ -407,9 +407,9 @@ public final class SessionClient {
             return ContextReplies.matches(input, receipt);
         if (input instanceof CommandIntentInput.ContributeMemory || input instanceof CommandIntentInput.RevokeMemorySource)
             return MemoryReplies.matches(input, receipt);
-        if (input instanceof CommandIntentInput.ForkSession fork) return ForkReplies.matches(fork.request(),receipt);
-        if (input instanceof CommandIntentInput.CreateSession) {
-            return receipt.result() instanceof CommandReceipt.SessionCreated;
+        if (input instanceof CommandIntentInput.ForkSession fork) return CreationReplies.matches(fork.request(),receipt);
+        if (input instanceof CommandIntentInput.CreateSession create) {
+            return receipt.result() instanceof CommandReceipt.SessionCreated && CreationReplies.matchesProfile(create.request(), receipt);
         }
         if (input instanceof CommandIntentInput.Submit submit) {
             return receipt.result() instanceof CommandReceipt.TurnAccepted accepted

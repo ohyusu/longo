@@ -505,6 +505,12 @@ public final class ProductSessionStore implements SessionStore {
             Path staged = createStagingPackage(targetSessionId);
             try {
                 writeMetadata(staged, target);
+                if (purpose == SessionPurpose.RECOVERY) {
+                    var title = readTitle(packagePath(sourceSessionId));
+                    if (title.isPresent()) {
+                        writeTitle(staged, title.orElseThrow());
+                    }
+                }
                 SessionCommit commit = join(new FileSessionStore(staged).append(targetSessionId, 0, selectedEntries));
                 if (commit.head().version() != sourceVersion) {
                     throw new IllegalStateException("Fork snapshot version changed while staging");
@@ -703,7 +709,7 @@ public final class ProductSessionStore implements SessionStore {
                 if (page.head().version() < 1) {
                     continue;
                 }
-                String title = sessionTitle(id, page.entries());
+                String title = taskTitle(metadata).map(TitleMetadata::title).orElseGet(() -> firstUserTitle(page.entries()));
                 if (title.isBlank()) {
                     throw failure("session.catalog-title-missing", "Committed session has no initial user title");
                 }
@@ -892,7 +898,7 @@ public final class ProductSessionStore implements SessionStore {
 
     private String searchableTitle(Candidate candidate) {
         SessionId sessionId = SessionId.of(candidate.metadata().sessionId());
-        Optional<TitleMetadata> retained = readTitle(packagePath(sessionId));
+        Optional<TitleMetadata> retained = taskTitle(candidate.metadata());
         if (retained.isPresent()) {
             return retained.orElseThrow().title();
         }
@@ -962,10 +968,10 @@ public final class ProductSessionStore implements SessionStore {
         Objects.requireNonNull(sessionId, "sessionId");
         return withPackageLock(lockPath(sessionId), () -> {
             Path path = packagePath(sessionId);
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || readTitle(path).isPresent()) {
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+                    || taskTitle(validateBinding(sessionId, readMetadata(path))).isPresent()) {
                 return Optional.empty();
             }
-            validateBinding(sessionId, readMetadata(path));
             SessionPage page = join(store(sessionId).page(SessionCursor.start(sessionId), TITLE_INPUT_SCAN_ENTRIES));
             for (SessionEntry entry : page.entries()) {
                 AgentMessage message = entry.message();
@@ -1007,10 +1013,10 @@ public final class ProductSessionStore implements SessionStore {
         String accepted = ProductSessionTitle.generated(generatedTitle);
         return withPackageLock(lockPath(sessionId), () -> {
             Path path = packagePath(sessionId);
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || readTitle(path).isPresent()) {
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+                    || taskTitle(validateBinding(sessionId, readMetadata(path))).isPresent()) {
                 return false;
             }
-            validateBinding(sessionId, readMetadata(path));
             SessionPage page = join(store(sessionId).page(SessionCursor.start(sessionId), TITLE_INPUT_SCAN_ENTRIES));
             String current = firstUserTitle(page.entries());
             if (!current.isEmpty() && !current.equals(expected)) {
@@ -1363,6 +1369,7 @@ public final class ProductSessionStore implements SessionStore {
             }
 
             List<Candidate> ordered = parentBeforeChild(root, children, admitted);
+            Map<String, Optional<TitleMetadata>> titles = new LinkedHashMap<>();
             long admittedBytes = 0;
             List<CodeSessionSummary> summaries = new ArrayList<>(ordered.size());
             for (Candidate candidate : ordered) {
@@ -1370,7 +1377,13 @@ public final class ProductSessionStore implements SessionStore {
                 if (admittedBytes > MAX_LIST_DATA_BYTES) {
                     throw failure("session.lineage-byte-limit", "Session family exceeds the bounded lineage-read budget");
                 }
-                summaries.add(summary(candidate));
+                CatalogMetadata metadata = candidate.metadata();
+                Optional<TitleMetadata> title = readTitle(packagePath(SessionId.of(metadata.sessionId())));
+                if (title.isEmpty() && metadata.sessionPurpose() == SessionPurpose.RECOVERY) {
+                    title = titles.get(metadata.forkedFromSessionId());
+                }
+                titles.put(metadata.sessionId(), title);
+                summaries.add(summary(candidate, title));
             }
             return Optional.of(
                     new CodeSessionLineage(selectedSessionId, SessionId.of(root.metadata().sessionId()), family.size(),
@@ -1501,13 +1514,17 @@ public final class ProductSessionStore implements SessionStore {
     }
 
     private CodeSessionSummary summary(Candidate candidate) throws IOException {
+        return summary(candidate, taskTitle(candidate.metadata()));
+    }
+
+    private CodeSessionSummary summary(Candidate candidate, Optional<TitleMetadata> retainedTitle) throws IOException {
         CatalogMetadata metadata = candidate.metadata();
         SessionId id = SessionId.of(metadata.sessionId());
         SessionPage page = join(store(id).page(SessionCursor.start(id), 1));
         if (page.head().version() < 1) {
             throw failure("session.catalog-empty-package", "Published Session package has no committed history");
         }
-        String title = sessionTitle(id, page.entries());
+        String title = retainedTitle.map(TitleMetadata::title).orElseGet(() -> firstUserTitle(page.entries()));
         if (title.isBlank()) {
             throw failure("session.catalog-title-missing", "Committed Session has no initial user title");
         }
@@ -1658,9 +1675,13 @@ public final class ProductSessionStore implements SessionStore {
         Map<String, Candidate> byId = candidates
             .stream()
             .collect(Collectors.toUnmodifiableMap(candidate -> candidate.metadata().sessionId(), candidate -> candidate));
+        Set<String> recoveryParents = candidates.stream().map(Candidate::metadata)
+            .filter(metadata -> metadata.sessionPurpose() == SessionPurpose.RECOVERY)
+            .map(CatalogMetadata::forkedFromSessionId)
+            .collect(Collectors.toSet());
         Map<String, Candidate> newestByTask = new LinkedHashMap<>();
         Comparator<Candidate> newer = Comparator
-            .comparing((Candidate value) -> value.metadata().sessionPurpose() == SessionPurpose.RECOVERY)
+            .comparing((Candidate value) -> !recoveryParents.contains(value.metadata().sessionId()))
             .thenComparing(Candidate::updatedAt)
             .thenComparing(candidate -> candidate.metadata().sessionId());
         for (Candidate candidate : candidates) {
@@ -1974,10 +1995,26 @@ public final class ProductSessionStore implements SessionStore {
         return packagePath(sessionId).resolve(storageKey(sessionId) + ".jsonl");
     }
 
-    private String sessionTitle(SessionId sessionId, List<SessionEntry> entries) {
-        return readTitle(packagePath(sessionId))
-            .map(TitleMetadata::title)
-            .orElseGet(() -> firstUserTitle(entries));
+    private Optional<TitleMetadata> taskTitle(CatalogMetadata metadata) {
+        Set<String> visited = new HashSet<>();
+        CatalogMetadata current = metadata;
+        while (visited.size() < MAX_CATALOG_PACKAGES && visited.add(current.sessionId())) {
+            Optional<TitleMetadata> title = readTitle(packagePath(SessionId.of(current.sessionId())));
+            if (title.isPresent() || current.sessionPurpose() != SessionPurpose.RECOVERY) {
+                return title;
+            }
+            // Recovery packages written without a title can still use their logical task's retained title.
+            String parent = current.forkedFromSessionId();
+            Path parentPath = packagePath(SessionId.of(parent));
+            if (!Files.exists(parentPath, LinkOption.NOFOLLOW_LINKS)) {
+                break;
+            }
+            current = readMetadata(parentPath);
+            if (!current.sessionId().equals(parent) || !current.workspace().equals(metadata.workspace())) {
+                break;
+            }
+        }
+        return Optional.empty();
     }
 
     private static String firstUserTitle(List<SessionEntry> entries) {

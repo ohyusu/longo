@@ -1482,8 +1482,9 @@ async function initializeConnectedRuntime(
         runEvidenceWindow = undefined;
       },
       ...(capabilities.sessionFork ? {
+      sessionHistoricalFork: capabilities.sessionHistoricalFork,
       forkSession: async (sourceSessionId: string, sourceVersion = -1) => {
-        if (sessionProjections.activeRunIdForSession(sourceSessionId).length > 0) return false;
+        if (sessionProjections.activeRunIdForSession(sourceSessionId).length > 0) return undefined;
         const targetSessionId = `session_${secureRandomUuid()}`;
         try {
           const result = await client.forkSession({
@@ -1501,18 +1502,14 @@ async function initializeConnectedRuntime(
           if (target?.forkedFromSessionId !== sourceSessionId) {
             throw new Error("Session fork was not published in the authoritative task directory");
           }
-          transcriptWindow = undefined;
-          runEvidenceWindow = undefined;
-          sessionProjections.selectSession(targetSessionId);
-          await hydrateSession(targetSessionId);
-          return true;
+          return targetSessionId;
         } catch (cause) {
           controller.diagnosticCopy(
             "notification.sessionForkFailed",
             "notification.sessionForkRetry",
             cause instanceof Error ? cause.message : "Session fork failed",
           );
-          return false;
+          return undefined;
         }
       },
       } : {}),

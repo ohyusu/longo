@@ -1,6 +1,7 @@
 package io.github.ohyusu.longo.client;
 
 import io.github.ohyusu.longo.api.profile.EffectiveProfile;
+import io.github.ohyusu.longo.api.profile.GuaranteeRef;
 import io.github.ohyusu.longo.api.session.*;
 import io.github.ohyusu.longo.api.wire.*;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
@@ -12,6 +13,8 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ForkSessionClientContractTest {
@@ -48,6 +51,59 @@ class ForkSessionClientContractTest {
             assertEquals(4,captured.size());
         }finally{server.stop(0);}
     }
+    @ParameterizedTest
+    @CsvSource({
+            "1, 128, 32, 262144, true",
+            "1, 129, 33, 262145, true",
+            "2, 128, 32, 262144, false",
+            "1, 127, 32, 262144, false",
+            "1, 128, 31, 262144, false",
+            "1, 128, 32, 262143, false",
+    })
+    void creationAndForkCheckTheTargetProfileAgainstTheRequest(
+            int guaranteeVersion, int turns, int queued, int bytes, boolean matches) throws Exception {
+        var target = CreateSessionRequest.of(Optional.empty(),
+                Optional.of(List.of(GuaranteeRef.of("cfa.cancel.before-start-zero-dispatch", guaranteeVersion))),
+                Optional.of(CreateSessionRequest.Limits.of(OptionalLong.of(turns), OptionalLong.of(queued),
+                        OptionalLong.of(bytes))));
+        var fork = new ForkSessionRequest(SOURCE, new ForkSessionRequest.Prefix(7), target);
+        var creation = new CommandIntentInput.CreateSession(PARENT.value(), ACTOR, ForkCodec.creation(target), Optional.empty());
+        var createKey = CommandKey.of("create-profile");
+        var forkKey = CommandKey.of("fork-profile");
+        var forkReceipt = receipt(input(fork), ForkSource.of(SOURCE, fork.selection(), 9, 4, 7));
+        var createReceipt = CommandReceipt.of(CommandRef.of(PARENT.value(), "create-command"), CommandReceipt.Kind.CREATE_SESSION,
+                IntentFingerprint.of(CommandIntentCodec.INTENT_VERSION, CommandIntentCodec.encode(creation).digest()),
+                1, NOW, forkReceipt.effectiveProfile(), CommandReceipt.SessionCreated.of(SessionRef.of("target-scope", "target")));
+        var reply = new AtomicReference<>(new Reply(202, CommandReceiptCodec.encodeAccepted(createReceipt).bytes()));
+        var captured = new CopyOnWriteArrayList<Request>();
+        var server = server(reply, captured);
+        try (var client = client(server)) {
+            var sync = new SessionClient(uri(server), () -> "credential", ACTOR, Duration.ofSeconds(5));
+            var created = await(client.createSession(PARENT, target, createKey));
+            assertProfileClassification(created, sync, creation, createKey, createReceipt, matches);
+            reply.set(new Reply(202, CommandReceiptCodec.encodeAccepted(forkReceipt).bytes()));
+            var forked = await(client.forkSession(PARENT, fork, forkKey));
+            assertProfileClassification(forked, sync, input(fork), forkKey, forkReceipt, matches);
+            assertEquals(4, captured.size());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void assertProfileClassification(CommandReply<?> result, SessionClient sync,
+            CommandIntentInput input, CommandKey key, CommandReceipt expected, boolean matches) throws Exception {
+        assertEquals(CommandLookupRef.of(PARENT.value(), key), result.lookupRef());
+        if (matches) {
+            assertEquals(expected, assertInstanceOf(CommandReply.Accepted.class, result).receipt());
+            assertEquals(expected, sync.command(key.value(), input));
+        } else {
+            var uncertain = assertInstanceOf(CommandReply.AcceptanceUnconfirmed.class, result);
+            assertEquals(CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY, uncertain.reason());
+            assertEquals(SessionClientException.Reason.INVALID_REPLY,
+                    assertThrows(SessionClientException.class, () -> sync.command(key.value(), input)).reason());
+        }
+    }
+
     @Test void lostResponseKeepsOriginalLookupAndDoesNotAutomaticallyReplayFork()throws Exception {
         var request=new ForkSessionRequest(SOURCE,new ForkSessionRequest.Prefix(7),CreateSessionRequest.defaults());
         var reply=new AtomicReference<>(new Reply(202,"{".getBytes(StandardCharsets.UTF_8)));var captured=new CopyOnWriteArrayList<Request>();var server=server(reply,captured);

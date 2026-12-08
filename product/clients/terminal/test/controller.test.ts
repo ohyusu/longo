@@ -746,6 +746,65 @@ describe("TerminalController text controls", () => {
       .toContain("source remains unchanged");
   });
 
+  test("loads the actual fork when the source advanced in another terminal", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    expect(controller.getSnapshot().conversation.at(-1)?.content).toBe("Original committed answer");
+
+    const fork = client.forkSession.bind(client);
+    client.forkSession = async params => ({ ...await fork(params), sourceVersion: 6 });
+    const read = client.readSessionTranscript.bind(client);
+    client.readSessionTranscript = async params => {
+      const page = await read(params);
+      const answer = page.items.at(-1)!;
+      return {
+        ...page, snapshotVersion: 6, beforeSequence: 7,
+        items: [...page.items, { ...answer, sequence: 6, messageId: "new-answer", content: "New committed tip" }],
+      };
+    };
+
+    expect(await controller.forkSession()).toBeTrue();
+    expect(controller.getSnapshot().sessionId).toBe(client.forks[0]!.targetSessionId);
+    expect(controller.getSnapshot().conversation.at(-1)?.content).toBe("New committed tip");
+  });
+
+  test.each(["lineage", "recent"] as const)("can still start after the %s picker read is refused", async picker => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    const unavailable = async () => {
+      throw new AppRemoteError("read", -32603, "protocol.internal-error", "Session directory exceeds its read budget");
+    };
+    client.sessionLineage = unavailable;
+    client.listSessions = unavailable;
+    if (picker === "lineage") await controller.openSessionLineage();
+    else await controller.openSessionPicker();
+
+    expect(controller.getSnapshot().phase).toBe("ready");
+    expect(controller.getSnapshot().diagnostic).toContain("Session directory exceeds its read budget");
+    expect(await controller.start("Continue on the selected session")).toBeTrue();
+    expect(client.runStarts[0]?.sessionId).toBe("session_recent");
+  });
+
+  test("retries the branch history without creating a second branch after a refused read", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    const read = client.readSessionTranscript.bind(client);
+    client.readSessionTranscript = async () => {
+      throw new AppRemoteError("history", -32603, "protocol.internal-error", "Session history unavailable");
+    };
+
+    expect(await controller.forkSession("INHERIT", 4)).toBeTrue();
+    expect(controller.getSnapshot().sessionId).toBe(client.forks[0]!.targetSessionId);
+    expect(controller.getSnapshot().diagnostic).toContain("Retry /history");
+    client.readSessionTranscript = read;
+    expect(await controller.refreshSessionTranscript()).toBeTrue();
+    expect(client.forks).toHaveLength(1);
+    expect(controller.getSnapshot().conversation.at(-1)?.content).toBe("Original committed answer");
+  });
+
   test("branches from an explicit completed historical version and refreshes it", async () => {
     const client = new FakeClient();
     const controller = terminalController(client, "session_recent");
@@ -1455,6 +1514,7 @@ class FakeClient {
   ): Promise<SessionTranscriptResult> {
     if (params.sessionId !== "session_recent"
       && params.sessionId !== "session_older"
+      && !this.runStarts.some(start => start.sessionId === params.sessionId)
       && !this.forks.some((fork) => fork.targetSessionId === params.sessionId)
       && !this.recoveries.some(
         (recovery) => recovery.targetSessionId === params.sessionId,

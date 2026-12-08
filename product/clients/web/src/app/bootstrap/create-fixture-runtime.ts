@@ -353,15 +353,16 @@ export async function createFixtureRuntime(bootstrap: RendererBootstrap): Promis
           };
         });
       },
+      sessionHistoricalFork: true,
       forkSession: async (sourceSessionId: string, sourceVersion = -1) => {
         const current = projection.getSnapshot();
         const source = sessionFixtures.get(sourceSessionId);
         if (source === undefined || current.sessions.every((session) => session.id !== sourceSessionId)) {
-          return false;
+          return undefined;
         }
         const targetSessionId = `session_${secureRandomUuid()}`;
         const sourceSummary = current.sessions.find((session) => session.id === sourceSessionId);
-        if (sourceSummary === undefined) return false;
+        if (sourceSummary === undefined) return undefined;
         const targetSummary = {
           ...sourceSummary,
           id: targetSessionId,
@@ -377,9 +378,9 @@ export async function createFixtureRuntime(bootstrap: RendererBootstrap): Promis
           archivedSessions: current.archivedSessions,
         };
         sessionFixtures.set(targetSessionId, targetSnapshot);
-        projection.applyAuthoritative(() => targetSnapshot);
+        projection.applyAuthoritative(() => ({ ...current, sessions: targetSnapshot.sessions }));
         unavailable(`fork-session:${sourceSessionId}:${targetSessionId}:${sourceVersion}`);
-        return true;
+        return targetSessionId;
       },
       loadMoreSessions: async (archived) => {
         if (archived || fixtureOlderSession === undefined) return false;
