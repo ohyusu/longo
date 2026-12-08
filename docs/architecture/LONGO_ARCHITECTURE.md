@@ -283,7 +283,7 @@ This listing summarizes accessors rather than a complete Java implementation. Se
 - `WRITE` may change business state. When dispatch may have started and the outcome cannot be established, return `UNKNOWN + STOP`.
 - `READ_ONLY` declares no intentional mutation of business state. It says nothing about determinism, cost, idempotency, thread safety or replay.
 - The effect kind describes the final composed handler. If an approval or audit decorator fails, classify its actual outcome; do not describe an unknown operation as a known rejection.
-- The kernel does not infer retry safety or parallel safety from `READ_ONLY`. The default tool batch is serial. A host may explicitly allow consecutive named read-only calls to execute concurrently, within its configured concurrency limit. Completion tools are excluded from these groups, and results retain the original call order.
+- The kernel rechecks accepted cancellation and the deadline at actual tool-handler entry; entering the executor queue does not mean the handler has started. The kernel does not infer retry safety or parallel safety from `READ_ONLY`. The default tool batch is serial. A host may explicitly allow consecutive named read-only calls to execute concurrently, within its configured concurrency limit. Completion tools are excluded from these groups, and results retain the original call order.
 - A tool with `completesRun()` can end the Run with an admitted, successful text-only result. Unknown outcomes and STOP still retain their usual meaning.
 
 ### 5.4 Tool results
@@ -661,8 +661,10 @@ Longo uses `AgentModel` for model requests, responses and stream observations. A
 
 - Native OpenAI Responses preserves continuation items, tool-call identity, indexed stream events and reported usage. Its adapter disables SDK retries on its own service view.
 - Native DeepSeek implements the Chat Completions protocol, including provider-private reasoning continuation for tool turns.
-- Spring AI is an optional mapping and transport bridge. Longo does not use Spring's ChatClient, advisors, memory or tool loop. Configure the borrowed SDK/client to disable hidden retries when one adapter call must correspond to one physical request.
+- Spring AI is an optional mapping and transport bridge. Longo does not use Spring's ChatClient, advisors, memory or tool loop. For strict physical-attempt accounting, verify that SDK retries, transport replay, redirects and nested model calls are disabled. Borrowed OpenAI clients and ChatModel instances reject strict dispatch by default; explicitly declare `singlePhysicalAttemptGuaranteed()` only after that verification.
 - A custom model adapter must obey the same execution, terminal-status, identity and usage contracts.
+
+First-party OpenAI, Zhipu and Anthropic packs use controlled transports. Protocol replay verifies request counts, not nonexecution of a failed or cancelled remote request.
 
 The runtime owns tool execution, sessions, context and result classification. Provider adapters do not replace it. Tool discovery or search contributes through the selected Harness capability before the next step, not through a second tool registry.
 

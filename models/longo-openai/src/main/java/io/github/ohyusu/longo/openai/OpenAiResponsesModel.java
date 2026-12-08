@@ -3,6 +3,8 @@ package io.github.ohyusu.longo.openai;
 import io.github.ohyusu.longo.api.model.AgentModel;
 import io.github.ohyusu.longo.api.model.ModelCallContext;
 import io.github.ohyusu.longo.api.model.ModelCapabilities;
+import io.github.ohyusu.longo.api.model.ModelExecutionException;
+import io.github.ohyusu.longo.api.model.ModelFailureKind;
 import io.github.ohyusu.longo.api.model.ModelRequest;
 import io.github.ohyusu.longo.api.model.ModelResponse;
 import io.github.ohyusu.longo.api.model.ModelStreamEvent;
@@ -48,6 +50,7 @@ public final class OpenAiResponsesModel implements AgentModel {
     private final Clock clock;
     private final boolean streaming;
     private final boolean promptCacheKeyEnabled;
+    private final boolean singlePhysicalAttemptGuaranteed;
 
     private OpenAiResponsesModel(Builder builder) {
         // The SDK creates a service view with new options over the original borrowed transport.
@@ -58,6 +61,7 @@ public final class OpenAiResponsesModel implements AgentModel {
         clock = builder.clock;
         streaming = builder.streaming;
         promptCacheKeyEnabled = builder.promptCacheKeyEnabled;
+        singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
     }
 
     /**
@@ -92,6 +96,16 @@ public final class OpenAiResponsesModel implements AgentModel {
         if (context.cancellationToken().isCancellationRequested()) {
             return CompletableFuture.failedFuture(
                     new AgentCancellationException("OpenAI call was cancelled before dispatch"));
+        }
+
+        if (!clock.instant().isBefore(context.deadline())) {
+            return CompletableFuture.failedFuture(
+                    new AgentCancellationException("OpenAI call deadline expired before dispatch"));
+        }
+        if (context.singlePhysicalAttempt() && !singlePhysicalAttemptGuaranteed) {
+            return CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "OPENAI_SINGLE_ATTEMPT_UNVERIFIED",
+                    "Accounted dispatch requires a verified single-attempt SDK transport", null, Optional.empty()));
         }
 
         ResponseCreateParams parameters;
@@ -299,6 +313,7 @@ public final class OpenAiResponsesModel implements AgentModel {
         private Clock clock = Clock.systemUTC();
         private boolean streaming;
         private boolean promptCacheKeyEnabled = true;
+        private boolean singlePhysicalAttemptGuaranteed;
 
         private Builder(OpenAIClientAsync client, String model) {
             this.client = Objects.requireNonNull(client, "client");
@@ -349,6 +364,19 @@ public final class OpenAiResponsesModel implements AgentModel {
          */
         public Builder promptCacheKeyEnabled(boolean value) {
             promptCacheKeyEnabled = value;
+            return this;
+        }
+
+        /**
+         * Admits accounted physical attempts only when the host has verified
+         * the borrowed client's complete transport contract, including disabling
+         * redirects and transparent request replays. Disabling SDK retries alone
+         * is not sufficient; the adapter cannot inspect arbitrary transports.
+         *
+         * @return this builder
+         */
+        public Builder singlePhysicalAttemptGuaranteed() {
+            singlePhysicalAttemptGuaranteed = true;
             return this;
         }
 

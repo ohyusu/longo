@@ -174,6 +174,49 @@ class AgentLoopRunnerBoundaryRaceTest {
 
     @ParameterizedTest
     @EnumSource(EffectKind.class)
+    void acceptedCancellationBeforeActualHandlerEntryCannotDispatchTool(EffectKind effect) throws Exception {
+        AtomicInteger entries = new AtomicInteger();
+        AtomicBoolean armed = new AtomicBoolean();
+        CountDownLatch queued = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        var executor = new ThreadPoolExecutor(0, 4, 30, TimeUnit.SECONDS, new SynchronousQueue<>()) {
+            @Override
+            public void execute(Runnable task) {
+                if (armed.compareAndSet(true, false)) {
+                    queued.countDown();
+                    // Execute may itself retain a task before returning to the Awaiter.
+                    BoundaryAdmissionRaceTest.uninterruptibly(release);
+                }
+                task.run();
+            }
+        };
+        Tool tool = Tool.builder("observe").description("count actual handler entry")
+                .effect(effect).timeout(Duration.ofMinutes(1))
+                .synchronous((invocation, context) -> {
+                    entries.incrementAndGet();
+                    return ToolResult.success("must not execute");
+                }).build();
+        try (AgentLoopRunner runner = new AgentLoopRunner(AgentRunnerOptions.defaults(),
+                CausalCommitterFactory.none(), executor)) {
+            AgentRunHandle handle = runner.start(agent(tool, () -> armed.set(true)), AgentRequest.text("run"));
+            try {
+                assertThat(queued.await(3, TimeUnit.SECONDS)).isTrue();
+                handle.cancel("stop before handler").toCompletableFuture().get(3, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+            AgentResult result = handle.result().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertThat(entries).as("an accepted cancellation must not enter a not-yet-started Tool").hasValue(0);
+            assertThat(result.termination()).isEqualTo(RunTermination.CANCELLED);
+            assertThat(toolFact(result).outcome()).isEqualTo(ToolResult.Outcome.KNOWN_FAILURE);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(EffectKind.class)
     void cancellationAfterActualEntryCannotBecomeNotDispatched(EffectKind effect) throws Exception {
         CountDownLatch entered = new CountDownLatch(1), cancelled = new CountDownLatch(1);
         CompletableFuture<ToolResult> pending = new CompletableFuture<>();

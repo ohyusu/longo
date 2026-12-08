@@ -28,7 +28,7 @@ Before invoking the underlying model, Longo reserves cost, assigns a distinct ph
 
 A timeout closes the response acceptance window. `NO_USABLE_RESPONSE` does not establish that the provider did no work or incurred no charge. An unresolved reservation still counts against the budget when evaluating a new attempt.
 
-Known failures can be retried only when their error code is explicitly allowed by the policy. The Product retry decorator honors `singlePhysicalAttempt`. The native OpenAI adapter disables SDK retries on its own service view without changing the borrowed client. Other adapters must also prevent hidden SDK retries; Longo cannot inspect arbitrary third-party implementations.
+Known failures can be retried only when their error code is explicitly allowed by the policy. The Product retry decorator honors `singlePhysicalAttempt`. The native OpenAI adapter disables SDK retries on its own service view without changing the borrowed client. That alone cannot establish single dispatch for the entire transport chain. Borrowed OpenAI SDK clients and Spring AI ChatModel instances reject reserved single-physical-attempt requests by default. Set the builder's `singlePhysicalAttemptGuaranteed()` only after verifying that SDK retries, transport replay, redirects and nested model requests are disabled. First-party OpenAI, Zhipu and Anthropic packs use controlled transports tested with real HTTP fixtures. This declaration does not prove that a failed or cancelled remote request did not execute.
 
 ## Accept responses and record charges
 

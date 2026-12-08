@@ -1,5 +1,19 @@
 import { PRIVATE_TOOL_REASONING } from "./distribution-smoke-scenario.js";
 
+const INVENTORY_FACTS_HEADER = [
+  "[CompileFlow tool result facts v1]",
+  JSON.stringify({
+    toolName: "list_files",
+    outcome: "SUCCEEDED",
+    admission: "ACCEPTED",
+    disposition: "CONTINUE",
+    errorCode: "",
+    admissionCode: "",
+  }),
+  "[Tool-owned output follows]",
+  "",
+].join("\n");
+
 export function assertToolRoundTrip(bodyValue: unknown): void {
   const body = record(bodyValue, "Provider request body");
   if (!Array.isArray(body.messages)) {
@@ -16,10 +30,11 @@ export function assertToolRoundTrip(bodyValue: unknown): void {
     throw new Error("DeepSeek-compatible request did not return the exact list_files result");
   }
   const content = (toolResult as Record<string, unknown>).content;
-  if (typeof content !== "string") {
-    throw new Error("DeepSeek-compatible list_files result was not text JSON");
+  if (typeof content !== "string" || !content.startsWith(INVENTORY_FACTS_HEADER)) {
+    throw new Error("Packaged list_files result did not carry the expected runtime facts");
   }
-  const discovery = record(JSON.parse(content), "Packaged list_files result");
+  const output = content.slice(INVENTORY_FACTS_HEADER.length);
+  const discovery = record(JSON.parse(output), "Packaged list_files result");
   const ignore = record(discovery.ignore, "Packaged list_files ignore facts");
   if (discovery.coverage !== "COMPLETE"
       || ignore.policy !== "WORKSPACE_GITIGNORE_ONLY"

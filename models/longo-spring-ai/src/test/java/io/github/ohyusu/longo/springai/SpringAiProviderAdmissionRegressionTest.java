@@ -42,6 +42,37 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Timeout(10)
 class SpringAiProviderAdmissionRegressionTest {
+    @ParameterizedTest
+    @EnumSource(SpringAiInvocationMode.class)
+    void accountedDispatchRejectsUnverifiedProviderBeforeMapping(SpringAiInvocationMode mode) {
+        CountingProvider provider = new CountingProvider();
+        SpringAiModel model = SpringAiModel.builder(provider).invocationMode(mode)
+                .optionsFactory((request, tools) -> { throw new AssertionError("Options must not be evaluated"); })
+                .executor(Runnable::run).build();
+        ModelCallContext logical = context(new AtomicBoolean());
+        assertThatThrownBy(() -> model.generate(request(), logical.physicalAttempt(1, logical.deadline()),
+                ignored -> {}).toCompletableFuture().join())
+                .hasCauseInstanceOf(ModelExecutionException.class)
+                .satisfies(failure -> {
+                    ModelExecutionException cause = (ModelExecutionException) failure.getCause();
+                    assertThat(cause.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+                    assertThat(cause.errorCode()).isEqualTo("SPRING_AI_SINGLE_ATTEMPT_UNVERIFIED");
+                });
+        assertThat(provider.calls).hasValue(0);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SpringAiInvocationMode.class)
+    void verifiedHostConfigurationAdmitsOneProviderInvocation(SpringAiInvocationMode mode) {
+        CountingProvider provider = new CountingProvider();
+        SpringAiModel model = SpringAiModel.builder(provider).invocationMode(mode)
+                .singlePhysicalAttemptGuaranteed().executor(Runnable::run).build();
+        ModelCallContext logical = context(new AtomicBoolean());
+        assertThat(model.generate(request(), logical.physicalAttempt(1, logical.deadline()),
+                ignored -> {}).toCompletableFuture().join().message().requireTextOnly()).isEqualTo("answer");
+        assertThat(provider.calls).hasValue(1);
+    }
+
     @Test
     void tokenCancellationWhileQueuedDoesNotEnterProvider() {
         CountingProvider provider = new CountingProvider();

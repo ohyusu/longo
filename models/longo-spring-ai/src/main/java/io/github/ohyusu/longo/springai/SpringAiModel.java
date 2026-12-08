@@ -69,11 +69,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
- * Spring AI 2.0 adapter that calls ChatModel directly. Tool callbacks expose
+ * Spring AI adapter that calls ChatModel directly. Tool callbacks expose
  * definitions only; Longo remains the sole owner of execution.
- * This adapter performs no retry of its own. Exact single-dispatch causality
- * additionally requires the injected {@link ChatModel} and its provider client
- * to have retries disabled; the adapter cannot override hidden downstream retry.
+ * The adapter performs no retry of its own. Accounted physical attempts
+ * additionally require a host-owned, verified single-dispatch configuration;
+ * arbitrary ChatModel implementations may hide retries or redirects.
  */
 public final class SpringAiModel implements AgentModel {
     private static final int MAX_DELTA_CHARACTERS = 8_192;
@@ -88,6 +88,7 @@ public final class SpringAiModel implements AgentModel {
     private final SpringAiFailureClassifier failureClassifier;
     private final Executor executor;
     private final Clock clock;
+    private final boolean singlePhysicalAttemptGuaranteed;
 
     SpringAiModel(Builder builder, Clock clock) {
         this.id = Objects.requireNonNull(builder.id, "id");
@@ -98,6 +99,7 @@ public final class SpringAiModel implements AgentModel {
         this.failureClassifier = Objects.requireNonNull(builder.failureClassifier, "failureClassifier");
         this.executor = Objects.requireNonNull(builder.executor, "executor");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
     }
 
     /**
@@ -147,6 +149,12 @@ public final class SpringAiModel implements AgentModel {
         Objects.requireNonNull(eventSink, "eventSink");
         try {
             requireDispatchable(request, context);
+            if (context.singlePhysicalAttempt() && !singlePhysicalAttemptGuaranteed) {
+                return CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                        "SPRING_AI_SINGLE_ATTEMPT_UNVERIFIED",
+                        "Accounted dispatch requires a verified single-attempt ChatModel configuration", null,
+                        Optional.empty()));
+            }
             List<ToolCallback> tools =
                     request
                 .tools()
@@ -788,6 +796,7 @@ public final class SpringAiModel implements AgentModel {
         private SpringAiChatOptionsFactory optionsFactory;
         private SpringAiFailureClassifier failureClassifier = SpringAiFailureClassifier.conservative();
         private Executor executor = DEFAULT_DISPATCH_EXECUTOR;
+        private boolean singlePhysicalAttemptGuaranteed;
 
         private Builder(ChatModel chatModel) {
             this.chatModel = Objects.requireNonNull(chatModel, "chatModel");
@@ -854,6 +863,21 @@ public final class SpringAiModel implements AgentModel {
          */
         public Builder executor(Executor value) {
             this.executor = value;
+            return this;
+        }
+
+        /**
+         * Admits accounted physical attempts using the host's verified dispatch
+         * contract. The host must own and verify the complete ChatModel, options
+         * and transport configuration: no hidden retries, redirects or additional
+         * model calls. This declaration is not independent proof of the host's
+         * implementation. The default refuses accounted dispatch before mapping
+         * or entering the Provider.
+         *
+         * @return this builder
+         */
+        public Builder singlePhysicalAttemptGuaranteed() {
+            singlePhysicalAttemptGuaranteed = true;
             return this;
         }
 

@@ -11,11 +11,10 @@ public enum SpringAiInvocationMode {
      * Consume the provider publisher and emit bounded observation deltas.
      *
      * <p>The configured Spring provider must preserve ToolCall correlation
-     * before producing portable {@code AssistantMessage.ToolCall} values. In
-     * particular, Spring AI OpenAI 2.0.0 cannot merge multiple parallel tool
-     * deltas carried by one chunk; disable provider parallel ToolCalls or use
-     * {@link #BLOCKING} with that version. Provider upgrades must pass the
-     * recorded and live conformance gates before this restriction is relaxed.
+     * before producing portable {@code AssistantMessage.ToolCall} values.
+     * Spring AI 2.1 OpenAI passes the recorded same-chunk and interleaved
+     * parallel ToolCall cases. This does not qualify every provider or stream;
+     * use recorded and live conformance evidence for the configured model.
      */
     STREAMING,
     /**

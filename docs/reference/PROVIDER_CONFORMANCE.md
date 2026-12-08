@@ -37,7 +37,7 @@ Deterministic regressions use controlled executor, internal Clock and actual Cha
 
 ### Recorded protocol gate
 
-Default `mvn verify` covers both native OpenAI Responses adapter and Spring AI 2.0 real OpenAI/Anthropic `ChatModel` ecosystem bridge boundaries. They connect to local `MockWebServer` to replay raw HTTP JSON/SSE. Adapters are not mocked; only network endpoints are pinned, so SDK parsing and adapter mapping can be reproduced reliably.
+Default `mvn verify` covers both native OpenAI Responses adapter and Spring AI 2.1 real OpenAI/Anthropic `ChatModel` ecosystem bridge boundaries. They connect to local `MockWebServer` to replay raw HTTP JSON/SSE. Adapters are not mocked; only network endpoints are pinned, so SDK parsing and adapter mapping can be reproduced reliably.
 
 Current corpus covers:
 
@@ -50,8 +50,8 @@ Current corpus covers:
 - Anthropic blocking thinking + text + `tool_use`: hidden reasoning excluded from application content; ToolCall identity, usage and stop reason retained.
 - OpenAI streaming text: ordered delta, terminal usage, response ID and `include_usage`.
 - OpenAI streaming multiple ToolCalls: actual SDK parses `tool_calls[].index/id/function`; Spring aggregates fragmented arguments per call; adapter retains both call IDs, arguments and first-appearance order.
-- Known Spring 2.0 limit for OpenAI single chunk with multiple parallel deltas: real replay reliably yields `UNKNOWN` with one request only; upstream assertion not misreported as complete ToolCall.
-- Anthropic streaming thinking + text: isolate `thinking`/`signature`, visible text delta, merged message start/delta usage.
+- OpenAI same-chunk parallel deltas and interleaved call fragments: Spring AI 2.1 merges by tool index; recorded HTTP tests preserve IDs, arguments, order and one request.
+- Anthropic streaming thinking and text: isolate thinking/signature, emit visible text and merge message start/delta usage. Spring AI 2.1 already includes uncached, cache-read and cache-write tokens in total input; Product does not add them again. Missing cache fields remain unreported.
 - Anthropic streaming multiple `tool_use` blocks: both content-block IDs, arguments and order retained.
 - OpenAI streaming Tool arguments exceeding 1 MiB: rejected by adapter after actual SDK and Spring buffer; no committable response. Adapter unit tests separately prove repeated argument fragments are not heuristically deduplicated and same ID with different name fails closed.
 - Spring AI bridge: OpenAI 429, Anthropic 503 and OpenAI disconnect after dispatch each make one HTTP request with SDK retry disabled and retain `MODEL_OUTCOME_UNKNOWN`.
@@ -63,9 +63,9 @@ Current corpus covers:
 - OpenAI native Product pack and Anthropic Spring bridge pack are separate; actual `ServiceLoader` regressions prove discoverability, stable identity and no implicit mutual installation. Main product build rejects both SDK class sets; Terminal and Host both reject selection of uninstalled pack.
 - Packaging test executes `read_file` through local SSE endpoint, submits tool result, forks and resumes session. Checks private tool-turn continuation available after restart; credentials and final-turn reasoning are not written to Session.
 
-Spring AI 2.0 portable `AssistantMessage.ToolCall` has only ID/name/arguments, no OpenAI raw-delta index/sequence, and does not specify whether arguments are additive fragments or cumulative snapshots. OpenAI `ChunkMerger` in source handles per-call ordered fragmentation in this corpus, but has no complete routing evidence for multiple deltas in a single chunk or interleaved calls. OpenAI streaming configurations needing an absolute guarantee should explicitly set `parallelToolCalls(false)`; for parallel proposals, use current BLOCKING mode with positive corpus. On Spring AI upgrade rerun recorded corpus and live tests to check routing of multicall fragments. OpenAI Responses adapter is provided by independent module; Spring OpenAI corpus remains differential compatibility evidence rather than a required product path. Runtime local Tool concurrency remains independently determined by Effect policy.
+Spring AI 2.1 provides ordered MessagePart and streaming metadata. The OpenAI ChunkMerger passes recorded same-chunk and interleaved-call tests. The generic Longo bridge still uses the portable AssistantMessage.ToolCall projection; it does not preserve every raw event, proprietary continuation or arbitrary fragment shape. Choose parallel proposals based on the actual model and verified request form. Re-run recorded fixtures and independently verify live service behavior after upgrades. Native OpenAI Responses remains a separate module; the Spring OpenAI corpus supplies compatibility evidence, not a required product dependency. Local tool concurrency is governed independently by runtime policy.
 
-The native OpenAI adapter disables SDK retries in its own Responses service view. It does not mutate or close the borrowed client. A Spring AI host must configure its SDK and transport to avoid hidden retries. Longo's retry policy decides whether another physical request may start.
+First-party OpenAI, Zhipu and Anthropic packs disable SDK retries and redirects and restrict the request body to one write, preventing transparent replay such as HTTP 503 with Retry-After: 0. Anthropic uses a controlled official SDK transport; Spring AI provides protocol mapping. Real HTTP fixtures verify request counts for 302, 307 and 503, not remote nonexecution. A borrowed OpenAI SDK client or ChatModel must be explicitly declared `singlePhysicalAttemptGuaranteed()` after the host verifies the entire call chain; otherwise strict accounted dispatch is rejected before sending. Longo's retry policy determines whether another physical request may start.
 
 | Adapter | HTTP responses classified as `KNOWN_FAILURE` | Other failures |
 |---|---|---|

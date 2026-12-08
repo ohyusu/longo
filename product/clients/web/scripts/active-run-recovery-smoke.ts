@@ -18,6 +18,7 @@ if (Bun.version !== "1.3.14") {
 
 const STREAM_MARKER = "Streaming checkpoint before renderer recovery.";
 const FINAL_MARKER = "Active Run recovered through streaming, approval, and tool execution.";
+const COMMAND_CALL_ID = "call_active_recovery_sleep";
 const API_KEY = "non-secret-active-recovery-smoke";
 const ENCODER = new TextEncoder();
 const launch = smokeHostInvocation();
@@ -31,6 +32,11 @@ let titleRequests = 0;
 let firstRequestObserved!: () => void;
 const firstRequest = new Promise<void>((resolvePromise) => {
   firstRequestObserved = resolvePromise;
+});
+
+let reportCommandFailure!: (error: Error) => void;
+const commandFailure = new Promise<Error>((resolve) => {
+  reportCommandFailure = resolve;
 });
 
 let provider: ReturnType<typeof Bun.serve> | undefined;
@@ -99,6 +105,16 @@ try {
         }), eventStreamHeaders());
       }
       if (providerRequests === 2) {
+        const result = messages.find((message) => isRecord(message) && message.role === "tool"
+          && message.tool_call_id === COMMAND_CALL_ID);
+        const content = isRecord(result) && typeof result.content === "string" ? result.content : "";
+        // The model receives a runtime-owned facts header before the command's own output.
+        if (!content.startsWith('[CompileFlow tool result facts v1]\n{"toolName":"run_command","outcome":"SUCCEEDED",')) {
+          const facts = content.split("\n", 2)[1]?.slice(0, 256) ?? "missing tool result facts";
+          const error = new Error(`Expected successful governed /bin/sleep. Received ${facts}`);
+          reportCommandFailure(error);
+          return new Response(error.message, { status: 409 });
+        }
         return eventStreamResponse([
           {
             id: "active_recovery_final",
@@ -184,8 +200,12 @@ try {
 
   page = await reloadRenderer(page);
   trace("tool-recovered");
-  await page.getByText(/Agent is working on this task|Agent 正在处理当前任务/u).waitFor();
-  await page.getByText(FINAL_MARKER, { exact: true }).waitFor({ timeout: 15_000 });
+  const toolRecovery = await Promise.race([
+    page.locator('[data-context-status="running"]').waitFor()
+      .then(() => page.getByText(FINAL_MARKER, { exact: true }).waitFor({ timeout: 15_000 })),
+    commandFailure,
+  ]);
+  if (toolRecovery instanceof Error) throw toolRecovery;
   if (providerRequests !== 2) {
     throw new Error(`Expected two Provider turns; received ${String(providerRequests)}`);
   }
@@ -223,7 +243,7 @@ function releaseToolCall(): void {
       delta: {
         tool_calls: [{
           index: 0,
-          id: "call_active_recovery_sleep",
+          id: COMMAND_CALL_ID,
           type: "function",
           function: { name: "run_command", arguments: argumentsJson },
         }],

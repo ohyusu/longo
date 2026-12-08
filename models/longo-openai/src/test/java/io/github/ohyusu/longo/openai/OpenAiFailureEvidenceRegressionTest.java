@@ -40,6 +40,24 @@ class OpenAiFailureEvidenceRegressionTest {
     private static final long WAIT_SECONDS = 5;
 
     @Test
+    void accountedDispatchRejectsBorrowedTransportWithoutVerifiedContract() throws Exception {
+        try (Fixture fixture = new Fixture(response("resp_unverified"))) {
+            var logical = new ModelCallContext(RunId.of("run"), TurnId.of("turn"),
+                    Instant.now().plusSeconds(5), () -> false);
+            var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("user"), "Check")),
+                    List.of(), Map.of());
+            ExecutionException failure = assertThrows(ExecutionException.class, () -> fixture.model
+                    .generate(request, logical.physicalAttempt(1, logical.deadline()), ignored -> {})
+                    .toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertThat(failure.getCause()).isInstanceOfSatisfying(ModelExecutionException.class, cause -> {
+                assertThat(cause.kind()).isEqualTo(ModelFailureKind.KNOWN_FAILURE);
+                assertThat(cause.errorCode()).isEqualTo("OPENAI_SINGLE_ATTEMPT_UNVERIFIED");
+            });
+            assertThat(fixture.requests.get()).isZero();
+        }
+    }
+
+    @Test
     void oversizedResponseIdentityCompletesUnknownWithoutInventingAnIdentityOrLosingUsage() throws Exception {
         ObjectNode response = response("resp_" + "x".repeat(508));
         try (Fixture fixture = new Fixture(response)) {

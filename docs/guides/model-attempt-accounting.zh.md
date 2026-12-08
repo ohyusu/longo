@@ -28,7 +28,7 @@ var agent = Agent.builder().id("assistant").version("1").instructions("Answer")
 
 超时会关闭接收响应的时间窗口。`NO_USABLE_RESPONSE` 并不意味着模型服务未执行或未计费。尚未确定费用的预留，在评估是否允许下一次请求时仍占用预算。
 
-已知失败只有在错误码位于策略明确允许的范围内时才能重试。Product 的重试装饰器遵守 `singlePhysicalAttempt`。原生 OpenAI 适配器在自己的服务视图上禁用 SDK 重试，不修改借用的客户端。其他适配器也必须防止 SDK 暗中重试；Longo 无法检查任意第三方实现。
+已知失败只有在错误码位于策略明确允许的范围内时才能重试。Product 的重试装饰器遵守 `singlePhysicalAttempt`。原生 OpenAI 适配器在自己的服务视图上禁用 SDK 重试，不修改借用的客户端。但这不足以保证整个传输链只有一次实际派发。借用的 OpenAI SDK client 或 Spring AI ChatModel 默认拒绝预留单次实际调用的请求，只有宿主核实 SDK 重试、传输重放、重定向及嵌套模型调用均已禁用后，才可调用构建器的 `singlePhysicalAttemptGuaranteed()` 声明此契约。内置 OpenAI、Zhipu、Anthropic 模型包使用受控传输并通过实际 HTTP 回放验证。该声明不证明派发后失败或取消的远端请求没有执行。
 
 ## 接纳响应与记录费用
 

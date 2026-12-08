@@ -54,6 +54,8 @@ public final class ZhipuProductProviderFactory implements ProductProviderFactory
             .baseUrl(options.getBaseUrl())
             .apiKey(configuration.apiKey())
             .maxRetries(0)
+            .followRedirects(false)
+            .addInterceptor(SingleDispatchRequest::intercept)
             .timeout(configuration.modelTimeout())
             .build();
         try {
@@ -64,7 +66,8 @@ public final class ZhipuProductProviderFactory implements ProductProviderFactory
                 .openAiClientAsync(client)
                 .openAiClient(client.sync())
                 .build();
-            AgentModel model = SpringAiModel.builder(provider).id("zhipu:" + configuration.model()).build();
+            AgentModel model = SpringAiModel.builder(provider).id("zhipu:" + configuration.model())
+                    .singlePhysicalAttemptGuaranteed().build();
             return ProductModelHandle.owned(model, ZhipuProductProviderFactory::usage,
                     ProductModelCapabilityProfile.unknown(), client::close);
         } catch (RuntimeException | Error failure) {

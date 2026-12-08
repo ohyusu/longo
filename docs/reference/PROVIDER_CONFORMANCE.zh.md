@@ -54,7 +54,7 @@ options 准备也可能消耗时间或观察到取消。因此适配器在映射
 
 ### Recorded protocol gate
 
-默认 `mvn verify` 同时覆盖原生 OpenAI Responses adapter，以及 Spring AI 2.0 的真实
+默认 `mvn verify` 同时覆盖原生 OpenAI Responses adapter，以及 Spring AI 2.1 的真实
 OpenAI/Anthropic `ChatModel` 生态桥接边界。它们连接本地 `MockWebServer` 回放原始 HTTP
 JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳定复现 SDK 解析与 adapter 映射行为。
 
@@ -78,10 +78,8 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
 - OpenAI streaming text：有序 delta、终态 usage、response ID 和 `include_usage`；
 - OpenAI streaming 多 ToolCall：真实 SDK 解析 `tool_calls[].index/id/function`，Spring
   逐调用聚合分段 arguments，adapter 保持两个调用的 ID、参数与首次出现顺序；
-- OpenAI 单 chunk 同时携带多个并行 delta 的 Spring 2.0 已知限制：真实协议回放稳定得到
-  `UNKNOWN` 且只有一次请求，不把上游 assertion 误报成完整 ToolCall；
-- Anthropic streaming thinking + text：`thinking`/`signature` 隔离、可见 text delta、
-  message start/delta 合并 usage；
+- OpenAI 单分片多个并行工具增量及跨调用交错分片：Spring AI 2.1 按工具索引聚合，协议回放核对原 ID、参数、顺序及单次 HTTP 请求；
+- Anthropic 流式推理和文本：隔离 thinking/signature，只展示文本增量，合并 message start/delta 用量。Spring AI 2.1 已将未缓存输入、缓存读取及缓存写入 token 纳入总输入量，Product 不再重复累加；缺失缓存明细仍不算已报告的零；
 - Anthropic streaming 多 `tool_use` block：两个 content block 的 ID、参数和顺序均保留；
 - OpenAI 超过 1 MiB 的 streaming Tool arguments：真实经过 SDK 与 Spring buffer 后仍被
   adapter 拒绝，不生成可提交响应；adapter unit 另证明重复 argument fragment 不被启发式
@@ -105,17 +103,9 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   Terminal/Host 双重拒绝选择未安装的 pack；
 - 打包测试通过本地 SSE 端点执行 `read_file`、提交工具结果、分叉并恢复会话。检查工具轮的私有续接在重启后可用，凭据和最终轮的推理内容不会写入会话。
 
-Spring AI 2.0 portable `AssistantMessage.ToolCall` 只有 ID/name/arguments，不保留 OpenAI
-raw delta 的 index/sequence，也不声明 arguments 是 additive fragment 还是 cumulative
-snapshot。源码中的 OpenAI `ChunkMerger` 能处理本 corpus 的按调用顺序分段，但对单 chunk
-多 delta 或跨调用交错没有完整协议路由证据。因此需要绝对保证的 OpenAI streaming 配置应
-显式设置 `parallelToolCalls(false)`；需要并行提议时，当前使用已有正向 corpus 的
-BLOCKING 模式。更新 Spring AI 时，应重新运行录制语料和在线测试，核对多调用分片的路由。
-OpenAI Responses adapter 由独立模块提供；
-Spring OpenAI corpus 继续作为差分兼容证据，而不是产品必选路径。Runtime 的本地 Tool 执行并发仍由
-Effect policy 独立决定。
+Spring AI 2.1 提供有序 MessagePart 和流式分片元数据。OpenAI ChunkMerger 已通过同分片并行工具调用和跨调用交错的固定 HTTP 回放。Longo 通用桥接仍使用可移植的 AssistantMessage.ToolCall 投影，不保留所有原始协议事件或专有续接数据，也不保证任意分片形态。是否启用并行提议取决于具体模型及已验证请求。升级后重新运行固定语料，并独立验证实际在线服务。原生 OpenAI Responses 仍由独立模块提供；Spring OpenAI 是兼容性证据而非产品必选路径。工具本地并发由运行时策略单独控制。
 
-原生 OpenAI 适配器在自己的 Responses 服务视图中关闭 SDK 重试，不修改或关闭借用的客户端。Spring AI 宿主需要配置底层 SDK 和传输层，避免隐藏的重试。是否允许发出另一次实际请求，由 Longo 的重试策略决定。
+内置 OpenAI、Zhipu、Anthropic 模型包关闭 SDK 重试、重定向，并限制请求体只写入一次，避免 503 加 Retry-After: 0 等透明重放。Anthropic 使用受控官方 SDK 传输，Spring AI 负责协议映射。HTTP 回放核对 302、307、503 下的请求次数，不推断远端未执行。借用 OpenAI SDK client 或 ChatModel 时，宿主须核实完整调用链后显式声明 `singlePhysicalAttemptGuaranteed()`，否则严格计量派发在请求发出前被拒绝。Longo 的重试策略决定是否允许另一次实际请求。
 
 | 适配器 | 分类为 `KNOWN_FAILURE` 的 HTTP 响应 | 其他失败 |
 |---|---|---|

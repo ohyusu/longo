@@ -17,6 +17,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import io.github.ohyusu.longo.appserver.task.ProductHostStartupDiagnostic;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -28,6 +30,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ProductHostConfigurationTest {
     @TempDir
     Path workspace;
+
+    @ParameterizedTest
+    @EnumSource(ProductHostConfiguration.Provider.class)
+    void missingProviderCredentialsNameOnlyTheRequiredSetting(ProductHostConfiguration.Provider provider) {
+        var environment = Map.of("LONGO_PROVIDER", provider.id(), "LONGO_MODEL", "private-model-value");
+        assertThatThrownBy(() -> ProductHostConfiguration.fromEnvironment(environment, workspace))
+            .isExactlyInstanceOf(ProductHostStartupDiagnostic.class)
+            .hasMessage(provider.apiKeyEnvironment() + " is required");
+    }
 
     @Test
     void admitsOnlyAnExplicitDesktopMissingCredentialState() {
@@ -531,7 +542,8 @@ class ProductHostConfigurationTest {
         environment.put("OPENAI_API_KEY", "must-not-be-read");
         assertThatThrownBy(() -> ProductHostConfiguration.fromEnvironment(environment, workspace))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Provider pack is not installed: openai");
+            .hasMessageContaining("Provider pack is not installed: openai")
+            .hasCauseInstanceOf(ProductHostStartupDiagnostic.class);
 
         environment.put("LONGO_AVAILABLE_PROVIDERS", "deepseek,deepseek");
         assertThatThrownBy(() -> ProductHostConfiguration.fromEnvironment(environment, workspace))
@@ -601,7 +613,8 @@ class ProductHostConfigurationTest {
 
         assertThatThrownBy(() -> ProductModelFactory.create(ProductHostConfiguration.fromEnvironment(openAi, workspace)))
             .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("Provider pack is not installed: openai");
+            .hasMessageContaining("Provider pack is not installed: openai")
+            .hasCauseInstanceOf(ProductHostStartupDiagnostic.class);
         try (ProductModelHandle deepSeekModel =
                 ProductModelFactory.create(ProductHostConfiguration.fromEnvironment(deepSeek, workspace))) {
             assertThat(deepSeekModel.model().id()).isEqualTo("deepseek:deepseek-v4-pro:thinking-auto");

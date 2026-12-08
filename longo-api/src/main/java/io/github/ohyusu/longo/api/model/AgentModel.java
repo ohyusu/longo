@@ -27,6 +27,12 @@ public interface AgentModel {
     /**
      * Starts exactly one provider turn.
      *
+     * <p>If the context reserves a single physical attempt, implementations
+     * must not silently replay a dispatched model request or follow redirects
+     * to another request. If that contract cannot be established, reject
+     * before dispatch. A completed failure or cancellation is not proof that
+     * the remote Provider did not accept a request.</p>
+     *
      * <p>The sink accepts concurrent progress while this call is open. The runtime
      * closes it before adopting the response or leaving the call, completing any
      * already admitted callback first. Later callbacks are ignored. Progress may be

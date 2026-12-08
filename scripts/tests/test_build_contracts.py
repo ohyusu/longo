@@ -56,7 +56,7 @@ class BuildContracts(unittest.TestCase):
         self.assertIn("first diagnostic\nsecond diagnostic\n", result.stderr)
         self.assertIn("Maven project version", result.stderr)
 
-    def dependency_gate(self, added_owner=None, added_artifact=None):
+    def dependency_gate(self, added_owner=None, added_artifact=None, added_group=None):
         owner = "io.github.ohyusu.longo"
         dependencies = {
             "pom.xml": [],
@@ -66,7 +66,7 @@ class BuildContracts(unittest.TestCase):
             "longo-protocol": [(owner, "longo-api"), ("tools.jackson.core", "jackson-core")],
         }
         if added_owner:
-            dependencies[added_owner].append((owner, added_artifact))
+            dependencies[added_owner].append((added_group or owner, added_artifact))
         paths = []
         for artifact, edges in dependencies.items():
             path = self.root / artifact if artifact == "pom.xml" else self.root / artifact / "pom.xml"
@@ -96,6 +96,16 @@ class BuildContracts(unittest.TestCase):
             with self.subTest(owner=owner, artifact=artifact):
                 result = self.dependency_gate(owner, artifact)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
+
+    def test_spring_dependencies_cannot_enter_kernel_or_harness(self):
+        for module in ["pom.xml", "longo-api", "longo-core", "longo-harness"]:
+            with self.subTest(module=module):
+                for group, artifact in [("org.springframework", "spring-core"),
+                                        ("org.springframework.ai", "spring-ai-model")]:
+                    result = self.dependency_gate(module, artifact, group)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Spring dependencies belong to explicit optional integration edges",
+                                  result.stderr)
 
     def source_scope_fixture(self):
         modules = ["longo-sample", "models/longo-profile"]

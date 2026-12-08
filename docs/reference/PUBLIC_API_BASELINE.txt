@@ -13783,6 +13783,9 @@ public final class io.github.ohyusu.longo.openai.OpenAiResponsesModel$Builder {
   public io.github.ohyusu.longo.openai.OpenAiResponsesModel$Builder promptCacheKeyEnabled(boolean);
     descriptor: (Z)Lio/github/ohyusu/longo/openai/OpenAiResponsesModel$Builder;
 
+  public io.github.ohyusu.longo.openai.OpenAiResponsesModel$Builder singlePhysicalAttemptGuaranteed();
+    descriptor: ()Lio/github/ohyusu/longo/openai/OpenAiResponsesModel$Builder;
+
   public io.github.ohyusu.longo.openai.OpenAiResponsesModel build();
     descriptor: ()Lio/github/ohyusu/longo/openai/OpenAiResponsesModel;
 }
@@ -13918,6 +13921,9 @@ public final class io.github.ohyusu.longo.springai.SpringAiModel$Builder {
 
   public io.github.ohyusu.longo.springai.SpringAiModel$Builder executor(java.util.concurrent.Executor);
     descriptor: (Ljava/util/concurrent/Executor;)Lio/github/ohyusu/longo/springai/SpringAiModel$Builder;
+
+  public io.github.ohyusu.longo.springai.SpringAiModel$Builder singlePhysicalAttemptGuaranteed();
+    descriptor: ()Lio/github/ohyusu/longo/springai/SpringAiModel$Builder;
 
   public io.github.ohyusu.longo.springai.SpringAiModel build();
     descriptor: ()Lio/github/ohyusu/longo/springai/SpringAiModel;
