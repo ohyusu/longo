@@ -517,7 +517,12 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         return selected.isZero() ? Duration.ofMillis(1) : selected;
     }
 
-    /** @return fingerprint of the exact normalized DeepSeek request endpoint (no credentials) */
+    /**
+     * Identifies the chat completions endpoint used for private continuation replay.
+     *
+     * @param baseUrl configured DeepSeek base URL without credentials, query or fragment
+     * @return lowercase SHA-256 digest of the normalized request endpoint
+     */
     public static String continuationRouteFingerprint(URI baseUrl) {
         return ExactTextDigests.sha256(endpoint(baseUrl).toString());
     }

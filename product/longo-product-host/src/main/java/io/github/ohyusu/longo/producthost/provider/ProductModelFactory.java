@@ -62,7 +62,12 @@ public final class ProductModelFactory {
                 "Provider capabilityProfile returned null");
     }
 
-    /** Exact DeepSeek route used by both the native adapter and history projection. */
+    /**
+     * Resolves the same continuation route for the native adapter and the history projector.
+     *
+     * @param configuration product configuration supplying the optional DeepSeek base URL
+     * @return fingerprint of the configured or default DeepSeek request endpoint
+     */
     public static String deepSeekContinuationRoute(ProductHostConfiguration configuration) {
         return DeepSeekChatCompletionsModel.continuationRouteFingerprint(deepSeekBaseUrl(configuration));
     }

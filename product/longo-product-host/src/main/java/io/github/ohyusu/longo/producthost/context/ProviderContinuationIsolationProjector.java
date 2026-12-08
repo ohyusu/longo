@@ -30,6 +30,12 @@ public final class ProviderContinuationIsolationProjector implements ContextProj
     private final String modelId;
     private final String routeFingerprint;
 
+    /**
+     * Projects session history for the target DeepSeek model and endpoint.
+     *
+     * @param modelId exact model selected for the next request
+     * @param routeFingerprint fingerprint of that model's request endpoint
+     */
     public ProviderContinuationIsolationProjector(String modelId, String routeFingerprint) {
         this.modelId = Objects.requireNonNull(modelId, "modelId");
         this.routeFingerprint = Objects.requireNonNull(routeFingerprint, "routeFingerprint");
