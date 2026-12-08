@@ -35,9 +35,9 @@ For an OpenAI-compatible gateway, configure its complete URL (including the path
 
 ## Work on a task
 
-The same multiline composer handles initial prompts, steering, follow-up and recovery drafts. Enter submits; Shift+Enter or Ctrl+J inserts a newline. Alt/Option+Enter requests follow-up when the Host advertises it. Steering and follow-up acknowledgments indicate acceptance, not consumption by the model loop.
+The same multiline composer handles initial prompts, steering, follow-up and recovery drafts. Enter submits; Shift+Enter or Ctrl+J inserts a newline. Alt/Option+Enter requests follow-up when the Host advertises it. Steering and follow-up acknowledgments indicate acceptance, not consumption by the model loop. If you edit the composer while a submission is being acknowledged, the acknowledgment does not clear the changed text.
 
-Paste retains line structure and the user's leading/trailing whitespace after tmux-control recovery, ANSI/control removal and CRLF/NFC normalization. The selection-aware limit is 262,144 characters. Explicit binary and invalid UTF-8 paste are rejected before insertion. Slash commands must occupy a complete single line.
+Paste retains line structure and the user's leading/trailing whitespace after tmux-control recovery, ANSI/control removal and CRLF/NFC normalization. The limit is 262,144 UTF-16 code units after accounting for the selected text being replaced. Explicit binary and invalid UTF-8 paste are rejected before insertion. Slash commands must occupy a complete single line.
 
 Use `/implement <task>` to request a workspace change. If Java observes none, the delivery card reports that fact next to the answer. A normal follow-up may ask for explanation. Approvals display exact arguments; a truncated call cannot be approved.
 
