@@ -306,7 +306,9 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         String branch = branchRef.substring("refs/heads/".length());
         String head = requireOid("git.head-unavailable", "Could not identify the current Git HEAD", "rev-parse",
                 "--verify", "HEAD^{commit}");
-        if (!git("diff", "--name-only", "--diff-filter=U", "-z", "HEAD", "--").bytesEmpty()) {
+        GitResult unmerged = git("ls-files", "--unmerged", "-z", "--");
+        requireSuccess(unmerged, "git.status-failed", "Could not inspect the Git index for unresolved conflicts");
+        if (!unmerged.bytesEmpty()) {
             throw unavailable("git.conflicts-present", "Resolve Git conflicts before committing this task");
         }
 
@@ -1253,6 +1255,8 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
             ProcessBuilder builder = new ProcessBuilder(command);
             GitProcessBoundary.isolate(builder);
             GitProcessBoundary.applyInternalOverrides(builder, environment);
+            // Reviewed paths are exact filenames, including Git pathspec characters such as brackets.
+            builder.environment().put("GIT_LITERAL_PATHSPECS", "1");
             if ("merge-base".equals(arguments[0])) {
                 // Prove parentage from actual commits, including in checkouts with local history overlays.
                 builder.environment().put("GIT_NO_REPLACE_OBJECTS", "1");
