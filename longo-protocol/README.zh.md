@@ -2,28 +2,36 @@
 
 [English](README.md) | 简体中文
 
-第一方读取器：Core 用于严格 Tool 结果 JSON 语法，Session HTTP 适配器用于类型化命令解码，Java 客户端用于严格的回执、观察和错误读取。模块依赖 JDK、`longo-api` 和 Jackson Core。API 值与唯一规范字节写入器仍位于 API；本模块既不拥有执行，也不拥有命令接纳。
+Protocol 模块读取并校验运行时、HTTP 服务和 Java 客户端共用的数据，只依赖 JDK、longo-api 及 Jackson Core。API 定义数据类型和规范字节写入器，Protocol 负责读取；它不管理连接、不执行工具，也不受理命令。
 
-`io.github.ohyusu.longo.protocol.json` 包将有界、已分帧的正文读取为不可变原始 JSON 文档，保留原始字节、数值词素、解码字符串、成员顺序以及字段缺失和 JSON null 的区别。版本相关解释发生在这个语法阶段之后。
+Core 用它检查工具结果 JSON 语法，HTTP 服务用它解码命令，客户端用它读取回执、观察结果及错误。
 
-`StrictJsonReader.read(bytes, maxBytes)` 和 `read(stream, maxBytes)` 要求显式字节上限，范围为 1 byte 至 16 MiB。stream 为借用资源，读取至 EOF 或最多 `maxBytes + 1` 字节，永不关闭。它必须包含一个对象；读取器不是多文档流分帧器。字节上限不等于堆内存或并发请求预算。
+| 接口 | 用途 |
+|---|---|
+| StrictJsonReader | 有上限的 JSON 语法检查，保留原始表示 |
+| SelectedCommandReader | 版本化命令意图及规范字节 |
+| ContentMaterials | 精确公开材料字节及类型化内容 |
+| ProfileReaderV1 | 生效配置及可选能力 |
+| ErrorEnvelopeReader | 未经认证的错误声明 |
 
-该包是协同演进的第一方实现面，并非稳定的通用 JSON API。其 automatic module name 为 `io.github.ohyusu.longo.protocol`。
+io.github.ohyusu.longo.protocol.json 中的读取器保留原字节、数值字面量、解码字符串、成员顺序，以及属性缺失与 JSON null 的区别。版本相关解释在语法检查后进行。
 
-它是与 API 及其第一方消费者同发行版本的必需发布制品。BOM 管理该版本，不承诺读取器的独立兼容性或任意混合版本组合。即使读取器类型不属于受支持的应用 API，仍发布 binary、source、Javadoc 和 POM。发行候选必须满足[发布标准](../docs/reference/RELEASE_CRITERIA.zh.md)中的制品、公开 API 和下游消费者门禁。
+`StrictJsonReader.read(bytes, maxBytes)` 和 `read(stream, maxBytes)` 要求显式上限，范围为 1 字节至 16 MiB；容器最大嵌套深度为 64。借用的输入流读取至 EOF 或最多 maxBytes + 1 字节，不负责关闭。一次读取一个对象，不用于多文档流分帧。字节上限不等于总堆内存或并发上限。
 
-`SelectedCommandReader.forVersion(exactVersion)` 按显式选定的 `cfa.command-intent/1` 合同解释命令正文。它的 `read(document, context)` 返回不可变类型化输入，以及一次调用已有 API 写入器所得的规范材料。context 提供目标祖先关系、actor 及可选委派；构建 context 不等于认证这些信息。
+`StrictJsonReader.validateValue(text, maxBytes)` 支持任意 JSON 根类型，检查严格 UTF-8 字节长度及语法，不规范化文本、不转换数值，遵循相同的 Unicode、重复键和深度规则。Core 在执行可选工具输出 schema 校验前调用它；schema 求值另有上限。
 
-读取器先验证完整请求，再检查当前载体容量。合法 wire value 若无法由当前载体表达，则产生 `CONTENT_REPRESENTATION_UNAVAILABLE`。读取失败永远不能证明已接纳或未接纳。完整原始请求和生成的规范 intent 各有独立的 1 MiB 上限。读取器不提供默认版本或版本回退，不执行当前 Profile 采纳或 authority 查找，传输集成交给消费者。
+`SelectedCommandReader.forVersion(exactVersion)` 显式选择 cfa.command-intent/1。read(document, context) 返回不可变类型化命令和 API 写入器产生的规范材料。context 提供目标归属、操作者及可选委派；构造它不等于认证。先验证完整协议请求，再判断当前 Java 类型能否表达其中内容。合法但超出当前类型表达能力的值返回 CONTENT_REPRESENTATION_UNAVAILABLE。原请求与规范意图分别受 1 MiB 上限约束。不回退协议版本、不自动接纳默认配置，也不查询权限服务。解码失败不能说明命令是否已受理。
 
-`StrictJsonReader.validateValue(text, maxBytes)` 验证任意根类型的单个严格 JSON 值，不改变原始文本或转换数值词素。它与对象读取器共享 Unicode、重复键及深度规则。Core 在应用 Tool 的可选输出 schema 前执行语法检查；schema 求值上限是另一项独立约束。
+ContentMaterials 核对原字节、预期长度及摘要、完整结构、嵌套 JSON，以及与规范写入器输出逐字节一致。当前支持：
 
-`ContentMaterials` 对称地验证生产者并读取规范的 message-payload/v1、tool-result-payload/v1、output-artifact/v1 和 prepared-call-view/v1 材料。读取时校验原始字节长度及摘要、完整结构和嵌套 JSON 语法，以及与唯一 API 写入器的精确字节相等性。材料有效不授予执行成功、业务授权或引用资源的访问权。这些 helper 是不稳定的第一方实现面，而非通用内容 API。
+- 消息载荷、工具结果载荷及制品描述符。
+- 通过 readPreparedCallView 读取 PG_REFUND_EXACT 退款、Workspace 修改/命令及通用业务操作的公开审批视图。
+- 通过 readEffectEvidence 读取公开 Effect 证据。
 
-Artifact 描述符将被引用 artifact 自身的摘要、字节长度与描述符材料身份分开保留。Prepared-call view 保留完整 Interaction 祖先关系和原 PreparedCall 摘要，并检查声明的退款目标、业务身份与期限。其验证不认证真实 PreparedCall、Interaction 或 Release，也不授予审批权。两种材料的读取均不执行资源 I/O。
+制品描述符将被引用制品的摘要和长度与描述符本身的标识分开。审批视图校验原 Interaction、准备调用、实现、目标、输入及对应期限等关联；Effect 证据检查声明的业务结果和证据关联。解码成功或摘要匹配，不能认证实际目标回执、授予审批权或证明操作成功。读取器不获取引用资源，也不执行外部 I/O。详见 [ContentMaterials](src/main/java/io/github/ohyusu/longo/protocol/decode/ContentMaterials.java) 与[业务恢复](../integrations/compileflow/longo-durable/BUSINESS_RECOVERY.zh.md)。
 
-`ProfileReaderV1` 读取完整 effective profile 及已公告 offer。effective profile 保留原 limits、execution/retention 分支、format 列表和值摘要。读取验证三个已选择的合同；不验证部署资格、预留容量或代入当前默认值。offer 可以保留未知标识供展示。
+ProfileReaderV1 保留生效配置中的原限制、执行和保留方式、材料格式及摘要，校验对应契约，不验证部署资格或预留容量。可选能力声明可以保留未知标识供展示。见[能力组合](../docs/reference/CAPABILITY_COMPOSITION.zh.md)。
 
-`ErrorEnvelopeReader` 将有界 error envelope 作为未经验证的声明读取。它按选定矩阵检查已知 code，并保留未知 code 作为诊断数据。未知的必需枚举值会显式失败。读取成功或失败均不证明命令被拒绝，不授予重试权，也不改变此前已验证的回执。传输客户端必须独立验证来源、状态及请求上下文后，才能分类命令响应。
+ErrorEnvelopeReader 根据所选矩阵检查已知错误码，保留未知错误码用于诊断，拒绝未知的必需枚举值。它读取的是未经认证的声明。传输客户端还需核对来源、状态及请求上下文，才能判断本次命令是明确拒绝还是无法确认。
 
-Profile 能力组合由[能力合同](../docs/reference/CAPABILITY_COMPOSITION.zh.md)规定。
+Protocol 是必需的发布制品，自动模块名称为 io.github.ohyusu.longo.protocol，属于项目内部协调演进的实现接口，不是稳定通用 JSON 或内容 API。BOM 将它与 API 及项目内消费者固定为同一版本，不承诺任意混合版本兼容。发布二进制、源码、Javadoc 和 POM 时须满足[发布标准](../docs/reference/RELEASE_CRITERIA.zh.md)，包括独立消费者检查。

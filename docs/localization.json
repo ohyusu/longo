@@ -26,16 +26,16 @@
       "zh": "c326a91a3027a6a899aff45885fad008a941bdc9e14aa7b8c7ebee470ae3e375"
     },
     "docs/LOCALIZATION.md": {
-      "en": "d404aa70924fdc1e47a978107707bf3d9e78968406b5df07a1e3aa9b016893fc",
-      "zh": "d9bb44a3aa0323bf750e68f5ca2f8b025d59ee69d774454c817dbb9e73a76582"
+      "en": "c979e364c71c680f55c00bd101d4c39882397cba29789b4ce011e101f698fd1d",
+      "zh": "ea6c2e79482d8004ece5400b74f127d848e4228ad1e0c0fd272626c4b5e89557"
     },
     "docs/README.md": {
       "en": "c73cfed1e04887b66c7ca0e942149f60b8ad712baaa08d1e62db30368be8695d",
       "zh": "92dbcce17a56d929de50ac79387466cf777381715ed8b725ccb8f51638d853e3"
     },
     "docs/RELEASING.md": {
-      "en": "41f427584a256229b1cb6d058d15a73f65bf396e9ec9ddd50e414b931c092710",
-      "zh": "6594d03f356da574f9af386ae3b77148451a5ad5f30ac2399d53235206c39177"
+      "en": "a58ed4abf3468e28656563ca27eee2f5cc5ff3442adc4549914fdb7f813a0faa",
+      "zh": "cc517bf86b0c094df3df3c0ff1ec737084e62223f72b10db5372fa0430194e29"
     },
     "docs/architecture/ARCHITECTURE_PRINCIPLES.md": {
       "en": "a049646ff0ee9922637bde06a85ccfced2e1c5fc566d1c45896e24c9e6c643b6",
@@ -82,8 +82,8 @@
       "zh": "b0bd8b9eec1521898af9e9d432a10f5ab06ab7f1cfbddb2e6566575344ac8542"
     },
     "docs/reference/CAPABILITY_COMPOSITION.md": {
-      "en": "7dcf5f5413156aa20fa11117c1fb625f17b4a9a5a5a7228f80f392fc7a368d15",
-      "zh": "7f905a5ef4c1f9edac3c0c7368230edcb03b33fd656ad1adbab6606bb1b77c6b"
+      "en": "39bb48e8aa27e1797ae322c4f2fedc5131864262ae2cd801e2b06b81337d6d88",
+      "zh": "6722222e4a4703d5b9a205fe6791ca2b7f87ca2d48988efbfb8b818e32510ec5"
     },
     "docs/reference/CODE_AGENT.md": {
       "en": "b1f50001959e5fd823afd9191680affc3cbd109c31a0fe208270c14fa367be6d",
@@ -118,8 +118,8 @@
       "zh": "8dc340769cd1984720162f22084d40fa061d1ce2d7cba271e32eb7f32c7eb66d"
     },
     "docs/reference/OPERATIONS_RUNBOOK.md": {
-      "en": "094c65c5951ca2cea6374f63ea513c139aad58c130be2cc0c5670a09d4ade715",
-      "zh": "6dd95d807f243dc5c7bf1f3ba56d1eeab32b763cfc5c0007d7a999dc768fe429"
+      "en": "59236ec6a6b0c4a2f0db5f7ac7f1a198d8a28cc8d3fee0ee1cdea67210e94ead",
+      "zh": "6abdf5e449dbc2385084e08d500f4b1c573da327ec28ae31ce5fff836aeaf7a0"
     },
     "docs/reference/PERFORMANCE_BASELINE.md": {
       "en": "cd033b22d9283df9313470202b1817b9eefbf0aa1a9afaf9f1ee8a01b362e6f0",
@@ -142,8 +142,8 @@
       "zh": "7af75b0959de08092a220fd54f50b6718585b0f31b0611748d9d5fa4910233eb"
     },
     "docs/reference/RELEASE_CRITERIA.md": {
-      "en": "3c284d0ee7242b04ecfa3c6d169fb429cbe749b900c0d15ef56b7de7d1f5ce4e",
-      "zh": "6aa0da4780fcc750ad12ce62682ed9a53dfd5e5484049454d600920f7fddbbc0"
+      "en": "6e1e23d4ff10d21dc85c98d7321bd60f1e261544bccc59c15fe46d46ceba5a0e",
+      "zh": "60b7853db6cf8e6f712de210fd886967d078d3680bc4aeecf136f2d566504e55"
     },
     "docs/reference/THREAT_MODEL.md": {
       "en": "160f9f153d928092602f9f6cc075e8bbb724dbac99b40e83a3f595fca8c59f37",
@@ -298,12 +298,12 @@
       "zh": "db5676362bc4bb57ed803f2c39b0b5ab8132e171bd7e3f79c24917c619e7b917"
     },
     "longo-protocol/README.md": {
-      "en": "24fd6d56368106f212405165b7c80990d01ce551e5c53fe0a324383e5113b88f",
-      "zh": "841ac7388667e87fadbe1dcbdfb6f665df141929bf7568be47b9cff5500ee778"
+      "en": "86021623538d33a0b96be3045edefee5cf14c60a75eb293efe1c174eea189b0c",
+      "zh": "fc508c4d0c27807410490873f0caa0f772233cf3bfe26e7a075aa9982d8224fd"
     },
     "packaging/managed/README.md": {
-      "en": "26143a593ade76362c14f9d39fc3e5a5c32698555615558c8cacb8d2f5037853",
-      "zh": "2e14fa0457e51cd6099f7c0219a4ec3585d970ede0a2c1f905043cf4c714d3ad"
+      "en": "06d4c3f85d449bc08d157dde7884f46201d495840efce3df1ea08a14ce7608c7",
+      "zh": "30eb8a3220fedc9dd61b09fa7a7e5dc64b905199c7bcad236496d6c5aa8bee3b"
     },
     "product/clients/desktop/README.md": {
       "en": "b528d052407ab8fb847e90a0007ea1986c09e7d16f5737c8b233ee54d87160c7",

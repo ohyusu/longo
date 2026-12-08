@@ -75,6 +75,6 @@ python3 scripts/verify-documentation-localization.py
 python3 scripts/verify-documentation-localization.py --require-complete
 ```
 
-默认检查和 CI 都要求完整双语覆盖。新增或修改文档时，在同一次变更中更新两个版本及摘要。历史遗留清单必须为空。
+默认检查、CI 和源码发布检查均要求完整双语覆盖。源码打包还会对解包后的内容再次执行两项文档检查。新增或修改文档时，在同一次变更中更新两个版本及摘要。历史遗留清单必须为空。
 
 第三方声明、机器可读的 schema、生成的 API 清单、测试数据、可执行技能指令和仓库模板由两个版本共用。只翻译这些文件周围的说明，不改动文件本身。

@@ -75,6 +75,6 @@ For a complete bilingual release check:
 python3 scripts/verify-documentation-localization.py --require-complete
 ```
 
-Full coverage is required by default and in CI. The legacy inventory must remain empty; new maintained documentation must have both editions. Update both pages and record their digests in the same change.
+Full coverage is required by default, in CI and in the source-release preflight. Source packaging repeats both documentation checks against the extracted archive. The legacy inventory must remain empty; new maintained documentation must have both editions. Update both pages and record their digests in the same change.
 
 Keep third-party notices, machine-readable schemas, generated API inventories, test fixtures, executable skill instructions and repository templates as shared inputs. Translate the surrounding explanations.

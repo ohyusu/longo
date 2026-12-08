@@ -6,14 +6,14 @@ This page lists candidate acceptance criteria for Longo `0.1.0-alpha.1` (Develop
 
 ## 1. The 0.1 commitment
 
-The goal of 0.1 is an embeddable Java Agent Framework & Runtime:
+The 0.1 release focuses on an embeddable Java Agent framework and runtime.
 
-1. The Tiny Kernel solely owns the model → tool → model causal loop.
-2. Exact ToolCall, schema, `READ_ONLY/WRITE`, `UNKNOWN`, deadline/cancellation and finalization fail closed.
-3. Harness materializes and freezes capabilities at each Step through concrete typed seams.
-4. `HarnessExtension` owns static package delivery/assembly without introducing a Generic Plugin OS.
-5. Session, Governance, Skills, Provider, Product and protocol adapters do not enter the Kernel in reverse.
-6. Durable can be promoted beyond Developer Preview only after meeting this page's promotion gates.
+1. Core defines the model → tool → model execution rules; Durable must preserve those rules in its own interpreter.
+2. Validate tool calls, arguments, effects, deadlines, cancellation and final results before taking the corresponding execution decision. Preserve unknown outcomes.
+3. Harness fixes the model, context and executable tools for each step.
+4. `HarnessExtension` assembles explicitly supplied capabilities without a dynamic plugin runtime.
+5. Core remains independent of session storage, governance, skills, provider SDKs, products and external protocols.
+6. Durable remains a developer preview until it meets the requirements in section 4.
 
 The public content boundary uses four narrow algebras: ordered message content, resource descriptor, Tool-result payload and JSON/free-form Tool input. Before freezing the API, verify them along actual production types, codecs, digests and heterogeneous Provider adapters rather than substituting parallel proof-only models.
 
@@ -56,7 +56,7 @@ Maintain a separate result table for each candidate, bound to source commit/tree
 | Public API | Generate full ledger from actual candidate JARs and review each difference | Manifest defines current release scope; internal same-version Protocol/codec and tests attachments do not become stable SDK API |
 | CompileFlow Process bridge | Optional profile at pinned paired revision, actual business Process/Agent composition and upgrade | Isolated from Kernel and uses CompileFlow artifacts paired with current candidate |
 | Process-native Durable | Stable topology, same-path rematerialization, portable evidence, exact drift rejection, occurrence-frozen recovery, approval Wait and finalization Effect/reduce | Complete current profile first, then pass all Section 4 promotion gates |
-| Supply chain / release | Complete source archive, current API, candidate repository consumers, source/Javadoc, license/SBOM, checksum, signing and provenance | Expand exact set from `scripts/release-modules.txt` and `scripts/release-artifact-variants.json`; currently 19 Java artifacts, parent/BOM and attachments total 80 Maven payload identities; verify each artifact's contents |
+| Supply chain / release | Complete source archive, bilingual documentation, current API, candidate repository consumers, source/Javadoc, license/SBOM, checksum, signing and provenance | Expand exact set from `scripts/release-modules.txt` and `scripts/release-artifact-variants.json`; currently 19 Java artifacts, parent/BOM and attachments total 80 Maven payload identities; verify each artifact's contents |
 
 Release consumers must separately cover all-modules compilation of actual staged artifacts, the execution loop with direct API/Core dependencies (Core brings in Protocol transitively), File plain/BOM, Protocol/HTTP BOM consumption and allowed internal tests attachments. Local SNAPSHOT smoke does not establish formal release-consumer qualification. The signed ZIP's set, bytes, checksums and signatures must match the actual manifest; unsigned digests of the two release jobs must agree. Central upload can only be an explicit USER_MANAGED stage; final public release requires separate authorization. See [Releasing](../RELEASING.md) for commands and evidence retention boundaries.
 
@@ -72,15 +72,15 @@ Each candidate must verify these contracts on the actual production path:
 
 - Exact Process Version/source is Durable Kernel identity.
 - Provider and Tool are ordinary `execution="effect"` Actions.
-- Tool policy directly generates `manual/retry/reconcile`.
-- No second Effect registry.
-- Engine Effect id is the stable idempotency key.
-- Invalid Tool/args close before Effect dispatch.
+- The binding determines the original `manual/retry/reconcile` recovery plan before the Effect is issued. The default manual binding may reconcile an existing receipt, not repeat external work.
+- CompileFlow records the original Effect identity; Longo does not maintain a competing execution registry.
+- Preserve the engine Effect ID across attempts of that operation. Business deduplication across Runs requires an independently defined business key.
+- Invalid tool calls or arguments cannot dispatch the executable tool handler.
 - Static deployment/binding pins complete Agent contract, native application deployment artifact digest, full Model/Tool universe and policy digest. Runtime Generation is diagnostic only, not recovery identity.
-- First and every subsequent Provider Step executes prepare/materialize/admit/provider with the same topology.
+- Each model step prepares, materializes and admits its exact snapshot before provider dispatch. Tool admission and approval are separate routes after the model response.
 - Committed `DurableStepEvidence` persists exact model/options/conversation/visible Tool binding and Step digest.
 - Dynamic Context/Tool subset/Model/options evolve only within static universe.
-- Finalization candidate/decision are durably frozen. External `Effect` produces only decision; deterministic reduce handles ACCEPT/CONTINUE/REJECT. Gate itself is not persisted.
+- Retain the validated final candidate and the decision from the finalization Effect. Deterministic reduction applies ACCEPT/CONTINUE/REJECT; recovery reconciles the retained decision instead of re-invoking an uncertain gate. The gate object itself is not persisted.
 - Exact-call `REQUIRE_APPROVAL` enters CompileFlow Wait after policy Effect commit. No Tool Effect before approval; deterministic recovery after one-shot WaitToken completion.
 - Runtime/model/tool/binding mismatch fails closed on recovery.
 

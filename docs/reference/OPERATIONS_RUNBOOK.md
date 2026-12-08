@@ -88,9 +88,9 @@ Applications with Durable Host can use the [original business outcome reconcilia
 
 1. Locate one dispatch by Run/Turn/ToolCall/effect key without resubmission.
 2. Query independently verifiable commit facts from target business system using idempotency key/provider request ID.
-3. Only explicit `NOT_COMMITTED` allows business policy to decide retry.
-4. For `COMMITTED`, supplement/reconcile only, without reexecution.
-5. If still `UNKNOWN`, remain frozen and review manually; do not infer failure from timeout/exception.
+3. If the target proves non-execution, consult the original recovery contract, current permissions and remaining budget before permitting another attempt. A missing receipt is not that proof.
+4. If the target confirms an outcome, reconcile the original operation without repeating it. A permanent rejection can also be a known result.
+5. If the outcome remains unknown, keep the affected write path stopped and investigate. A timeout or exception cannot establish non-execution. Only an explicitly configured recovery contract may permit an automatic retry.
 
 ### 6.2 Duplicate/unauthorized WRITE
 
@@ -103,8 +103,8 @@ Applications with Durable Host can use the [original business outcome reconcilia
 ### 6.3 Session commit/tenant uncertainty
 
 1. Stop append to same namespace+SessionId.
-2. Reload on new connection with repeatable-read; inspect current version and full transcript.
-3. Resolve success if expected batch already exists. Retry original batch only when absent and current version equals original expectedVersion. If other data advanced version, handle conflict. Do not guess database outcome from local observation of disconnect before/after commit call.
+2. Read the original session through its store. For PostgreSQL, use a fresh connection and a consistent snapshot; verify the current version and complete affected entries.
+3. If the exact expected batch exists, recover the original commit. Retry the original batch only when a coherent read establishes that it is absent and the version still equals expectedVersion, under current authorization. If another commit advanced the version, resolve the conflict first. A local observation of disconnect before or after the commit call is not proof of the database outcome.
 4. Isolate corruption or role/ID/closure anomaly without automatic truncation or skipping.
 5. Inspect DataSource routing, DB role/TLS, migration version and namespace configuration.
 
@@ -188,4 +188,4 @@ Until commercial support contract exists, these are open-source maintenance targ
 - Each RC must complete TM-04, TM-05, TM-06, TM-09, TM-10 and TM-17 tabletop.
 - Deployments without on-call owner, alert recipient and data-retention policy do not satisfy 1.0 production gate.
 
-CISA operational guidance emphasizes centralized, protected and monitored logs and designated crisis-response roles. This project provides open events and OTel projection, but does not hide host SIEM, Pager or accountable people behind an automatic operations abstraction.
+Use the application's existing monitoring, incident management and protected audit storage. Assign an accountable owner to each recovery decision.

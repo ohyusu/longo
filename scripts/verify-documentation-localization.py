@@ -113,7 +113,11 @@ def english_path(path: str) -> str:
 
 
 def in_scope(path: str) -> bool:
-    parts = Path(path).parts
+    if not isinstance(path, str) or "\\" in path:
+        return False
+    parts = path.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        return False
     return (
         path.endswith(".md")
         and not parts[0].startswith(".")
@@ -201,9 +205,19 @@ def pair_contents(root: Path, english: str) -> tuple[dict[str, str], list[str]]:
     return {"en": digest(en), "zh": digest(zh)}, failures
 
 
+def unique_object(entries):
+    result = {}
+    for key, value in entries:
+        if key in result:
+            raise ValueError(f"duplicate localization manifest key: {key}")
+        result[key] = value
+    return result
+
+
 def load_manifest(root: Path) -> dict:
-    data = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or set(data) != {"schema", "pairs", "legacy"} or data["schema"] != 1:
+    data = json.loads((root / MANIFEST).read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    if (not isinstance(data, dict) or set(data) != {"schema", "pairs", "legacy"}
+            or type(data["schema"]) is not int or data["schema"] != 1):
         raise ValueError("invalid localization manifest schema")
     if not isinstance(data["pairs"], dict) or not isinstance(data["legacy"], dict):
         raise ValueError("pairs and legacy must be objects")

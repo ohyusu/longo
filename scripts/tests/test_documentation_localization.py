@@ -1,6 +1,7 @@
 """Regression checks for the bilingual documentation contract."""
 
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,6 +100,24 @@ class LocalizationTest(unittest.TestCase):
         self.write("docs/README.zh.md", "# 中文\n\n[English](README.md) | 简体中文\n示例。" + example)
         self.register()
         self.assertEqual([], DOC.verify(self.root, self.data))
+
+    def test_manifest_rejects_noncanonical_paths(self):
+        for path in ('/outside.md', '../outside.md', 'docs/../README.md',
+                     'docs/./README.md', 'docs//README.md', 'docs\\README.md'):
+            with self.subTest(path=path):
+                manifest = {"schema": 1, "pairs": {path: {"en": "0"*64, "zh": "0"*64}}, "legacy": {}}
+                self.write("docs/localization.json", json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "invalid pair entry"):
+                    DOC.load_manifest(self.root)
+
+    def test_manifest_rejects_duplicate_keys_and_boolean_schema(self):
+        for value in ('{"schema":1,"pairs":{},"pairs":{},"legacy":{}}',
+                      '{"schema":true,"pairs":{},"legacy":{}}',
+                      '{"schema":1,"pairs":{},"legacy":{"docs/old.md":"en","docs/old.md":"zh"}}'):
+            with self.subTest(value=value):
+                self.write("docs/localization.json", value)
+                with self.assertRaises(ValueError):
+                    DOC.load_manifest(self.root)
 
     def test_shared_non_documentation_inputs_are_not_translated(self):
         for path in ("packaging/licenses/vendor/LICENSE.md", "testing/fixtures/fixture/README.md",

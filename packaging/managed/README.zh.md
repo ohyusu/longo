@@ -6,7 +6,7 @@
 
 ## 组装与安装
 
-使用同一隔离 Maven repository 中已解析的生产 JAR 列表，以及已由 package 验证选定的 SDK tarball。组装只复制这些制品并检查字节，不调用 Maven、npm、Java、PostgreSQL 或 OCI。现有不含 `--product-classpath` 的 `package_managed.py --output ...` 保留 READ/Orders 参考包行为。
+准备一个包含 1–512 个绝对 JAR 路径的有序 JSON 数组，所有生产 JAR 必须来自同一个隔离 Maven 仓库。再选定已验证的 SDK tarball 及其 SHA-256。组装只复制并校验这些输入，不运行 Maven、npm、Java、PostgreSQL 或 OCI。不提供 `--product-classpath` 时，`package_managed.py --output ...` 仍构建 READ/Orders 参考包。
 
 ```sh
 python3 scripts/package_managed.py \
@@ -18,13 +18,13 @@ python3 scripts/package_managed.py \
 "$LONGO_FINAL_INSTALL_DIRECTORY/bin/longo" verify
 ```
 
-父目录必须存在；安装目录必须是新的。组装原子占用目录，不覆盖旧安装，保留输入 classpath 顺序，并拒绝冲突的 JAR 名称或同一 artifact 的混合版本。`distribution.json` 记录坐标和哈希。`package.sha256.json` 覆盖载荷；`SHA256SUMS` 另外覆盖该 manifest。除 help 外每条命令均验证精确文件集和哈希，包括 SDK、启动脚本、有序 classpath 和 metadata。校验和证明相对于此未签名包的完整性，不是来源签名或运行时资格。
+安装目录必须尚不存在，父目录须已存在。打包过程独占创建该目录，不覆盖旧安装，保留 classpath 顺序，并拒绝重名 JAR 或同一制品的多个版本。`distribution.json` 记录 Maven 坐标及摘要；`package.sha256.json` 记录包内文件摘要；`SHA256SUMS` 还包含这份摘要清单。除 help 外，启动器每次都检查文件集合及摘要，包括 SDK、脚本、classpath 和元数据。校验和用于检查未签名包的完整性，不证明制品来源，也不授予部署资格。
 
-包使用 POSIX shell 和 `sha256sum` 或 `shasum`；启动 Java 进程不要求 Maven、Node、Bun 或 Python。为 service/App Server 选择完整 JDK 21+：依次使用 `JAVA_EXECUTABLE`、`JAVA_HOME` 或 PATH 中的 `java`。原生编译执行需要 JDK compiler。现有 workspace worker 仍要求独立配置的 JDK 17。包不复制或替换 JDK。
+启动器需要 POSIX shell 及 `sha256sum` 或 `shasum`，运行 Java 进程时不需要 Maven、Node、Bun 或 Python。服务、App Server 和 Web 使用完整 JDK 21+，按 `JAVA_EXECUTABLE`、`JAVA_HOME`、PATH 中的 `java` 顺序选择。原生编译执行需要 Java 编译器。Workspace worker 则需要单独配置 JDK 17。安装包不附带或替换 JDK。
 
 ## 配置与启动
 
-部署拥有的配置、token、key、Release bundle、资格 registry、数据库状态、目录、工作区及 worker home 均保留在安装之外。数据库迁移与 Release 准备是显式外部操作。启动器只将已有绝对配置文件交给固定第一方 Java 入口，既不创建身份，也不签发资格。选定的 `LONGO_WORKER_HOME` 必须为产品配置中真实存在的 `worker.homeDirectory`。按照原 bootstrap 要求，两个进程均以一个 `-Duser.home=...` 参数接收它。
+配置、访问令牌、密钥、Release 包、部署资格记录、数据库、工作区及 worker home 由部署方维护，保留在安装目录之外。先完成数据库迁移与 Release 准备。启动器只把已有配置文件传给固定 Java 入口，不创建身份或授予资格。`LONGO_WORKER_HOME` 必须指向产品配置中的 `worker.homeDirectory`；服务及客户端宿主进程都使用对应的 `-Duser.home=...` 参数。
 
 ```sh
 export JAVA_HOME="$LONGO_SERVICE_JDK"
@@ -42,9 +42,9 @@ export LONGO_WORKER_HOME="$LONGO_CONFIGURED_WORKER_HOME"
 "$LONGO_FINAL_INSTALL_DIRECTORY/bin/longo" web /absolute/private/product.json
 ```
 
-每个启动器使用 `exec`，保留 Java PID、信号及退出码。App Server stdout 只包含协议帧；完整性/版本检查不输出到该 stream。实际 Java bootstrap 继续校验 Release、runtime、权限及资格，无开发绕过。
+配置文件及 worker home 必须位于安装目录之外，使用已存在的绝对路径，不能是符号链接。启动器使用 `exec`，保留 Java 进程的 PID、信号和退出码。App Server 的标准输出只包含协议帧，完整性及版本检查不会向该流输出内容。Java 启动入口仍检查 Release、运行时、权限和部署资格。
 
-可信部署可获取已安装的有序制品与 SDK：
+通过以下命令取得安装后的 classpath、JAR 路径和 SDK：
 
 ```sh
 "$LONGO_FINAL_INSTALL_DIRECTORY/bin/longo" classpath  # one explicit colon-separated JVM classpath
@@ -52,19 +52,19 @@ export LONGO_WORKER_HOME="$LONGO_CONFIGURED_WORKER_HOME"
 npm install --ignore-scripts "$("$LONGO_FINAL_INSTALL_DIRECTORY/bin/longo" sdk)"
 ```
 
-SDK 保留正常 package-name exports 与包内声明。安装它独立于任何特定服务部署。组装过程中不执行 npm publish。
+SDK 保留原包名、导出接口和类型声明，安装 SDK 不要求先启动服务。组装安装包不会执行 npm publish。
 
 ## 从用户应用管理同一服务
 
-将公开 Java `ManagementClient` 连接到由 `bin/longo serve` 启动的可信 HTTP authority。服务拥有同一管理策略和原键回执；管理不需要另一 daemon 或 `longo manage` 命令。独立于业务 Session 凭据提供管理凭据，且具有目标操作的当前授权。保持配置的执行域、已认证 actor 和精确 Release 摘要不变；显示名或当前默认 Release 不能替代原身份。
+使用公开 Java `ManagementClient` 连接由 `bin/longo serve` 启动的 HTTP 服务。管理策略和命令回执都由该服务保存，无需另起管理进程。管理凭据独立于业务会话凭据，必须具备当前操作所需的权限。执行域、认证身份及 Release 摘要必须与原请求一致，显示名和当前默认 Release 都不能代替这些标识。
 
-用户拥有的 Java 应用依赖 `longo-client` 及其 API/Protocol/Jackson Core 依赖，使用一套显式选择的制品。管理装配采用现有公开 API：
+业务应用依赖同一版本的 `longo-client`、API、Protocol 及 Jackson Core。通过公开 API 创建管理客户端：
 
 ```java
 try (ManagementClient management = ManagementClient.open(new ManagementClient.Options(
         serviceUri, managementCredentials::currentToken, executionDomain,
         new IntentActor(issuer, operatorId, ActorKind.HUMAN),
-        Duration.ofSeconds(20), ManagementCodec.MAX_BYTES))) {
+        Duration.ofSeconds(20), 262_144))) {
     ReleaseAdmissionPolicy policy = management.policy().toCompletableFuture().join();
     ReleaseExecutionEligibility execution = management.executionEligibility(releaseRef)
             .toCompletableFuture().join();
@@ -72,7 +72,7 @@ try (ManagementClient management = ManagementClient.open(new ManagementClient.Op
 }
 ```
 
-片段使用公开 `api.management`、`api.wire.CommandIntentInput`、`client` 和 `protocol.management` 类型以及 `java.time.Duration`；URI、credential supplier 和身份值由用户部署提供。
+示例使用公开的 `api.management`、`api.wire.CommandIntentInput`、`client` 类型及 `java.time.Duration`。URI、凭据提供函数和身份由部署方提供，最后一个参数为管理响应的字节上限（256 KiB）。
 
 | 意图 | 现有公开操作与恢复边界 |
 | --- | --- |
@@ -97,7 +97,7 @@ mkdir "$LONGO_CONSUMER_OUTPUT" "$LONGO_CONSUMER_OUTPUT/classes"
 
 现有 main 接受八个位置参数：`mode endpoint business-token-env management-token-env state-dir execution-domain R1 R2`。Token 参数是环境变量**名称**，不是 token 值。`normal` 模式执行已准备的 R1 → R2 → R1 Research 场景；`recover` 需要完整晋级/撤销场景的原状态。源码固定 `research-auth` actor、命令 label 和 BLUE/GREEN 输出断言，因此在其他应用中复用其客户端调用，而不是将这些场景模式当作通用管理功能。完整场景准备及第二 JVM 恢复命令见示例 README 和现有 `scripts/verify_skill_promotion.py`；该验证器拥有其测试装配，不是任意已安装生产服务的启动器。
 
-**制品边界：** 当前源码中存在方法，不表示旧 Client JAR 自动可用。选择目标源码版本中匹配的 Client、API 及 Protocol 制品，并针对实际字节验证消费者。不要覆盖不可变安装或仅凭版本 label 推断兼容性。未改动的 `bin/longo serve` 生产资格检查仍适用；客户端编译、管理凭据和示例成功均不签发 grant。
+使用目标版本中配套的 Client、API 和 Protocol 制品编译客户端。当前源码中的方法不一定存在于旧版 JAR 中，不要通过覆盖已有安装来使示例通过编译。`bin/longo serve` 仍检查生产部署资格；客户端编译通过或管理请求成功都不能代替这项检查。
 
 ## 首次部署与恢复
 
@@ -109,10 +109,10 @@ mkdir "$LONGO_CONSUMER_OUTPUT" "$LONGO_CONSUMER_OUTPUT/classes"
   > "$LONGO_NEW_PRIVATE_DIRECTORY/installed-classpath.json"
 ```
 
-对于**已有部署**，保留精确配置及原 worker JDK/JAR 路径。worker build digest 包含绝对路径及字节；自动改写 `worker.classpath` 会使原 workspace/delivery attempt 无效。service/App Server artifact identity 允许同字节同顺序的 JAR 重定位，但仅凭此不能证明 worker 迁移。已测量 Java runtime 也包含 `java.home` 真实路径；消费已有 runtime binding 时保持所选 JDK 不变。升级要求显式新 Release/runtime 资格，并保留已有 Session 所需材料。
+已有部署应保留原配置、worker JDK 和 JAR 路径。worker 构建摘要同时绑定文件字节及绝对路径，自动改写 `worker.classpath` 会使原工作区操作及交付尝试失去有效绑定。Service/App Server 制品标识允许将相同顺序和字节的 JAR 移到新位置，但这并不能证明 worker 可以迁移。实测 Java 运行时也绑定 `java.home` 的真实路径，恢复已有绑定时不要更换 JDK。升级需要新的 Release 及运行时资格，并保留原会话仍需使用的材料。
 
 ## 验证边界
 
-`longo verify` 仅报告 package 完整性，附 `qualification: NOT_GRANTED`。源码测试、SDK package 测试、完整安装后 Coding 场景与生产资格是独立结果。仓库 `scripts/verify_managed_workspace.py prepare|run` 提供已有有界 Coding/审批/命令/交付/重启场景。新部署使用已安装 classpath，runner 配置为消费安装时使用已安装启动器；不得静默回退到源码或 repository JAR。
+`longo verify` 仅检查安装包完整性，报告 `qualification: NOT_GRANTED`。源码测试、SDK 安装测试、使用实际安装包的 Coding 场景和生产部署资格分别验证。使用 `scripts/verify_managed_workspace.py prepare|run` 检查编码、审批、命令、交付及重启。准备新部署时使用安装后的 classpath；验证安装包时使用包内启动器，不回退到源码或本地 Maven 仓库的其他 JAR。
 
 `INTEGRATION_TEST_ONLY` 继续显式限制在已有集成装配。`serve` 命令始终使用未修改的生产 bootstrap，包括其拒绝仅测试资格的行为。`app-server` 针对显式配置服务启动固定 Managed facade；连接测试装配不授予资格。`LIVE` 要求外部 ACTIVE/LIVE 材料；打包或通过受控模型 fixture 永不授予生产或模型质量资格。缺少该批准不阻止制品组装或离线 package 检查。

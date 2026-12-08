@@ -2,17 +2,17 @@
 
 English | [简体中文](CAPABILITY_COMPOSITION.zh.md)
 
-This page defines the capability combinations and runtime boundaries of the Developer Preview.
+Use this reference to choose a runtime and determine which optional capabilities can be enabled together.
 
 ## 1. Positioning and layers
 
-CF is an independent, general-purpose Process / Effect / Wait / Timer execution kernel. It owns facts about original execution, result admission, leases and fencing, recovery and termination. Longo owns the model loop, tool proposals and approval, Session / Turn, context and adoption of child tasks. The Host owns physical resource binding, qualification, permission, transport and lifecycle. Code is a product that uses these capabilities.
+CompileFlow records process execution, Effects, Waits, leases, recovery and termination. Longo implements the model/tool loop, approvals, sessions, context and child-result adoption. The application host binds actual resources, deployment qualification, permissions, transport and lifecycle. Longo Code uses those capabilities.
 
 Local integration does not require CF. Managed uses the general kernel through the Longo–CF adapter. For an integration gap in an Agent feature, first locate its actual owner. CF does not own Agent-specific state or a second Agent fact store.
 
 ## 2. One format version, explicit capabilities
 
-The current effective profile uses `schemaVersion = "cfa.effective-profile/1"` with these fields:
+Each Session retains the effective profile chosen at creation. Its current schema is `cfa.effective-profile/1`, with these fields:
 
 - `id`: `local-owner-session`, `pg-session` or `pg-trusted-write`.
 - `capabilities`: a closed, immutable, duplicate-free set of capabilities sorted by enum name.
@@ -23,7 +23,7 @@ The capability enum contains `BUSINESS_OPERATIONS`, `CHILD_SESSIONS`, `CONTEXT`,
 
 Readers strictly validate field completeness, known capabilities, set uniqueness and order, and agreement between declarations and actual facts. Unknown fields, missing fields and values outside the contract are rejected. Reading neither fills in defaults nor grants permissions.
 
-`EffectiveProfileContracts` is the sole owner of the structural contract: one closure derives actions, guarantees and material formats. Construction, composition and reading all validate this closure. Guarantee or material strings cannot grant capabilities in reverse. An Offer is only an advertisement with fields `id`, `capabilities` and `guarantees`; it does not replace a valid CREATE receipt, capacity reservation or actual qualification.
+`EffectiveProfileContracts` derives the supported actions, guarantees and material formats from the selected profile and capabilities. Construction, composition and decoding all check the same relationships. Listing a guarantee or format does not enable a capability. An Offer advertises `id`, `capabilities` and `guarantees`; check the accepted CREATE receipt for the actual Session profile. An offer does not reserve capacity or authorize execution.
 
 Composition returns a new immutable Value and recalculates the full canonical digest. Original Sessions, receipts and material references are not silently expanded or replaced; associations are verified against the original digest.
 
@@ -47,7 +47,7 @@ When only one preparation is declared, the other registry is explicitly empty. R
 
 ## 4. Budget source and capacity formula
 
-When capabilities compose independently, reading the original run budget must not require an extra Session Updates configuration snapshot.
+Read the original run budget from the admitted execution, even when Session Updates is disabled.
 
 Managed Child tool / Provider provenance queries and Summary shared-model accounting bindings read `runLimits` from the same original execution frame. The frame is verified against the complete original SUBMIT limits in `origin → PostgresSessionConfigurations.verifyRun`; the original deadline remains. Neither current Session configuration nor current defaults can replace it, and retries cannot allocate a larger budget to already-occurring execution.
 
@@ -112,7 +112,7 @@ Result dispatch, original observation retention, subsequent adoption and content
 
 ## 6. Original external effects and cancellation
 
-Trusted write-material association checks the execution contract and original digest, rather than rejecting valid Memory / Child / Fork combinations based on numerical positions of optional capabilities. Original actor, binding, release, request, policy, approval and result associations remain exact.
+When verifying a trusted write, check the actual execution contract and original digest. Preserve the associations among actor, binding, release, request, policy, approval and result. Optional capabilities do not change those identities.
 
 The CI reference adapter checks whether the original CF Run has a stop intent even after a status query fails. Only when that original intent exists does it request independent cancellation using the original operation key, input and stopIntent. Only an explicit terminal response from cancellation or query settles the original Effect. Query failure cannot be interpreted as successful cancellation. Preserve the original UNKNOWN diagnostic; do not create a new Effect or submit a business call.
 
