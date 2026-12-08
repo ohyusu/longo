@@ -494,6 +494,7 @@ async function initializeConnectedRuntime(
     );
   };
   let sessionLoadGeneration = 0;
+  let pendingSessionSelection: number | undefined;
   let transcriptWindow: {
     readonly sessionId: string;
     readonly snapshotVersion: number;
@@ -607,10 +608,10 @@ async function initializeConnectedRuntime(
     preserveCurrentState = false,
     requestedTarget?: AppProjectionController,
     beforeApply?: () => void,
+    generation = ++sessionLoadGeneration,
   ): Promise<void> => {
     const target = requestedTarget
       ?? sessionProjections.controllerForSession(sessionId);
-    const generation = ++sessionLoadGeneration;
     const pendingInputs = sessionProjections.snapshotForSession(sessionId)?.pendingInputs;
     let opened: SessionOpenResult | undefined;
     let transcriptPage: SessionOpenResult["transcript"];
@@ -1427,13 +1428,17 @@ async function initializeConnectedRuntime(
         if (requestedSessionDiffId === sessionId) requestedSessionDiffId = "";
       },
       prefetchSession: prefetchTranscript,
+      cancelPendingSessionSelection: () => {
+        if (pendingSessionSelection === sessionLoadGeneration) sessionLoadGeneration++;
+      },
       selectSession: async (id) => {
+        const generation = ++sessionLoadGeneration;
+        pendingSessionSelection = generation;
         const target = sessionProjections.controllerForSession(id);
         try {
           // A Host-admitted task can already be selected or running before its first catalog summary.
           if (!knownSessions.has(id) && selectedProjection.getSnapshot().selectedSessionId !== id
             && sessionProjections.activeRunIdForSession(id).length === 0) {
-            const generation = ++sessionLoadGeneration;
             if (!await findActiveSession(id, () => generation === sessionLoadGeneration)
               || generation !== sessionLoadGeneration) return false;
           }
@@ -1442,15 +1447,18 @@ async function initializeConnectedRuntime(
             sessionProjections.selectSession(id);
             transcriptWindow = undefined;
             runEvidenceWindow = undefined;
-          });
-          return selectedProjection.getSnapshot().selectedSessionId === id;
+          }, generation);
+          return generation === sessionLoadGeneration && selectedProjection.getSnapshot().selectedSessionId === id;
         } catch (cause) {
+          if (generation !== sessionLoadGeneration) return false;
           target.diagnosticCopy(
             "notification.operationRejected",
             undefined,
             cause instanceof Error ? cause.message : "Session hydration error",
           );
           return false;
+        } finally {
+          if (pendingSessionSelection === generation) pendingSessionSelection = undefined;
         }
       },
       newSession: () => {

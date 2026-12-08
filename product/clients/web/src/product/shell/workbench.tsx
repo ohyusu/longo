@@ -325,6 +325,10 @@ export function Workbench({
   const selectedSessionIdRef = useRef(projection.selectedSessionId);
   selectedSessionIdRef.current = projection.selectedSessionId;
   const sessionSelectionGeneration = useRef(0);
+  const beginSessionNavigation = useCallback(() => {
+    actions.cancelPendingSessionSelection?.();
+    return ++sessionSelectionGeneration.current;
+  }, [actions]);
   const referenceInserter = useRef<((reference: PromptReference) => void) | undefined>(undefined);
   const reviewTrigger = useRef<HTMLButtonElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -1437,7 +1441,7 @@ export function Workbench({
     const preserveComposerFocus = document.activeElement instanceof HTMLElement
       && document.activeElement.closest("[data-composer-input='true']") !== null;
     pendingComposerFocusSessionId.current = preserveComposerFocus ? sessionId : null;
-    const generation = ++sessionSelectionGeneration.current;
+    const generation = beginSessionNavigation();
     setSwitchingSessionId(sessionId);
     const persisted = await persistDraftBeforeNavigation();
     if (generation !== sessionSelectionGeneration.current) return false;
@@ -1469,14 +1473,14 @@ export function Workbench({
       });
     } else if (navigation === "push") writeSessionNavigation(sessionId, "push");
     return accepted;
-  }, [actions, discardPendingWorktree, i18n, notices, persistDraftBeforeNavigation,
+  }, [actions, beginSessionNavigation, discardPendingWorktree, i18n, notices, persistDraftBeforeNavigation,
     projection.selectedSessionId, switchingSessionId]);
   const restoreAndSelectSession = useCallback(async (sessionId: string): Promise<boolean> => {
     const archiveSession = actions.archiveSession;
     if (archiveSession === undefined) return false;
     // The click owns navigation before restore waits on the Host. A later
     // selection or new-task action must not be replaced by its late result.
-    const generation = ++sessionSelectionGeneration.current;
+    const generation = beginSessionNavigation();
     pendingComposerFocusSessionId.current = null;
     setSwitchingSessionId(sessionId);
     try {
@@ -1490,7 +1494,7 @@ export function Workbench({
         setSwitchingSessionId((current) => current === sessionId ? "" : current);
       }
     }
-  }, [actions, selectSession]);
+  }, [actions, beginSessionNavigation, selectSession]);
   const searchCommandCenterTasks = useCallback(
     (query: string) => actions.searchProjectTasks(query, false),
     [actions],
@@ -1528,28 +1532,23 @@ export function Workbench({
     void platform.showNotification(copy.title, copy.body, event.sessionId);
   }, [i18n, nativeAttention, nativeBadgeCount, platform,
     productState.preferences.notifyWhenUnfocused]);
-  const startNewSession = useCallback((
+  const startNewSession = useCallback(async (
     navigation: "push" | "none" = "push",
     focusComposer = true,
     draft?: PromptDraft,
   ) => {
-    const generation = ++sessionSelectionGeneration.current;
+    const generation = beginSessionNavigation();
     setSwitchingSessionId("");
-    void persistDraftBeforeNavigation().then((persisted) => {
-      if (!persisted || generation !== sessionSelectionGeneration.current) return;
-      void discardPendingWorktree().then((discarded) => {
-        if (!discarded || generation !== sessionSelectionGeneration.current) return;
-        pendingComposerFocusSessionId.current = focusComposer ? "" : null;
-        pendingNewSessionDraft.current = draft === undefined
-          ? undefined
-          : withProductDraftExecutionEnvironment(draft, { kind: "local" });
-        actions.newSession();
-        if (navigation === "push" && sessionNavigationId() !== undefined) {
-          writeSessionNavigation("", "push");
-        }
-      });
-    });
-  }, [actions, discardPendingWorktree, persistDraftBeforeNavigation]);
+    if (!await persistDraftBeforeNavigation() || generation !== sessionSelectionGeneration.current) return false;
+    if (!await discardPendingWorktree() || generation !== sessionSelectionGeneration.current) return false;
+    pendingComposerFocusSessionId.current = focusComposer ? "" : null;
+    pendingNewSessionDraft.current = draft === undefined
+      ? undefined
+      : withProductDraftExecutionEnvironment(draft, { kind: "local" });
+    actions.newSession();
+    if (navigation === "push" && sessionNavigationId() !== undefined) writeSessionNavigation("", "push");
+    return true;
+  }, [actions, beginSessionNavigation, discardPendingWorktree, persistDraftBeforeNavigation]);
   const continueInFreshTask = useCallback(async () => {
     const { createContextHandoffDraft } = await import("@/product/task/context-handoff-draft");
     const draft = createContextHandoffDraft(projectionRef.current, i18n.locale);
@@ -1566,17 +1565,24 @@ export function Workbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    const restoreHistoryEntry = () => {
-      const sessionId = sessionNavigationId();
-      if (sessionId === undefined) {
-        if (projection.selectedSessionId.length > 0) startNewSession("none", false);
+    const restoreHistoryEntry = async () => {
+      const sessionId = sessionNavigationId() ?? "";
+      if (sessionId === selectedSessionIdRef.current) {
+        // Forward can return to the visible task while Back is awaiting the Host.
+        beginSessionNavigation();
+        pendingComposerFocusSessionId.current = null;
+        setSwitchingSessionId("");
         return;
       }
-      if (sessionId !== projection.selectedSessionId) void selectSession(sessionId, "none");
+      const restored = sessionId ? selectSession(sessionId, "none") : startNewSession("none", false);
+      const generation = sessionSelectionGeneration.current;
+      if (!await restored && generation === sessionSelectionGeneration.current) {
+        writeSessionNavigation(selectedSessionIdRef.current, "replace");
+      }
     };
     window.addEventListener("popstate", restoreHistoryEntry);
     return () => window.removeEventListener("popstate", restoreHistoryEntry);
-  }, [projection.selectedSessionId, selectSession, startNewSession]);
+  }, [beginSessionNavigation, selectSession, startNewSession]);
   const loadMoreSessionDirectory = useCallback(async (archived: boolean): Promise<void> => {
     if (sessionDirectoryLoading.length > 0) return;
     setSessionDirectoryLoading(archived ? "archived" : "active");
@@ -1607,7 +1613,7 @@ export function Workbench({
         label: i18n.t("session.command.new"),
         shortcut: "Mod+N",
         enabled: () => true,
-        execute: () => startNewSession(),
+        execute: () => { void startNewSession(); },
       }),
       registry.register({
         id: "session.handoff",
