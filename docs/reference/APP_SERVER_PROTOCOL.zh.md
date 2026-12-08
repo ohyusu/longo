@@ -141,7 +141,7 @@ canonical 内容完全相同的重发合并为原在途请求，只调用一次 
 | `session/open` | INITIALIZED/RUNNING/TERMINAL | 一次读取首屏任务投影：最近 Timeline 页、当前 Brief、可操作 Input 与同一 transcript `snapshotVersion` 的最新 terminal Evidence；不包含 Diff/Artifact 正文，不打开 Provider/任务。Brief/Input 保留各自 revision，不能被误称为 Session journal 的同一原子版本 |
 | `session/transcript` | INITIALIZED/TERMINAL | 在固定 Session 快照上向后读取最多 512 条安全展示记录；只返回 USER 与无 ToolCall 的最终 ASSISTANT，不打开 Provider/任务 |
 | `session/lineage` | INITIALIZED/TERMINAL | 读取所选 Session 的精确 root family；结果包含完整所选祖先路径、按 parent-before-child 排序并返回精确 total/truncated；重复身份、断亲、环或请求上限容不下祖先路径时 fail closed；缺失读取不创建状态，也不打开 Provider/任务 |
-| `session/input/list` | INITIALIZED/RUNNING/TERMINAL | 从 Harness/Host 权威 inbox 投影当前 Session 的 `PENDING/CLAIMED/RECONCILING/PAUSED/NOT_APPLIED`；不把已消费或已丢弃项伪装成待处理输入，也不打开任务 |
+| `session/input/list` | INITIALIZED/RUNNING/TERMINAL | 从 Harness/Host 的权威输入队列读取当前会话的 `PENDING/CLAIMED/RECONCILING/PAUSED/NOT_APPLIED` 项，不启动任务；已消费和已丢弃的输入不再出现在列表中 |
 | `session/input/read` | INITIALIZED/RUNNING/TERMINAL | 按 Session + message identity 精确读取 editor-independent Product prompt；Product Host 保留结构化 part/attachment，仅提供文本读取的 Host 会明确降级为 canonical text 并返回 `structurePreserved=false` |
 | `session/input/replace` | INITIALIZED/RUNNING/TERMINAL | 用 `expectedRevision` 原子替换可编辑输入；Product Host 在同一 owner-private 事务中提交结构化 prompt 与 Harness canonical message，冲突返回当前权威项，不做 last-write-wins |
 | `session/input/promote` | INITIALIZED/RUNNING/TERMINAL | 仅允许尚未 claim 的 `FOLLOW_UP/PENDING` 原子提升为 `STEERING`；不能把 paused、not-applied 或已消费输入偷渡进当前 Run |
@@ -177,7 +177,7 @@ authoritative marker、terminal `CodeRunOutcome` 和 digest 为准。
 Session 后成立。Stop/进程退出时，未消费 follow-up 变为 `PAUSED`，未应用 steer 变为 `NOT_APPLIED`；重启
 时 Host 用 Session occurrence 对账 `RECONCILING`，不能由 Browser 是否收到 response 猜测。Renderer 在权威
 receipt 前保留 Composer 草稿，所有编辑、提升和丢弃都携带 revision；恢复到 Composer 必须先持久化新草稿，
-再丢弃原 retained item，以最多产生可见重复而不丢失用户输入。
+再丢弃原 retained item，以最多产生可见重复而不丢失用户输入。对于结构化 Product prompt，控制事件中的 `preview` 展示用户提交的文字（包括引用和附件的标签），而不是解析后发送给模型的上下文。Runtime 将其限制在 1,024 个 Unicode 码点内，并单独标记是否截断。编辑成功后，后续控制事件使用更新后的预览；读取保留的完整 prompt 应使用 `session/input/read`，而不是根据事件重建。
 
 初始任务与运行中 control 共用“稳定输入身份、权威 receipt 前不清草稿”的产品规则，但不共用同一去重账本。
 `run/start.inputId` 最终成为 canonical Session USER message identity；响应丢失后，客户端以完全相同的 Session、
