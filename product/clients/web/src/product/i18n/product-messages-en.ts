@@ -1303,6 +1303,7 @@ export const productMessagesEn = {
   "notification.native.completed.body": "{count} tasks finished. Return to review the result.",
   "notification.protocolRejected": "Inconsistent local state was rejected",
   "notification.operationRejected": "The action did not start",
+  "notification.windowsLocalSandboxUnavailable": "This task requires a local command sandbox. The native Windows host does not provide one. Use a macOS or Linux host with a supported sandbox.",
   "notification.historyLoadFailed": "Could not load earlier task history",
   "notification.historyLoadRetry": "The current history is unchanged. Try again later.",
   "notification.sessionDirectoryLoadFailed": "Could not load earlier tasks",

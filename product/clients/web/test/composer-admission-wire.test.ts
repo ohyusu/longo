@@ -23,6 +23,34 @@ afterEach(async () => {
   vi.restoreAllMocks(); vi.unstubAllEnvs(); window.sessionStorage.clear(); window.history.replaceState(null, "", "/");
 });
 
+test("a Windows sandbox admission refusal shows localized guidance without exposing server details", async () => {
+  const host = new AdmissionHost();
+  const { runtime, wire } = await open(host);
+  wire.nextStartError = { code: -32005, message: "private server diagnostic", data: { reasonCode: "protocol.invalid-state" } };
+  const result = await bounded(submit(runtime, { type: "send", draft: prompt("Start a task") }, ""));
+  expect(result.outcome).toBe("unconfirmed");
+  expect(host.executions).toBe(0);
+  expect(runtime.notices.getSnapshot()).toContainEqual(expect.objectContaining({
+    titleCopy: { key: "notification.operationRejected" },
+    detailCopy: { key: "notification.windowsLocalSandboxUnavailable" },
+    detail: "",
+  }));
+  expect(JSON.stringify(runtime.notices.getSnapshot())).not.toContain("private server diagnostic");
+});
+
+test("other invalid-state errors keep the original diagnostics and admission outcome", async () => {
+  const host = new AdmissionHost();
+  const { runtime, wire } = await open(host);
+  wire.nextStartError = { code: -32002, message: "Other run state", data: { reasonCode: "protocol.invalid-state" } };
+  const result = await bounded(submit(runtime, { type: "send", draft: prompt("Start a task") }, ""));
+  expect(result.outcome).toBe("unconfirmed");
+  expect(host.executions).toBe(0);
+  expect(runtime.notices.getSnapshot()).toContainEqual(expect.objectContaining({
+    detailCopy: { key: "notification.operationIncomplete" },
+    detail: "Other run state",
+  }));
+});
+
 for (const type of ["send", "recover"] as const) {
   test(`${type}: an accepted request with a lost reply reopens with identical wire parameters`, async () => {
     const host = new AdmissionHost();
@@ -343,6 +371,7 @@ class AdmissionWire implements AppByteTransport {
   mismatchedReplacementReceipt = false;
   dropNextCancellation = false;
   rejectNextCancellation = false;
+  nextStartError?: { code: number; message: string; data: { reasonCode: string } };
   rejectNextStartBeforeSend = false;
   notSentStart: Record<string, unknown> | undefined;
   constructor(private readonly host: AdmissionHost, private readonly productState: boolean) {
@@ -411,6 +440,11 @@ class AdmissionWire implements AppByteTransport {
       this.reply(request, { sourceSessionId: source, targetSessionId: target, sourceVersion: 2,
         provider: "fixture", model: "fixture", reasoningEffort: "", maxOutputTokens: 1_024, createdAt: WHEN });
     } else if (request.method === "run/start") {
+      if (this.nextStartError !== undefined) {
+        this.send({ jsonrpc: "2.0", id: request.id, error: this.nextStartError });
+        this.nextStartError = undefined;
+        return;
+      }
       const key = JSON.stringify([id, p.inputId]);
       const previous = this.host.starts.get(key);
       if (previous !== undefined && JSON.stringify(previous.params) !== JSON.stringify(p)) {

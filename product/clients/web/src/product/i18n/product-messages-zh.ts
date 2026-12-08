@@ -1286,6 +1286,7 @@ export const productMessagesZh = {
   "notification.native.completed.body": "有 {count} 个任务已结束；返回应用审查结果。",
   "notification.protocolRejected": "已拒绝不一致的本机状态",
   "notification.operationRejected": "操作没有开始",
+  "notification.windowsLocalSandboxUnavailable": "此任务需要本地命令沙箱，原生 Windows 主机暂不支持。请使用配有受支持沙箱的 macOS 或 Linux 主机。",
   "notification.historyLoadFailed": "无法加载更早的任务记录",
   "notification.historyLoadRetry": "当前记录保持不变。请稍后重试。",
   "notification.sessionDirectoryLoadFailed": "无法加载更早的任务",

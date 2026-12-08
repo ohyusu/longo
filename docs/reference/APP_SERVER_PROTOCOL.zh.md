@@ -77,6 +77,10 @@ stateDiagram-v2
 - EOF、写失败或 shutdown 按原任务合同解绑观察并关闭资源；`survivesTransportClose()` 为真时不把传输关闭变成业务取消，其余未终态 Run 沿原 `cancel` 路径请求停止；
 - orderly shutdown 的回执写出后才执行该关闭请求引起的取消或解绑；输出已失败或终止时不再等待该回执。调度器的有界等待不等于整个 `serve()` 或原业务资源清理具有相同的时间上限。
 
+当 `run/start` 选择原生 Windows 主机不支持的本地命令沙箱时，App Server 返回
+`-32005 / protocol.invalid-state`。客户端可用生成的 `WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE`
+识别这一情况。其他工作区 I/O 错误沿用原错误码。
+
 ## 3. 帧、请求与资源上限
 
 每行必须是一个 strict JSON object，换行是唯一帧边界。Reader 接受 `LF` 和 `CRLF`，一个超限帧会被

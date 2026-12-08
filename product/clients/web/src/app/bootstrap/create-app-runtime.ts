@@ -2,6 +2,8 @@ import type { SessionControlStore } from "@/product/session/session-control-stor
 import { browserSessionIntentStorage } from "@/product/session/session-journal-storage";
 import type { ArtifactDecodeState, ArtifactPageReadOptions } from "@ohyusu/longo-app-client/artifact-viewer";
 import {
+  AppRemoteError,
+  WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE,
   AppRequestNotSent,
   LongoAppClient,
   LongoSessionClient,
@@ -1056,8 +1058,13 @@ async function initializeConnectedRuntime(
       }
       return { outcome: accepted ? "accepted" : "unconfirmed", state };
     } catch (cause) {
-      controller.diagnosticCopy("notification.operationRejected", undefined,
-        cause instanceof Error ? cause.message : "App Protocol error");
+      if (cause instanceof AppRemoteError && cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
+          && cause.reasonCode === "protocol.invalid-state") {
+        controller.diagnosticCopy("notification.operationRejected", "notification.windowsLocalSandboxUnavailable");
+      } else {
+        controller.diagnosticCopy("notification.operationRejected", undefined,
+          cause instanceof Error ? cause.message : "App Protocol error");
+      }
       return { outcome: accepted ? "accepted" : rejected ? "rejected"
         : previousAttemptRetained || sent && !(cause instanceof AppRequestNotSent) ? "unconfirmed" : "not-sent", state };
     } finally {

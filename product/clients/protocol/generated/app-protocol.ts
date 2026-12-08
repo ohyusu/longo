@@ -3,6 +3,8 @@ export const APP_PROTOCOL_VERSION = "2" as const;
 
 export const APP_PROTOCOL_SHA256 = "d42688b2c6385a8ebf656529934c3c87e3e1200091186f7db3198a9272c99d34" as const;
 
+export const WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE = -32005 as const;
+
 export type JsonValue = string | boolean | number | { readonly [key: string]: JsonValue } | readonly JsonValue[];
 
 export type SessionJsonValue = null | string | boolean | number | { readonly [key: string]: SessionJsonValue } | readonly SessionJsonValue[];
