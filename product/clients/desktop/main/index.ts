@@ -80,7 +80,8 @@ import {
   reportNativeDiagnostic,
   smokeReadinessExpression,
   smokeRenderedTextExpression,
-  smokeStartupReadyExpression,
+  smokeStartupNavigationMetrics,
+  smokeStartupObservationExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
 import {
@@ -357,6 +358,7 @@ async function startDesktop(): Promise<void> {
     const workspace = workspaceSelection.path;
     activeWorkspace = workspace;
     const product = await prepareProductStartup();
+    smokeMetric("startup-configuration-ready-ms", performance.now() - smokeProcessStartedAt);
     if (product.onboardingRequired) {
       const onboardingAccepted = await showOnboarding();
       if (DESKTOP_SMOKE_MODE === "onboarding") {
@@ -2082,11 +2084,16 @@ function registerDesktopBridge(): void {
         && mainWindow.webContents === event.sender
         && activeRendererOrigin === rendererOrigin
         && smokeRendererGeneration === rendererGeneration;
+      let startupNavigation: Record<string, unknown> | undefined;
       try {
         await waitForSmokeRenderer(
-          () => currentRenderer()
-            ? event.sender.executeJavaScript(smokeStartupReadyExpression)
-            : Promise.resolve(true),
+          async () => {
+            if (!currentRenderer()) return true;
+            const observation: unknown = await event.sender.executeJavaScript(smokeStartupObservationExpression);
+            if (!isRecord(observation)) return false;
+            startupNavigation = observation;
+            return true;
+          },
           "visible product startup",
         );
       } catch (cause) {
@@ -2103,6 +2110,10 @@ function registerDesktopBridge(): void {
       smokeTrace("renderer-ready");
       if (smokeRendererReadyCount === 0) {
         smokeMetric("cold-start-ms", performance.now() - smokeProcessStartedAt);
+        for (const metric of smokeStartupNavigationMetrics) {
+          const value = startupNavigation?.[metric];
+          if (typeof value === "number" && Number.isFinite(value) && value > 0) smokeMetric(metric, value);
+        }
       }
       smokeRendererReadyCount += 1;
       if (DESKTOP_SMOKE_MODE === "host-restart") {
