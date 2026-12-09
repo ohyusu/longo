@@ -194,7 +194,7 @@ export class TerminalController {
       if (cause instanceof AppRemoteError
         && cause.reasonCode === "protocol.invalid-state") {
         this.projection.diagnostic(cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
-          ? "Task not started. This Windows host does not provide the required command sandbox. Use a macOS or Linux host with a supported sandbox."
+          ? "Task not started. Native Windows has no command sandbox. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox."
           : `Task was not started: ${cause.message}`);
         this.notify();
         return false;

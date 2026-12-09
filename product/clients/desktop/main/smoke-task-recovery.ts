@@ -56,7 +56,13 @@ export function createTaskRecoverySmoke(port: TaskRecoverySmokePort) {
     await port.enterPrompt(prompt, "native Windows default task submission");
     await port.click(/^(Send|发送)$/u, "native Windows default task submission");
     await port.waitCopy(
-      /(?:This task requires a local command sandbox\. The native Windows host does not provide one\.|此任务需要本地命令沙箱，Windows 原生版本暂不支持。)/u,
+      new RegExp(
+        "This task needs a command sandbox that native Windows cannot provide\\. "
+          + "Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox\\."
+          + "|此任务需要 Windows 原生版本尚未提供的命令沙箱。"
+          + "可切换为规划模式阅读项目，或在支持沙箱的 macOS、Linux 上执行编码任务。",
+        "u",
+      ),
       "native Windows sandbox refusal",
     );
     await port.wait(() => port.evaluate(`(() => {

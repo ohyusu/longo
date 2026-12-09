@@ -259,7 +259,9 @@ describe("TerminalController text controls", () => {
     expect(await controller.start("Review this file")).toBeFalse();
     const rejected = controller.getSnapshot();
     expect(rejected.phase).toBe("ready");
-    expect(rejected.diagnostic).toContain("macOS or Linux");
+    expect(rejected.diagnostic).toBe(
+      "Task not started. Native Windows has no command sandbox. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox.",
+    );
     expect(rejected.diagnostic).not.toContain("private server diagnostic");
     expect(await controller.start("Review this file")).toBeTrue();
     expect(attempts[1]).toEqual(attempts[0]);

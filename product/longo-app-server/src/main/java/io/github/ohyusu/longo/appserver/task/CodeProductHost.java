@@ -105,6 +105,17 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     default void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {}
 
     /**
+     * Checks the requested task mode and approval posture before preparing task state.
+     * Hosts that do not distinguish collaboration modes keep their original approval check.
+     *
+     * @param approvalPolicy approval posture requested for the new run
+     * @param collaborationMode task capabilities requested for the new run
+     */
+    default void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
+        requireRunApprovalPolicy(approvalPolicy);
+    }
+
+    /**
      * Opens one task and binds exact-call approvals to the client protocol.
      * Implementations configure the model, Runner policy/capabilities, Session
      * store and workspace; the app server never invents those authorities.
