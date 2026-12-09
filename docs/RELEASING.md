@@ -39,15 +39,15 @@ Live model conformance is optional; only request it with explicit authorization 
 After review, ensure the intended local tag already exists at the exact candidate HEAD. The following commands check that tag, build the SDK and create a new source archive. They do not upload a Maven bundle or publish a GitHub Release.
 
 ```bash
-sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout help:evaluate \
+sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout org.apache.maven.plugins:maven-help-plugin:evaluate \
   -Dexpression=project.version)"
 sh scripts/verify-workflow-action-pins.sh
 ./mvnw -B -ntp -Prelease-artifacts clean verify
 sh scripts/verify-release-reproducibility.sh --compare-tested-candidate
 sh scripts/package-source-release.sh \
   "/absolute/new/longo-$(./mvnw -q -DforceStdout \
-    help:evaluate -Dexpression=project.version)-source.tar.gz" \
-  "v$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)"
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)-source.tar.gz" \
+  "v$(./mvnw -q -DforceStdout org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)"
 ```
 
 The Java release selects nineteen artifacts listed in `scripts/release-modules.txt`. The variants manifest, `scripts/release-artifact-variants.json`, specifies the binary, source, Javadoc and POM identities, Parent/BOM POMs, Harness tests attachment and Parent CycloneDX metadata attachment. It excludes Product, examples and other non-published modules from Central. The [compatibility policy](COMPATIBILITY_POLICY.md) identifies the supported API; publication alone does not make every Protocol or codec type a stable interface.

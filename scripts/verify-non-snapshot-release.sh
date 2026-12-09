@@ -126,7 +126,7 @@ tar -xf "$source_archive" -C "$build_root"
         -DgenerateBackupPoms=false
 
     actual_version=$(./mvnw -q -DforceStdout -Dstyle.color=never \
-        help:evaluate -Dexpression=project.version)
+        org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
     if [ "$actual_version" != "$release_version" ]; then
         echo "Synthetic release version was not applied: $actual_version" >&2
         exit 1

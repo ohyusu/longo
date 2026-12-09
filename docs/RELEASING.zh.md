@@ -39,15 +39,15 @@ python3 scripts/release_source_policy.py --root . --history "$(git rev-parse HEA
 审查后，确认预期的本地发布标签已经存在，并指向候选 HEAD。以下命令检查该标签，构建 SDK 并生成新源码归档，不上传 Maven 包或发布 GitHub Release：
 
 ```bash
-sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout help:evaluate \
+sh scripts/check-release-source.sh "v$(./mvnw -q -DforceStdout org.apache.maven.plugins:maven-help-plugin:evaluate \
   -Dexpression=project.version)"
 sh scripts/verify-workflow-action-pins.sh
 ./mvnw -B -ntp -Prelease-artifacts clean verify
 sh scripts/verify-release-reproducibility.sh --compare-tested-candidate
 sh scripts/package-source-release.sh \
   "/absolute/new/longo-$(./mvnw -q -DforceStdout \
-    help:evaluate -Dexpression=project.version)-source.tar.gz" \
-  "v$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)"
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)-source.tar.gz" \
+  "v$(./mvnw -q -DforceStdout org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)"
 ```
 
 Java 发布包含 `scripts/release-modules.txt` 中的十九个制品。`scripts/release-artifact-variants.json` 固定二进制、源码、Javadoc、POM、Parent/BOM、Harness tests 附件及 Parent CycloneDX 元数据附件；Product、示例及其他不发布模块不进入 Central。[兼容性政策](COMPATIBILITY_POLICY.zh.md)规定受支持 API，发布 Protocol 或编解码器不代表其中所有类型都是稳定接口。

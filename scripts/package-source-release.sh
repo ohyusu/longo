@@ -62,7 +62,7 @@ else
 fi
 
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=project.version)
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
 case "$project_version" in
     ''|*/*|*' '*)
         echo "Project version is unsafe for an archive root: $project_version" >&2

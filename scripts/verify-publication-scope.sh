@@ -126,7 +126,7 @@ PYEFFECTIVE
 actual_modules="$evidence_dir/actual-modules"
 expected_modules="$evidence_dir/expected-modules"
 
-"$project_root/mvnw" -q -N -DforceStdout -Dstyle.color=never help:evaluate \
+"$project_root/mvnw" -q -N -DforceStdout -Dstyle.color=never org.apache.maven.plugins:maven-help-plugin:evaluate \
     -Dexpression=project.modules \
     | sed -n 's#^[[:space:]]*<string>\([^<][^<]*\)</string>[[:space:]]*$#\1#p' \
     | LC_ALL=C sort > "$actual_modules"
