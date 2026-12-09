@@ -7,11 +7,11 @@
 
 ## 使命
 
-Harness 在封闭、精简的 Kernel 之外组合类型化能力并管理 Session，形成原生 Agent 运行时。
+Harness 在精简、职责明确的内核之外，组合类型明确的能力并管理会话，形成原生 Agent 运行时。
 
 核心调用链为 Product -> Harness -> Causal Kernel。Capability 模块通过 Harness 的类型化接口提供具体实现。Governance 独立负责授权，Durable 独立负责恢复。Profile、Native Extension delivery、composition 和 Typed Extension Fabric 分别对应清单、制品交付、组合操作和设计原则，不是新增的运行时层。
 
-Harness 拥有具体能力契约和确定性 Step 物化。它不是 Plugin 容器、service registry、依赖注入 runtime 或字节码加载器。Governance 拥有策略权威；CompileFlow Durable 拥有自动崩溃恢复；Product Host 拥有依赖解析、Profile、部署 generation、UX、信任决策，以及其显式构造的每项应用资源，除非 API 明确转移所有权。
+Harness 负责具体能力的契约，以及为每个 Step 确定可执行内容。它不是插件容器、服务注册表、依赖注入运行时或字节码加载器。Governance 负责策略决策；CompileFlow Durable 负责自动崩溃恢复；Product Host 负责依赖解析、Profile、部署代次、用户体验和信任决策，也负责其显式构造的应用资源，除非 API 明确转移资源所有权。
 
 Kernel **不得**依赖 Harness 或 Extension-delivery 类型。Harness **不得**依赖原生 Extension delivery 模块。
 
@@ -21,32 +21,32 @@ Kernel **不得**依赖 Harness 或 Extension-delivery 类型。Harness **不得
 
 Harness **必须**拥有：
 
-1. Session 身份、规范 conversation、乐观 append 与有界历史物化；
+1. 会话标识、规范对话记录、基于预期版本的乐观追加，以及有上限的历史读取与构建；
 2. 区分受存储容量限制的会话历史与独立受限的模型请求；
-3. 以 `CONTEXT` 而非隐式 `SYSTEM` 权威进行 Context 物化；
+3. 将补充上下文构建为 `CONTEXT`，而不是隐式赋予它 `SYSTEM` 消息的权威；
 4. 具体类型化能力契约、领域特有组合规则、scope 与 Step 可见性；
 5. 每次 Provider 请求前一个不可变 `HarnessStepSnapshot`；
-6. 在对应 Tool 批次中保留精确 schema/handler binding；
+6. 在对应工具批次中保持精确的 schema 与执行处理器绑定；
 7. Kernel 之上的 model/tool run control、inbox、steer 和 follow-up 组合；
-8. 任意 Tool 派发前持久化 assistant ToolCall 意图；
-9. 有序 settlement 持久化和中断尾部结构修复；
-10. Session append 不确定及组合冲突的 fail-closed 处理。
+8. 在任何工具派发前，持久保存模型提出的 ToolCall 意图；
+9. 按顺序持久保存结算记录，并修复中断后尚未闭合的会话记录；
+10. 会话追加结果不确定或能力组合冲突时，拒绝继续执行。
 
-`SessionStore.page` 按固定快照分页，每页 1–100,000 条。`append` 核对预期版本，原子追加连续记录，返回有大小限制的 `SessionCommit`（新 head、原版本及追加条数），而不是完整历史。同一 Session 内消息 ID 重复时，整个追加失败，即使内容完全相同。空批次仍检查预期版本。容量耗尽时拒绝追加，不静默淘汰历史。文件与 PostgreSQL 存储每个 Session 最多 64 MiB、100,000 条记录；内存存储对所有 Session 设置独立的总容量。这些是存储限制，不是模型输入预算。
+`SessionStore.page` 按固定快照分页，每页 1–100,000 条。`append` 核对预期版本，原子追加连续记录，返回有大小限制的 `SessionCommit`（新 head、原版本及追加条数），而不是完整历史。同一会话内消息 ID 重复时，整个追加操作以 `session.duplicate-message-id` 拒绝，即使内容完全相同；不同会话之间允许保留同一个消息标识。空批次仍检查预期版本，但不会创建新的事实。容量耗尽时拒绝追加，不悄悄淘汰历史。文件与 PostgreSQL 存储每个会话最多保留 64 MiB、100,000 条记录。`InMemorySessionStore` 的默认总容量为 1,024 个会话、100,000 条记录以及 67,108,864 个近似载荷计量单位，由所有会话共享。计量包含 UTF-16 代码单元和嵌入资源的原始字节，并不是实际堆内存用量或序列化字节数。这些是存储限制，不是模型输入预算。
 
-中断的调用**不得**自动重放。重新打开会话时，Harness 按持久化的 `ToolDispatchPlan` 修复未完成的批次。如果首个未结算调用允许派发，则其所在组内未结算的调用记录为 `TOOL_OUTCOME_UNKNOWN`，后续调用记录为 `TOOL_NOT_STARTED`。如果该调用不允许派发，则剩余调用均记录为 `TOOL_NOT_STARTED`。执行计划缺失或无效时拒绝恢复。修复后停止，不调用模型或工具。已知的远端操作可以通过协议适配器查询或重新订阅；初次发送结果未知时不得盲目重发。
+中断的调用**不得**自动重放。重新打开会话时，Harness 根据已保存的 `ToolDispatchPlan` 补齐未完成批次的结算记录。如果首个未结算调用属于允许派发的组，则该组内尚未结算的调用记为 `TOOL_OUTCOME_UNKNOWN`，后续调用记为 `TOOL_NOT_STARTED`。如果该调用不允许派发，则剩余调用全部记为 `TOOL_NOT_STARTED`。执行计划缺失或无效时拒绝恢复。修复完成后停止，不调用模型或工具。如果远端操作标识已知，可以通过协议适配器查询或重新订阅；初次发送结果未知时不得盲目重发。
 
 ## Typed Extension Fabric 原则
 
-Kernel 正确性不变量之上的功能**应当**通过稳定、具体、类型化的扩展点扩展。"Fabric" 是设计原则，而非通用 Plugin 接口。
+内核正确性约束之外的功能**应当**通过稳定、具体、类型明确的扩展接口实现。"Fabric" 是设计原则，而非通用插件接口。
 
 每个 Step 扩展点**必须**声明明确的操作语义及组合规则：
 
-1. **PROVIDE**：贡献自有、有界事实、options 或精确 binding；
-2. **SELECT**：从 Host 批准的全集中选择一个精确 binding；
-3. **PROJECT**：在指定不变量（包括单调收窄）下派生消费者可见 view；
-4. **DECIDE**：在一个因果边界应用一个指定权威；
-5. **OBSERVE**：查看已提交的不可变事实，但不能修改执行。
+1. **PROVIDE**：提供由自身负责且有上限的事实、参数或精确绑定；
+2. **SELECT**：从宿主批准的完整候选集合中选择一个精确绑定；
+3. **PROJECT**：遵守指定约束（包括只允许收窄范围），生成消费者可见的视图；
+4. **DECIDE**：由指定的决策方在一个因果边界作出决定；
+5. **OBSERVE**：观察已经提交的不可变事实，但不能改变执行。
 
 这些 Typed Step Fabric 动词是语义，不是通用基类型或五个 Runtime 层。公共 API 采用 `ToolProvider`、`ContextContributor`、`ToolExposurePolicy`、`HarnessStepAdmissionGate` 等名称，不使用 `Capability<Object, Object>` 或 `PluginContext`。真正的领域 decorator 仅在命名明确、类型化、具有显式权威和确定顺序的契约中成立，不能据此引入通用 wrapper 或 middleware 角色。
 
@@ -108,7 +108,7 @@ Runtime、Session、Step 和 Invocation scope 是一等领域语义。相关类�
 
 Product Host 拥有原生应用生命周期和 Runtime Generation。动态协议 capability 可通过类型化 provider 在 Step 边界刷新。0.1 Harness 不拥有通用 activation graph、registration scope、graph lease 或 unload lifecycle。
 
-不可信 capability 经可信 adapter 通过 MCP、A2A、进程隔离或其他显式协议进入。ClassLoader、JPMS 或 PF4J 边界**不得**描述为安全沙箱。
+不可信 capability 经可信 adapter 通过 MCP、A2A、进程隔离或其他显式协议进入。ClassLoader、JPMS 或 PF4J 的隔离边界**不得**被描述为安全沙箱。
 
 ## Runtime 与 Step 身份原则
 
@@ -119,7 +119,7 @@ Product Host 拥有原生应用生命周期和 Runtime Generation。动态协议
 
 `Agent.metadata` 保存非语义应用注解，不授予权威，也不参与规范 Agent contract digest。Tool 声明不暴露开放 metadata：当前没有 Provider adapter 提供端到端语义投影。未来 Provider 特有功能必须演进为类型化 capabilities/options，并进入规范请求证据。Workspace-root 身份属于 Product/application execution context，永远不属于 Agent 注解。
 
-原生代码/依赖变化创建新的 Runtime Generation。动态 capability 值改变下一 Step snapshot。原则是**热组合，而非热字节码**。
+原生代码或依赖发生变化时，创建新的 Runtime Generation。动态能力值只改变下一次 Step 快照。原则是**动态组合能力，而不是热替换字节码**。
 
 Provider id/revision 标识可执行语义，而非仅配置标签。若原生 handler 行为发生变化，却没有相应动态值表示在 Step snapshot 中，provider revision 或 Host Runtime Generation **必须**变化。Harness 有意不对 Java handler 对象或字节码做 hash。
 

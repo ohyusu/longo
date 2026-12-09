@@ -64,7 +64,7 @@ public final class MountOperations {
 
 调用前由应用配置有界 HTTP executor；网关负责连接、header/body/response 时限。adapter 自身不创建线程池、不启动/停止 server、不关闭借用的 Host。按现有服务生命周期关闭 worker、HTTP 和其他资源，不能因页面关闭发送新的业务取消。
 
-`mountPath` 使用完整路径，例如 `/agent-operations`，不带尾斜线；`publicOrigin` 使用外部可见的精确 origin，例如 `https://operations.example.com`，不带 path、query 或 fragment。保留原路径和同源关系，避免反向代理重写后让请求进入其他域。
+`mountPath` 使用完整路径，例如 `/agent-operations`，不带尾斜线。路径最多 256 个字符，每一段只允许 ASCII 字母、数字、下划线和连字符。`publicOrigin` 使用外部可见的 HTTP(S) 源，例如 `https://operations.example.com`，不能包含路径（包括尾斜线）、查询参数、片段或用户凭据。显式端口必须在 1–65,535 范围内。配置会将主机名转为小写，并省略 HTTP/HTTPS 默认端口。保留原路径和同源关系，避免反向代理重写后让请求进入其他域。
 
 页面位于 `/agent-operations/`。浏览器只使用企业现有登录会话；网关验证会话后，为后端请求提供已验证的 Bearer 凭据。网关必须隔离直接访问，并覆盖来自客户端的同名认证头。页面不接收、保存或要求用户填写 token。直接 API 客户端可使用应用现有管理认证方式提供 Bearer 凭据。不要在 URL、代码仓库、诊断日志或示例结果中记录真实凭据。
 
@@ -157,7 +157,7 @@ var operations = service.operations(
 
 `effectRef` 是 ActiveWork 响应提供的 URL-safe 引用。直接客户端也可对原 effectId 的 UTF-8 字节执行无 padding Base64URL；服务会解码并校验规范原 Effect 身份。不要使用 Tool name、Run ID 或可变序号代替该引用。
 
-所有 POST 使用 `Content-Type: application/json` 与 `X-CFA-Operations: 1`。计数、revision、sequence、limit 均使用规范十进制字符串，避免 JavaScript number 舍入。请求上限 16,384 bytes，响应上限 4 MiB；页大小默认 50、最大 200。未知字段、重复 JSON 字段、不规范数值、路径编码和带 query 的路径会被拒绝。
+所有 POST 请求均要求且只允许一个 `Content-Type: application/json`（可附带 `charset=utf-8`）和一个 `X-CFA-Operations: 1` 请求头。如果提供 `Origin`，必须与规范化后的外部源完全匹配；如果提供 `Sec-Fetch-Site`，必须为 `same-origin` 或 `none`。拒绝带 `Content-Encoding` 的请求。计数、revision、sequence 和 limit 均使用规范十进制字符串，避免 JavaScript 数值舍入。请求上限为 16,384 字节，响应上限为 4 MiB；页大小默认 50、最大 200。未知字段、重复 JSON 字段、不规范数值、路径编码和带查询参数的路径均被拒绝。
 
 核验请求例子：
 

@@ -42,8 +42,8 @@
       "zh": "d565caa97f3a005215d05e8e19dafeae05430e5e20f3ac09fd6a6e42f1edf419"
     },
     "docs/architecture/HARNESS_CONTRACT.md": {
-      "en": "f9b632d257436c58c2b55d723c5c08955c9e83b2674ef1570aed1be24d454fc9",
-      "zh": "4a608ebbc602504587ecec6affd9fe94eb2ebd1b58e772e1c792e65fe537a8da"
+      "en": "f8035443bbf83c8fca211e0ab275de8d4964adc8dd2d0fb08d882f9ae75cf8e1",
+      "zh": "3ded038eb70f6f88bedc00c66561f8f5d3d6501dbb6d6b89c71707b33a65a064"
     },
     "docs/architecture/KERNEL_CONTRACT.md": {
       "en": "e9fc62edae40c428ca07d0bad3aaf83875e2d23b2a6daea96427c5c2711af40a",
@@ -98,8 +98,8 @@
       "zh": "114002467aa1e3fc377d21e6c157d3788a19941fe557862772036a9cbb41a95b"
     },
     "docs/reference/DURABLE_OPERATIONS.md": {
-      "en": "dbe1acdf2fe786463800b5d04bf98ab14ea45bffd2699c86f088cdcb967c577d",
-      "zh": "d2ffe9f64bcd9bb5ff710c3ceba0abb29fcb047184714d822e317b0aa26da65e"
+      "en": "278c90759d0ba175089f856704eddab1f4b6e8fa3b1e482d23677a6b22194c4e",
+      "zh": "1ecdac5ff5010a3ba5d3cb7055f8d869fe1c8d650539b5df3e2f012deac635c1"
     },
     "docs/reference/ENTERPRISE_ADOPTION.md": {
       "en": "cd6d09b4bb0f0ec50d89839421e0ddaae6982f3800db5385b70c7d3b0c1f23aa",
@@ -111,7 +111,7 @@
     },
     "docs/reference/EXECUTION_RELIABILITY.md": {
       "en": "0cb1be1ee60167b7aeb745ddc2548b54e6cc38ac1b242dda269771401f504a2b",
-      "zh": "1b66b9c7f9d7168ff9b355d6ebddc686ed516b5e6d762f7ad50c067957b64da5"
+      "zh": "abd4a6d7237e9886880651c589c42bdf202b7e844fe9d06b29073de061839e91"
     },
     "docs/reference/HARNESSBENCH.md": {
       "en": "645fb03a8739ee346678ba5ff40c10645ae81f10199630a83a00e0dda67be6c2",
