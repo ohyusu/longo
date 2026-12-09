@@ -378,10 +378,11 @@ def export_consumer_evidence(root, source, version, consumer_exit):
         'consumer-tools.sha256','artifact-inventory.json','repository-payloads.txt',
         'dependency-tree.txt','all-modules-identities.json','minimal-dependency-tree.txt',
         'minimal-runtime-classpath.txt','minimal-identities.json','file-consumer-summary.txt',
-        'external-runtime-classpath.txt'))
+        'external-runtime-classpath.txt','openai-runtime-classpath.txt'))
     labels=['staging-manifest-shape','staging-manifest-verify','file-java-version',
         'file-javac-version','file-maven-version','all-modules-resolve','minimal-resolve',
-        'minimal-runtime','external-extension-alpha-install','external-extension-beta-install',
+        'minimal-runtime','openai-resolve','openai-runtime',
+        'external-extension-alpha-install','external-extension-beta-install',
         'external-consumer-resolve','external-consumer-runtime','harness-tests-compile','harness-tests-load']
     for lane in ('direct','bom'):
         labels += ['file-'+lane+'-resolve','file-'+lane+'-acceptance']

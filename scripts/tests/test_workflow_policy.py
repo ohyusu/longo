@@ -3,6 +3,7 @@
 from pathlib import Path
 import importlib.util
 import re
+import tempfile
 import unittest
 
 
@@ -48,6 +49,30 @@ def violations(text):
             if runner[1] != "${{ matrix.os }}" or DESKTOP_MATRIX not in body.splitlines():
                 result.append(name + ": unapproved hosted runner")
     return result
+
+
+def literal_upload_files(step, root):
+    """Resolve literal paths without relying on outputs from a successful step."""
+    setting = re.search(r"(?m)^          path: (.+)$", step)
+    if not setting:
+        return set()
+    patterns = [setting[1]]
+    if setting[1] == "|":
+        patterns = []
+        for line in step[setting.end():].lstrip("\n").splitlines():
+            if not line.startswith("            "):
+                break
+            patterns.append(line.strip())
+    files = set()
+    for pattern in patterns:
+        if "${{" in pattern:
+            continue
+        for path in root.glob(pattern):
+            if path.is_dir():
+                files.update(item for item in path.rglob("*") if item.is_file())
+            elif path.is_file():
+                files.add(path)
+    return files
 
 
 class WorkflowPolicyTest(unittest.TestCase):
@@ -219,6 +244,57 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertIn('} >> "$GITHUB_OUTPUT"', verify)
         self.assertIn("${{ steps.verified_evidence.outputs.reports }}", upload.split("path: |", 1)[1])
         self.assertIn("if: always()", upload)
+
+    def test_paired_archive_retains_required_xml_without_verified_outputs(self):
+        body = job_blocks((WORKFLOWS / "compileflow-upstream.yml").read_text())["process-and-durable"]
+        upload = next(step for step in re.split(r"(?m)^      - ", body)
+                      if "name: Preserve CompileFlow integration evidence" in step)
+        spec = importlib.util.spec_from_file_location("paired_archive", ROOT / "scripts/verify-paired-sources.py")
+        paired = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(paired)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expected = set()
+            for schema, (_, required) in paired.REPORT_LOCATIONS.items():
+                for name in required:
+                    report = root / paired.report_directory(schema, name) / ("TEST-" + name + ".xml")
+                    report.parent.mkdir(parents=True, exist_ok=True)
+                    report.write_text("<testsuite/>")
+                    expected.add(report)
+            unrelated = root / "longo-api/target/private-settings.xml"
+            unrelated.write_text("not a test report")
+            archived = literal_upload_files(upload, root)
+            self.assertEqual(expected, archived & expected)
+            self.assertNotIn(unrelated, archived)
+
+    def test_release_consumer_archive_is_uploaded_on_success_and_failure(self):
+        body = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())["candidate"]
+        steps = re.split(r"(?m)^      - ", body)
+        consumer = next(i for i, step in enumerate(steps) if "sh scripts/verify-release-consumer.sh" in step)
+        uploads = [step for step in steps[consumer + 1:] if "uses: actions/upload-artifact@" in step]
+        candidate = next(step for step in uploads if "name: longo-${{ github.run_id }}\n" in step)
+        self.assertNotRegex(candidate, r"(?m)^        if:")
+        spec = importlib.util.spec_from_file_location("consumer_archive", ROOT / "scripts/release_artifacts.py")
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
+        for exit_code in (0, 7):
+            with self.subTest(consumer_exit=exit_code), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / "consumer-source"
+                source.mkdir()
+                (source / "minimal-runtime.exit").write_text(str(exit_code))
+                (source / "minimal-runtime.stdout").write_text("consumer output")
+                result = artifacts.export_consumer_evidence(root, source, "1.2.3", exit_code)
+                receipt = Path(result["archiveReceipt"])
+                expected = {path for path in receipt.parent.rglob("*") if path.is_file()}
+                archived = set()
+                for upload in uploads:
+                    condition = re.search(r"(?m)^        if: (.+)$", upload)
+                    if ((condition is None and exit_code == 0)
+                            or (condition and condition[1] in {"always()", "${{ always() }}"})):
+                        archived.update(literal_upload_files(upload, root))
+                self.assertIn(receipt, archived)
+                self.assertEqual(expected, archived & expected)
 
     def test_tagged_source_is_packaged_uploaded_and_attested(self):
         candidate = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())["candidate"]

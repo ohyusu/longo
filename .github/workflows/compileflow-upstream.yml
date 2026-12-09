@@ -248,6 +248,10 @@ jobs:
             target/paired-source-evidence.json
             ${{ steps.verified_evidence.outputs.reports }}
             ${{ runner.temp }}/paired-sources.json
+            longo-api/target/surefire-reports/TEST-*.xml
+            longo-core/target/surefire-reports/TEST-*.xml
+            longo-harness/target/surefire-reports/TEST-*.xml
+            services/longo-service/target/surefire-reports/TEST-*.xml
             integrations/compileflow/longo-process/target/surefire-reports/
             sessions/longo-session-postgres/target/failsafe-reports/
             integrations/compileflow/longo-durable/target/surefire-reports/
