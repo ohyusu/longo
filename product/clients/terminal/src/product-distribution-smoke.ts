@@ -60,6 +60,7 @@ import {
   SMOKE_POM,
 } from "./distribution-smoke-scenario.js";
 import {
+  assertTerminal,
   assertToolRoundTrip,
   assertToolResult,
   assertMessageSubsequence,
@@ -1791,53 +1792,6 @@ function assertExactSessionCount(
     throw new Error(
       `Packaged ${phase} exposed ${sessions.length} sessions; expected ${expected}`,
     );
-  }
-}
-
-function assertTerminal(
-  terminal: Awaited<ReturnType<LongoAppClient["waitForTerminal"]>>,
-  expectedFinal: string,
-  inputTokens: string,
-  outputTokens: string,
-  expectedTitleUsage?: {
-    readonly inputTokens: string;
-    readonly outputTokens: string;
-  },
-): void {
-  if (terminal.event.type !== "run/completed"
-      || terminal.event.data.status !== "ANSWERED"
-      || terminal.event.data.reasonCode !== "code.answered") {
-    throw new Error(
-      `Provider answer turn produced an unexpected task outcome: ${JSON.stringify(terminal.event)}`,
-    );
-  }
-  if (terminal.finalText !== expectedFinal) {
-    throw new Error(
-      `Provider final text was not preserved: ${JSON.stringify(terminal.finalText)}`,
-    );
-  }
-  if (terminal.usage?.inputTokens !== inputTokens
-      || terminal.usage.outputTokens !== outputTokens
-      || !terminal.usage.inputTokensReported
-      || !terminal.usage.outputTokensReported) {
-    throw new Error(
-      `Provider usage was not preserved: ${JSON.stringify(terminal.usage)}`,
-    );
-  }
-  if (expectedTitleUsage !== undefined) {
-    const titleUsage = terminal.usage.auxiliaryProviderUsage?.find(
-      (usage) => usage.purpose === "session-title",
-    );
-    if (titleUsage?.status !== "SETTLED"
-        || titleUsage.includedInRunTotals
-        || titleUsage.inputTokens !== expectedTitleUsage.inputTokens
-        || titleUsage.outputTokens !== expectedTitleUsage.outputTokens
-        || !titleUsage.inputTokensReported
-        || !titleUsage.outputTokensReported) {
-      throw new Error(
-        `Session-title usage was not preserved independently: ${JSON.stringify(titleUsage)}`,
-      );
-    }
   }
 }
 

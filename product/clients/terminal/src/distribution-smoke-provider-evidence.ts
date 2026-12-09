@@ -1,3 +1,4 @@
+import type { LongoAppClient } from "@ohyusu/longo-app-client";
 import { PRIVATE_TOOL_REASONING } from "./distribution-smoke-scenario.js";
 
 const INVENTORY_FACTS_HEADER = [
@@ -174,4 +175,55 @@ export interface RecordedProviderRequest {
   readonly method: string;
   readonly path: string;
   readonly body: unknown;
+}
+
+export function assertTerminal(
+  terminal: Awaited<ReturnType<LongoAppClient["waitForTerminal"]>>,
+  expectedFinal: string,
+  inputTokens: string,
+  outputTokens: string,
+  expectedTitleUsage?: {
+    readonly inputTokens: string;
+    readonly outputTokens: string;
+  },
+): void {
+  if (terminal.event.type !== "run/completed"
+      || terminal.event.data.status !== "ANSWERED"
+      || terminal.event.data.reasonCode !== "code.answered") {
+    throw new Error(
+      `Provider answer turn produced an unexpected task outcome: ${JSON.stringify(terminal.event)}`,
+    );
+  }
+  if (terminal.finalText !== expectedFinal) {
+    throw new Error(
+      `Provider final text was not preserved: ${JSON.stringify(terminal.finalText)}`,
+    );
+  }
+  if (terminal.usage?.inputTokens !== inputTokens
+      || terminal.usage.outputTokens !== outputTokens
+      || !terminal.usage.inputTokensReported
+      || !terminal.usage.outputTokensReported) {
+    throw new Error(
+      `Provider usage was not preserved: ${JSON.stringify(terminal.usage)}`,
+    );
+  }
+  if (expectedTitleUsage !== undefined) {
+    const titleUsage = terminal.usage.auxiliaryProviderUsage?.find(
+      (usage) => usage.purpose === "session-title",
+    );
+    // This terminal snapshot can precede the independent title response, and
+    // UNSETTLED can retain known usage. The fixture separately awaits each
+    // persisted title and verifies exact call counts before closing its Host.
+    if (titleUsage === undefined
+        || titleUsage.includedInRunTotals !== false
+        || (titleUsage.status === "SETTLED" && (
+          titleUsage.inputTokens !== expectedTitleUsage.inputTokens
+          || titleUsage.outputTokens !== expectedTitleUsage.outputTokens
+          || !titleUsage.inputTokensReported
+          || !titleUsage.outputTokensReported))) {
+      throw new Error(
+        `Session-title usage was not preserved independently: ${JSON.stringify(titleUsage)}`,
+      );
+    }
+  }
 }
