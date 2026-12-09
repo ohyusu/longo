@@ -211,9 +211,16 @@ export class TerminalController {
   async continueMostRecent(): Promise<boolean> {
     if (!this.canListSessions()) return false;
     const snapshot = this.projection.snapshot();
+    const request = ++this.sessionPickerRequest;
     try {
-      const result = await this.client.listSessions({ limit: 1, archived: false, cursor: "" });
-      if (!this.sameView(snapshot)) return false;
+      let result;
+      try {
+        result = await this.client.listSessions({ limit: 1, archived: false, cursor: "" });
+      } catch (cause) {
+        if (!this.currentPickerRequest(request, snapshot)) return false;
+        throw cause;
+      }
+      if (!this.currentPickerRequest(request, snapshot)) return false;
       const recent = result.sessions[0];
       if (recent === undefined) {
         this.projection.diagnostic(

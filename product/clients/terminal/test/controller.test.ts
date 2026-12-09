@@ -1194,6 +1194,60 @@ describe("TerminalController late presentation replies", () => {
     },
   );
 
+  test("keeps a new task running when the startup recent-session query is refused", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_recent");
+    await controller.initialize();
+    let refuse!: () => void;
+    client.listSessions = () => new Promise((_, reject) => {
+      refuse = () => reject(new AppRemoteError(
+        "recent", -32603, "protocol.internal-error", "Session directory read unavailable",
+      ));
+    });
+    const pending = controller.continueMostRecent();
+    expect(await controller.start("Keep the current task visible")).toBeTrue();
+    refuse();
+
+    expect(await pending).toBeFalse();
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: "running", sessionId: "session_recent", runId: "run-1",
+    });
+    expect(controller.getSnapshot().conversation.at(-1)?.content).toBe("Keep the current task visible");
+  });
+
+  test("keeps the picker opened while startup discovery was waiting", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_new");
+    await controller.initialize();
+    const list = client.listSessions.bind(client);
+    let release!: () => void;
+    let calls = 0;
+    client.listSessions = async params => {
+      if (calls++ === 0) await new Promise<void>(resolve => { release = resolve; });
+      return list(params);
+    };
+    const pending = controller.continueMostRecent();
+    await controller.openSessionPicker("workspace");
+    const selected = controller.getSnapshot();
+    release();
+
+    expect(await pending).toBeFalse();
+    expect(controller.getSnapshot()).toBe(selected);
+    expect(selected.sessionPicker?.query).toBe("workspace");
+  });
+
+  test("reports a failed transcript read after startup selects the current Session", async () => {
+    const client = new FakeClient();
+    const controller = terminalController(client, "session_new");
+    await controller.initialize();
+    client.readSessionTranscript = async () => {
+      throw new AppRemoteError("history", -32603, "protocol.internal-error", "Current history unavailable");
+    };
+    await expect(controller.continueMostRecent()).rejects.toThrow("Current history unavailable");
+    expect(controller.getSnapshot().sessionId).toBe("session_recent");
+    expect(controller.getSnapshot().phase).toBe("failed");
+  });
+
   test("does not reopen the old Session picker after a new Session is selected", async () => {
     const client = new FakeClient();
     const controller = terminalController(client, "session_recent");
