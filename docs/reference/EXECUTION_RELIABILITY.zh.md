@@ -21,7 +21,7 @@ Tool Invocation
 `KNOWN_FAILURE` 只表示可以证明没有派发，或派发后观察到的进程树、输出与有界工作区快照均已结算，从而确认失败；这不证明未被观察到的子进程已经退出。只要 dispatch 后任一证明缺失，就返回 `UNKNOWN / STOP`，而不是
 普通 failure、success 或 retry hint。
 
-## 2. Command settlement
+## 2. 命令结算
 
 单条命令有唯一内部生命周期：
 
@@ -39,17 +39,11 @@ post-dispatch: UNKNOWN_AFTER_DISPATCH
 
 如果恢复流程需要确认原执行环境已经清理，使用固定镜像摘要的 OCI 容器。运行时检查引擎连接、工作区绑定和容器删除结果。不受隔离的宿主进程只适合受信任的命令；本地沙箱能限制权限，但不能提供持久化清理保证。权限策略如何选择执行方式见[产品宿主](PRODUCT_HOST.zh.md)。
 
-## 3. Artifact boundary
+## 3. 制品存储边界
 
-当前 `ArtifactStore` 是 Code 模块持有的 public interface；Ref、Range、Metadata、Provenance、Writer 和
-File implementation 也归属于该 Code 聚合，没有进入公共 Runtime API。Ref 绑定 kind、retained size、
-SHA-256 和 creation time；模型的
-command result 只见 `artifact://<128-bit opaque id>`、retained size、SHA-256 与 capture/truncation
-facts，宿主路径只存在 store 内部。
+当前 `ArtifactStore` 是 Code 模块的公共接口。Ref、Range、Metadata、Provenance、Writer 和文件存储实现也属于 Code 模块，不属于公共运行时 API。Ref 绑定制品种类、实际保留大小、SHA-256 和创建时间。模型收到的命令结果只包含 `artifact://<128-bit opaque id>`、实际保留大小、SHA-256 和采集、截断信息；宿主文件路径仅保存在存储内部。
 
-写入先进入 owner-only partial，数据与 metadata 分别 force 后 atomic rename；读取要求调用方持有的
-Ref 与 sidecar 完全一致，并在每次 range read 前校验 expiry、完整 size 和 SHA-256。单 stream
-最多保留 16 MiB；模型投影独立保留 64 KiB head 和 64 KiB tail，UTF-8 边界不会产生伪损坏。
+写入时先创建仅所有者可访问的临时文件；数据与元数据分别强制写入后再原子重命名。读取时要求调用方持有的 Ref 与附属元数据文件完全一致，并在每次分段读取前校验有效期、完整大小和 SHA-256。每个输出流最多保留 16 MiB；供模型查看的内容另外保留开头 64 KiB 和末尾 64 KiB，并正确处理 UTF-8 字符边界。
 
 schema v2 sidecar 还绑定 producer、Run/Turn/ToolCall、operation id 与 source digest：command output 的
 operation 是 exact command digest、source 是 dispatch 前 workspace digest；patch backup 的 operation
@@ -57,11 +51,9 @@ operation 是 exact command digest、source 是 dispatch 前 workspace digest；
 又不复制一份 Run/Event 模型。当前读取器只接受 schema v2 且要求 provenance；schema v1、未知版本或
 缺失 provenance 均拒绝读取，不补造历史归因。
 
-生命周期只保留 `createdAt + expiresAt` 两个原始时间事实，不持久化会随时钟自然过时的
-`ACTIVE/EXPIRED` 平行状态。到期后立即拒读；Store 重新打开时只扫描合法内部 sidecar，先删除对应 data、
-再删除 metadata，实际回收存储。未知版本或损坏 sidecar 不猜测、不删除，留给宿主诊断。
+生命周期只保存 `createdAt + expiresAt` 两个原始时间，不另外持久化会随时间变化而过时的 `ACTIVE/EXPIRED` 状态。到期后立即拒绝读取；重新打开存储时，只扫描合法的内部附属元数据文件，先删除对应数据，再删除元数据，实际回收空间。对于版本未知或损坏的元数据文件，不猜测其内容，也不删除，留给宿主诊断。
 
-## 4. Patch journal 与恢复
+## 4. 补丁日志与恢复
 
 普通文件系统不是跨文件事务。实现只声明可证明的协议：
 
@@ -76,7 +68,7 @@ operation 是 exact command digest、source 是 dispatch 前 workspace digest；
 父路径符号链接或恢复竞态都裁决为 `UNKNOWN`。UNKNOWN journal 在任意次数 reopen 后仍可见，且
 同一进程后续 patch/command 也会重新扫描并 fail closed。
 
-## 5. Workspace authority 与 occurrence evidence
+## 5. 工作区权限与执行证据
 
 `CodeWorkspace` 控制文件与命令权限。产品协作模式和审批策略由宿主负责。预留新任务状态前，内置 Local 产品宿主检查所配置的 OCI 运行器及宿主文件系统；未配置 OCI 时，检查所需的本地沙箱程序。执行机制不可用就拒绝新任务。打开执行器时仍需再次检查运行器和实际执行环境；前置检查不启动进程、不证明容器就绪，也不证明已清理。已提交的同一输入按原始回执处理，不再次准入。
 
@@ -113,9 +105,7 @@ OCI 只隔离模型请求的 `run_command`。Provider 调用、Runtime、文件�
 
 [OCI 命令执行器](../../product/longo-code/src/main/java/io/github/ohyusu/longo/code/execution/OciContainerCommandRunner.java) 实现上述创建、启动、退出及删除流程。产品命令执行器不使用强制删除作为退出凭证：OCI 运行时不可用时，即便存储已被删除，也可能无法确认工作负载已退出。独立评测器使用另一套范围更窄的清理契约。
 
-控制面测试覆盖固定 argv、Host 控制目录不挂载、Provider 凭据不转发、连接固定、
-远端连接拒绝、双向绑定、Git 元数据只读 overlay、cid handshake、UNKNOWN、
-清理失败不结算以及 occurrence/digest 绑定。它们是可复现的 synthetic fixture。
+控制面测试覆盖固定命令参数、不挂载宿主控制目录、不转发模型凭据、固定连接、拒绝远端连接、双向工作区绑定、Git 元数据只读覆盖挂载、容器 ID 确认、UNKNOWN 处理、清理失败不结算，以及操作记录与摘要的绑定。这些都是可复现的受控测试。
 实际 OCI 资格必须另外记录候选、引擎、平台、镜像、任务、凭据隔离、清理与独立 verifier。
 单个环境或任务的结果不能外推到 Docker、native Linux rootless/rootful、cgroup、SELinux、
 Host crash 残留回收或恶意仓库逃逸，更不能作为跨平台无人值守 sandbox 保证。
