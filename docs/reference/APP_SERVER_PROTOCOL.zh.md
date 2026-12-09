@@ -56,10 +56,7 @@ stateDiagram-v2
   不重复发送 `initialized`，也不重新执行原保留 Run 的恢复；
 - 一个 Server 实例只服务一个连接，一个进程最多准入 256 个 `CodeTask`；未声明并发 Run 能力时最多一个活跃，声明该能力时最多八个活跃，同一 Session 不得同时有两个活跃 Run；
 - 新任务的 `run/start` response **先物理写出**，随后才订阅和投影 Run 事件；
-- `run/start` 必须携带客户端在持久化 Product draft 时生成的稳定 `inputId`。若目标 Session 已存在同一
-  message identity 的唯一 canonical USER occurrence，Host 在打开任务、Provider 或 Workspace 前比较完整
-  canonical message：完全一致返回 `ALREADY_COMMITTED` 和历史 `runId`，不创建活跃生命周期；内容、mode、
-  intent 或 metadata 漂移以 `protocol.task-input-id-reused` fail closed；
+- `run/start` 必须携带客户端在保存任务草稿时生成的稳定 `inputId`。若目标会话已存在同一消息标识的唯一规范 USER 记录，宿主会在打开任务、模型提供方或工作区前核对原准入摘要。完全一致时返回 `ALREADY_COMMITTED` 和历史 `runId`，不创建新的活跃任务。规范提示内容（包括结构化片段和附件）、intent、审批策略、协作模式、模型配置标识或 metadata 任一变化，均以 `protocol.task-input-id-reused` 拒绝；
 - 新任务通过原接纳检查后从 Host 获取 task-owned 资源；若 `open` 或 `runLimits` 返回时已经关闭，归还已取得的资源，不再进入 `start`；
   已经进入 `start` 的调用可能晚返回，其资源仍由原任务 owner 收尾，不能因关闭快照未收录就遗漏清理；
 - 每次 `run/start` 必须显式携带 `NORMAL`、`RECOVERY` 或 `DELIVERY_RECOVERY`；普通入场只能从新/空
@@ -72,7 +69,7 @@ stateDiagram-v2
 - EOF、写失败或 shutdown 按原任务合同解绑观察并关闭资源；`survivesTransportClose()` 为真时不把传输关闭变成业务取消，其余未终态 Run 沿原 `cancel` 路径请求停止；
 - orderly shutdown 的回执写出后才执行该关闭请求引起的取消或解绑；输出已失败或终止时不再等待该回执。调度器的有界等待不等于整个 `serve()` 或原业务资源清理具有相同的时间上限。
 
-`PLAN` 要求宿主声明 `PLAN_RUNS` 能力，否则 `run/start` 返回 `protocol.capability-not-negotiated`。第一方本地宿主在未配置 OCI 时，规划模式不需要本地命令运行器；任何审批策略都不能允许规划任务修改工作区或派发命令。当 `run/start` 选择原生 Windows 主机不支持的本地命令沙箱时，App Server 返回
+`PLAN` 要求宿主声明 `PLAN_RUNS` 能力，否则 `run/start` 返回 `-32602 / protocol.capability-not-negotiated`。第一方本地宿主在未配置 OCI 时，规划模式不需要本地命令运行器；任何审批策略都不能允许规划任务修改工作区或派发命令。当 `run/start` 选择原生 Windows 主机不支持的本地命令沙箱时，App Server 返回
 `-32005 / protocol.invalid-state`。客户端可用生成的 `WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE`
 识别这一情况。其他工作区 I/O 错误沿用原错误码。
 
