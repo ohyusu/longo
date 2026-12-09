@@ -235,7 +235,8 @@ class OciContainerCommandRunnerTest {
                 .contains(
                         "JAVA_TOOL_OPTIONS=-Duser.home=/home/longo"
                         + " -Djava.util.prefs.userRoot=/home/longo/.java/.userPrefs"
-                        + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs")
+                        + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs"
+                        + " -Djava.io.tmpdir=/tmp/compileflow")
                 .contains("LANG=C.UTF-8")
                 .contains("SAFE=unset")
                 .contains("KEY=unset")

@@ -402,6 +402,7 @@ def verify_report(path, class_name, methods, not_before, *, allowed_skipped_meth
 LOCAL_SANDBOX_CLASS = "io.github.ohyusu.longo.code.execution.LocalSandboxCommandRunnerTest"
 LOCAL_SANDBOX_REPORTS = Path("product/longo-code/target/surefire-reports")
 LOCAL_SANDBOX_COMMON = {
+    "javaCommandsUsePrivateTemporaryAndPreferenceDirectoriesThroughSandbox": 1,
     "permitsWorkspaceWritesWhileDenyingOutsideAndRepositoryMetadataWrites": 1,
     "deniesLoopbackNetworkForDescendants": 1,
     "deniesWritesThroughWorkspaceSymlinkToOutside": 1,
