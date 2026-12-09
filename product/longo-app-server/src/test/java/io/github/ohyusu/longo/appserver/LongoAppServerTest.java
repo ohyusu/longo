@@ -833,6 +833,62 @@ class LongoAppServerTest {
 
     @Test
     @Timeout(30)
+    void checksTheCustomHostRunPolicyBeforeResolvingOrPreparingEveryMode() throws Exception {
+        for (CodeApprovalPolicy approvalPolicy : CodeApprovalPolicy.values()) {
+            for (CodeCollaborationMode collaborationMode : CodeCollaborationMode.values()) {
+                AtomicReference<CodeApprovalPolicy> observedPolicy = new AtomicReference<>();
+                AtomicReference<CodeCollaborationMode> observedMode = new AtomicReference<>();
+                CodeProductHost host = new CodeProductHost() {
+                    @Override
+                    public void requireRunPolicy(CodeApprovalPolicy policy, CodeCollaborationMode mode) {
+                        observedPolicy.set(policy);
+                        observedMode.set(mode);
+                        throw new IllegalStateException("Custom Host rejected run admission");
+                    }
+
+                    @Override
+                    public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission,
+                            String targetSessionId) {
+                        throw new AssertionError("A denied task must not resolve prompt context");
+                    }
+
+                    @Override
+                    public void prepareSession(SessionId sessionId, CodeRunIntent intent, String modelProfileId) {
+                        throw new AssertionError("A denied task must not prepare a Session");
+                    }
+
+                    @Override
+                    public CodeTask open(CodeTaskRequest request) {
+                        throw new AssertionError("A denied task must not open");
+                    }
+
+                    @Override
+                    public Set<CodeProductCapability> capabilities() {
+                        return Set.of(CodeProductCapability.PLAN_RUNS);
+                    }
+                };
+                try (Connection connection = new Connection(new LongoAppServer("custom-host-policy", host))) {
+                    connection.send(request("init", "initialize", "{\"protocolVersion\":\"2\","
+                            + "\"clientVersion\":\"custom-host-policy\",\"capabilities\":{" + capabilities() + "}}"));
+                    connection.response("init");
+                    connection.event("initialized");
+                    connection.send(request("start", "run/start", JSON.writeValueAsString(Map.of(
+                            "prompt", JSON.readTree(promptJson("Inspect the workspace")),
+                            "inputId", "custom-denied-input", "sessionId", "custom-denied-session", "intent", "NORMAL",
+                            "approvalPolicy", approvalPolicy.name(), "collaborationMode", collaborationMode.name(),
+                            "modelProfileId", "", "metadata", Map.of()))));
+                    JsonNode rejection = connection.response("start").get("error");
+                    assertThat(rejection).isNotNull();
+                    assertThat(rejection.get("code").intValue()).isEqualTo(-32002);
+                    assertThat(observedPolicy.get()).isEqualTo(approvalPolicy);
+                    assertThat(observedMode.get()).isEqualTo(collaborationMode);
+                }
+            }
+        }
+    }
+
+    @Test
+    @Timeout(30)
     void reconcilesAnExactlyCommittedTaskIdentityWithoutOpeningOrRerunning() throws Exception {
         SessionId sessionId = SessionId.of("session-committed-task");
         RunId runId = RunId.of("run-committed-task");
@@ -860,7 +916,7 @@ class LongoAppServerTest {
         AtomicBoolean resolved = new AtomicBoolean();
         CodeProductHost host = new CodeProductHost() {
             @Override
-            public void requireRunApprovalPolicy(CodeApprovalPolicy policy) {
+            public void requireRunPolicy(CodeApprovalPolicy policy, CodeCollaborationMode mode) {
                 throw new AssertionError("Committed task reconciliation must not require a new execution backend");
             }
 

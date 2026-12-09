@@ -294,11 +294,15 @@ public class LongoCodeProductHost implements CodeProductHost {
     }
 
     @Override
-    public void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {
-        try {
-            configuration.requireCommandRuntime(approvalPolicy);
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
+    public void requireRunPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
+        Objects.requireNonNull(approvalPolicy, "approvalPolicy");
+        if (Objects.requireNonNull(collaborationMode, "collaborationMode") != CodeCollaborationMode.PLAN
+                || configuration.commandContainer().isPresent()) {
+            try {
+                configuration.requireCommandRuntime(approvalPolicy);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
         }
     }
 
@@ -351,7 +355,7 @@ public class LongoCodeProductHost implements CodeProductHost {
             throw new IllegalStateException(
                     "Provider credential is not configured; add it in Longo Code Settings before running a task");
         }
-        requireRunApprovalPolicy(approvalPolicy);
+        requireRunPolicy(approvalPolicy, collaborationMode);
         WorkspaceRunLeases.RunLease runLease = execution.isPresent()
                 ? WorkspaceRunLeases.resumeRunLease(executionEnvironment.workspace(),
                         UUID.fromString(execution.orElseThrow().runId().value()))
@@ -376,6 +380,7 @@ public class LongoCodeProductHost implements CodeProductHost {
             Optional<Path> artifactDirectory = execution
                 .map(ProductTaskExecution::artifactDirectory)
                 .or(taskConfiguration::artifactDirectory);
+            boolean planning = collaborationMode == CodeCollaborationMode.PLAN;
             if (execution.isEmpty() && taskConfiguration.commandContainer().isPresent()) {
                 Path prepared = CodeWorkspace.prepareExecutionDirectory(artifactDirectory.orElse(null));
                 runLease.retainOciExecution(taskConfiguration.workspace(),
@@ -383,11 +388,15 @@ public class LongoCodeProductHost implements CodeProductHost {
                 artifactDirectory = Optional.of(prepared);
             }
             artifactDirectory.ifPresent(workspaceBuilder::artifactDirectory);
+            if (planning) {
+                workspaceBuilder.readOnly();
+            }
             taskConfiguration
                 .commandContainer()
                 .ifPresent(container -> workspaceBuilder.isolateCommandsInContainer(container.runtime(),
                         container.image(), container.platform(), container.workspacePath(), container.resources()));
-            if (taskConfiguration.commandContainer().isEmpty() && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
+            if (!planning && taskConfiguration.commandContainer().isEmpty()
+                    && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
                 workspaceBuilder.isolateCommandsLocally();
             }
             if (sessionId.isPresent() && recoveryStore.isPresent()) {
