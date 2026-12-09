@@ -39,6 +39,21 @@ class BuildContracts(unittest.TestCase):
         self.assertNotEqual(unrelated.returncode, 0)
         self.assertIn("POM has 0.1.0-alpha.1", unrelated.stderr)
 
+    def test_release_metadata_plugin_version_is_owned_by_the_root_model(self):
+        # Maven resolves help:evaluate from the project before consulting remote
+        # plugin-prefix/version metadata. The normal scripts keep using the
+        # effective Maven model rather than parsing a possibly indirect version.
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = ElementTree.parse(ROOT / "pom.xml").getroot()
+        plugins = root.findall("m:build/m:pluginManagement/m:plugins/m:plugin", ns)
+        selected = [plugin for plugin in plugins
+                    if plugin.findtext("m:artifactId", namespaces=ns) == "maven-help-plugin"]
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0].findtext("m:groupId", namespaces=ns), "org.apache.maven.plugins")
+        self.assertEqual(selected[0].findtext("m:version", namespaces=ns), "${maven-help-plugin.version}")
+        version = root.findtext("m:properties/m:maven-help-plugin.version", namespaces=ns)
+        self.assertRegex(version or "", r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
     def test_failed_maven_version_lookup_preserves_diagnostics_and_exit_status(self):
         scripts = self.root / "scripts"
         scripts.mkdir()

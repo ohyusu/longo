@@ -6,8 +6,8 @@ const messages = Object.freeze({
     en: "Choose a provider and add an API key. You can switch models later in Settings or for a new task.",
   },
   introWindows: {
-    zh: "你可以在这台 Windows 设备上保存模型密钥。要用默认审批策略运行任务，请在配有受支持命令沙箱的 macOS 或 Linux 上打开 Longo Code。",
-    en: "You can save a provider key on this Windows device. To run tasks with the default approval policy, open Longo Code on macOS or Linux with a supported command sandbox.",
+    zh: "Windows 支持规划模式，可读取项目并制定计划。默认审批策略下的编码任务需要在配有受支持命令沙箱的 macOS 或 Linux 上运行。",
+    en: "Windows supports Plan mode for reading projects and preparing plans. Coding tasks with the default approval policy need macOS or Linux with a supported command sandbox.",
   },
   provider: { zh: "模型服务", en: "Provider" },
   providerOpenAiCompatible: { zh: "OpenAI 兼容", en: "OpenAI Compatible" },

@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLIC = "github.event.repository.visibility == 'public'"
 STANDARD_RUNNERS = {"ubuntu-latest", "macos-latest", "windows-latest"}
+MACOS_RUNNER = "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-latest' }}"
+DESKTOP_MATRIX = f'        os: ["{MACOS_RUNNER}", ubuntu-latest, windows-latest]'
 
 
 def job_blocks(text):
@@ -43,9 +45,7 @@ def violations(text):
                 result.append(name + ": checkout persists credentials")
         runner = re.search(r"(?m)^    runs-on: (.+)$", body)
         if runner and runner[1] not in STANDARD_RUNNERS:
-            if runner[1] != "${{ matrix.os }}" or not re.search(
-                r"(?m)^        os: \[macos-latest, ubuntu-latest, windows-latest\]$", body
-            ):
+            if runner[1] != "${{ matrix.os }}" or DESKTOP_MATRIX not in body.splitlines():
                 result.append(name + ": unapproved hosted runner")
     return result
 
@@ -57,6 +57,18 @@ class WorkflowPolicyTest(unittest.TestCase):
                 text = path.read_text()
                 self.assertTrue(job_blocks(text))
                 self.assertEqual([], violations(text))
+
+    def test_macos_input_cannot_select_a_runner_outside_the_free_matrix(self):
+        workflow = (WORKFLOWS / "desktop-platform.yml").read_text()
+        for selection in (
+            "${{ inputs.macos_runner }}",
+            MACOS_RUNNER.replace("'macos-15' ||", "inputs.macos_runner ||"),
+            MACOS_RUNNER.replace("'macos-latest'", "'macos-latest-xlarge'"),
+            MACOS_RUNNER.replace("'macos-15' ||", "'macos-15-xlarge' ||"),
+        ):
+            with self.subTest(selection=selection):
+                changed = workflow.replace(MACOS_RUNNER, selection, 1)
+                self.assertIn("packaged-clean-room: unapproved hosted runner", violations(changed))
 
     def test_expensive_workflows_are_not_automatic(self):
         for name in ("desktop-platform", "provider-conformance", "soak",

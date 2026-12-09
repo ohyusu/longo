@@ -72,7 +72,7 @@ stateDiagram-v2
 - EOF、写失败或 shutdown 按原任务合同解绑观察并关闭资源；`survivesTransportClose()` 为真时不把传输关闭变成业务取消，其余未终态 Run 沿原 `cancel` 路径请求停止；
 - orderly shutdown 的回执写出后才执行该关闭请求引起的取消或解绑；输出已失败或终止时不再等待该回执。调度器的有界等待不等于整个 `serve()` 或原业务资源清理具有相同的时间上限。
 
-当 `run/start` 选择原生 Windows 主机不支持的本地命令沙箱时，App Server 返回
+`PLAN` 要求宿主声明 `PLAN_RUNS` 能力，否则 `run/start` 返回 `protocol.capability-not-negotiated`。第一方本地宿主在未配置 OCI 时，规划模式不需要本地命令运行器；任何审批策略都不能允许规划任务修改工作区或派发命令。当 `run/start` 选择原生 Windows 主机不支持的本地命令沙箱时，App Server 返回
 `-32005 / protocol.invalid-state`。客户端可用生成的 `WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE`
 识别这一情况。其他工作区 I/O 错误沿用原错误码。
 
@@ -180,15 +180,14 @@ receipt 前保留 Composer 草稿，所有编辑、提升和丢弃都携带 revi
 再丢弃原 retained item，以最多产生可见重复而不丢失用户输入。对于结构化 Product prompt，控制事件中的 `preview` 展示用户提交的文字（包括引用和附件的标签），而不是解析后发送给模型的上下文。Runtime 将其限制在 1,024 个 Unicode 码点内，并单独标记是否截断。编辑成功后，后续控制事件使用更新后的预览；读取保留的完整 prompt 应使用 `session/input/read`，而不是根据事件重建。
 
 初始任务与运行中 control 共用“稳定输入身份、权威 receipt 前不清草稿”的产品规则，但不共用同一去重账本。
-`run/start.inputId` 最终成为 canonical Session USER message identity；响应丢失后，客户端以完全相同的 Session、
-prompt、intent、approval policy 和 metadata 重试。Host 只在该 Session 的有界 canonical transcript 中找到唯一 exact
+`run/start.inputId` 最终成为规范会话中的 USER 消息标识。响应丢失后，客户端以完全相同的 `inputId`、会话、提示内容、intent、approval policy、`collaborationMode`、`modelProfileId` 和 metadata 重试。Host 只在该 Session 的有界 canonical transcript 中找到唯一 exact
 occurrence 时返回 `ALREADY_COMMITTED`，并回传原 `runId`；不存在则按正常 admission 启动，存在但绑定不一致
 则拒绝。这个保证是 **Session-scoped、bounded reconciliation**，不是跨所有 Session、跨任意保留期的全局
 exactly-once，也不表示 Provider/Tool effect 可以依靠 `run/start` 去重。
 
 权限策略决定哪些工具调用需要审批。`REQUEST_APPROVAL` 对每次具体的文件编辑或命令请求审批。`AUTO_REVIEW` 允许满足哈希前置条件的工作区内结构化编辑，例如 `apply_patch/write_file`，但命令和影响未知的修改仍需审批。`FULL_ACCESS` 不弹出审批窗口，使用 Host 配置的完整权限。
 
-审批与命令隔离是两件事。未显式配置 OCI 时，本地 Product Host 为 `REQUEST_APPROVAL` 和 `AUTO_REVIEW` 选择操作系统沙箱，为 `FULL_ACCESS` 选择不受隔离的宿主进程。平台要求见[产品宿主](PRODUCT_HOST.zh.md)。客户端不能在任务运行中修改策略，当前选择只对后续 Run 生效。
+审批与命令隔离是两件事。对于未显式配置 OCI 的编码任务，本地 Product Host 为 `REQUEST_APPROVAL` 和 `AUTO_REVIEW` 选择操作系统沙箱，为 `FULL_ACCESS` 选择不受隔离的宿主进程。规划模式禁用命令派发，不受审批策略选择影响。平台要求见[产品宿主](PRODUCT_HOST.zh.md)。客户端不能在任务运行中修改策略，当前选择只对后续 Run 生效。
 
 ### 4.1 Git 交付与已有收据
 

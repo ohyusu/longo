@@ -43,6 +43,42 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Desktop release workflow verified:", result.stdout)
 
+    def test_macos_runner_choice_rejects_freeform_or_paid_options(self):
+        original = self.workflow.read_text()
+        for old, replacement in (
+            ("        type: choice", "        type: string"),
+            ("        default: macos-latest", "        default: macos-15-xlarge"),
+            ("          - macos-15\n", "          - macos-15-xlarge\n"),
+            ("          - macos-15\n", "          - macos-15\n          - macos-latest-xlarge\n"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assertEqual(original.count(old), 1)
+                self.workflow.write_text(original.replace(old, replacement, 1))
+                self.assertIn("standard ARM64 macOS runner choices", self.assert_rejected().stderr)
+
+    def test_macos_matrix_resolves_only_to_literal_free_runners(self):
+        original = self.workflow.read_text()
+        selection = "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-latest' }}"
+        for replacement in (
+            "${{ inputs.macos_runner }}",
+            selection.replace("'macos-15' ||", "inputs.macos_runner ||"),
+            selection.replace("'macos-latest'", "'macos-latest-xlarge'"),
+            selection.replace("'macos-15' ||", "'macos-15-xlarge' ||"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assertEqual(original.count(selection), 1)
+                self.workflow.write_text(original.replace(selection, replacement, 1))
+                self.assertIn("native runner matrix", self.assert_rejected().stderr)
+
+    def test_native_job_name_and_runner_follow_the_selected_matrix(self):
+        for old, replacement in (
+            ("name: ${{ matrix.os }} packaged clean room", "name: macos-latest packaged clean room"),
+            ("runs-on: ${{ matrix.os }}", "runs-on: macos-latest"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.replace_in_job("packaged-clean-room", old, replacement)
+                self.assertIn("selected matrix runner", self.assert_rejected().stderr)
+
     def test_matrix_uses_bash_for_provider_profiles_and_bundles_the_local_jdk(self):
         matrix = self.workflow.read_text().split("  packaged-clean-room:\n", 1)[1].split("  publish-release:\n", 1)[0]
         java_steps = re.split(r"^      - ", matrix, flags=re.MULTILINE)
@@ -52,7 +88,7 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
             if "actions/setup-java@" in step:
                 version = re.search(r"java-version: '(\d+)'", step).group(1)
             if "-Dtest=ProductProviderRuntimeTest" in step:
-                self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks", step)
+                self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox", step)
                 self.assertEqual(version, "21")
                 self.assertIn("        shell: bash\n", step)
                 provider_checked = True

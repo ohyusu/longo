@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.producthost.provider;
 
+import io.github.ohyusu.longo.code.workspace.CodeEditingProtocol;
 import java.util.Objects;
 import java.util.Set;
 
@@ -97,6 +98,15 @@ public record ProductModelCapabilityProfile(long contextWindowTokens, ContextWin
      */
     public boolean hasKnownContextWindow() {
         return contextWindowTokens > 0 && contextWindowMode != ContextWindowMode.UNKNOWN;
+    }
+
+    /**
+     * Selects the Product editing protocol from this binding's declared Tool support.
+     */
+    public CodeEditingProtocol editingProtocol() {
+        return supportsLarkGrammarTools()
+                ? CodeEditingProtocol.LARK_APPLY_PATCH
+                : CodeEditingProtocol.COMPATIBLE_JSON;
     }
 
     /**

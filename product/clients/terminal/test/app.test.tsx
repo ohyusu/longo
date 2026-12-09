@@ -73,7 +73,7 @@ describe("TerminalApp", () => {
   });
 
   test("shows the complete task refusal in an 80-column terminal", async () => {
-    const diagnostic = "Task not started. This Windows host does not provide the required command sandbox. Use a macOS or Linux host with a supported sandbox.";
+    const diagnostic = "Task not started. Native Windows has no command sandbox. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox.";
     const rendered = await renderDeliverySnapshot({ ...terminalSnapshot(), diagnostic }, { width: 80, height: 24 });
     const frame = await rendered.waitForFrame((candidate) => candidate.includes("READY"), { maxPasses: 30 });
     expect(frame.replace(/\s+/gu, " ")).toContain(diagnostic);
