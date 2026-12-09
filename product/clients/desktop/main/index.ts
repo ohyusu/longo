@@ -66,7 +66,7 @@ import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
 import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
 import { WINDOWS_REFUSAL_MODE } from "./smoke-native-windows.js";
-import { createNativeWindowsSmokeDriver } from "./smoke-native-windows-driver.js";
+import { createTaskRecoverySmoke } from "./smoke-task-recovery.js";
 import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "./smoke-session-selection.js";
 import {
   boundedDiagnostic,
@@ -237,6 +237,13 @@ const smokeRendererReadyIdentities = new Set<string>();
 let activeRendererOrigin: string | undefined;
 const runCredentialMutation = createCredentialMutationQueue();
 const rendererAutoRecovery = new RendererAutoRecoveryPolicy();
+const taskRecoverySmoke = createTaskRecoverySmoke({
+  platform: process.platform, packaged: app.isPackaged, environment: process.env,
+  evaluate: (script) => mainWindow?.webContents.executeJavaScript(script) ?? Promise.resolve(false),
+  wait: waitForSmokeRenderer, click: clickSmokeButton, enterPrompt: enterSmokePrompt,
+  waitCopy: waitForSmokeCopy, waitText: waitForSmokeText, trace: smokeTrace,
+  quit: () => { setImmediate(() => app.quit()); },
+});
 
 function desktopCopy(key: NativeCopyKey): string {
   return nativeCopy(nativeProductLocale, key);
@@ -2117,7 +2124,13 @@ function registerDesktopBridge(): void {
           finishRendererCrashSmokeWhenReady();
         }
       } else if (DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE) {
-        void nativeWindowsSmoke.driveSandboxRefusal(smokeRendererReadyCount);
+        void driveWindowsSandboxRefusalSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
+          smokeTrace(`windows-sandbox-refusal-failed:${boundedDiagnostic(
+            cause instanceof Error ? cause.message : String(cause),
+          )}`);
+          process.exitCode = 1;
+          app.quit();
+        });
       } else if (DESKTOP_SMOKE_MODE === "active-run-crash") {
         void driveActiveRunRendererCrashSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
           smokeTrace(`active-run-failed:${boundedDiagnostic(
@@ -3514,85 +3527,31 @@ async function recordSmokeMemory(window: BrowserWindow, phase = ""): Promise<voi
   smokeMetric(`${prefix}renderer-dom-nodes`, rendererHeap.domNodes);
 }
 
-const nativeWindowsSmoke = createNativeWindowsSmokeDriver({
-  app,
-  currentWindow: () => mainWindow,
-  smokeTrace, clickSmokeButton, enterSmokePrompt,
-  waitForSmokeRenderer, waitForSmokeCopy, waitForSmokeText,
-});
+async function driveWindowsSandboxRefusalSmoke(generation: number): Promise<void> {
+  if (mainWindow === undefined || mainWindow.isDestroyed()) throw new Error("Windows refusal smoke has no Renderer");
+  await taskRecoverySmoke.verifyDefaultRefusal(generation);
+}
 
 async function driveActiveRunRendererCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-run-crash" || window === undefined || window.isDestroyed()) return;
-  if (generation === 1) {
-    await nativeWindowsSmoke.selectFullAccess();
-    await enterSmokePrompt(nativeWindowsSmoke.isPackagedWindows()
-      ? "Prove active Electron Renderer recovery with one bounded workspace inventory."
-      : "Prove active Electron Renderer recovery with one bounded command.", "active task submission");
-    await clickSmokeButton(/^(Send|发送)$/u, "active task submission");
-    smokeTrace("active-task-sent");
-    await waitForSmokeText("Streaming checkpoint before renderer recovery.");
-    smokeTrace("active-stream-visible");
-    smokeTrace("active-stream-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 2) {
-    await waitForSmokeText("Streaming checkpoint before renderer recovery.");
-    smokeTrace("active-streaming-recovered");
-    if (nativeWindowsSmoke.isPackagedWindows()) {
-      await nativeWindowsSmoke.finishReadOnlyRecovery(window);
-      return;
-    }
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "approval after streaming recovery");
-    smokeTrace("active-approval-visible");
-    smokeTrace("active-approval-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 3) {
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "approval recovery");
-    smokeTrace("active-approval-recovered");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const dock = document.querySelector('[data-approval-dock]');
-      const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
-        .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
-      if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
-      allow.click();
-      return true;
-    })()`), "approval decision");
-    smokeTrace("active-approval-allowed");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') === null`,
-    ), "approval settlement");
-    smokeTrace("active-tool-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 4) {
-    await waitForSmokeText("Active Run recovered through streaming, approval, and tool execution.", 20_000);
-    smokeTrace("active-tool-recovered");
-    smokeTrace("active-run-complete");
-    setImmediate(() => app.quit());
-    return;
-  }
-  throw new Error(`unexpected active Renderer generation ${String(generation)}`);
+  await taskRecoverySmoke.recoverActiveRenderer(generation, () => { void crashRendererForSmoke(window); });
 }
 
 async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-host-crash" || window === undefined || window.isDestroyed()) return;
   if (generation === 1) {
-    await nativeWindowsSmoke.selectFullAccess();
+    await taskRecoverySmoke.selectFullAccess();
     await enterSmokePrompt("Prove safe recovery after the Java Host stops during an active task.", "active Host task submission");
     await clickSmokeButton(/^(Send|发送)$/u, "active Host task submission");
     smokeTrace("active-host-task-sent");
-    if (nativeWindowsSmoke.isPackagedWindows()) {
-      await nativeWindowsSmoke.waitForHostPatchSettlement(window);
+    if (taskRecoverySmoke.nativeWindows) {
+      await waitForSmokeText("Streaming checkpoint before Java Host recovery.", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "native Windows explicit Full access patch settlement");
+      smokeTrace("active-host-patch-full-access-settled");
     } else {
       await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
         `document.querySelector('[data-approval-dock]') !== null`,
@@ -3802,7 +3761,7 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     if (sourceWorkspace === undefined || targetWorkspace === sourceWorkspace) {
       throw new Error("project task switch smoke requires two distinct canonical workspaces");
     }
-    await nativeWindowsSmoke.selectFullAccess();
+    await taskRecoverySmoke.selectFullAccess();
     await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
     // A separate key press submits the draft after its trusted text input was observed.
     await sendSmokeComposerEnter(window.webContents);
