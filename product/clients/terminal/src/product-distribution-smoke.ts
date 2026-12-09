@@ -432,6 +432,14 @@ try {
   await awaitGeneratedTitle(first, SESSION_ID, 1);
   releaseFirstFinalProvider(providerResponse(2));
   const firstTerminal = await first.waitForTerminal(firstStarted.runId);
+  const firstTitleUsage = firstTerminal.usage?.auxiliaryProviderUsage?.find(
+    (usage) => usage.purpose === "session-title",
+  );
+  if (firstTitleUsage?.status !== "SETTLED") {
+    throw new Error(
+      `The gated title did not settle before its terminal snapshot: ${JSON.stringify(firstTitleUsage)}`,
+    );
+  }
   assertTerminal(firstTerminal, FIRST_FINAL, "36", "9", {
     inputTokens: String(TITLE_INPUT_TOKENS),
     outputTokens: String(TITLE_OUTPUT_TOKENS),
