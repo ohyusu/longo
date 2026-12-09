@@ -54,8 +54,8 @@
       "zh": "3a6c9b13ff3defa6cbc5a6a1b48c44b014555bd0a2bcc9ed67354f56447e37be"
     },
     "docs/architecture/LONGO_ARCHITECTURE.md": {
-      "en": "f1c55e403dbbf9df4b0b4a268be080d342704368c64e60ff933e10c52dd8a3c6",
-      "zh": "8cfb1a0c4d7b10982b36f2f3027550e4de680e092a9f55fa5cad9ef7f4a284cc"
+      "en": "362c33e9970c3be915b2af1a2666aad5a13f633b56643e8b943e9e769791fd36",
+      "zh": "c2ded7e152132d87af315d0ff92dd18f923ccf87228ef4550f5767334f258aac"
     },
     "docs/architecture/PACKAGE_LAYOUT.md": {
       "en": "3abc58e37de935cbc1b751288c60c2c1b49c2f019ea8c3bbb17c469a6f9581e1",
@@ -94,16 +94,16 @@
       "zh": "919e394c0dbab69739f928f4fca50cfc347c91e2f2d170c3d25199c5c8f2bca4"
     },
     "docs/reference/DURABLE_CONFORMANCE.md": {
-      "en": "384a246df6edf4aae9605745dbb2937c3b8a355d8adb34438402f7a03a5a4aa4",
-      "zh": "114002467aa1e3fc377d21e6c157d3788a19941fe557862772036a9cbb41a95b"
+      "en": "231907953ccafdec33b00f1cb909bdf1442e7809c9cf919c13b3e6b4bf35b31a",
+      "zh": "802e7d7bdf587cbb664fc4c026a95c63f9e2def3596d52cb8ceb79211643bb00"
     },
     "docs/reference/DURABLE_OPERATIONS.md": {
       "en": "278c90759d0ba175089f856704eddab1f4b6e8fa3b1e482d23677a6b22194c4e",
       "zh": "1ecdac5ff5010a3ba5d3cb7055f8d869fe1c8d650539b5df3e2f012deac635c1"
     },
     "docs/reference/ENTERPRISE_ADOPTION.md": {
-      "en": "cd6d09b4bb0f0ec50d89839421e0ddaae6982f3800db5385b70c7d3b0c1f23aa",
-      "zh": "fd990331d11db6c786da4f60a9d80b648ab530090280d86e6f84889ed7ac27f2"
+      "en": "dbfdfba1398d33c294886fbece0514bde2f198cd0ae175796a474c5405fadf2f",
+      "zh": "da8d6c89399a6fd6432bdeb60b98eacac5fee16fb3d0e655bfec974fb202f0b6"
     },
     "docs/reference/EVALUATION_BASELINE.md": {
       "en": "5438c97ed56052428bd83cf65e611cceddf6bfc8f4718e33116d97a58881ab1c",
@@ -122,8 +122,8 @@
       "zh": "e7363573cdc726ed698a44d50797e5bbc74965c8ce23b25028e2d5b14c3ca789"
     },
     "docs/reference/OPERATIONS_RUNBOOK.md": {
-      "en": "a2ed7f616a0bfec98745e1ecf885c9e867dfbc016dc137d9e7eb704b7c34d198",
-      "zh": "ea3cee52f18886d80c254e2fd364a900c950b6f5045016004a3fbd7719739566"
+      "en": "50ecf6b9c35038a376f1d74642180640e610facb4ba5a37cf2ad0f6e7abad08d",
+      "zh": "91811bae6b84b9f93fd0bf67903864ee0c2d6ff48f20eedaeb8140a24850da00"
     },
     "docs/reference/PERFORMANCE_BASELINE.md": {
       "en": "c43e55f2a0a3c074a11efb3e3e6cd051f8b748f162fe395baf6aa2f6f6241ee2",

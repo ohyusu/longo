@@ -16,7 +16,7 @@ Managed: durable-agent-managed-v1.tbbpm.xml
   -> historical deployment resolved by binding digest
 ```
 
-Both bundled definitions use CompileFlow's Local definition protocol. Ordinary start resolves the classpath definition; prepared start uses its exact Inline source. A semantic source change produces a new definition digest. Only independently published managed-catalog processes use Version/Alias. `processVersion=null` means no managed-catalog version; it does not select Agent behavior.
+The plain definition also serves Managed Sessions without Context or Child controllers. The three-branch Managed definition is selected only when at least one of those controllers is enabled in the original Session profile; disabled branches do not acquire a controller origin. Both bundled definitions use CompileFlow's Local definition protocol. Ordinary start resolves the classpath definition; prepared start uses its exact Inline source. A semantic source change produces a new definition digest. Only independently published managed-catalog processes use Version/Alias. `processVersion=null` means no managed-catalog version; it does not select Agent behavior.
 
 Plain's agentLoop and Managed's agentLoop, contextLoop and childLoop each have `maxIterations=262144`. These limits count flow iterations, not model turns or tool calls. `RunLimits` separately caps provider turns at 4,096 and tool calls at 65,536, with lower invocation-specific limits enforced during execution.
 
