@@ -126,7 +126,7 @@ AgentLoopRunner ─ current reducer/boundaries ─ AgentHarness
 - Direct 和 Harness 使用同一个 `AgentLoopRunner`。Harness 提供项目内部的 `CausalCommitter`，在固定的执行时机读取、保存会话记录。
 - 每一步开始前，Harness 解析 `HarnessStepSnapshot`，固定本步使用的模型、工具和上下文。内核使用这些绑定，不负责发现扩展。
 - Durable 使用 CompileFlow Process，而不是将整个 `AgentLoopRunner` 包起来执行。它遵循相同的因果规则，但采用独立的解释方式，并有单独的恢复测试。
-- Agent 执行计划被转换为 Process 定义。CompileFlow 负责记录流程位置并恢复原操作。
+- 持久执行将 Agent 的各项操作映射到内置流程定义的 Action，不针对每个 Agent 或请求重新生成流程。CompileFlow 负责记录流程位置并恢复原操作。
 - 产品可以在会话中展示 Durable 的运行结果，但不能把这一展示数据当成恢复状态的来源。
 
 ### 2.2 运行时与部署身份
@@ -690,7 +690,7 @@ Durable 执行中的审批可以进入 CompileFlow Wait，随后通过原触发�
 
 CompileFlow 定义 Process Action 的执行与恢复方式。Action 使用 `ActionExecution.REPLAYABLE` 或 `EFFECT`；`EffectPolicy` 描述人工处理、重试或核验恢复，包括次数、等待时间、恢复截止时间及核验 Action。流程可以在发出外部操作前解析 `EffectRecoveryPlan`，选定的计划随该次操作固定。
 
-Longo 通过 `ProcessDefinition.Classpath` 使用内置 TBBPM 定义。嵌入式路径使用 `durable-agent`，Managed 路径使用 `durable-agent-managed-v1`。CompileFlow 解析确切的流程定义并驱动原 Run。Agent 契约不依赖 BPMN 或 TBBPM 的语法。
+Longo 使用两个内置 TBBPM 流程定义。普通 Durable Run（包括未启用 Context 或 Child 控制器的 Managed 会话）使用 `durable-agent`；启用任一控制器的 Managed 会话使用 `durable-agent-managed-v1`，仅已启用的控制器参与执行。普通启动使用 `ProcessDefinition.Classpath`，准备后的启动则使用保留了确切源码的 Inline 定义。CompileFlow 根据该定义驱动原 Run。Agent 契约不依赖 BPMN 或 TBBPM 的语法。
 
 ### 10.2 将 Agent 操作映射为流程 Action
 

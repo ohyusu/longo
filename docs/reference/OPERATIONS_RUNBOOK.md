@@ -32,7 +32,7 @@ Minimum operational evidence:
 
 - artifact version/commit, Agent ID/version and Run/Turn/ToolCall correlation ID;
 - terminal `RunTermination`, event code/sequence/time;
-- model/tool/approval/run duration and bounded outcome;
+- available model/tool/approval/run timings and bounded outcomes;
 - Session namespace/version and Durable process/occurrence/effect/trigger identity;
 - Provider/Tool/DB/Collector status and request IDs, storing only identifiers allowed by supplier security policy;
 - configuration/manifest/attestation digest and release SBOM/provenance.
@@ -43,7 +43,7 @@ Event timeline, OTel trace, Session, attestation and external Effect journal are
 
 ## 3. Alert contract
 
-Thresholds are initial RC values requiring calibration against real baselines. Zero tolerance for `*_OUTCOME_UNKNOWN` is a correctness stop condition, not a noise threshold to increase.
+These are suggested initial alert thresholds, not built-in alert rules. Calibrate them against the deployment's real baselines. An unknown external-write outcome must stop automatic writes for the affected operation or key; this is a correctness condition, not a noise threshold to increase.
 
 | Signal | Initial condition | Severity | First action |
 |---|---|---|---|
@@ -59,7 +59,7 @@ Thresholds are initial RC values requiring calibration against real baselines. Z
 | audit/hash/provenance validation failure | Any 1 occurrence | SEV-1 | Isolate artifact/records; prohibit release and automatic recovery |
 | OSV/CodeQL Critical/High | Any unresolved | SEV-1 release blocker | Determine reachability, remediate/mitigate and publish advisory |
 
-See [OpenTelemetry runtime contract](OPENTELEMETRY.md) for low-cardinality metric names and attributes. Session, budget and audit classifications come from domain event/attestation or application security pipeline, not adding unbounded Run/Tool/error-code metric labels.
+The optional OpenTelemetry adapter emits `longo.run.duration`, `longo.model.duration` and `longo.tool.duration`, with `longo.outcome` as the only metric attribute. The model and tool duration metrics cover dispatched calls, not all validation or admission failures. The adapter has no independent approval duration or span. Derive approval, Session, budget and audit alerts from domain events, attestations or the application's own monitoring and security pipelines; do not introduce unbounded Run, Tool or error-code metric labels. See the [OpenTelemetry runtime contract](OPENTELEMETRY.md).
 
 ## 4. Incident severity
 
@@ -180,11 +180,11 @@ Within 5 business days of closure produce blameless review: timeline, impact, de
 
 ## 8. Release support targets
 
-Until commercial support contract exists, these are open-source maintenance targets, not legal SLA:
+These are community maintenance and future release targets, not a commercial support commitment. Current security reporting and supported development scope follow [the security policy](../../SECURITY.md):
 
 - Private vulnerability report: acknowledge within 3 business days, initial triage within 7 business days.
 - Confirmed Critical: target fix or explicit mitigation within 7 days; High: 30 days.
-- Ordinary fixes support latest minor only; determine security backport scope with design partners before first 1.0 RC.
+- For the future supported release line, the intended ordinary-fix scope is the latest minor; define the actual supported versions and security backport policy before the first 1.0 RC.
 - Each RC must complete TM-04, TM-05, TM-06, TM-09, TM-10 and TM-17 tabletop.
 - Deployments without on-call owner, alert recipient and data-retention policy do not satisfy 1.0 production gate.
 
