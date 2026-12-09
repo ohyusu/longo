@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 import * as ts from "typescript";
 import { smokeStartupReadyExpression } from "../main/smoke-diagnostics.js";
+import { WINDOWS_REFUSAL_MODE } from "../main/smoke-native-windows.js";
 
 const source = ts.createSourceFile("index.ts", readFileSync(new URL("../main/index.ts", import.meta.url), "utf8"),
   ts.ScriptTarget.Latest, true);
@@ -53,6 +54,7 @@ function fixture() {
     smokeRendererReadyCount: 0,
     DESKTOP_SMOKE: true,
     DESKTOP_SMOKE_MODE: "1",
+    WINDOWS_REFUSAL_MODE,
     smokeStartupReadyExpression,
     waitForSmokeRenderer: (probe: () => Promise<unknown>) => new Promise<void>((resolve, reject) => {
       pending.push({ probe, resolve, reject });
