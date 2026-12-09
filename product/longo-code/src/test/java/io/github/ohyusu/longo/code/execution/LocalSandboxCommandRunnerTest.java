@@ -1,12 +1,23 @@
 package io.github.ohyusu.longo.code.execution;
 
 import java.io.IOException;
+import io.github.ohyusu.longo.api.Tool;
+import io.github.ohyusu.longo.api.identity.RunId;
+import io.github.ohyusu.longo.api.identity.ToolCallId;
+import io.github.ohyusu.longo.api.identity.TurnId;
+import io.github.ohyusu.longo.api.tool.ToolExecutionContext;
+import io.github.ohyusu.longo.api.tool.ToolInput;
+import io.github.ohyusu.longo.api.tool.ToolInvocation;
+import io.github.ohyusu.longo.api.tool.ToolResult;
+import io.github.ohyusu.longo.code.evidence.CodeJson;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
+import io.github.ohyusu.longo.code.workspace.CodeWorkspaceTest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -16,12 +27,50 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LocalSandboxCommandRunnerTest {
     @TempDir
     Path temporary;
+
+    @Test
+    void javaCommandsUsePrivateTemporaryAndPreferenceDirectoriesThroughSandbox() throws Exception {
+        assumeBackendAvailable();
+        Path root = Files.createDirectory(temporary.resolve("java-workspace"));
+        try (CodeWorkspace workspace = CodeWorkspace
+            .builder(root)
+            .artifactDirectory(temporary.resolve("java artifacts with spaces"))
+            .isolateCommandsLocally()
+            .build()) {
+            Tool tool = workspace.tools().stream()
+                .filter(candidate -> candidate.spec().name().equals("run_command"))
+                .findFirst().orElseThrow();
+            List<String> command = List.of(
+                    Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", System.getProperty("java.class.path"),
+                    CodeWorkspaceTest.CommandFixture.class.getName(),
+                    "private-java-directories",
+                    workspace.executionTemporaryDirectory().toString(),
+                    workspace.executionHome().toString());
+            ToolInvocation invocation = new ToolInvocation(RunId.of("run"), TurnId.of("turn"),
+                    ToolCallId.of("call"), tool.spec().name(),
+                    ToolInput.json(CodeJson.write(Map.of("argv", command, "timeoutSeconds", 10))), Map.of());
+
+            ToolResult result = tool.handler()
+                .execute(invocation, new ToolExecutionContext(Instant.now().plusSeconds(30), () -> false))
+                .toCompletableFuture().join();
+
+            assertThat(result.outcome()).as("command result (%s): %s", result.errorCode(),
+                    result.structuredJson().orElseGet(result::requireTextOnly))
+                .isEqualTo(ToolResult.Outcome.SUCCEEDED);
+            var output = JsonMapper.builder().build().readTree(result.structuredJson().orElseThrow());
+            assertThat(output.get("exitCode").intValue()).isZero();
+            assertThat(output.get("stdout").get("content").stringValue())
+                .isEqualTo("PRIVATE_JAVA_DIRECTORIES_OK\n");
+        }
+    }
 
     @Test
     void permitsWorkspaceWritesWhileDenyingOutsideAndRepositoryMetadataWrites() throws Exception {

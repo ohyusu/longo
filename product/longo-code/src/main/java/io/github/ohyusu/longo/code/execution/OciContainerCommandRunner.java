@@ -697,7 +697,8 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
         translated.put("MAVEN_OPTS", "-Duser.home=/home/longo");
         translated.put("JAVA_TOOL_OPTIONS",
                 "-Duser.home=/home/longo" + " -Djava.util.prefs.userRoot=/home/longo/.java/.userPrefs"
-                + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs");
+                + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs"
+                + " -Djava.io.tmpdir=/tmp/compileflow");
         translated.put("XDG_CONFIG_HOME", "/home/longo/.config");
         translated.put("XDG_CACHE_HOME", "/home/longo/.cache");
         translated.put("NO_COLOR", "1");

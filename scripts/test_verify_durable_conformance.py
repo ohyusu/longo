@@ -531,7 +531,7 @@ class LocalSandboxEvidenceGateTest(unittest.TestCase):
 
     def platform_report(self, platform):
         suite = ET.Element("testsuite", name=EVIDENCE.LOCAL_SANDBOX_CLASS,
-                           tests="10", failures="0", errors="0", skipped="1")
+                           tests="11", failures="0", errors="0", skipped="1")
         properties = ET.SubElement(suite, "properties")
         ET.SubElement(properties, "property", name="os.name", value="Linux" if platform == "Linux" else "Mac OS X")
         ET.SubElement(properties, "property", name="longo.test.requireLocalSandbox", value="true")
@@ -553,7 +553,7 @@ class LocalSandboxEvidenceGateTest(unittest.TestCase):
         for platform in EVIDENCE.LOCAL_SANDBOX_PLATFORM_METHODS:
             with self.subTest(platform=platform):
                 result = self.check(self.platform_report(platform), platform)
-                self.assertEqual((result["tests"], result["passed"], result["skipped"]), (10, 9, 1))
+                self.assertEqual((result["tests"], result["passed"], result["skipped"]), (11, 10, 1))
                 self.assertIn(EVIDENCE.LOCAL_SANDBOX_PLATFORM_METHODS[platform], result["reports"][0]["passedCases"])
 
     def test_missing_report_is_rejected(self):

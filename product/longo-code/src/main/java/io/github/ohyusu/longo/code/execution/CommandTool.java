@@ -822,23 +822,26 @@ public final class CommandTool {
         result.put("GRADLE_USER_HOME", workspace.executionHome().resolve(".gradle").toString());
         result.put("XDG_CONFIG_HOME", workspace.executionHome().resolve(".config").toString());
         result.put("XDG_CACHE_HOME", workspace.executionHome().resolve(".cache").toString());
-        result.put("JAVA_TOOL_OPTIONS", javaPreferencesOptions(workspace.executionHome()));
+        result.put("JAVA_TOOL_OPTIONS", javaExecutionOptions(
+                workspace.executionHome(), workspace.executionTemporaryDirectory()));
         result.put("NO_COLOR", "1");
         result.put("TERM", "dumb");
         return result;
     }
 
-    private static String javaPreferencesOptions(Path home) {
+    private static String javaExecutionOptions(Path home, Path temporary) {
         return javaPathOption("java.util.prefs.userRoot", home.resolve(".java/.userPrefs")) + " "
-                + javaPathOption("java.util.prefs.systemRoot", home.resolve(".java/.systemPrefs"));
+                + javaPathOption("java.util.prefs.systemRoot", home.resolve(".java/.systemPrefs")) + " "
+                + javaPathOption("java.io.tmpdir", temporary);
     }
 
     private static String javaPathOption(String name, Path path) {
         String value = path.toString();
         if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
-            throw new IllegalArgumentException("Java preference path contains a line break");
+            throw new IllegalArgumentException("Java execution path contains a line break");
         }
-        return "-D" + name + "=\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        // JAVA_TOOL_OPTIONS joins quoted segments; it does not use shell backslash escapes.
+        return "-D" + name + "=\"" + value.replace("\"", "\"'\"'\"") + "\"";
     }
 
     private static String commandDigest(String runnerFingerprint, CommandRequest request, Path cwd,

@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -45,6 +46,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -1588,7 +1591,8 @@ public class CodeWorkspaceTest {
                 .containsExactly("PWD=null", "HOME=<execution-home>", "MAVEN_OPTS=null",
                         "GRADLE_USER_HOME=<execution-home>/.gradle",
                         "JAVA_TOOL_OPTIONS=-Djava.util.prefs.userRoot=\"<execution-home>/.java/.userPrefs\""
-                        + " -Djava.util.prefs.systemRoot=\"<execution-home>/.java/.systemPrefs\"");
+                        + " -Djava.util.prefs.systemRoot=\"<execution-home>/.java/.systemPrefs\""
+                        + " -Djava.io.tmpdir=\"<execution-tmp>\"");
             assertThat(output.get("stderr").get("content").stringValue())
                 .contains("Picked up JAVA_TOOL_OPTIONS")
                 .doesNotContain(workspace.root().toString(), workspace.artifactDirectory().toString());
@@ -1600,6 +1604,37 @@ public class CodeWorkspaceTest {
                 .isTrue();
             assertThat(workspace.evidenceJson()).contains("commandDigest");
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("javaExecutionDirectoryNames")
+    void javaCommandsUsePrivateTemporaryAndPreferenceDirectories(String artifactName) throws Exception {
+        try (CodeWorkspace workspace = CodeWorkspace
+            .builder(root)
+            .artifactDirectory(root.resolve(artifactName))
+            .build()) {
+            ToolResult result = invoke(tool(workspace, "run_command"),
+                    Map.of("argv", javaCommand("private-java-directories",
+                                    workspace.executionTemporaryDirectory().toString(),
+                                    workspace.executionHome().toString()),
+                            "timeoutSeconds", 10));
+
+            assertThat(result.outcome()).as("command result (%s): %s", result.errorCode(),
+                    result.structuredJson().orElseGet(result::requireTextOnly))
+                .isEqualTo(ToolResult.Outcome.SUCCEEDED);
+            JsonNode output = output(result);
+            assertThat(output.get("exitCode").intValue()).isZero();
+            assertThat(output.get("stdout").get("content").stringValue())
+                .isEqualTo("PRIVATE_JAVA_DIRECTORIES_OK\n");
+        }
+    }
+
+    private static Stream<String> javaExecutionDirectoryNames() {
+        if (java.io.File.separatorChar == '\\') {
+            return Stream.of("artifacts with spaces");
+        }
+        return Stream.of("artifacts with spaces",
+                "artifacts 'single' \"double\" \\ tail -Dfixture.injected=true");
     }
 
     @Test
@@ -2012,6 +2047,10 @@ public class CodeWorkspaceTest {
          * @param arguments fixture mode and optional marker path
          */
         public static void main(String[] arguments) throws Exception {
+            if (arguments[0].equals("private-java-directories")) {
+                verifyPrivateJavaDirectories(arguments[1], arguments[2]);
+                return;
+            }
             if (arguments[0].equals("environment")) {
                 System.out.println("PWD=" + System.getenv("PWD"));
                 System.out.println("HOME=" + System.getenv("HOME"));
@@ -2138,6 +2177,54 @@ public class CodeWorkspaceTest {
             if (arguments[0].equals("sleep")) {
                 if (arguments.length > 1) signal(Path.of(arguments[1]), Long.toString(ProcessHandle.current().pid()));
                 Thread.sleep(10_000);
+            }
+        }
+
+        private static void verifyPrivateJavaDirectories(String expectedTemporary, String expectedHome)
+                throws IOException {
+            requireProperty("java.io.tmpdir", expectedTemporary);
+            Path home = Path.of(expectedHome);
+            requireProperty("java.util.prefs.userRoot", home.resolve(".java/.userPrefs").toString());
+            requireProperty("java.util.prefs.systemRoot", home.resolve(".java/.systemPrefs").toString());
+            if (System.getProperty("fixture.injected") != null) {
+                throw new AssertionError("An execution directory became an extra JVM option");
+            }
+            Path temporary = Path.of(expectedTemporary).toRealPath();
+            if (!Path.of(System.getenv("TMPDIR")).toRealPath().equals(temporary)) {
+                throw new AssertionError("TMPDIR differs from the private execution directory");
+            }
+            Path file = null;
+            Path directory = null;
+            try {
+                // Omit an explicit directory: both APIs must use the JVM's actual default.
+                file = Files.createTempFile("longo-private-java-", ".tmp");
+                directory = Files.createTempDirectory("longo-private-java-");
+                if (!file.getParent().toRealPath().equals(temporary)
+                        || !directory.getParent().toRealPath().equals(temporary)) {
+                    throw new AssertionError("Default Java temporary files escaped the private execution directory");
+                }
+                Files.writeString(file, "temporary-file", StandardCharsets.UTF_8);
+                Path marker = directory.resolve("marker.txt");
+                Files.writeString(marker, "temporary-directory", StandardCharsets.UTF_8);
+                if (!Files.readString(file).equals("temporary-file")
+                        || !Files.readString(marker).equals("temporary-directory")) {
+                    throw new AssertionError("Private Java temporary files are not readable and writable");
+                }
+            } finally {
+                if (directory != null) {
+                    Files.deleteIfExists(directory.resolve("marker.txt"));
+                    Files.deleteIfExists(directory);
+                }
+                if (file != null) {
+                    Files.deleteIfExists(file);
+                }
+            }
+            System.out.print("PRIVATE_JAVA_DIRECTORIES_OK\n");
+        }
+
+        private static void requireProperty(String name, String expected) {
+            if (!expected.equals(System.getProperty(name))) {
+                throw new AssertionError(name + " differs from the private execution path");
             }
         }
 
