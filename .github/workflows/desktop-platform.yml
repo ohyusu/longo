@@ -137,7 +137,7 @@ jobs:
         shell: bash
         run: >-
           ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test
-          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks
+          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission
           -Dsurefire.failIfNoSpecifiedTests=false
       - name: Select the JDK bundled with the Local Desktop distribution
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
