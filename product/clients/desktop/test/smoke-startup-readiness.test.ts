@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 import * as ts from "typescript";
-import { smokeStartupReadyExpression } from "../main/smoke-diagnostics.js";
+import { smokeStartupNavigationMetrics, smokeStartupObservationExpression, smokeStartupReadyExpression } from "../main/smoke-diagnostics.js";
 import { WINDOWS_REFUSAL_MODE } from "../main/smoke-native-windows.js";
 
 const source = ts.createSourceFile("index.ts", readFileSync(new URL("../main/index.ts", import.meta.url), "utf8"),
@@ -29,17 +29,26 @@ function fixture() {
   }
   const main = new Element();
   let mounted = false;
-  const sample = () => runInNewContext(smokeStartupReadyExpression, {
+  let navigationTimingAvailable = true;
+  const evaluate = (expression: string) => runInNewContext(expression, {
     HTMLElement: Element,
     document: { querySelector: () => mounted ? main : null },
     getComputedStyle: (element: Element) => ({ visibility: element.visibility }),
-  }) as boolean;
+    performance: {
+      getEntriesByType: () => {
+        if (!navigationTimingAvailable) throw new Error("Navigation timing unavailable");
+        return [{ responseEnd: 50, domInteractive: 120, domContentLoadedEventEnd: 150, loadEventEnd: 0 }];
+      },
+      now: () => 345,
+    },
+  });
+  const sample = () => evaluate(smokeStartupReadyExpression) as boolean;
   const pending: Array<{ probe: () => Promise<unknown>; resolve: () => void; reject: (error: Error) => void }> = [];
   const metrics: string[] = [];
   const traces: string[] = [];
   let quit = 0;
   let settledDeadlines = 0;
-  const sender = { executeJavaScript: async () => sample(), isDestroyed: () => false };
+  const sender = { executeJavaScript: async (expression: string) => evaluate(expression), isDestroyed: () => false };
   const event = { sender, senderFrame: { url: "http://127.0.0.1:19001/" } };
   const context = createContext({
     URL, Promise, Error,
@@ -55,7 +64,8 @@ function fixture() {
     DESKTOP_SMOKE: true,
     DESKTOP_SMOKE_MODE: "1",
     WINDOWS_REFUSAL_MODE,
-    smokeStartupReadyExpression,
+    smokeStartupNavigationMetrics, smokeStartupObservationExpression,
+    isRecord: (value: unknown) => value !== null && typeof value === "object" && !Array.isArray(value),
     waitForSmokeRenderer: (probe: () => Promise<unknown>) => new Promise<void>((resolve, reject) => {
       pending.push({ probe, resolve, reject });
     }),
@@ -73,6 +83,7 @@ function fixture() {
   return {
     main, sample, context, event, pending, metrics, traces,
     mount() { mounted = true; },
+    omitNavigationTiming() { navigationTimingAvailable = false; },
     invoke: () => context.handleTitle(event, "Longo Code") as Promise<unknown>,
     counts: () => ({ quit, settledDeadlines }),
   };
@@ -94,9 +105,24 @@ test("the title IPC waits for a mounted, hydrated, visible workbench before reco
   assert.equal(await view.pending[0]!.probe(), true);
   view.pending[0]!.resolve();
   await Promise.all([first, duplicate]);
-  assert.deepEqual(view.metrics, ["cold-start-ms"]);
+  assert.deepEqual(view.metrics, ["cold-start-ms", "renderer-navigation-response-end-ms",
+    "renderer-navigation-dom-interactive-ms", "renderer-navigation-dom-content-loaded-ms", "renderer-navigation-visible-ms"]);
   assert.equal(view.context.smokeRendererReadyCount, 1);
   assert.deepEqual(view.counts(), { quit: 1, settledDeadlines: 1 });
+});
+
+test("unavailable navigation timing does not turn visible readiness into a false failure", async () => {
+  const view = fixture();
+  view.mount();
+  view.main.dataset.productStateReady = "true";
+  view.main.visibility = "visible";
+  view.omitNavigationTiming();
+  const ready = view.invoke();
+  assert.equal(await view.pending[0]!.probe(), true);
+  view.pending[0]!.resolve();
+  await ready;
+  assert.deepEqual(view.metrics, ["cold-start-ms"]);
+  assert.equal(view.counts().quit, 1);
 });
 
 test("a replaced Host makes its pending probe inert and preserves the new deadline", async () => {

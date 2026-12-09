@@ -239,6 +239,53 @@ class LongoCodeProductHostTest {
     }
 
     @Test
+    void retainedFollowUpKeepsItsTextPartsThroughRetryAndJournalCommit() throws Exception {
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of(
+                "LONGO_PROVIDER", "openai", "LONGO_MODEL", "fixture-model", "OPENAI_API_KEY", "fixture-secret",
+                "LONGO_WORKSPACE", workspace.toString(),
+                "LONGO_SESSION_DIRECTORY", runtimeRoot.resolve("sessions-follow-up-parts").toString()), workspace);
+        var entered = new CountDownLatch(1);
+        var first = new CompletableFuture<ModelResponse>();
+        var calls = new AtomicInteger();
+        AgentModel model = new AgentModel() {
+            public String id() { return "follow-up-parts"; }
+            public ModelCapabilities capabilities() { return ModelCapabilities.toolCallingModel(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                if (calls.incrementAndGet() == 1) {
+                    entered.countDown();
+                    return first;
+                }
+                return CompletableFuture.completedFuture(ModelResponse.completed(AgentMessage.assistant(
+                        MessageId.of("follow-up-final"), "Inspected without changes", List.of())));
+            }
+        };
+        var host = new LongoCodeProductHost(configuration, model);
+        SessionId sessionId = SessionId.of("follow-up-parts-session");
+        AgentMessage original = AgentMessage.builder(MessageId.of("follow-up-parts-input"), MessageRole.USER)
+            .text("Keep ").text("").text("the original scope").metadata(Map.of("source", "operator")).build();
+        try (CodeTask task = host.open(CodeTaskRequest.normal(LongoCodeProductHostTest::rejectApproval, sessionId))) {
+            var run = task.start(AgentRequest.text("Inspect this workspace"));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(run.followUp(original).toCompletableFuture().join().accepted()).isTrue();
+            assertThat(run.followUp(original).toCompletableFuture().join().accepted()).isTrue();
+            assertThat(host.sessionInputBinding(sessionId, original.id()).orElseThrow().item().message())
+                .isEqualTo(original);
+            first.complete(ModelResponse.completed(AgentMessage.assistant(
+                    MessageId.of("follow-up-candidate"), "Initial inspection", List.of())));
+            run.outcome().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            assertThat(calls).hasValue(2);
+            assertThat(host.committedSessionInput(sessionId, original.id()).orElseThrow().message())
+                .isEqualTo(original);
+        } finally {
+            first.cancel(true);
+        }
+        var restarted = new LongoCodeProductHost(configuration, new ScriptedModel("follow-up-reader"));
+        assertThat(restarted.sessionInputBinding(sessionId, original.id()).orElseThrow().item().message())
+            .isEqualTo(original);
+    }
+
+    @Test
     void bindsAJavaPublishedModelAndReasoningProfileToOneNewSessionWithoutCallingTheProvider() {
         ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of("LONGO_"
                         + "PROVIDER", "deepseek", "LONGO_MODEL", "deepseek-flash", "DEEPSEEK_API_KEY",
