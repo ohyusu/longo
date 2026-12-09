@@ -35,7 +35,8 @@ Composition returns a new immutable Value and recalculates the full canonical di
 | Turn pause | Independently declare a positive pause allowance without requiring Updates. Pause remains bound to the original Turn, reason, command and recovery facts. |
 | Parent Child | Does not require parent Session Updates, user Pause or advance foreground Publication. Local uses an independent child barrier; Managed uses the original child completion / settlement barrier. |
 | Child target | Preserves the actual configuration and permission contract. The Local bridge reads the actual target configuration; Managed actually updates target RunLimits and pins the returned revision / digest into the child submission. Parent capability does not substitute for target qualification. |
-| Memory / Fork / reviewed execution | Compose independently where the physical execution branch supports them; construction order does not imply other optional capabilities. Reviewed execution still requires actual qualification; declaration does not grant it. |
+| Memory / Session forks | Compose independently on supported execution branches; construction order does not enable other optional capabilities. |
+| Reviewed skills / Turn publication | Both require a PostgreSQL execution branch; neither is supported by `local-owner-session`. Reviewed skill execution still requires actual qualification; declaring the capability does not grant it. |
 | Managed Context | Currently requires Turn Publication. Normal Context controller shutdown reads foreground shutdown facts; without them it forms a lifecycle cycle with the original Run's termination wait. This follows from the mechanism, not numerical version ordering. |
 | Summary / Retrieval | Declare the two preparations independently. Local `ContextOptions` may include Summary only or Retrieval only, with at least one declared and each retaining its own policy count, unique identities and deadline bounds. Managed Context may contain only SUMMARY policies; combining the two kinds in either order shares the same complete bounds, with multiple distinct policyIds per kind allowed. Repeated calls to the same-kind append helper, conflicting bounds or exceeding the total policy limit are rejected. |
 | Workspace operations | Only the pg-session branch, with 1..8 approvals per Turn and complete material closure; actual Workspace binding and original approval facts are still checked by their owner. |
@@ -51,7 +52,7 @@ Read the original run budget from the admitted execution, even when Session Upda
 
 Managed Child tool / Provider provenance queries and Summary shared-model accounting bindings read `runLimits` from the same original execution frame. The frame is verified against the complete original SUBMIT limits in `origin → PostgresSessionConfigurations.verifyRun`; the original deadline remains. Neither current Session configuration nor current defaults can replace it, and retries cannot allocate a larger budget to already-occurring execution.
 
-Each Profile validates Session command capacity exactly:
+A Session accepts at most 1,024 lifetime Turns under `local-owner-session`, or 65,536 under either PostgreSQL profile. Its queued-Turn limit cannot exceed the smaller of its accepted-Turn limit and 1,024. These are engineering ceilings, not default allowances; a configured profile can set lower limits. Each Profile validates Session command capacity exactly:
 
 ```text
 2 × maxAcceptedTurns

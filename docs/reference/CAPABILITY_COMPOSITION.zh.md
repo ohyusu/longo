@@ -8,7 +8,7 @@
 
 CompileFlow 记录流程执行、Effect、Wait、租约、恢复及终止。Longo 实现模型与工具循环、审批、会话、上下文及子任务结果接纳。宿主绑定实际资源、部署资格、权限、传输及生命周期。Longo Code 使用这些能力。
 
-Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某个 Agent 功能有接入缺口，应先确认该功能的实际职责归属；CF 不拥有 Agent 专属状态或第二份 Agent 事实存储。
+Local 接入不需要 CompileFlow。Managed 通过 Longo 的适配层使用 CompileFlow 的通用内核。如果某项 Agent 功能尚未接入，应先确定实现该功能的模块；CompileFlow 不管理 Agent 专属状态，也不会另行保存一份 Agent 执行事实。
 
 ## 2. 一个格式版本，显式能力集合
 
@@ -25,7 +25,7 @@ Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某
 
 `EffectiveProfileContracts` 根据所选 Profile 和能力推导可用动作、保证及材料格式。构造、组合和解码均检查同样的关联。仅列出某项保证或格式不会启用能力。Offer 只告知可选的 `id`、`capabilities` 和 `guarantees`；实际会话配置应以已受理 CREATE 回执为准，Offer 不预留容量或授予执行权限。
 
-组合返回新不可变 Value，并重新计算完整规范摘要。已有会话、回执和材料引用不会被静默扩大或替换；仍按原摘要核实关联。
+组合能力会返回新的不可变配置值，并重新计算完整的规范摘要。已有会话、回执和材料引用不会被悄然扩大或替换，仍根据原摘要核实它们之间的关联。
 
 ## 3. 真实依赖与独立能力
 
@@ -35,7 +35,8 @@ Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某
 | Turn pause | 独立声明正数 pause 额度，不要求 Updates。暂停仍绑定原 Turn、原原因、原命令和原恢复事实。 |
 | Parent Child | 不要求父会话 Updates、用户 Pause 或提前前台 Publication。Local 使用独立 child barrier；Managed 使用原 child completion / settlement barrier。 |
 | Child target | 保留真实配置与权限合同。Local bridge 实际读取目标 configuration；Managed 实际更新目标 RunLimits，并将原返回 revision / digest 钉入子提交。父会话的能力不能代替目标资格。 |
-| Memory / Fork / reviewed execution | 在其物理执行分支支持时独立组合；不由构造顺序附带其他可选能力。Reviewed execution 仍须真实资格，声明本身不授予资格。 |
+| 记忆 / 会话分支 | 在支持这些能力的执行分支中可独立组合；构造顺序不会隐式启用其他可选能力。 |
+| 受审查的技能 / Turn Publication | 两者均要求 PostgreSQL 执行分支，`local-owner-session` 不支持。执行受审查的技能仍须满足实际运行资格；仅声明能力不会获得该资格。 |
 | Managed Context | 当前仍要求 Turn Publication。Context controller 的正常关闭读取前台关闭事实；无该事实会与原 Run 的终止等待形成生命周期环。此条件来自当前机制，不是数字版本排序。 |
 | Summary / Retrieval | 两种 preparation 独立声明。Local `ContextOptions` 可只含 Summary 或只含 Retrieval，至少声明一种，每种保留各自策略数量、唯一身份和期限上限。Managed Context 可只含 SUMMARY 策略；两类策略双向组合时共享同一完整 bounds，每种 kind 可声明多个不同 policyId；重复调用同 kind 的追加 helper、冲突 bounds 或超过总策略上限均拒绝。 |
 | Workspace operations | 仅 pg-session 分支，每轮批准额度为 1..8，且须具备完整材料；实际工作区绑定及原批准记录仍由相应运行时核实。 |
@@ -51,7 +52,7 @@ Local 接入无需 CF。Managed 通过 Longo–CF 适配使用通用内核。某
 
 Managed Child 的工具 / Provider 溯源查询，以及 Summary 的共享模型账本绑定，读取同一原执行帧的 `runLimits`。该帧已在 `origin → PostgresSessionConfigurations.verifyRun` 中与原 SUBMIT 的完整限额核实；原 deadline 保持。不能用当前 Session 配置或当前默认值替代它，也不能在重试时给已发生执行重新分配更大预算。
 
-每个 Profile 均精确校验 Session 命令容量：
+在 `local-owner-session` 中，每个会话生命周期最多可接纳 1,024 个 Turn；两种 PostgreSQL 配置的上限均为 65,536。可配置的排队轮次上限不得超过会话生命周期接纳轮次上限与 1,024 中较小的值。这些是工程上限，不是默认额度；实际配置可以更低。每个 Profile 均精确校验 Session 命令容量：
 
 ```text
 2 × maxAcceptedTurns
