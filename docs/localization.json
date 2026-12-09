@@ -74,8 +74,8 @@
       "zh": "c43e5083d390de153091d7193120a24acf41d6289ed09be8937adac1d28c90f5"
     },
     "docs/product/LONGO_CODE.md": {
-      "en": "f19d0f3b188ce0e48eab318ba7c5cfe0adf16d78dafaa83d48fe6b37ee64e788",
-      "zh": "1dd8927892ca1c5e57b0165d08a71cbfd6c497b31008506dc9f10d78eb90ca21"
+      "en": "4176de6c1b56b000af8dfac5a7642358196a9f5460f60ca9818590d58dd6dd7a",
+      "zh": "3465ac06ac108f8268952a491dc9fd501b6870698417f0bcf48a5bbbe4b73194"
     },
     "docs/reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md": {
       "en": "784a957c7aef3bd1670923fb73decdb7e301abbdbc4765503eb99f7445a83440",
@@ -110,8 +110,8 @@
       "zh": "84159815d421bf6bf62a4b73e562fdf986eab7cb401e3e3f2606e645ee1afe4b"
     },
     "docs/reference/EXECUTION_RELIABILITY.md": {
-      "en": "8d16a009362cc79f165e48658741c7aad287f207dc25cdba96c205f187ef8a6b",
-      "zh": "0faf57ff3f3e0a18d493a502a8e52ddebf01fc0e41528a1ab788c374083bc7bd"
+      "en": "08da079bb922006695c4f83887f23a16faf527e475f6991e9d94ef6469f642f4",
+      "zh": "dcecab8a713eb5d61ee23c37e994d615a58ed3ed792fa6b2f0fa7e77fd9c2733"
     },
     "docs/reference/HARNESSBENCH.md": {
       "en": "645fb03a8739ee346678ba5ff40c10645ae81f10199630a83a00e0dda67be6c2",
@@ -138,8 +138,8 @@
       "zh": "ee6065d867215018cc11c0c1a458455e81c9df491c4848ee4b6acf8608b1da73"
     },
     "docs/reference/PRODUCT_HOST.md": {
-      "en": "c2e756059dcfc1f2bab6e649b2f521e3b8cf8bee04edfb90b2c548bbd08198ae",
-      "zh": "8b64f38a84072818e6f237fe58a4b9b151cc607e93a865010d862b0e023869fb"
+      "en": "82528122bdb1ce1115aeb050c13b31c5ebef8d7da6e4f642a85dd25d63b2d5c1",
+      "zh": "ec75809910979c4c281a73b097298d6234e0167df78c9d098fba2ee18361ce1c"
     },
     "docs/reference/PROVIDER_CONFORMANCE.md": {
       "en": "6d032a7b0350948aa74ae279189dbb54e0bd1f77f79f3ad4792bb7a05c97ae33",
@@ -310,8 +310,8 @@
       "zh": "d1260bfa1d049241f4d1ea3c931ffec4d7bc43c77827db4c5f89a9cb09854e74"
     },
     "product/clients/desktop/README.md": {
-      "en": "fa3e9dd1b4a0a16383132113b675ac7d4eba29f77e9df44fc337c1240b54718e",
-      "zh": "6250a50df0d49c686838c32a8b3fe06fdef7e392f6057269cca7eee7f393a6e0"
+      "en": "2cb167fc37a49551b992e9fb0183d11460c064e51ef3b2d644f241d65218e3dd",
+      "zh": "c64ef7ca37e6c8fb133653f0047d73bbb9c7d6910017a562dd0af44ed60ab74a"
     },
     "product/clients/desktop/packaging/README.md": {
       "en": "531dcd6ba3e888dacad557084fff5cd367cf7da61f343451f9fa4ce9e59c3c66",

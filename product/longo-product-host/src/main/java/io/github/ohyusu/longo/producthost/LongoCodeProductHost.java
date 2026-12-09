@@ -120,7 +120,6 @@ import io.github.ohyusu.longo.code.evidence.CodeArtifactPage;
 import io.github.ohyusu.longo.code.evidence.CodeDeliveryRecoveryState;
 import io.github.ohyusu.longo.code.evidence.CodeRunOutcome;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
-import io.github.ohyusu.longo.code.workspace.CodeEditingProtocol;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.RunLimits;
@@ -372,11 +371,10 @@ public class LongoCodeProductHost implements CodeProductHost {
                 .builder(taskConfiguration.workspace())
                 .maximumCommandDuration(taskConfiguration.commandTimeout())
                 .verificationGuidance(taskConfiguration.experiments().verificationGuidance())
-                .editingProtocol(editingProtocol(modelProfile));
+                .editingProtocol(modelProfile.editingProtocol());
             Optional<Path> artifactDirectory = execution
                 .map(ProductTaskExecution::artifactDirectory)
                 .or(taskConfiguration::artifactDirectory);
-            boolean planning = collaborationMode == CodeCollaborationMode.PLAN;
             if (execution.isEmpty() && taskConfiguration.commandContainer().isPresent()) {
                 Path prepared = CodeWorkspace.prepareExecutionDirectory(artifactDirectory.orElse(null));
                 runLease.retainOciExecution(taskConfiguration.workspace(),
@@ -384,15 +382,13 @@ public class LongoCodeProductHost implements CodeProductHost {
                 artifactDirectory = Optional.of(prepared);
             }
             artifactDirectory.ifPresent(workspaceBuilder::artifactDirectory);
-            if (planning) {
-                workspaceBuilder.readOnly();
-            }
             taskConfiguration
                 .commandContainer()
                 .ifPresent(container -> workspaceBuilder.isolateCommandsInContainer(container.runtime(),
                         container.image(), container.platform(), container.workspacePath(), container.resources()));
-            if (!planning && taskConfiguration.commandContainer().isEmpty()
-                    && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
+            if (collaborationMode == CodeCollaborationMode.PLAN) {
+                workspaceBuilder.disableCommands();
+            } else if (taskConfiguration.commandContainer().isEmpty() && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
                 workspaceBuilder.isolateCommandsLocally();
             }
             if (sessionId.isPresent() && recoveryStore.isPresent()) {
@@ -1461,13 +1457,6 @@ public class LongoCodeProductHost implements CodeProductHost {
         return runEvidenceStoreIfSafe()
             .map(store -> store.matchesContinuableDelivery(exactSession, snapshotVersion, pending.orElseThrow()))
             .orElse(false);
-    }
-
-    static CodeEditingProtocol editingProtocol(
-            ProductModelCapabilityProfile profile) {
-        return Objects.requireNonNull(profile, "profile").supportsLarkGrammarTools()
-                ? CodeEditingProtocol.LARK_APPLY_PATCH
-                : CodeEditingProtocol.COMPATIBLE_JSON;
     }
 
     static void requireStableCapabilityProfile(

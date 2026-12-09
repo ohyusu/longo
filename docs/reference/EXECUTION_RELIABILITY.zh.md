@@ -70,7 +70,7 @@ operation 是 exact command digest、source 是 dispatch 前 workspace digest；
 
 ## 5. 工作区权限与执行证据
 
-`CodeWorkspace` 控制文件与命令权限。产品协作模式和审批策略由宿主负责。自定义宿主通过 `CodeProductHost.requireRunPolicy(approvalPolicy, collaborationMode)` 在准备任务状态前检查这两项策略。预留新任务状态前，内置 Local 产品宿主检查所配置的 OCI 运行器及宿主文件系统。未配置 OCI 时，`DEFAULT` 协作模式按审批策略检查所需的本地沙箱程序。`PLAN` 使用只读工作区，在派发前拒绝写入和命令，无需本地命令运行器。执行机制不可用就拒绝新任务。打开执行器时仍需再次检查运行器和实际执行环境；前置检查不启动进程、不证明容器就绪，也不证明已清理。已提交的同一输入按原始回执处理，不再次准入。
+`CodeWorkspace` 控制文件与命令权限。产品协作模式和审批策略由宿主负责。自定义宿主通过 `CodeProductHost.requireRunPolicy(approvalPolicy, collaborationMode)` 在准备任务状态前检查这两项策略。预留新任务状态前，内置 Local 产品宿主检查所配置的 OCI 运行器及宿主文件系统。未配置 OCI 时，`DEFAULT` 协作模式按审批策略检查所需的本地沙箱程序。`PLAN` 通过产品工具策略及能力边界拒绝模型请求的写入，在执行层禁用命令调度，无需本地命令运行器。它仍保留接续已完成任务所需的内部交付恢复权限，不丢弃原始证据。执行机制不可用就拒绝新任务。打开执行器时仍需再次检查运行器和实际执行环境；前置检查不启动进程、不证明容器就绪，也不证明已清理。已提交的同一输入按原始回执处理，不再次准入。
 
 - `readOnly()` 在执行前拒绝写入和命令。
 - 未指定隔离方式时，`CodeWorkspace` 使用宿主进程执行器。它提供临时 HOME、受限环境变量及工作区记录，但报告 `HOST_PROCESS / UNCONFINED`。

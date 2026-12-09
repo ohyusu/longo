@@ -135,8 +135,8 @@ public final class CodeWorkspace implements AutoCloseable {
             restoredEvidence = WorkspaceEvidenceCheckpoint.open(paths, artifactDirectory, faults,
                     builder.restoringExecution);
         }
-        this.commandRunner = switch (builder.commandBoundary) {
-            case UNCONFINED -> CommandRunner.unconfinedHost();
+        CommandRunner selectedRunner = switch (builder.commandBoundary) {
+            case UNCONFINED -> builder.commandsDisabled ? CommandRunner.disabled() : CommandRunner.unconfinedHost();
             case LOCAL_SANDBOX -> CommandRunner.localSandbox(paths.root(), executionHome, executionTemporaryDirectory,
                     executionControlDirectory);
             case OCI -> CommandRunner.oci(builder.containerRuntime, builder.containerImage, builder.containerPlatform,
@@ -144,6 +144,7 @@ public final class CodeWorkspace implements AutoCloseable {
                     executionControlDirectory, builder.containerResources);
             case PREPARED_OCI -> Objects.requireNonNull(preparedRunner);
         };
+        this.commandRunner = builder.commandsDisabled ? selectedRunner.withoutDispatch() : selectedRunner;
         if (builder.recoverableExecution) {
             commandRunner.requireRecoverableExecutionDomain();
             commandRunner.recoverExecutionDomains();
@@ -780,6 +781,7 @@ public final class CodeWorkspace implements AutoCloseable {
         private Duration maximumCommandDuration = Duration.ofMinutes(10);
         private Duration artifactRetention = DEFAULT_ARTIFACT_RETENTION;
         private boolean readOnly;
+        private boolean commandsDisabled;
         private boolean recoverableExecution;
         private boolean restoringExecution;
         private CommandBoundary commandBoundary = CommandBoundary.UNCONFINED;
@@ -918,6 +920,19 @@ public final class CodeWorkspace implements AutoCloseable {
          */
         public Builder readOnly() {
             this.readOnly = true;
+            return this;
+        }
+
+        /**
+         * Rejects command dispatch while preserving any explicitly configured execution
+         * boundary and its recovery obligations. With no configured boundary, no command
+         * runtime is required and persistent execution-domain recovery remains unavailable.
+         * File-edit authority is unchanged; the Host must enforce the task's tool policy.
+         *
+         * @return this builder
+         */
+        public Builder disableCommands() {
+            this.commandsDisabled = true;
             return this;
         }
 

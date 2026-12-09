@@ -3,6 +3,13 @@ name: Desktop platform evidence
 on:
   workflow_dispatch:
     inputs:
+      macos_runner:
+        description: macOS ARM64 runner image
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
       publish_installers:
         description: Sign installers and attach them to the selected release tag
         type: boolean
@@ -64,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: ["${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-latest' }}", ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,7 +145,7 @@ jobs:
         shell: bash
         run: >-
           ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test
-          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission
+          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox
           -Dsurefire.failIfNoSpecifiedTests=false
       - name: Preserve native Provider and task admission reports
         if: ${{ always() && (steps.provider-admission.outcome == 'success' || steps.provider-admission.outcome == 'failure') }}

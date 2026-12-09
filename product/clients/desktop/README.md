@@ -6,7 +6,9 @@ Longo Code Desktop runs the shared Web interface in Electron. It starts the loca
 
 ## Windows alpha support
 
-Plan mode can read and analyze a project on native Windows when no OCI runner is configured. Commands and file edits are rejected before dispatch. Coding tasks with the default approval policy require a supported command sandbox. The bundled Java Host checks the required command launcher before creating new task state. The local sandbox supports macOS and Linux, and an explicitly configured OCI runner requires a POSIX host filesystem and a valid executable. Launcher availability does not prove that isolation will succeed. See [execution reliability](../../../docs/reference/EXECUTION_RELIABILITY.md).
+Plan mode can read the project and produce a plan on native Windows when no OCI runner is configured. The Host grants read and interaction capabilities, rejects model-requested file edits, and disables command dispatch for these runs.
+
+Coding tasks under the default approval policy require a supported command sandbox. The bundled Java Host checks the command launcher before creating new task state. The local sandbox supports macOS and Linux, and an explicitly configured OCI runner requires a POSIX host filesystem and a valid executable. Launcher availability does not prove that isolation will succeed. See [execution reliability](../../../docs/reference/EXECUTION_RELIABILITY.md).
 
 The packaged smoke checks onboarding, Renderer startup and Java process cleanup,
 then verifies the default refusal before any Provider call and that the draft is
