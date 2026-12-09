@@ -295,14 +295,10 @@ public class LongoCodeProductHost implements CodeProductHost {
 
     @Override
     public void requireRunPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
-        Objects.requireNonNull(approvalPolicy, "approvalPolicy");
-        if (Objects.requireNonNull(collaborationMode, "collaborationMode") != CodeCollaborationMode.PLAN
-                || configuration.commandContainer().isPresent()) {
-            try {
-                configuration.requireCommandRuntime(approvalPolicy);
-            } catch (IOException failure) {
-                throw new UncheckedIOException(failure);
-            }
+        try {
+            configuration.requireCommandRuntime(approvalPolicy, collaborationMode);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
         }
     }
 
