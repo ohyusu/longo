@@ -293,22 +293,12 @@ public class LongoCodeProductHost implements CodeProductHost {
     }
 
     @Override
-    public void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {
+    public void requireRunPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
         try {
-            configuration.requireCommandRuntime(approvalPolicy);
+            configuration.requireCommandRuntime(approvalPolicy, collaborationMode);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
-    }
-
-    @Override
-    public void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
-        Objects.requireNonNull(approvalPolicy, "approvalPolicy");
-        Objects.requireNonNull(collaborationMode, "collaborationMode");
-        if (collaborationMode == CodeCollaborationMode.PLAN && configuration.commandContainer().isEmpty()) {
-            return;
-        }
-        requireRunApprovalPolicy(approvalPolicy);
     }
 
     @Override
@@ -360,7 +350,7 @@ public class LongoCodeProductHost implements CodeProductHost {
             throw new IllegalStateException(
                     "Provider credential is not configured; add it in Longo Code Settings before running a task");
         }
-        requireRunApprovalPolicy(approvalPolicy, collaborationMode);
+        requireRunPolicy(approvalPolicy, collaborationMode);
         WorkspaceRunLeases.RunLease runLease = execution.isPresent()
                 ? WorkspaceRunLeases.resumeRunLease(executionEnvironment.workspace(),
                         UUID.fromString(execution.orElseThrow().runId().value()))

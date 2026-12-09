@@ -5,8 +5,8 @@ import { runInNewContext } from "node:vm";
 import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "../main/smoke-session-selection.js";
 
 test("foreground timing requires native and Renderer focus before starting the measurement", () => {
-  const source = readFileSync(new URL("../main/index.ts", import.meta.url), "utf8");
-  const start = source.indexOf("async function settleSmokeSessionSelection(");
+  const source = readFileSync(new URL("../main/smoke-renderer-performance.ts", import.meta.url), "utf8");
+  const start = source.indexOf("async function measureSmokeSessionSelection(");
   const measurement = source.indexOf("smokeSessionSelectionExpression(targetSessionId, action)", start);
   const precondition = source.slice(start, measurement);
   assert.match(precondition, /window\.webContents\.focus\(\)/u);

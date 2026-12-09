@@ -97,23 +97,14 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     }
 
     /**
-     * Checks whether the Host supports the requested approval posture before a new task or its
-     * brief is prepared. An input already committed by the Host is reconciled before this check.
+     * Checks whether the Host supports the requested approval policy and collaboration mode before
+     * a new task or its brief is prepared. An input already committed by the Host is reconciled
+     * before this check. Custom Host admission applies to every mode, including read-only planning.
      *
-     * @param approvalPolicy approval posture requested for the new run
+     * @param approvalPolicy approval policy requested for the new run
+     * @param collaborationMode collaboration mode requested for the new run
      */
-    default void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy) {}
-
-    /**
-     * Checks the requested task mode and approval posture before preparing task state.
-     * Hosts that do not distinguish collaboration modes keep their original approval check.
-     *
-     * @param approvalPolicy approval posture requested for the new run
-     * @param collaborationMode task capabilities requested for the new run
-     */
-    default void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
-        requireRunApprovalPolicy(approvalPolicy);
-    }
+    default void requireRunPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {}
 
     /**
      * Opens one task and binds exact-call approvals to the client protocol.

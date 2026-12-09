@@ -1,5 +1,13 @@
 import { requireNativeWindowsSmokeFixture } from "./smoke-native-windows.js";
 
+const windowsSandboxRefusalCopy = new RegExp(
+  "This task needs a command sandbox that native Windows cannot provide\\. "
+    + "Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox\\."
+    + "|此任务需要 Windows 原生版本尚未提供的命令沙箱。"
+    + "可切换为规划模式阅读项目，或在支持沙箱的 macOS、Linux 上执行编码任务。",
+  "u",
+);
+
 interface TaskRecoverySmokePort {
   readonly platform: string;
   readonly packaged: boolean;
@@ -56,13 +64,7 @@ export function createTaskRecoverySmoke(port: TaskRecoverySmokePort) {
     await port.enterPrompt(prompt, "native Windows default task submission");
     await port.click(/^(Send|发送)$/u, "native Windows default task submission");
     await port.waitCopy(
-      new RegExp(
-        "This task needs a command sandbox that native Windows cannot provide\\. "
-          + "Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox\\."
-          + "|此任务需要 Windows 原生版本尚未提供的命令沙箱。"
-          + "可切换为规划模式阅读项目，或在支持沙箱的 macOS、Linux 上执行编码任务。",
-        "u",
-      ),
+      windowsSandboxRefusalCopy,
       "native Windows sandbox refusal",
     );
     await port.wait(() => port.evaluate(`(() => {
@@ -71,6 +73,26 @@ export function createTaskRecoverySmoke(port: TaskRecoverySmokePort) {
         && document.querySelectorAll('[data-session-selected]').length === 0;
     })()`), "refused task retains draft without creating a Session");
     port.trace("windows-default-sandbox-refused");
+    port.quit();
+  }
+
+  async function verifyRecoveryRefusal(): Promise<void> {
+    if (!nativeWindows || port.environment.LONGO_DESKTOP_SMOKE !== "active-host-crash") {
+      throw new Error("Unexpected native Windows Host recovery scenario");
+    }
+    requireNativeWindowsSmokeFixture(port.platform, port.environment);
+    await port.waitCopy(windowsSandboxRefusalCopy, "native Windows recovery sandbox refusal");
+    await port.wait(() => port.evaluate(`(() => {
+      const sessions = [...document.querySelectorAll('[data-session-selected]')];
+      const selected = document.querySelector('[data-session-selected="true"]');
+      return sessions.length === 1 && selected instanceof HTMLElement
+        && selected.dataset.sessionContinuation === 'RECOVERY'
+        && (selected.dataset.sessionForkedFrom ?? '').length > 0
+        && selected.dataset.sessionPhase === 'partial'
+        && selected.dataset.sessionThreadState === 'needs-you'
+        && document.querySelector('[data-context-status="running"]') === null;
+    })()`), "refused Windows recovery retains its prepared Session without an active Run", 20_000);
+    port.trace("windows-recovery-sandbox-refused");
     port.quit();
   }
 
@@ -142,5 +164,5 @@ export function createTaskRecoverySmoke(port: TaskRecoverySmokePort) {
     throw new Error(`unexpected active Renderer generation ${String(generation)}`);
   }
 
-  return { nativeWindows, selectFullAccess, verifyDefaultRefusal, recoverActiveRenderer };
+  return { nativeWindows, selectFullAccess, verifyDefaultRefusal, verifyRecoveryRefusal, recoverActiveRenderer };
 }

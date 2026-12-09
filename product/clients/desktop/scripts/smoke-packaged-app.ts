@@ -153,7 +153,8 @@ const ACTIVE_HOST_CRASH_PHASES = Object.freeze([
 ]);
 const WINDOWS_ACTIVE_HOST_CRASH_PHASES = Object.freeze(ACTIVE_HOST_CRASH_PHASES.flatMap((phase) =>
   phase === "active-host-task-sent" ? ["windows-explicit-full-access", phase]
-    : phase === "active-host-patch-approved" ? ["active-host-patch-full-access-settled"] : [phase]));
+    : phase === "active-host-patch-approved" ? ["active-host-patch-full-access-settled"]
+    : phase === "active-host-recovery-continued" ? ["windows-recovery-sandbox-refused"] : [phase]));
 const PROJECT_TASK_SWITCH_PHASES = Object.freeze([
   "main-loaded",
   "single-instance-acquired",
@@ -635,16 +636,18 @@ try {
       !== "final class Interrupted { int value() { return 2; } }\n") {
     throw new Error("Native Windows explicit Full access patch was not preserved across Host recovery");
   }
-  if (interruptedProviderRequests !== 3) {
+  const expectedInterruptedProviderRequests = nativeWindows ? 2 : 3;
+  if (interruptedProviderRequests !== expectedInterruptedProviderRequests) {
     throw new Error(
-      `Active Host crash smoke expected one interrupted turn plus one explicit recovery dispatch; received ${String(interruptedProviderRequests)}`,
+      `Active Host crash smoke expected ${String(expectedInterruptedProviderRequests)} Provider calls; received ${String(interruptedProviderRequests)}`,
     );
   }
   // Title generation follows a settled model response. Only the root task has one:
-  // the recovery stream stays open until the running boundary is observed.
-  if (titleRequestsAtRecoveryDispatch !== 1 || interruptedTitleProviderRequests !== 1) {
+  // Windows refuses recovery before dispatch; other platforms keep its stream open.
+  const expectedTitlesAtRecoveryDispatch = nativeWindows ? undefined : 1;
+  if (titleRequestsAtRecoveryDispatch !== expectedTitlesAtRecoveryDispatch || interruptedTitleProviderRequests !== 1) {
     throw new Error(
-      `Active Host crash smoke expected one root title and no title during the open recovery stream; `
+      `Active Host crash smoke expected one root title and recovery dispatch=${String(!nativeWindows)}; `
       + `before recovery=${String(titleRequestsAtRecoveryDispatch)}, total=${String(interruptedTitleProviderRequests)}`,
     );
   }
@@ -702,9 +705,12 @@ try {
   }
   const platformLifecycle = process.platform === "darwin"
     ? ", plus macOS background retention"
-    : nativeWindows ? ", plus native Windows default sandbox refusal and explicit Full access fixture recovery (no command sandbox qualification)" : "";
+    : nativeWindows ? ", plus native Windows default sandbox refusal and explicit Full access fixture tasks (no command sandbox qualification)" : "";
+  const hostRecovery = nativeWindows
+    ? "idle Java Host recovery, interrupted-change review and refused recovery admission"
+    : "idle/active Java Host recovery";
   process.stdout.write(
-    `Verified packaged Browser Host, Desktop startup (p95 ${packagedColdStartP95Ms.toFixed(1)}ms; samples ${coldStartSamples.map((value) => value.toFixed(1)).join("/")}ms), exact cross-project task resume, active/idle Renderer recovery, idle/active Java Host recovery, and crash-time owner reaping${platformLifecycle}: ${basename(executable)} -> shared renderer -> bundled Java Host\n`,
+    `Verified packaged Browser Host, Desktop startup (p95 ${packagedColdStartP95Ms.toFixed(1)}ms; samples ${coldStartSamples.map((value) => value.toFixed(1)).join("/")}ms), exact cross-project task resume, active/idle Renderer recovery, ${hostRecovery}, and crash-time owner reaping${platformLifecycle}: ${basename(executable)} -> shared renderer -> bundled Java Host\n`,
   );
 } finally {
   try {

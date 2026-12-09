@@ -43,6 +43,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ProductRetainedTaskLifecycleTest {
     @TempDir
@@ -107,6 +109,41 @@ class ProductRetainedTaskLifecycleTest {
         fixture.task.suspendRetainedExecution().toCompletableFuture().get(5, TimeUnit.SECONDS);
     }
 
+    @ParameterizedTest
+    @CsvSource({"cancel, false", "complete, false", "fail, false", "timeout, false",
+            "cancel, true", "complete, true", "fail, true", "timeout, true"})
+    void finishingAnOutcomeWaitCannotSuppressTerminalPublication(String action, boolean minimalRuntimeStage)
+            throws Exception {
+        Fixture fixture = fixture();
+        fixture.runner.minimalResultView = minimalRuntimeStage;
+        var run = fixture.task.start(AgentRequest.text("Inspect"));
+        try {
+            var observer = run.outcome().toCompletableFuture();
+            switch (action) {
+                case "cancel" -> observer.cancel(false);
+                case "complete" -> observer.complete(null);
+                case "fail" -> observer.completeExceptionally(new IllegalStateException("Caller stopped waiting"));
+                case "timeout" -> observer.orTimeout(0, TimeUnit.MILLISECONDS);
+                default -> throw new AssertionError(action);
+            }
+            observer.handle((outcome, failure) -> null).get(5, TimeUnit.SECONDS);
+            assertThat(fixture.runner.result).isNotDone();
+            assertThat(fixture.runner.runtime.runLease().isReleased()).isFalse();
+            assertThat(fixture.modelCloses).hasValue(0);
+            fixture.runner.publish.countDown();
+            fixture.runner.complete();
+            assertThat(fixture.runner.publishing.await(5, TimeUnit.SECONDS))
+                .as("The real task must still publish its terminal outcome after a caller finishes waiting")
+                .isTrue();
+            assertThat(run.outcome().toCompletableFuture().get(5, TimeUnit.SECONDS)).isNotNull();
+            assertThat(fixture.runner.publications).hasValue(1);
+            assertThat(fixture.runner.runtime.runLease().isReleased()).isTrue();
+        } finally {
+            fixture.runner.publish.countDown();
+            fixture.task.suspendRetainedExecution().toCompletableFuture().get(5, TimeUnit.SECONDS);
+        }
+    }
+
     private Fixture fixture() throws Exception {
         Path workspace = Files.createDirectory(root.resolve("workspace"));
         ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of("LONGO_"
@@ -158,6 +195,7 @@ class ProductRetainedTaskLifecycleTest {
         private final CountDownLatch publish = new CountDownLatch(1);
         private final AtomicInteger publications = new AtomicInteger();
         private ProductTaskRuntime runtime;
+        private boolean minimalResultView;
 
         void complete() {
             Instant now = Instant.now();
@@ -209,7 +247,7 @@ class ProductRetainedTaskLifecycleTest {
 
         @Override
         public CompletionStage<AgentResult> result() {
-            return result;
+            return minimalResultView ? result.minimalCompletionStage() : result.copy();
         }
 
         @Override
