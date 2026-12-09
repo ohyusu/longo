@@ -614,6 +614,9 @@ async function initializeConnectedRuntime(
     beforeApply?: () => void,
     generation = ++sessionRequestGeneration,
   ): Promise<void> => {
+    const requestIsCurrent = () => generation === sessionRequestGeneration
+      && (beforeApply !== undefined || projection.getSnapshot().selectedSessionId === sessionId);
+    if (!requestIsCurrent()) return;
     // Callers without a deferred selection already own the displayed task.
     if (beforeApply === undefined) sessionLoadGeneration = generation;
     const target = sessionProjections.controllerForSession(sessionId);
@@ -624,23 +627,29 @@ async function initializeConnectedRuntime(
       opened = await readSessionOpen(sessionId);
       transcriptPage = opened.transcript;
     } catch (cause) {
+      if (!requestIsCurrent()) return;
       // A secondary projection failure does not mean its facts are empty.
       // Restore only the confirmed Timeline and retain the original input,
       // brief, and evidence projections with a diagnostic for repair.
-      transcriptPage = await client.readSessionTranscript({
-        sessionId,
-        snapshotVersion: -1,
-        beforeSequence: 0,
-        maxItems: capabilities.maxSessionTranscriptItems,
-      });
-      if (generation !== sessionRequestGeneration) return;
+      try {
+        transcriptPage = await client.readSessionTranscript({
+          sessionId,
+          snapshotVersion: -1,
+          beforeSequence: 0,
+          maxItems: capabilities.maxSessionTranscriptItems,
+        });
+      } catch (transcriptFailure) {
+        if (!requestIsCurrent()) return;
+        throw transcriptFailure;
+      }
+      if (!requestIsCurrent()) return;
       target.diagnosticCopy(
         "notification.productStateRestore",
         undefined,
         cause instanceof Error ? cause.message : "Session open error",
       );
     }
-    if (generation !== sessionRequestGeneration) return;
+    if (!requestIsCurrent()) return;
     // Keep the currently visible task readable while Java opens an uncached
     // target. The caller switches the independent Session projection only
     // after this authoritative read is ready; every projection write below
@@ -696,7 +705,8 @@ async function initializeConnectedRuntime(
       : parseTerminalDeliveryEvidence(restoredTerminalEvent(sessionId, latestEvidence));
     if (latestDelivery?.status === "PARTIAL" || latestDelivery?.status === "UNKNOWN") {
       await refreshSessions();
-      if (generation !== sessionLoadGeneration) return;
+      if (generation !== sessionLoadGeneration
+        || projection.getSnapshot().selectedSessionId !== sessionId) return;
     }
     const latestChanged = [...evidence].reverse().find((item) => {
       const delivery = parseTerminalDeliveryEvidence(restoredTerminalEvent(sessionId, item));
@@ -713,15 +723,19 @@ async function initializeConnectedRuntime(
     if (knownSessions.has(sessionId)
       || projection.getSnapshot().selectedSessionId !== sessionId) return;
     const fallbackSessionId = knownSessions.keys().next().value as string | undefined;
+    // Removal may settle while a later explicit selection is still opening.
+    // Hydrate the temporary fallback without invalidating that pending request.
+    const generation = pendingSessionSelection === sessionRequestGeneration
+      ? sessionRequestGeneration : ++sessionRequestGeneration;
     transcriptWindow = undefined;
     runEvidenceWindow = undefined;
     if (fallbackSessionId === undefined) {
-      sessionLoadGeneration = ++sessionRequestGeneration;
+      sessionLoadGeneration = generation;
       sessionProjections.newTask();
       return;
     }
     sessionProjections.selectSession(fallbackSessionId);
-    await hydrateSession(fallbackSessionId);
+    await hydrateSession(fallbackSessionId, false, undefined, generation);
   };
 
   async function hydrateLiveDiff(live: NonNullable<typeof pendingLiveDiff>): Promise<void> {

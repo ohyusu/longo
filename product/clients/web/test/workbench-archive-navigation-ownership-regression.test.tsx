@@ -305,3 +305,119 @@ test.each([false, true])("the committed turn uses the Host's historical fork cap
     expect(within(turn).queryByRole("button", { name })).toBeNull();
   }
 });
+
+
+test.each([true, false])("archiving the selected task waits for draft persistence (%s)", async saved => {
+  const runtime = await createAppRuntime({ host: "browser" });
+  const source = runtime.projection.getSnapshot().selectedSessionId;
+  const archiveSession = vi.fn(runtime.actions.archiveSession!);
+  const calls: string[] = [];
+  const saveProductState = vi.fn(async (...args: Parameters<typeof runtime.actions.saveProductState>) => {
+    calls.push("save");
+    return saved ? runtime.actions.saveProductState(...args) : undefined;
+  });
+  const actions = { ...runtime.actions, saveProductState, archiveSession: async (id: string, archived: boolean) => {
+    calls.push("archive");
+    return archiveSession(id, archived);
+  } };
+  render(<ProjectionProvider store={runtime.projection}>
+    <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
+  </ProjectionProvider>);
+  await waitFor(() => expect(document.querySelector("main")?.getAttribute("data-product-state-ready")).toBe("true"));
+  const menu = await waitFor(() => within(row(source)).getByRole("button", { name: /任务操作|Task actions/iu }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit test draft" }));
+  await userEvent.click(menu);
+  await userEvent.click(await screen.findByRole("menuitem", { name: /归档任务|Archive task/iu }));
+  await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+  if (saved) {
+    await waitFor(() => expect(runtime.projection.getSnapshot().selectedSessionId).not.toBe(source));
+    expect(calls.slice(0, 2)).toEqual(["save", "archive"]);
+    const retained = await runtime.actions.loadProductState(source);
+    expect(retained.draft.parts).toEqual([{ type: "text", text: "one" }]);
+    expect(new URL(window.location.href).searchParams.get("session")).toBe(runtime.projection.getSnapshot().selectedSessionId);
+  } else {
+    expect(archiveSession).not.toHaveBeenCalled();
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(source);
+    expect(new URL(window.location.href).searchParams.get("session")).toBe(source);
+  }
+});
+
+
+test.each([
+  { operation: "archive", last: false }, { operation: "archive", last: true },
+  { operation: "delete", last: false }, { operation: "delete", last: true },
+] as const)("$operation of the visible task updates its address (last task: $last)", async ({ operation, last }) => {
+  const runtime = await createAppRuntime({ host: "browser" });
+  const source = runtime.projection.getSnapshot().selectedSessionId;
+  if (last) runtime.projection.applyAuthoritative(current => ({
+    ...current, sessions: current.sessions.filter(session => session.id === source),
+  }));
+  render(<ProjectionProvider store={runtime.projection}>
+    <Workbench platform={resolvePlatformBridge()} actions={runtime.actions} notices={runtime.notices} />
+  </ProjectionProvider>);
+  await waitFor(() => expect(document.querySelector("main")?.getAttribute("data-product-state-ready")).toBe("true"));
+  await userEvent.click(await waitFor(() => within(row(source)).getByRole("button", { name: /任务操作|Task actions/iu })));
+  await userEvent.click(await screen.findByRole("menuitem", { name:
+    operation === "archive" ? /归档任务|Archive task/iu : /删除任务|Delete task/iu,
+  }));
+  if (operation === "delete") {
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: /永久删除|Delete permanently/iu }));
+  }
+  await waitFor(() => expect(runtime.projection.getSnapshot().selectedSessionId).not.toBe(source));
+  const selected = runtime.projection.getSnapshot().selectedSessionId;
+  expect(new URL(window.location.href).searchParams.get("session")).toBe(selected || null);
+  expect(new URL(window.location.href).searchParams.get("fixture")).toBe("changes-ready");
+});
+
+test("a late archive does not replace a later task address", async () => {
+  const runtime = await createAppRuntime({ host: "browser" });
+  const source = runtime.projection.getSnapshot().selectedSessionId;
+  const later = runtime.projection.getSnapshot().sessions.find(session => session.id !== source)!;
+  const receipt = gate();
+  const archiveSession = vi.fn(async (id: string, archived: boolean) => {
+    await receipt.promise;
+    return runtime.actions.archiveSession!(id, archived);
+  });
+  const actions = { ...runtime.actions, archiveSession };
+  render(<ProjectionProvider store={runtime.projection}>
+    <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
+  </ProjectionProvider>);
+  await waitFor(() => expect(document.querySelector("main")?.getAttribute("data-product-state-ready")).toBe("true"));
+  await userEvent.click(await waitFor(() => within(row(source)).getByRole("button", { name: /任务操作|Task actions/iu })));
+  await userEvent.click(await screen.findByRole("menuitem", { name: /归档任务|Archive task/iu }));
+  await waitFor(() => expect(archiveSession).toHaveBeenCalledOnce());
+  selectRow(later.id);
+  await waitFor(() => expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.id));
+  const address = window.location.href;
+  await act(async () => { receipt.resolve(true); await archiveSession.mock.results[0]!.value; });
+  expect(window.location.href).toBe(address);
+  expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.id);
+});
+
+test("a failed newer navigation keeps the accepted archive fallback address", async () => {
+  const runtime = await createAppRuntime({ host: "browser" });
+  const source = runtime.projection.getSnapshot().selectedSessionId;
+  const later = runtime.projection.getSnapshot().sessions.find(session => session.id !== source)!;
+  const receipt = gate();
+  const opening = gate();
+  const archiveSession = vi.fn(async (id: string, archived: boolean) => {
+    await receipt.promise;
+    return runtime.actions.archiveSession!(id, archived);
+  });
+  const selectSession = vi.fn(async () => opening.promise);
+  render(<ProjectionProvider store={runtime.projection}>
+    <Workbench platform={resolvePlatformBridge()} actions={{ ...runtime.actions, archiveSession, selectSession }}
+      notices={runtime.notices} />
+  </ProjectionProvider>);
+  await waitFor(() => expect(document.querySelector("main")?.getAttribute("data-product-state-ready")).toBe("true"));
+  await userEvent.click(await waitFor(() => within(row(source)).getByRole("button", { name: /任务操作|Task actions/iu })));
+  await userEvent.click(await screen.findByRole("menuitem", { name: /归档任务|Archive task/iu }));
+  await waitFor(() => expect(archiveSession).toHaveBeenCalledOnce());
+  selectRow(later.id);
+  await waitFor(() => expect(selectSession).toHaveBeenCalledOnce());
+  await act(async () => { receipt.resolve(true); await archiveSession.mock.results[0]!.value; });
+  expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.id);
+  await act(async () => { opening.resolve(false); await selectSession.mock.results[0]!.value; });
+  expect(new URL(window.location.href).searchParams.get("session")).toBe(later.id);
+});

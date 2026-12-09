@@ -32,6 +32,7 @@ import { cx } from "@/foundation/ui/cx";
 import { createDeferredDialog } from "@/product/loading/deferred-dialog";
 import { AttentionDock } from "@/product/approval/attention-dock";
 import { useWorkbenchInteractions } from "./use-workbench-interactions";
+import { usePersistDraftBeforeNavigation, useSessionRemoval } from "./use-session-navigation";
 import { NotificationCenterGate } from "@/product/notifications/notification-center-gate";
 import {
   captureNativeAttention,
@@ -123,7 +124,7 @@ import {
   platformMenuCommandId,
 } from "@/product/shell/platform-menu-command";
 import type { SettingsSection } from "@/product/settings/settings-dialog";
-import { useProjectionWithoutLiveAssistantText } from "@/projection/react/projection-context";
+import { useProjectionStore, useProjectionWithoutLiveAssistantText } from "@/projection/react/projection-context";
 import { verificationProductStatusLabel } from "@/projection/verification-presentation";
 import type {
   ProjectTaskSearchView,
@@ -222,6 +223,7 @@ export function Workbench({
   readonly notices: ProductNoticeStore;
 }) {
   const projection = useProjectionWithoutLiveAssistantText();
+  const projectionStore = useProjectionStore();
   const registry = useMemo(() => new CommandRegistry(), []);
   const [productState, setProductState] = useState(
     () => createDefaultProductState(projection.selectedSessionId),
@@ -663,27 +665,10 @@ export function Workbench({
     };
   }, [platform, projection.productHost.workspacePath]);
 
-  const persistDraftBeforeNavigation = useCallback(async (): Promise<boolean> => {
-    if (!productStateAvailable) return true;
-    if (!productStateHydrated || !productStateDirty) return true;
-    // The debounced writer is intentionally quiet while typing, but task and
-    // project navigation are hard persistence boundaries. Java must settle
-    // the exact draft revision before either identity can change.
-    const recoveryToken = draftRecoveryToken.current;
-    const saved = await actions.saveProductState(productState);
-    if (saved === undefined) return false;
-    if (recoveryToken === undefined) return true;
-    acknowledgeDraftRecovery(
-      window.sessionStorage,
-      saved.sessionId,
-      recoveryToken,
-      saved.revision,
-    );
-    if (draftRecoveryToken.current === recoveryToken) {
-      draftRecoveryToken.current = undefined;
-    }
-    return true;
-  }, [actions, productState, productStateAvailable, productStateDirty, productStateHydrated]);
+  const persistDraftBeforeNavigation = usePersistDraftBeforeNavigation({
+    actions, productState, enabled: productStateAvailable && productStateHydrated,
+    dirty: productStateDirty, draftRecoveryToken, loadGeneration, setProductState,
+  });
 
   const draftNavigationBlocked = useCallback(() => {
     notices.push({
@@ -1447,12 +1432,14 @@ export function Workbench({
     if (generation !== sessionSelectionGeneration.current) return false;
     if (!persisted) {
       setSwitchingSessionId("");
+      if (navigation === "push") writeSessionNavigation(projectionStore.getSnapshot().selectedSessionId, "replace");
       return false;
     }
     const discarded = await discardPendingWorktree();
     if (generation !== sessionSelectionGeneration.current) return false;
     if (!discarded) {
       setSwitchingSessionId("");
+      if (navigation === "push") writeSessionNavigation(projectionStore.getSnapshot().selectedSessionId, "replace");
       return false;
     }
     const accepted = await actions.selectSession(sessionId);
@@ -1463,6 +1450,7 @@ export function Workbench({
     if (generation !== sessionSelectionGeneration.current) return accepted;
     setSwitchingSessionId((current) => current === sessionId ? "" : current);
     if (!accepted) {
+      if (navigation === "push") writeSessionNavigation(projectionStore.getSnapshot().selectedSessionId, "replace");
       if (pendingComposerFocusSessionId.current === sessionId) {
         pendingComposerFocusSessionId.current = null;
       }
@@ -1474,7 +1462,10 @@ export function Workbench({
     } else if (navigation === "push") writeSessionNavigation(sessionId, "push");
     return accepted;
   }, [actions, beginSessionNavigation, discardPendingWorktree, i18n, notices, persistDraftBeforeNavigation,
-    projection.selectedSessionId, switchingSessionId]);
+    projection.selectedSessionId, projectionStore, switchingSessionId]);
+  const { archiveSession, deleteSession } = useSessionRemoval(
+    actions, beginSessionNavigation, sessionSelectionGeneration, persistDraftBeforeNavigation,
+  );
   const latestSelectSession = useRef(selectSession);
   const selectAfterMutation = useCallback(async (sessionId: string, changed: () => Promise<string | undefined>) => {
     const generation = beginSessionNavigation();
@@ -1651,7 +1642,7 @@ export function Workbench({
           && projectionRef.current.selectedSessionId.length > 0
           && canArchiveSession(projectionRef.current.phase),
         execute: async () => {
-          await actions.archiveSession?.(projectionRef.current.selectedSessionId, true);
+          await archiveSession(projectionRef.current.selectedSessionId, true);
         },
       }),
       registry.register({
@@ -1724,7 +1715,7 @@ export function Workbench({
       }),
     ];
     return () => unregister.forEach((dispose) => dispose());
-  }, [actions, continueInFreshTask, createManagedWorktree, i18n, interactiveTerminalsSupported,
+  }, [actions, archiveSession, continueInFreshTask, createManagedWorktree, i18n, interactiveTerminalsSupported,
     managedWorktreesSupported, openSettings, platform, registry, revealCurrentWorkspace, selectSession,
     sessionArchiveSupported, startNewSession, terminalActions, updateDetailTab, worktreeCreating]);
 
@@ -2077,11 +2068,11 @@ export function Workbench({
 
   // Navigation must persist the latest committed draft. Keep its handlers current
   // without rebuilding the entire task directory for each Composer keystroke.
-  const railNavigation = useRef({ restoreAndSelectSession, openProject, createManagedWorktree });
+  const railNavigation = useRef({ archiveSession, deleteSession, restoreAndSelectSession, openProject, createManagedWorktree });
   useLayoutEffect(() => {
     latestSelectSession.current = selectSession;
-    railNavigation.current = { restoreAndSelectSession, openProject, createManagedWorktree };
-  }, [selectSession, restoreAndSelectSession, openProject, createManagedWorktree]);
+    railNavigation.current = { archiveSession, deleteSession, restoreAndSelectSession, openProject, createManagedWorktree };
+  }, [archiveSession, deleteSession, selectSession, restoreAndSelectSession, openProject, createManagedWorktree]);
   const taskRail = useMemo(() => (
     <Suspense fallback={(
       <TaskRailFallback
@@ -2115,10 +2106,10 @@ export function Workbench({
       {...(actions.renameSession === undefined ? {} : { onRename: actions.renameSession })}
       {...(actions.forkSession === undefined ? {} : { onFork: forkAndSelectSession })}
       {...(actions.archiveSession === undefined ? {} : {
-        onArchive: actions.archiveSession,
+        onArchive: (id: string, archived: boolean) => railNavigation.current.archiveSession(id, archived),
         onRestoreAndSelect: (sessionId: string) => railNavigation.current.restoreAndSelectSession(sessionId),
       })}
-      {...(actions.deleteSession === undefined ? {} : { onDelete: actions.deleteSession })}
+      {...(actions.deleteSession === undefined ? {} : { onDelete: (id: string) => railNavigation.current.deleteSession(id) })}
       archiveDisabled={(session) => !canArchiveSession(session.phase)}
       deleteDisabled={(session) => !canArchiveSession(session.phase)}
       searchOpen={false}
@@ -2552,14 +2543,14 @@ export function Workbench({
           {...(actions.renameSession === undefined ? {} : { onRename: actions.renameSession })}
           {...(actions.forkSession === undefined ? {} : { onFork: forkAndSelectSession })}
           {...(actions.archiveSession === undefined ? {} : {
-            onArchive: actions.archiveSession,
+            onArchive: (id: string, archived: boolean) => railNavigation.current.archiveSession(id, archived),
             onRestoreAndSelect: async (sessionId: string) => {
               const accepted = await restoreAndSelectSession(sessionId);
               if (accepted) setCompactPane((current) => current === "tasks" ? undefined : current);
               return accepted;
             },
           })}
-          {...(actions.deleteSession === undefined ? {} : { onDelete: actions.deleteSession })}
+          {...(actions.deleteSession === undefined ? {} : { onDelete: (id: string) => railNavigation.current.deleteSession(id) })}
           archiveDisabled={(session) => !canArchiveSession(session.phase)}
           deleteDisabled={(session) => !canArchiveSession(session.phase)}
           searchOpen={false}
