@@ -1293,6 +1293,7 @@ public final class AppServerRuntime {
                             AppProtocol.RunStartOutcome.ALREADY_COMMITTED)), () -> {});
         }
         requireRunAdmissionCapacity(request, params.sessionId());
+        CodeProductHost.rejectLegacyRunPolicyHooks(host);
         host.requireRunPolicy(approvalPolicy, collaborationMode);
         CodePromptResolution prompt = Objects.requireNonNull(host.resolvePrompt(params.prompt(), params.sessionId(),
                         intent), "CodeProductHost returned no prompt resolution");

@@ -78,6 +78,8 @@ import io.github.ohyusu.longo.core.AgentRunnerOptions;
 import io.github.ohyusu.longo.governance.policy.ToolPolicyAdmissionGate;
 import io.github.ohyusu.longo.testkit.ScriptedModel;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -887,6 +889,71 @@ class LongoAppServerTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"DEFAULT, SINGLE", "PLAN, SINGLE", "DEFAULT, DOUBLE", "PLAN, DOUBLE"})
+    @Timeout(30)
+    void legacyHostPolicyHooksRequireMigrationBeforeAdmission(String mode, String signature) throws Exception {
+        AtomicInteger legacyCalls = new AtomicInteger();
+        AtomicInteger resolutions = new AtomicInteger();
+        AtomicInteger preparations = new AtomicInteger();
+        AtomicInteger opens = new AtomicInteger();
+        class LegacyHost implements CodeProductHost {
+            @Override
+            public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission, String sessionId) {
+                resolutions.incrementAndGet();
+                throw new IllegalStateException("Prompt resolution must follow policy migration");
+            }
+
+            @Override
+            public void prepareSession(SessionId sessionId, CodeRunIntent intent, String modelProfileId) {
+                preparations.incrementAndGet();
+                throw new IllegalStateException("Session preparation must follow policy migration");
+            }
+
+            @Override
+            public CodeTask open(CodeTaskRequest request) {
+                opens.incrementAndGet();
+                throw new IllegalStateException("Task opening must follow policy migration");
+            }
+
+            @Override
+            public Set<CodeProductCapability> capabilities() {
+                return Set.of(CodeProductCapability.PLAN_RUNS);
+            }
+        }
+        // No @Override: these retain the public signatures of Hosts compiled against the old API.
+        CodeProductHost host = signature.equals("SINGLE") ? new LegacyHost() {
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy) {
+                legacyCalls.incrementAndGet();
+                throw new AssertionError("The migration check must not invoke a legacy hook");
+            }
+        } : new LegacyHost() {
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy, CodeCollaborationMode collaborationMode) {
+                legacyCalls.incrementAndGet();
+                throw new AssertionError("The migration check must not invoke a legacy hook");
+            }
+        };
+        try (Connection connection = new Connection(new LongoAppServer("legacy-host-policy", host))) {
+            connection.send(request("init", "initialize", "{\"protocolVersion\":\"2\","
+                    + "\"clientVersion\":\"legacy-host-policy\",\"capabilities\":{" + capabilities() + "}}"));
+            connection.response("init");
+            connection.event("initialized");
+            connection.send(request("start", "run/start", JSON.writeValueAsString(Map.of(
+                    "prompt", JSON.readTree(promptJson("Inspect the workspace")), "inputId", "legacy-input",
+                    "sessionId", "legacy-session", "intent", "NORMAL", "approvalPolicy", "FULL_ACCESS",
+                    "collaborationMode", mode, "modelProfileId", "", "metadata", Map.of()))));
+            JsonNode rejection = connection.response("start").get("error");
+            assertThat(rejection).isNotNull();
+            assertThat(rejection.get("code").intValue()).isEqualTo(-32002);
+            assertThat(rejection.get("message").stringValue())
+                .contains("remove requireRunApprovalPolicy", "requireRunPolicy(approvalPolicy, collaborationMode)");
+            assertThat(legacyCalls).hasValue(0);
+            assertThat(resolutions).hasValue(0);
+            assertThat(preparations).hasValue(0);
+            assertThat(opens).hasValue(0);
+        }
+    }
+
     @Test
     @Timeout(30)
     void reconcilesAnExactlyCommittedTaskIdentityWithoutOpeningOrRerunning() throws Exception {
@@ -915,6 +982,11 @@ class LongoAppServerTest {
         AtomicBoolean prepared = new AtomicBoolean();
         AtomicBoolean resolved = new AtomicBoolean();
         CodeProductHost host = new CodeProductHost() {
+            // Committed reconciliation must precede even a legacy-hook migration failure.
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy) {
+                throw new AssertionError("Committed task reconciliation must not invoke a legacy hook");
+            }
+
             @Override
             public void requireRunPolicy(CodeApprovalPolicy policy, CodeCollaborationMode mode) {
                 throw new AssertionError("Committed task reconciliation must not require a new execution backend");

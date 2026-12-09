@@ -36,6 +36,12 @@ The TUI capabilities described below apply only to the original App entry point 
 
 This module is assembled and regression-tested through the explicit `managed-product` profile, outside the default SDK Reactor. Like App Server and Terminal, it is outside the current Maven Central SDK publication surface; the relevant release manifest defines exact artifacts and SBOM scope.
 
+### Custom Host policy migration
+
+Custom Hosts must move their business admission checks to `requireRunPolicy(CodeApprovalPolicy, CodeCollaborationMode)` and remove the old `requireRunApprovalPolicy` methods, both the single-parameter and two-parameter signatures. A `LongoCodeProductHost` subclass that overrides the new hook should call `super.requireRunPolicy(...)` to retain the built-in command-runtime checks. Planning still executes the custom business policy before any task is prepared.
+
+App Protocol new-run admission and direct `LongoCodeProductHost.open` reject Host instances that still expose either old public signature, including inherited methods and previously compiled implementations. After this signature check, admission invokes the new hook normally. An identical already-committed input is reconciled without executing the protocol's new-run checks. A separate custom `CodeProductHost` implementation owns policy enforcement at any direct-open API it exposes.
+
 ## 2. Configuration and first startup
 
 On first interactive `longo code` (equivalently bare `longo`) in the self-contained macOS product, Terminal completes Provider, model, and reasoning-effort configuration before loading OpenTUI or starting Java Host. Available Providers depend on the product package. DeepSeek's model catalog offers `deepseek-flash` and `deepseek-v4-pro`, retaining the `deepseek-v4-flash` identifier used by existing Sessions.

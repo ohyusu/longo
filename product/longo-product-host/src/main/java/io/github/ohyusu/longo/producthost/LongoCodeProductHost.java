@@ -314,6 +314,7 @@ public class LongoCodeProductHost implements CodeProductHost {
         CodeRunIntent intent = request.intent();
         CodeApprovalPolicy approvalPolicy = request.approvalPolicy();
         CodeCollaborationMode collaborationMode = request.collaborationMode();
+        CodeProductHost.rejectLegacyRunPolicyHooks(this);
         if (intent != CodeRunIntent.NORMAL && sessionId.isEmpty()) {
             throw new IllegalStateException("Recovery admission requires an existing Session");
         }

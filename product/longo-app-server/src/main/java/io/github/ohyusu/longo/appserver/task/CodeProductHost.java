@@ -107,6 +107,31 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     default void requireRunPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {}
 
     /**
+     * Rejects obsolete public hooks whose business checks the current admission API would otherwise skip.
+     * This inspects inherited signatures without invoking legacy policy code.
+     *
+     * @param host the exact Host receiving a new task admission
+     */
+    static void rejectLegacyRunPolicyHooks(CodeProductHost host) {
+        Class<?> hostClass = Objects.requireNonNull(host, "host").getClass();
+        if (hasLegacyRunPolicyHook(hostClass, CodeApprovalPolicy.class)
+                || hasLegacyRunPolicyHook(hostClass, CodeApprovalPolicy.class, CodeCollaborationMode.class)) {
+            throw new IllegalStateException("Legacy Product Host admission hooks are unsupported; "
+                    + "remove requireRunApprovalPolicy and migrate business checks to "
+                    + "requireRunPolicy(approvalPolicy, collaborationMode)");
+        }
+    }
+
+    private static boolean hasLegacyRunPolicyHook(Class<?> hostClass, Class<?>... parameterTypes) {
+        try {
+            hostClass.getMethod("requireRunApprovalPolicy", parameterTypes);
+            return true;
+        } catch (NoSuchMethodException absent) {
+            return false;
+        }
+    }
+
+    /**
      * Opens one task and binds exact-call approvals to the client protocol.
      * Implementations configure the model, Runner policy/capabilities, Session
      * store and workspace; the app server never invents those authorities.

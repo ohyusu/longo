@@ -102,6 +102,12 @@
 
 该模块通过显式 `managed-product` profile 装配与回归，不在默认 SDK Reactor 中。它与 App Server、Terminal 一样不进入当前 Maven Central SDK 发布面；具体制品与 SBOM 范围由对应发布清单决定。
 
+### 自定义 Host 准入策略迁移
+
+自定义 Host 必须把业务准入检查迁移到 `requireRunPolicy(CodeApprovalPolicy, CodeCollaborationMode)`，并移除旧 `requireRunApprovalPolicy` 的单参数和双参数方法。`LongoCodeProductHost` 子类覆盖新钩子时，应调用 `super.requireRunPolicy(...)` 保留内置命令运行器检查。规划模式仍须在准备任务前执行自定义业务策略。
+
+App Protocol 的新 Run 准入与直接 `LongoCodeProductHost.open` 会拒绝仍暴露任一旧 public 签名的 Host，包括继承的方法和已编译的旧实现。签名检查通过后，准入仍正常调用新钩子。内容相同且已提交的输入仍通过协议重放对账返回，不重新执行新 Run 准入检查；独立实现的自定义 `CodeProductHost` 需自行在其直接开放的 open API 上执行准入策略。
+
 ## 2. 配置与首次启动
 
 自包含 macOS 产品首次交互运行 `longo code`（裸 `longo` 同义）时，终端在加载 OpenTUI 和启动 Java Host 之前完成 Provider、model 与推理强度配置。可选 Provider 由当前产品包决定；DeepSeek 模型目录提供 `deepseek-flash` 与 `deepseek-v4-pro`，并保留已有 Session 使用的 `deepseek-v4-flash` 标识。
