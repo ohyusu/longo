@@ -65,6 +65,7 @@ import { runHostConfigurationTransition, stopHostOwner } from "./host-configurat
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
 import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
+import { requireNativeWindowsSmokeFixture, WINDOWS_REFUSAL_MODE } from "./smoke-native-windows.js";
 import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "./smoke-session-selection.js";
 import {
   boundedDiagnostic,
@@ -189,6 +190,7 @@ const DESKTOP_SMOKE = DESKTOP_SMOKE_MODE === "1"
   || DESKTOP_SMOKE_MODE === "provider-unknown-recovery"
   || DESKTOP_SMOKE_MODE === "renderer-crash"
   || DESKTOP_SMOKE_MODE === "active-run-crash"
+  || DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE
   || DESKTOP_SMOKE_MODE === "project-task-switch"
   || DESKTOP_SMOKE_MODE === "owner-exit"
   || DESKTOP_SMOKE_MODE === "window-geometry"
@@ -2138,6 +2140,14 @@ function registerDesktopBridge(): void {
         } else {
           finishRendererCrashSmokeWhenReady();
         }
+      } else if (DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE) {
+        void driveWindowsSandboxRefusalSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
+          smokeTrace(`windows-sandbox-refusal-failed:${boundedDiagnostic(
+            cause instanceof Error ? cause.message : String(cause),
+          )}`);
+          process.exitCode = 1;
+          app.quit();
+        });
       } else if (DESKTOP_SMOKE_MODE === "active-run-crash") {
         void driveActiveRunRendererCrashSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
           smokeTrace(`active-run-failed:${boundedDiagnostic(
@@ -3534,11 +3544,70 @@ async function recordSmokeMemory(window: BrowserWindow, phase = ""): Promise<voi
   smokeMetric(`${prefix}renderer-dom-nodes`, rendererHeap.domNodes);
 }
 
+function nativeWindowsPackagedSmoke(): boolean {
+  return process.platform === "win32" && app.isPackaged;
+}
+
+async function selectNativeWindowsSmokeFullAccess(): Promise<void> {
+  if (!nativeWindowsPackagedSmoke()) return;
+  requireNativeWindowsSmokeFixture(process.platform, process.env);
+  const selected = () => mainWindow?.webContents.executeJavaScript(`(() => {
+    const trigger = [...document.querySelectorAll('[role="combobox"]')].find((candidate) =>
+      /^(Choose task permissions|选择任务权限)$/u.test(candidate.getAttribute('aria-label') ?? ''));
+    return trigger instanceof HTMLElement
+      && /^(Full access|完全访问权限)/u.test(trigger.innerText.trim());
+  })()`) ?? Promise.resolve(false);
+  if (!await selected()) {
+    await clickSmokeButton(/^(Choose task permissions|选择任务权限)$/u, "fixture explicit permission selection");
+    await waitForSmokeRenderer(() => mainWindow?.webContents.executeJavaScript(`(() => {
+      const option = [...document.querySelectorAll('[role="option"]')].find((candidate) =>
+        /^(Full access|完全访问权限)/u.test(candidate.textContent?.trim() ?? ''));
+      if (!(option instanceof HTMLElement) || option.getAttribute('aria-disabled') === 'true') return false;
+      option.click();
+      return true;
+    })()`) ?? Promise.resolve(false), "fixture Full access option");
+    await waitForSmokeRenderer(selected, "fixture explicit Full access acknowledgement");
+  }
+  smokeTrace("windows-explicit-full-access");
+}
+
+async function driveWindowsSandboxRefusalSmoke(generation: number): Promise<void> {
+  if (!nativeWindowsPackagedSmoke() || generation !== 1) {
+    throw new Error("Unexpected native Windows sandbox refusal scenario");
+  }
+  requireNativeWindowsSmokeFixture(process.platform, process.env);
+  const window = mainWindow;
+  if (window === undefined || window.isDestroyed()) throw new Error("Windows refusal smoke has no Renderer");
+  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+    const trigger = [...document.querySelectorAll('[role="combobox"]')].find((candidate) =>
+      /^(Choose task permissions|选择任务权限)$/u.test(candidate.getAttribute('aria-label') ?? ''));
+    return trigger instanceof HTMLElement
+      && /^(Request approval|请求批准)/u.test(trigger.innerText.trim());
+  })()`), "native Windows default approval policy");
+  const prompt = "Verify unsupported native Windows sandbox admission.";
+  await enterSmokePrompt(prompt, "native Windows default task submission");
+  await clickSmokeButton(/^(Send|发送)$/u, "native Windows default task submission");
+  await waitForSmokeCopy(
+    /(?:This task requires a local command sandbox\. The native Windows host does not provide one\.|此任务需要本地命令沙箱，Windows 原生版本暂不支持。)/u,
+    "native Windows sandbox refusal",
+  );
+  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+    const editor = document.querySelector('[data-composer-input="true"]');
+    return editor instanceof HTMLElement && editor.innerText.trim() === ${JSON.stringify(prompt)}
+      && document.querySelectorAll('[data-session-selected]').length === 0;
+  })()`), "refused task retains draft without creating a Session");
+  smokeTrace("windows-default-sandbox-refused");
+  setImmediate(() => app.quit());
+}
+
 async function driveActiveRunRendererCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-run-crash" || window === undefined || window.isDestroyed()) return;
   if (generation === 1) {
-    await enterSmokePrompt("Prove active Electron Renderer recovery with one bounded command.", "active task submission");
+    await selectNativeWindowsSmokeFullAccess();
+    await enterSmokePrompt(nativeWindowsPackagedSmoke()
+      ? "Prove active Electron Renderer recovery with one bounded workspace inventory."
+      : "Prove active Electron Renderer recovery with one bounded command.", "active task submission");
     await clickSmokeButton(/^(Send|发送)$/u, "active task submission");
     smokeTrace("active-task-sent");
     await waitForSmokeText("Streaming checkpoint before renderer recovery.");
@@ -3550,6 +3619,18 @@ async function driveActiveRunRendererCrashSmoke(generation: number): Promise<voi
   if (generation === 2) {
     await waitForSmokeText("Streaming checkpoint before renderer recovery.");
     smokeTrace("active-streaming-recovered");
+    if (nativeWindowsPackagedSmoke()) {
+      // Native Windows cannot provide the approval-gated command sandbox.
+      // The explicitly selected fixture policy exercises a read-only tool.
+      await waitForSmokeText("Active Run recovered through streaming and read-only tool execution.", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "read-only Windows tool settlement");
+      smokeTrace("active-read-tool-recovered");
+      smokeTrace("active-run-complete");
+      setImmediate(() => app.quit());
+      return;
+    }
     await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
       `document.querySelector('[data-approval-dock]') !== null`,
     ), "approval after streaming recovery");
@@ -3593,35 +3674,44 @@ async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-host-crash" || window === undefined || window.isDestroyed()) return;
   if (generation === 1) {
+    await selectNativeWindowsSmokeFullAccess();
     await enterSmokePrompt("Prove safe recovery after the Java Host stops during an active task.", "active Host task submission");
     await clickSmokeButton(/^(Send|发送)$/u, "active Host task submission");
     smokeTrace("active-host-task-sent");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "interrupted workspace patch approval", 20_000);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const dock = document.querySelector('[data-approval-dock]');
-      const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
-        .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
-      if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
-      allow.click();
-      return true;
-    })()`), "interrupted workspace patch decision");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') === null`,
-    ), "interrupted workspace patch settlement");
-    smokeTrace("active-host-patch-approved");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const activity = document.querySelector('[data-context-status="running"]');
-      const liveCommentary = document.querySelector('[data-timeline-commentary]');
-      // A running status rail may be hidden while the streamed candidate owns
-      // the active surface. Both are Java-authoritative evidence that the
-      // approved ToolResult crossed the Step boundary into the next turn.
-      return (activity instanceof HTMLElement
-        && activity.dataset.modelActivityPhase === 'reasoning')
-        || liveCommentary !== null
-        || document.body.textContent?.includes('Streaming checkpoint before Java Host recovery.') === true;
-    })()`), "active Provider turn after approved workspace patch");
+    if (nativeWindowsPackagedSmoke()) {
+      await waitForSmokeText("Streaming checkpoint before Java Host recovery.", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "native Windows explicit Full access patch settlement");
+      smokeTrace("active-host-patch-full-access-settled");
+    } else {
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') !== null`,
+      ), "interrupted workspace patch approval", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+        const dock = document.querySelector('[data-approval-dock]');
+        const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
+          .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
+        if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
+        allow.click();
+        return true;
+      })()`), "interrupted workspace patch decision");
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "interrupted workspace patch settlement");
+      smokeTrace("active-host-patch-approved");
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+        const activity = document.querySelector('[data-context-status="running"]');
+        const liveCommentary = document.querySelector('[data-timeline-commentary]');
+        // A running status rail may be hidden while the streamed candidate owns
+        // the active surface. Both are Java-authoritative evidence that the
+        // approved ToolResult crossed the Step boundary into the next turn.
+        return (activity instanceof HTMLElement
+          && activity.dataset.modelActivityPhase === 'reasoning')
+          || liveCommentary !== null
+          || document.body.textContent?.includes('Streaming checkpoint before Java Host recovery.') === true;
+      })()`), "active Provider turn after approved workspace patch");
+    }
     // Terminal Changes remain withheld until the interrupted Run settles, but
     // provisional model text is intentionally visible while the turn streams.
     smokeTrace("active-host-change-preserved");
@@ -3803,6 +3893,7 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     if (sourceWorkspace === undefined || targetWorkspace === sourceWorkspace) {
       throw new Error("project task switch smoke requires two distinct canonical workspaces");
     }
+    await selectNativeWindowsSmokeFullAccess();
     await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
     // A separate key press submits the draft after its trusted text input was observed.
     await sendSmokeComposerEnter(window.webContents);

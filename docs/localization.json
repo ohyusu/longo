@@ -39,15 +39,15 @@
     },
     "docs/architecture/ARCHITECTURE_PRINCIPLES.md": {
       "en": "530099fb8e102d2546acea0eae5fe4343b34b8e53b561b033448e99d733f4955",
-      "zh": "29a979fa5cf246a3c0e4841f76a880ad7d0af5d8fc1d9f248e32802e0c2d02b2"
+      "zh": "d565caa97f3a005215d05e8e19dafeae05430e5e20f3ac09fd6a6e42f1edf419"
     },
     "docs/architecture/HARNESS_CONTRACT.md": {
-      "en": "f9b632d257436c58c2b55d723c5c08955c9e83b2674ef1570aed1be24d454fc9",
-      "zh": "4a608ebbc602504587ecec6affd9fe94eb2ebd1b58e772e1c792e65fe537a8da"
+      "en": "f8035443bbf83c8fca211e0ab275de8d4964adc8dd2d0fb08d882f9ae75cf8e1",
+      "zh": "3ded038eb70f6f88bedc00c66561f8f5d3d6501dbb6d6b89c71707b33a65a064"
     },
     "docs/architecture/KERNEL_CONTRACT.md": {
       "en": "e9fc62edae40c428ca07d0bad3aaf83875e2d23b2a6daea96427c5c2711af40a",
-      "zh": "a28d171ff3043bef017bf40178f9a99d40900271f656de5691c9f79ff435accf"
+      "zh": "05b091fa1a1c92d1f0bfc5187b09eb6f9f9fcfde3529192009441a07531b82c2"
     },
     "docs/architecture/KERNEL_FOOTPRINT_BUDGET.md": {
       "en": "5c75d60113dc74a6b2b79871147c92902fac0623746e04570ff01ef0d449be57",
@@ -86,8 +86,8 @@
       "zh": "c9d86c7041999fde3234ac5199cf438a759376407942fe36ad502622d5989787"
     },
     "docs/reference/CAPABILITY_COMPOSITION.md": {
-      "en": "4587b7aed849af1f218cad92616e1af6e0928557c1e7aa56fd671a3889367b01",
-      "zh": "321fb30e9261f6937f3a2a0d0fb142e60491712dd106114b6d9411ee0a6bfa18"
+      "en": "18346e3a6f8e51981050e39c5ac8b0efdb8a1701300a1102ca3af4c31a4b30a8",
+      "zh": "743b7822227f9a240f57fb9d741d4ce58d465d0d7cfeecf9ce080c631228b64d"
     },
     "docs/reference/CODE_AGENT.md": {
       "en": "94bc37ac9393cc82af98b8188ce1400fda05c4d286a8d6413de504d46e9a72eb",
@@ -98,8 +98,8 @@
       "zh": "114002467aa1e3fc377d21e6c157d3788a19941fe557862772036a9cbb41a95b"
     },
     "docs/reference/DURABLE_OPERATIONS.md": {
-      "en": "dbe1acdf2fe786463800b5d04bf98ab14ea45bffd2699c86f088cdcb967c577d",
-      "zh": "d2ffe9f64bcd9bb5ff710c3ceba0abb29fcb047184714d822e317b0aa26da65e"
+      "en": "278c90759d0ba175089f856704eddab1f4b6e8fa3b1e482d23677a6b22194c4e",
+      "zh": "1ecdac5ff5010a3ba5d3cb7055f8d869fe1c8d650539b5df3e2f012deac635c1"
     },
     "docs/reference/ENTERPRISE_ADOPTION.md": {
       "en": "cd6d09b4bb0f0ec50d89839421e0ddaae6982f3800db5385b70c7d3b0c1f23aa",
@@ -111,7 +111,7 @@
     },
     "docs/reference/EXECUTION_RELIABILITY.md": {
       "en": "8d16a009362cc79f165e48658741c7aad287f207dc25cdba96c205f187ef8a6b",
-      "zh": "abd14b67d345d64f5667df9dbbea0b5d68f5654bc92398d6e0c35c8583249887"
+      "zh": "0faf57ff3f3e0a18d493a502a8e52ddebf01fc0e41528a1ab788c374083bc7bd"
     },
     "docs/reference/HARNESSBENCH.md": {
       "en": "645fb03a8739ee346678ba5ff40c10645ae81f10199630a83a00e0dda67be6c2",
@@ -310,8 +310,8 @@
       "zh": "d1260bfa1d049241f4d1ea3c931ffec4d7bc43c77827db4c5f89a9cb09854e74"
     },
     "product/clients/desktop/README.md": {
-      "en": "8029e17fbb9aca0a9f2eb1302944a1691023beeb3e7688af37bfdbfac6614d1a",
-      "zh": "e22fa3641660903c76dc25cc4416f68aa4b606f6fe39aebaaed1394ae428e049"
+      "en": "fa3e9dd1b4a0a16383132113b675ac7d4eba29f77e9df44fc337c1240b54718e",
+      "zh": "6250a50df0d49c686838c32a8b3fe06fdef7e392f6057269cca7eee7f393a6e0"
     },
     "product/clients/desktop/packaging/README.md": {
       "en": "531dcd6ba3e888dacad557084fff5cd367cf7da61f343451f9fa4ce9e59c3c66",

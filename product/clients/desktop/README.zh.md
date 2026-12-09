@@ -8,7 +8,7 @@ Longo Code Desktop 使用 Electron 运行共享 Web 界面。它启动本地 Jav
 
 未配置 OCI 运行器时，Windows 原生环境可使用计划模式读取和分析项目，命令及文件修改会在执行前被拒绝。默认审批策略下的编码任务需要受支持的命令沙箱。内置 Java Host 在创建新任务状态前检查所需命令运行器。本地沙箱支持 macOS 和 Linux，显式配置的 OCI 后端要求 POSIX 宿主文件系统及有效运行器。运行器存在并不证明隔离能够成功，见[执行可靠性](../../../docs/reference/EXECUTION_RELIABILITY.zh.md)。
 
-打包测试在提交任务前检查首次设置、界面启动及 Java 进程退出。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
+打包测试检查首次设置、界面启动及 Java 进程退出，然后验证默认策略在首次模型调用前拒绝任务且保留草稿。仅在使用本地模拟供应商的临时测试工作区中，显式选择完全访问权限，验证只读工具、文件修改恢复及跨项目任务恢复；这不构成 Windows 命令沙箱或命令审批执行认证。macOS 和 Linux 保留完整的命令与审批恢复场景。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 
 ## Linux 打包验证
 
@@ -117,4 +117,4 @@ LONGO_EXECUTION_MODE 选择 local（默认）或 managed。Managed 还需设置 
 
 打包冒烟检查冷启动、空闲或活动 Host 故障、活动 Run 中界面崩溃、macOS 后台保留，以及从其他项目重新打开原任务而不新增模型调用。流式生成时 Java 崩溃必须保留 RECOVERY_REQUIRED，只有用户明确操作才准备恢复分支。测试还在没有系统 JDK 或 Node 时运行打包的 `longo code --web --no-open`，检查共享界面、本地 CSP、一次性启动会话及重放拒绝。真实签名应用的凭据升级及安装包仍需各原生平台单独验证，源码或未签名测试不能代替。
 
-冷启动从 Electron 主模块开始计时，到渲染器内 Java 支撑的产品界面已挂载且可见为止。编码工作区还需完成已保存产品状态的恢复，测试才记录就绪或开始恢复场景。每行 `[desktop-startup]` 对应一个场景，各阶段的毫秒数都从同一起点累计。发行要求 p95 不超过 5,000 毫秒，单次最长不超过 7,500 毫秒。样本包含使用已保存的供应商和模型配置首次启动的场景，日志标记为 `saved-configuration`。Linux 和 Windows 各测 8 次，macOS 测 9 次，按最近秩算法，本轮最慢的一次就是 p95。
+冷启动从 Electron 主模块开始计时，到渲染器内 Java 支撑的产品界面已挂载且可见为止。编码工作区还需完成已保存产品状态的恢复，测试才记录就绪或开始恢复场景。每行 `[desktop-startup]` 对应一个场景，各阶段的毫秒数都从同一起点累计。发行要求 p95 不超过 5,000 毫秒，单次最长不超过 7,500 毫秒。样本包含使用已保存的供应商和模型配置首次启动的场景，日志标记为 `saved-configuration`。Linux 测 8 次，Windows 和 macOS 各测 9 次，按最近秩算法，本轮最慢的一次就是 p95。

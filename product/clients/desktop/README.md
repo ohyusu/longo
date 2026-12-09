@@ -8,8 +8,13 @@ Longo Code Desktop runs the shared Web interface in Electron. It starts the loca
 
 Plan mode can read and analyze a project on native Windows when no OCI runner is configured. Commands and file edits are rejected before dispatch. Coding tasks with the default approval policy require a supported command sandbox. The bundled Java Host checks the required command launcher before creating new task state. The local sandbox supports macOS and Linux, and an explicitly configured OCI runner requires a POSIX host filesystem and a valid executable. Launcher availability does not prove that isolation will succeed. See [execution reliability](../../../docs/reference/EXECUTION_RELIABILITY.md).
 
-The packaged smoke checks onboarding, Renderer startup and Java process cleanup
-before it submits a task. For results from a specific build, see the Windows job
+The packaged smoke checks onboarding, Renderer startup and Java process cleanup,
+then verifies the default refusal before any Provider call and that the draft is
+retained. Only in its disposable loopback-Provider fixture, it explicitly selects
+Full access for read-only Tool, workspace patch recovery, and cross-project
+continuation. It does not certify a Windows command sandbox or approval-gated
+command execution. macOS and Linux retain the full command/approval recovery
+scenarios. For results from a specific build, see the Windows job
 in [Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml).
 
 ## Linux packaged evidence
@@ -124,4 +129,4 @@ For visual review, start the shared Vite renderer at http://127.0.0.1:4173 and r
 
 Packaged smoke verifies cold start, idle/active Host failure, renderer crash during a Run, macOS background retention and reopening an exact task from another project without another model call. Killing Java during streaming must leave RECOVERY_REQUIRED; only an explicit user action may prepare a recovery branch. It also runs the packaged `longo code --web --no-open` entry without a system JDK or Node, verifying the shared renderer, local CSP, one-shot bootstrap and replay rejection. Actual signed OS credential upgrades and installers require their own native-platform evidence; source or unsigned tests do not establish it.
 
-The cold-start clock starts in the Electron main module and stops when the Java-backed product interface has mounted and is visible in the renderer. The coding workbench must also finish restoring its saved product state before the smoke records readiness or begins a recovery scenario. Each `[desktop-startup]` line gives cumulative milliseconds from that same start for one scenario. The release check requires p95 ≤ 5,000 ms and a maximum ≤ 7,500 ms. The samples include the first launch using saved provider and model settings, labeled `saved-configuration`. With eight launches on Linux or Windows and nine on macOS, the nearest-rank p95 is the slowest launch in that run.
+The cold-start clock starts in the Electron main module and stops when the Java-backed product interface has mounted and is visible in the renderer. The coding workbench must also finish restoring its saved product state before the smoke records readiness or begins a recovery scenario. Each `[desktop-startup]` line gives cumulative milliseconds from that same start for one scenario. The release check requires p95 ≤ 5,000 ms and a maximum ≤ 7,500 ms. The samples include the first launch using saved provider and model settings, labeled `saved-configuration`. With eight launches on Linux and nine on Windows or macOS, the nearest-rank p95 is the slowest launch in that run.
