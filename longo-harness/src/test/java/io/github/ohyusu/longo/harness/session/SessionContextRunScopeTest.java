@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SessionContextRunScopeTest {
     @Test
@@ -61,14 +63,27 @@ class SessionContextRunScopeTest {
         }
     }
 
-    @Test
-    void sessionOwnerCloseRevokesSideCallRetainedAfterOrdinaryTurnCompletion() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void sessionOwnerCloseRevokesSideCallRetainedAfterOrdinaryTurnCompletion(boolean holdProviderPrefix) throws Exception {
         var mainEntered = new CountDownLatch(1);
         var sideEntered = new CountDownLatch(1);
         var main = new CompletableFuture<ModelResponse>();
         var side = new CompletableFuture<ModelResponse>();
+        var returnSide = new CompletableFuture<Void>();
+        var sideSettled = new CountDownLatch(1);
+        var sideCalls = new AtomicInteger();
+        side.whenComplete((response, failure) -> sideSettled.countDown());
+        if (!holdProviderPrefix) returnSide.complete(null);
         AgentModel model = model((request, context) -> {
-            if (context.turnId().value().equals("summary")) { sideEntered.countDown(); return side; }
+            if (context.turnId().value().equals("summary")) {
+                sideCalls.incrementAndGet();
+                sideEntered.countDown();
+                // A Provider may return its physical Future only after owner close.
+                // The fixture deliberately ignores the interruption until released.
+                returnSide.join();
+                return side;
+            }
             mainEntered.countDown(); return main;
         });
         Agent agent = Agent.builder().id("session-close").instructions("Answer").model(model).build();
@@ -90,10 +105,23 @@ class SessionContextRunScopeTest {
             assertThat(prepared.context().cancellationToken().isCancellationRequested()).isTrue();
             assertThatThrownBy(() -> prepared.result().toCompletableFuture().join())
                 .hasRootCauseMessage("Model call was cancelled after dispatch may have started; provider acceptance, response, and cost are unknown");
+            if (holdProviderPrefix) {
+                assertThat(side).isNotDone();
+                returnSide.complete(null);
+            }
+            // Owner close selects the original logical UNKNOWN and revokes
+            // admission; cancellation of a late-bound raw stage is a separate
+            // observation. Demand the actual cancellation, within a fixed bound.
+            assertThat(sideSettled.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(side).isCancelled();
+            assertThat(sideCalls).hasValue(1);
             assertThat(prepared.result().toCompletableFuture()).isCompletedExceptionally().isNotCancelled();
             assertThat(scope.snapshot().usage().complete()).isFalse();
-        } finally { main.complete(answer("cleanup-main", 0)); side.complete(answer("cleanup-side", 0)); }
+        } finally {
+            returnSide.complete(null);
+            main.complete(answer("cleanup-main", 0));
+            side.complete(answer("cleanup-side", 0));
+        }
     }
 
     private static ModelRequest request() {
