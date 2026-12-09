@@ -303,6 +303,16 @@ public class LongoCodeProductHost implements CodeProductHost {
     }
 
     @Override
+    public void requireRunApprovalPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {
+        Objects.requireNonNull(approvalPolicy, "approvalPolicy");
+        Objects.requireNonNull(collaborationMode, "collaborationMode");
+        if (collaborationMode == CodeCollaborationMode.PLAN && configuration.commandContainer().isEmpty()) {
+            return;
+        }
+        requireRunApprovalPolicy(approvalPolicy);
+    }
+
+    @Override
     public CodeTask open(CodeTaskRequest request) {
         return open(request, Optional.empty());
     }
@@ -351,7 +361,7 @@ public class LongoCodeProductHost implements CodeProductHost {
             throw new IllegalStateException(
                     "Provider credential is not configured; add it in Longo Code Settings before running a task");
         }
-        requireRunApprovalPolicy(approvalPolicy);
+        requireRunApprovalPolicy(approvalPolicy, collaborationMode);
         WorkspaceRunLeases.RunLease runLease = execution.isPresent()
                 ? WorkspaceRunLeases.resumeRunLease(executionEnvironment.workspace(),
                         UUID.fromString(execution.orElseThrow().runId().value()))
@@ -387,7 +397,9 @@ public class LongoCodeProductHost implements CodeProductHost {
                 .commandContainer()
                 .ifPresent(container -> workspaceBuilder.isolateCommandsInContainer(container.runtime(),
                         container.image(), container.platform(), container.workspacePath(), container.resources()));
-            if (taskConfiguration.commandContainer().isEmpty() && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
+            if (collaborationMode == CodeCollaborationMode.PLAN) {
+                workspaceBuilder.disableCommands();
+            } else if (taskConfiguration.commandContainer().isEmpty() && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
                 workspaceBuilder.isolateCommandsLocally();
             }
             if (sessionId.isPresent() && recoveryStore.isPresent()) {

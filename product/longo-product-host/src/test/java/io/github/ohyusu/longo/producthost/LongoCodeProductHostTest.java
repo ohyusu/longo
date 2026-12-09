@@ -42,6 +42,7 @@ import io.github.ohyusu.longo.api.runtime.RunTermination;
 import io.github.ohyusu.longo.api.tool.ToolCall;
 import io.github.ohyusu.longo.appserver.task.CodeTask;
 import io.github.ohyusu.longo.appserver.task.CodeTaskRequest;
+import io.github.ohyusu.longo.appserver.task.CodeCollaborationMode;
 import io.github.ohyusu.longo.appserver.task.CodeApprovalPolicy;
 import io.github.ohyusu.longo.appserver.task.CodeQuestionProvider;
 import io.github.ohyusu.longo.appserver.task.CodeRunIntent;
@@ -823,6 +824,62 @@ class LongoCodeProductHostTest {
                     .extracting(item -> item.content())
                     .contains("Changed Submit.value and compiled it", "The verified change was retained");
             });
+    }
+
+    @Test
+    void planContinuesCompletedDeliveryWithoutDiscardingOriginalEvidence() throws Exception {
+        Path source = workspace.resolve("Planned.java");
+        String original = "final class Planned { int value() { return 1; } }\n";
+        Files.writeString(source, original);
+        Files.createDirectories(workspace.resolve("target/classes"));
+        ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of(
+                "LONGO_PROVIDER", "openai", "LONGO_MODEL", "fixture-model", "OPENAI_API_KEY", "fixture-secret",
+                "LONGO_WORKSPACE", workspace.toString(),
+                "LONGO_SESSION_DIRECTORY", runtimeRoot.resolve("sessions-plan-continuation").toString()), workspace);
+        SessionId session = SessionId.of("plan-continuation");
+        String patch = JSON.writeValueAsString(Map.of("files", List.of(Map.of(
+                "path", "Planned.java", "expectedSha256", sha256(Files.readAllBytes(source)),
+                "replacements", List.of(Map.of("oldText", "return 1", "newText", "return 2"))))));
+        String compile = JSON.writeValueAsString(Map.of("argv", List.of(
+                Path.of(System.getProperty("java.home"), "bin", "javac").toString(),
+                "-d", "target/classes", "Planned.java")));
+        ScriptedModel implementation = new ScriptedModel("plan-original-delivery")
+            .enqueue(toolTurn("patch", "patch-call", "apply_patch", patch))
+            .enqueue(toolTurn("compile", "compile-call", "run_command", compile))
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("implemented"),
+                    "The change compiled successfully.", List.of())));
+        LongoCodeProductHost originalHost = new LongoCodeProductHost(configuration, implementation);
+        try (CodeTask task = originalHost.open(CodeTaskRequest.normal(LongoCodeProductHostTest::approve, session))) {
+            assertThat(task.start(AgentRequest.text("Change Planned.java to return two and compile it")).await().status())
+                .isEqualTo(CodeRunOutcome.Status.COMPLETED);
+        }
+        ProductDeliveryRecoveryStore recovery = new ProductDeliveryRecoveryStore(configuration.sessionDirectory(), workspace);
+        CodeDeliveryRecoveryState retained = recovery.read(session).orElseThrow();
+        long version = originalHost.sessionTranscript(session, -1, 0, 100).orElseThrow().snapshotVersion();
+        assertThat(new ProductRunEvidenceStore(configuration.sessionDirectory(), workspace)
+            .matchesContinuableDelivery(session, version, retained)).isTrue();
+
+        ScriptedModel planning = new ScriptedModel("plan-existing-delivery")
+            .enqueue(toolTurn("plan-read", "plan-read-call", "read_file", "{\"path\":\"Planned.java\"}"))
+            .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("plan-final"),
+                    "I read the existing change. The change remains unverified in this planning run.", List.of())));
+        LongoCodeProductHost planHost = new LongoCodeProductHost(configuration, planning);
+        CodeTaskRequest request = new CodeTaskRequest(LongoCodeProductHostTest::rejectApproval,
+                CodeQuestionProvider.unavailable(), Optional.of(session), CodeRunIntent.NORMAL,
+                CodeApprovalPolicy.REQUEST_APPROVAL,
+                CodeCollaborationMode.PLAN);
+        CodeRunOutcome plan;
+        try (CodeTask task = planHost.open(request)) {
+            plan = task.start(AgentRequest.text("Read the existing delivery and plan the next step")).await();
+        }
+        assertThat(planning.requests()).hasSize(2);
+        assertThat(plan.runtimeResult().termination()).isEqualTo(RunTermination.COMPLETED);
+        assertThat(plan.changes().files()).containsExactlyEntriesOf(retained.expectedFiles());
+        assertThat(plan.verification().required()).isTrue();
+        assertThat(plan.verification().admitted()).isFalse();
+        assertThat(plan.execution().commandOccurrences()).isEmpty();
+        assertThat(recovery.read(session)).hasValue(retained);
+        assertThat(Files.readString(source)).isEqualTo(original.replace("return 1", "return 2"));
     }
 
     @Test
