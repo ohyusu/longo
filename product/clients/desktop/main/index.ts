@@ -3607,6 +3607,10 @@ async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
       }
       return true;
     })()`), "published recovery branch", 20_000);
+    if (taskRecoverySmoke.nativeWindows) {
+      await taskRecoverySmoke.verifyRecoveryRefusal();
+      return;
+    }
     await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
       if (document.querySelector('[data-context-status="running"]') !== null) return true;
       const back = [...document.querySelectorAll('button')].find((button) =>

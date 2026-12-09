@@ -13,9 +13,11 @@ Coding tasks under the default approval policy require a supported command sandb
 The packaged smoke checks onboarding, Renderer startup and Java process cleanup,
 then verifies the default refusal before any Provider call and that the draft is
 retained. Only in its disposable loopback-Provider fixture, it explicitly selects
-Full access for read-only Tool, workspace patch recovery, and cross-project
-continuation. It does not certify a Windows command sandbox or approval-gated
-command execution. macOS and Linux retain the full command/approval recovery
+Full access for a read-only Tool, a workspace patch that remains reviewable after
+a Host crash, and cross-project continuation. The Windows recovery action publishes
+a recovery branch but refuses its new Run before another Provider call: its default
+approval policy still requires an unavailable command sandbox. It does not certify
+a Windows command sandbox or approval-gated command execution. macOS and Linux retain the full command/approval recovery
 scenarios. For results from a specific build, see the Windows job
 in [Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml).
 

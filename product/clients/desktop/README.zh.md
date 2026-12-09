@@ -10,7 +10,7 @@ Longo Code Desktop 使用 Electron 运行共享 Web 界面。它启动本地 Jav
 
 默认审批策略下的编码任务需要受支持的命令沙箱。内置 Java Host 在创建新任务状态前检查所需命令运行器。本地沙箱支持 macOS 和 Linux，显式配置的 OCI 后端要求 POSIX 宿主文件系统及有效运行器。运行器存在并不证明隔离能够成功，见[执行可靠性](../../../docs/reference/EXECUTION_RELIABILITY.zh.md)。
 
-打包测试检查首次设置、界面启动及 Java 进程退出，然后验证默认策略在首次模型调用前拒绝任务且保留草稿。仅在使用本地模拟供应商的临时测试工作区中，显式选择完全访问权限，验证只读工具、文件修改恢复及跨项目任务恢复；这不构成 Windows 命令沙箱或命令审批执行认证。macOS 和 Linux 保留完整的命令与审批恢复场景。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
+打包测试检查首次设置、界面启动及 Java 进程退出，然后验证默认策略在首次模型调用前拒绝任务且保留草稿。仅在使用本地模拟供应商的临时测试工作区中，显式选择完全访问权限，验证只读工具、Host 崩溃后仍可审查的文件修改及跨项目任务恢复。Windows 的恢复操作会发布恢复分支，但新 Run 因默认审批策略仍需不可用的命令沙箱，在再次调用模型前被拒绝；这不构成 Windows 命令沙箱或命令审批执行认证。macOS 和 Linux 保留完整的命令与审批恢复场景。具体构建结果见 [Desktop 平台验证的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 
 ## Linux 打包验证
 
