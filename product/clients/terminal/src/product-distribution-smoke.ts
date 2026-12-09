@@ -278,6 +278,10 @@ const recordedTitleRequests: RecordedProviderRequest[] = [];
 const EXPECTED_TITLE_CALLS = 6;
 const TITLE_INPUT_TOKENS = 17;
 const TITLE_OUTPUT_TOKENS = 5;
+let releaseFirstFinalProvider!: (response: Response) => void;
+const firstFinalProviderResponse = new Promise<Response>((resolve) => {
+  releaseFirstFinalProvider = resolve;
+});
 let observeInterruptedRequest!: () => void;
 const interruptedRequestObserved = new Promise<void>((resolve) => {
   observeInterruptedRequest = resolve;
@@ -317,12 +321,13 @@ const provider = Bun.serve({
     if (recordedRequests.length >= 25) {
       return new Response("unexpected extra task Provider request", { status: 409 });
     }
-    recordedRequests.push(recorded);
-    if (recordedRequests.length === 19) {
+    const requestIndex = recordedRequests.push(recorded);
+    if (requestIndex === 2) return firstFinalProviderResponse;
+    if (requestIndex === 19) {
       observeInterruptedRequest();
       return interruptedProviderResponse;
     }
-    return providerResponse(recordedRequests.length);
+    return providerResponse(requestIndex);
   },
 });
 
@@ -421,6 +426,10 @@ try {
     approvalPolicy: "REQUEST_APPROVAL",
     metadata: { gate: "product-distribution-provider-roundtrip" },
   });
+  // Terminal usage is a snapshot. Hold this fixture's final task response
+  // until its independent title is persisted, then verify settled usage.
+  await awaitGeneratedTitle(first, SESSION_ID, 1);
+  releaseFirstFinalProvider(providerResponse(2));
   const firstTerminal = await first.waitForTerminal(firstStarted.runId);
   assertTerminal(firstTerminal, FIRST_FINAL, "36", "9", {
     inputTokens: String(TITLE_INPUT_TOKENS),
@@ -439,7 +448,6 @@ try {
       `Read-only packaged turn returned inconsistent changed-path evidence: ${JSON.stringify(firstDiff)}`,
     );
   }
-  await awaitGeneratedTitle(first, SESSION_ID, 1);
   await shutdown(first);
 
   const second = createClient("second", {
@@ -1351,6 +1359,10 @@ try {
     { cause },
   );
 } finally {
+  releaseFirstFinalProvider(new Response(
+    "distribution smoke cleanup",
+    { status: 409 },
+  ));
   for (let index = clients.length - 1; index >= 0; index--) {
     await clients[index]!.close().catch(() => undefined);
   }
