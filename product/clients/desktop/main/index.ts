@@ -71,6 +71,7 @@ import {
   reportNativeDiagnostic,
   smokeReadinessExpression,
   smokeRenderedTextExpression,
+  smokeStartupReadyExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
 import {
@@ -2047,7 +2048,7 @@ function registerDesktopBridge(): void {
     notification.show();
     return supported(undefined);
   });
-  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, (event, title: unknown) => {
+  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, async (event, title: unknown) => {
     if (!trustedSender(event)) return unsupported("desktop.invalidIpcSource");
     if (!isBoundedText(title, 256)) return unsupported("desktop.invalidWindowTitle");
     mainWindow?.setTitle(title);
@@ -2057,6 +2058,30 @@ function registerDesktopBridge(): void {
         : `${new URL(event.senderFrame.url).origin}#${String(smokeRendererGeneration)}`;
       if (smokeRendererReadyIdentities.has(senderIdentity)) return supported(undefined);
       smokeRendererReadyIdentities.add(senderIdentity);
+      const rendererOrigin = activeRendererOrigin;
+      const rendererGeneration = smokeRendererGeneration;
+      const currentRenderer = () => mainWindow?.isDestroyed() === false
+        && !event.sender.isDestroyed()
+        && mainWindow.webContents === event.sender
+        && activeRendererOrigin === rendererOrigin
+        && smokeRendererGeneration === rendererGeneration;
+      try {
+        await waitForSmokeRenderer(
+          () => currentRenderer()
+            ? event.sender.executeJavaScript(smokeStartupReadyExpression)
+            : Promise.resolve(true),
+          "visible product startup",
+        );
+      } catch (cause) {
+        if (!currentRenderer()) return supported(undefined);
+        smokeTrace(`renderer-startup-failed:${boundedDiagnostic(
+          cause instanceof Error ? cause.message : String(cause),
+        )}`);
+        process.exitCode = 1;
+        app.quit();
+        return supported(undefined);
+      }
+      if (!currentRenderer()) return supported(undefined);
       clearSmokeRendererDeadline();
       smokeTrace("renderer-ready");
       if (smokeRendererReadyCount === 0) {
