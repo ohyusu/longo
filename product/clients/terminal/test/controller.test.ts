@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
 import type {
+  Acknowledgement,
   ApprovalGrantListParams,
   ApprovalGrantListResult,
   ApprovalGrantRevokeParams,
@@ -12,6 +13,7 @@ import type {
   ProjectTaskSearchParams,
   ProjectTaskSearchResult,
   RunTextControlParams,
+  RunCancelParams,
   RunStartParams,
   RunStartedResult,
   RunInputReceipt,
@@ -643,6 +645,62 @@ describe("TerminalController text controls", () => {
     expect(received[4]!.inputId).not.toBe(received[3]!.inputId);
     expect(received[0]!.prompt.metadata).not.toHaveProperty("code.delivery");
   });
+
+  for (const next of ["ready", "next-run"] as const) {
+    for (const response of ["acknowledgement", "rejection"] as const) {
+      test(`a late cancellation ${response} preserves the ${next} view`, async () => {
+        const client = new FakeClient({ steer: true, followUp: true }, true);
+        const terminal = client.waitForTerminal.bind(client);
+        let finish!: () => void;
+        const finishing = new Promise<void>(resolve => { finish = resolve; });
+        client.waitForTerminal = async runId => {
+          if (runId !== "run-1") return new Promise(() => undefined);
+          await finishing;
+          return terminal(runId);
+        };
+        let acknowledge!: (result: Acknowledgement) => void;
+        let reject!: (cause: unknown) => void;
+        const receipt = new Promise<Acknowledgement>((resolve, fail) => { acknowledge = resolve; reject = fail; });
+        client.cancelRun = params => {
+          expect(params.runId).toBe("run-1");
+          return receipt;
+        };
+        const controller = terminalController(client, "session-cancel-owner");
+        await controller.initialize();
+        expect(await controller.start("First task")).toBeTrue();
+        const cancelling = controller.cancel();
+        finish();
+        await controller.waitForTerminal();
+        if (next === "next-run") expect(await controller.start("Second task")).toBeTrue();
+        const snapshot = controller.getSnapshot();
+
+        if (response === "acknowledgement") acknowledge({ accepted: false, reason: "Old Run already completed" });
+        else reject(new AppRemoteError("old-cancel", -32002, "protocol.invalid-state", "Old Run is already terminal"));
+        await cancelling;
+
+        expect(controller.getSnapshot()).toBe(snapshot);
+        expect(snapshot.phase).toBe(next === "next-run" ? "running" : "ready");
+      });
+    }
+  }
+
+  for (const response of ["acknowledgement", "rejection"] as const) {
+    test(`a current cancellation ${response} remains visible`, async () => {
+      const client = new FakeClient();
+      client.cancelRun = async () => {
+        if (response === "rejection") {
+          throw new AppRemoteError("current-cancel", -32002, "protocol.invalid-state", "Current cancellation rejected");
+        }
+        return { accepted: true, reason: "Current cancellation requested" };
+      };
+      const controller = terminalController(client);
+      await controller.initialize();
+      await controller.start("Current task");
+      await controller.cancel();
+      expect(controller.getSnapshot().diagnostic).toContain("Current cancellation");
+      expect(controller.getSnapshot().phase).toBe(response === "rejection" ? "failed" : "running");
+    });
+  }
 
   test("returns to ready and preserves verified conversation across repeated tasks", async () => {
     const client = new FakeClient({ steer: true, followUp: true }, true);
@@ -1659,6 +1717,10 @@ class FakeClient {
       inputId: params.inputId,
       outcome: "STARTED",
     });
+  }
+
+  cancelRun(_params: RunCancelParams): Promise<Acknowledgement> {
+    return Promise.resolve({ accepted: true, reason: "Cancellation requested" });
   }
 
   waitForTerminal(runId: string): Promise<TerminalRunEventProjector> {

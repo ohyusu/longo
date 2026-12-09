@@ -2257,10 +2257,16 @@ async function initializeConnectedRuntime(
       cancelRun: async () => {
         const runId = controller.activeRunId();
         if (runId.length === 0) return false;
+        const sessionId = projection.getSnapshot().selectedSessionId;
+        const epoch = authorityEpoch();
         try {
           const result = await client.cancelRun({ runId, reason: "Cancelled by local user" });
           return result.accepted;
         } catch (cause) {
+          // An old control reply can follow terminal settlement or task navigation.
+          if (epoch !== authorityEpoch()
+            || projection.getSnapshot().selectedSessionId !== sessionId
+            || controller.activeRunId() !== runId) return false;
           controller.diagnosticCopy(
             "notification.operationRejected",
             undefined,

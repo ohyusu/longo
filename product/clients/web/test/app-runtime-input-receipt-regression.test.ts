@@ -321,6 +321,41 @@ test("input observation: a late failed explicit query cannot notify another Sess
   });
 });
 
+test.each(["new-task", "settled", "next-run"] as const)("a late cancellation error preserves the %s view", async next => {
+  await withRunningRuntime(async (runtime, transport) => {
+    const cancelling = runtime.actions.cancelRun();
+    expect((await bounded(transport.heldRequest.promise)).method).toBe("run/cancel");
+    if (next === "new-task") runtime.actions.newSession();
+    else {
+      transport.finishRun();
+      await bounded(transport.heldSessionOpen.promise);
+      transport.releaseSessionOpen();
+      await bounded(runtime.actions.loadProductState(SESSION));
+      await waitFor(() => expect(runtime.projection.getSnapshot().phase).not.toBe("running"));
+      if (next === "next-run") {
+        expect((await bounded(submit(runtime, { type: "send", draft: draft("input-after-cancel") }))).outcome).toBe("accepted");
+      }
+    }
+    const snapshot = runtime.projection.getSnapshot();
+    const notices = runtime.notices.getSnapshot();
+    transport.rejectTerminal();
+    expect(await bounded(cancelling)).toBe(false);
+    expect(runtime.projection.getSnapshot()).toBe(snapshot);
+    expect(runtime.notices.getSnapshot()).toBe(notices);
+  }, true);
+});
+
+test("a cancellation error for the current Run remains visible", async () => {
+  await withRunningRuntime(async (runtime, transport) => {
+    const notices = runtime.notices.getSnapshot();
+    const cancelling = runtime.actions.cancelRun();
+    await bounded(transport.heldRequest.promise);
+    transport.rejectTerminal();
+    expect(await bounded(cancelling)).toBe(false);
+    expect(runtime.notices.getSnapshot()).not.toBe(notices);
+  });
+});
+
 test("stop-and-send does not publish the replacement input before cancellation", async () => {
   await withRunningRuntime(async (runtime, transport) => {
     const pending = submit(runtime, { type: "interrupt-and-send", draft: draft(INPUT) });

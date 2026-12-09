@@ -1579,6 +1579,11 @@ public class LongoCodeProductHost implements CodeProductHost {
         public void close() {
             generator.ifPresent(ProductSessionTitleGenerator::close);
         }
+
+        CompletionStage<Void> closeAsync() {
+            return generator.map(ProductSessionTitleGenerator::closeAsync)
+                    .orElseGet(() -> java.util.concurrent.CompletableFuture.completedFuture(null));
+        }
     }
 
     @FunctionalInterface
