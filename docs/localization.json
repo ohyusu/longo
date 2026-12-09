@@ -39,7 +39,7 @@
     },
     "docs/architecture/ARCHITECTURE_PRINCIPLES.md": {
       "en": "530099fb8e102d2546acea0eae5fe4343b34b8e53b561b033448e99d733f4955",
-      "zh": "29a979fa5cf246a3c0e4841f76a880ad7d0af5d8fc1d9f248e32802e0c2d02b2"
+      "zh": "d565caa97f3a005215d05e8e19dafeae05430e5e20f3ac09fd6a6e42f1edf419"
     },
     "docs/architecture/HARNESS_CONTRACT.md": {
       "en": "f9b632d257436c58c2b55d723c5c08955c9e83b2674ef1570aed1be24d454fc9",
@@ -47,7 +47,7 @@
     },
     "docs/architecture/KERNEL_CONTRACT.md": {
       "en": "e9fc62edae40c428ca07d0bad3aaf83875e2d23b2a6daea96427c5c2711af40a",
-      "zh": "a28d171ff3043bef017bf40178f9a99d40900271f656de5691c9f79ff435accf"
+      "zh": "05b091fa1a1c92d1f0bfc5187b09eb6f9f9fcfde3529192009441a07531b82c2"
     },
     "docs/architecture/KERNEL_FOOTPRINT_BUDGET.md": {
       "en": "5c75d60113dc74a6b2b79871147c92902fac0623746e04570ff01ef0d449be57",
@@ -86,8 +86,8 @@
       "zh": "c9d86c7041999fde3234ac5199cf438a759376407942fe36ad502622d5989787"
     },
     "docs/reference/CAPABILITY_COMPOSITION.md": {
-      "en": "4587b7aed849af1f218cad92616e1af6e0928557c1e7aa56fd671a3889367b01",
-      "zh": "321fb30e9261f6937f3a2a0d0fb142e60491712dd106114b6d9411ee0a6bfa18"
+      "en": "18346e3a6f8e51981050e39c5ac8b0efdb8a1701300a1102ca3af4c31a4b30a8",
+      "zh": "743b7822227f9a240f57fb9d741d4ce58d465d0d7cfeecf9ce080c631228b64d"
     },
     "docs/reference/CODE_AGENT.md": {
       "en": "94bc37ac9393cc82af98b8188ce1400fda05c4d286a8d6413de504d46e9a72eb",
