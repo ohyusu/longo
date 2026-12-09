@@ -26,13 +26,13 @@ Longo 提供嵌入式运行时及可选的 Managed 服务。部署方负责数�
 
 状态查看、原载荷检查与结果核验分别授权。权限变化后页面清除已披露正文；业务历史与模型预览同样经过原资源的当前披露门。模型预览暂不可读或流关闭不代表 Turn 终止，事故判断仍引用原 Run、Turn、Effect 和真实业务凭证。
 
-## 2. 必须采集但不得过度采集
+## 2. 收集必要的诊断证据
 
 最低运行证据：
 
-- artifact version/commit、Agent ID/version、Run/Turn/ToolCall correlation ID；
-- terminal `RunTermination`、event code/sequence/time；
-- model/tool/approval/run duration 与有限 outcome；
+- 制品版本或源码提交、Agent 标识及版本、Run/Turn/ToolCall 的关联标识；
+- 最终 `RunTermination`、事件类型、序号和时间；
+- 可获取的模型、工具、审批及 Run 耗时，以及有明确范围的结果分类；
 - Session namespace/version、Durable process/occurrence/effect/trigger identity；
 - Provider/Tool/DB/Collector 的状态与 request ID，仅存供应商安全允许的标识；
 - 配置/manifest/attestation digest 和发布 SBOM/provenance。
@@ -41,13 +41,11 @@ Longo 提供嵌入式运行时及可选的 Managed 服务。部署方负责数�
 凭据或完整 request metadata。临时提高日志级别必须由 Incident Commander + Security Owner
 批准，限定 Run/时间/保留期，并在事件后删除或归档到受控证据库。
 
-事件时间线、OTel trace、Session、attestation 和外部 Effect journal 是五种不同事实；
-诊断必须明确引用哪一种，不能拿“trace 有 success”证明数据库已提交。
+事件时间线、OpenTelemetry 追踪记录、会话历史、证明记录和外部操作日志提供的是不同事实。诊断时必须注明依据，不能用追踪记录中的成功状态证明数据库事务已提交。
 
-## 3. 告警合同
+## 3. 告警规则
 
-阈值是 RC 初始值，必须用真实基线校准；`*_OUTCOME_UNKNOWN` 的零容忍是正确性停止线，
-不是需要调大的噪声阈值。
+以下是建议的初始告警阈值，并非系统内置告警规则。应根据实际部署的基线进行校准。外部写入结果未知时，必须停止受影响操作或业务键的自动写入；这是正确性要求，不能通过调高告警阈值来放宽。
 
 | 信号 | 初始条件 | 级别 | 首要动作 |
 |---|---|---|---|
@@ -63,9 +61,7 @@ Longo 提供嵌入式运行时及可选的 Managed 服务。部署方负责数�
 | audit/hash/provenance validation failure | 任意 1 次 | SEV-1 | 隔离 artifact/记录；禁止发布和自动恢复 |
 | OSV/CodeQL Critical/High | 任意未处置 | SEV-1 release blocker | 判断可达性、修复/缓解、发布 advisory |
 
-低基数 metric 名称和属性见 [OpenTelemetry 运行契约](OPENTELEMETRY.zh.md)。Session、budget、
-audit 等细分类来自 domain event/attestation 或应用自己的安全事件管道，不能通过给 metric
-增加 Run/Tool/error code 等无界标签解决。
+可选的 OpenTelemetry 适配器提供 `longo.run.duration`、`longo.model.duration` 和 `longo.tool.duration`，指标属性仅有 `longo.outcome`。模型和工具耗时指标只覆盖已派发的调用，不包含所有校验或准入失败。适配器没有独立的审批耗时指标或追踪 span。审批、会话、预算和审计告警需根据领域事件、证明记录或应用自己的监控与安全管道计算，不能给指标增加 Run、Tool 或错误码等无界标签。详见 [OpenTelemetry 运行契约](OPENTELEMETRY.zh.md)。
 
 ## 4. 事件分级
 
@@ -90,9 +86,9 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 6. 确认是否涉及凭据、个人数据、跨租户或外部 WRITE，必要时轮换/撤销凭据；
 7. 选择下列 playbook，所有假设都标记为“已证明/未知”。
 
-## 6. 场景 Playbook
+## 6. 常见故障处置
 
-### 6.1 Tool/Provider outcome unknown
+### 6.1 工具或模型调用结果未知
 
 已装配 Durable Host 的应用可使用[原业务结果核验入口](DURABLE_OPERATIONS.zh.md)，把当前企业身份、原 Run/业务资源权限、原版本凭证查询和现有审计出口接到同一 Longo/CF 恢复链。该入口只结清已核实的原 Tool 结果；客户端不能提交 actor、结果或 proof，未知和冲突不授权重新派发。取消后仍可核实先前已经发生的业务事实，核验不会重新打开已取消 Run。Provider 模型结果需遵循其独立原操作/费用合同，不能套用 Tool 证明。
 
@@ -102,7 +98,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 4. 目标系统确认结果后，核验并补齐原操作记录，不重复执行。永久业务拒绝也是一种已知结果。
 5. 结果仍未知时，停止受影响写入并核实。超时或异常不能证明未执行；只有明确配置的恢复契约才能允许自动重试。
 
-### 6.2 Duplicate/unauthorized WRITE
+### 6.2 重复或越权写入
 
 1. SEV-0，禁用 Tool/capability/Agent version；
 2. 保存 policy/approval exact payload、manifest/turn snapshot、Effect journal 和业务记录；
@@ -110,7 +106,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 4. compensation 只由 Effect Owner 执行，Runtime 不自动“反向调用”；
 5. 加负面回归与 crash-window proof 后才能恢复。
 
-### 6.3 Session commit/tenant uncertainty
+### 6.3 会话提交结果或租户归属不确定
 
 1. 停止同 namespace+SessionId 的 append；
 2. 通过原会话存储重新读取。PostgreSQL 使用新连接及一致性快照，核对当前版本和受影响的完整记录。
@@ -118,7 +114,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 4. 损坏、角色/ID/closure 异常时隔离，不自动截断或跳过；
 5. 检查 DataSource routing、DB role/TLS、migration version 和 namespace 配置。
 
-### 6.4 Sensitive telemetry/session exposure
+### 6.4 观测数据或会话敏感信息泄漏
 
 1. 停止相关 exporter/sink 和访问，不销毁取证副本；
 2. 确认内容、Run、租户、接收 backend、保留/备份范围；
@@ -126,7 +122,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 4. 检查是否绕过 allowlist、custom adapter 是否复制 attributes、名称是否编码个人数据；
 5. 修复后用恶意语料扫描 span/event/metric/log/session/audit 全面回归。
 
-### 6.5 Supply-chain/release compromise
+### 6.5 供应链或发布制品遭到破坏
 
 1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.zh.md#开发和发布检查)要求提供 OIDC 构建证明的版本，同时核验证明。
 2. 对照 pinned action/dependency commit 和构建日志，确定首次受影响版本；
@@ -134,7 +130,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 4. 发布 GitHub Security Advisory，说明受影响/修复版本与可验证指标；
 5. 从受信 commit 重新构建、比较制品并产生新 provenance。
 
-### 6.6 PostgreSQL Session schema bootstrap failure
+### 6.6 PostgreSQL 会话表结构初始化失败
 
 1. 停止 migration job，不让实例自动反复执行；当前全新安装只允许完整初始 V1，runtime 不自动改库；
 2. 保存 Flyway history、数据库版本、schema/constraint 定义、`pg_stat_activity`、`pg_locks` 与完整错误；
@@ -144,7 +140,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 5. 首个公开版本之后任何 schema 变化都必须新增 migration 并提供单独升级/回滚证据，不得修改已发布 V1。
    完整边界见 [PostgreSQL Session 运行契约](POSTGRES_SESSION.zh.md)。
 
-### 6.7 PostgreSQL Session backup recovery
+### 6.7 PostgreSQL 会话备份恢复
 
 1. 不在原库上原地恢复；创建访问策略等价的隔离目标库，记录源码提交、数据库版本、
    迁移历史、备份时间、校验值和恢复工具版本；
@@ -157,7 +153,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 5. 生产演练必须另行记录 RPO/RTO、WAL/PITR、连接切换、旧 writer fencing、回退方向和 owner
    签字。本仓库的逻辑备份探针只提供最小正确性基线，不能替代这些基础设施证据。
 
-### 6.8 PostgreSQL Session failover and PITR
+### 6.8 PostgreSQL 会话故障切换与时间点恢复
 
 1. failover 前记录 primary flush LSN、standby receive/replay LSN、复制延迟和最后可证明 commit；自动
    选主也必须给出同等证据，不能把“实例健康”当作数据已追平；
@@ -173,7 +169,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 6. 仓库 physical-recovery gate 只证明单机异步 standby 与 named-target PITR 的 PostgreSQL/Session
    语义，不证明托管控制面、跨 AZ/region、同步复制、endpoint 切换或生产 RPO/RTO。
 
-### 6.9 Persistent audit write/validation failure
+### 6.9 持久审计写入或校验失败
 
 1. 任一 I/O、path identity、size、hash-chain 或 partial-tail failure 都立即停止该 runner 的新
    Run；不要尝试复用 poisoned writer，也不能因为 Provider 尚未 dispatch 就删除故障证据；
@@ -188,7 +184,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
    gate 后才能恢复流量。仓库的 `Runtime.halt` 只证明进程 crash，不证明硬件/云盘掉电；本机
    HFS+/tmpfs 与跨文件系统 copy 也不证明对象存储 immutability、KMS、保留或跨区域恢复。
 
-### 6.10 OCI command removal/creation uncertainty
+### 6.10 OCI 容器删除或创建结果未知
 
 1. 任一 `code.command-dispatch-outcome-unknown`、`code.command-*-outcome-unknown` 或
    container removal 未验证都暂停该 workspace 的新 command；Host Provider 可以停止，但不要删除
@@ -218,11 +214,11 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 ## 8. 发布支持目标
 
-在没有商业支持合同前，以下是开源维护目标而非法律 SLA：
+以下是社区维护和未来发布目标，并非商业支持承诺。当前安全问题报告方式和维护范围以[安全政策](../../SECURITY.zh.md)为准：
 
 - private vulnerability report：3 个工作日内确认，7 个工作日内完成初次定级；
 - 已证实 Critical：目标 7 天内提供修复或明确缓解；High：目标 30 天；
-- 只支持最新 minor 的普通修复；安全 backport 范围在首个 1.0 RC 前根据设计伙伴确定；
+- 未来正式支持版本的普通修复拟限于最新次版本；首个 1.0 RC 前确定实际支持版本及安全修复回移政策；
 - 每个 RC 必须完成一次 TM-04、TM-05、TM-06、TM-09、TM-10、TM-17 tabletop；
 - 没有值班 owner、告警接收方和数据保留策略的部署不满足 1.0 production gate。
 

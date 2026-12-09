@@ -16,7 +16,7 @@ Managed: durable-agent-managed-v1.tbbpm.xml
   -> historical deployment resolved by binding digest
 ```
 
-两个内置流程使用 CompileFlow 的 Local definition 协议，启动时按定义摘要保存确切流程源码。普通启动读取 Classpath 定义，准备后的启动使用对应 Inline 定义。流程语义变化产生新定义摘要；只有发布到托管目录的流程才使用 Version/Alias。`processVersion=null` 表示没有托管目录版本，不决定 Agent 行为。
+普通流程同样适用于未启用 Context 或 Child 控制器的 Managed 会话。只有原会话配置启用了其中至少一个控制器，才选择三分支 Managed 流程；未启用的分支不会获得控制器的初始执行事实。两个内置流程使用 CompileFlow 的 Local definition 协议，启动时按定义摘要保存确切流程源码。普通启动读取 Classpath 定义，准备后的启动使用对应 Inline 定义。流程语义变化产生新定义摘要；只有发布到托管目录的流程才使用 Version/Alias。`processVersion=null` 表示没有托管目录版本，不决定 Agent 行为。
 
 Plain 的 agentLoop，以及 Managed 的 agentLoop、contextLoop、childLoop，均设置 `maxIterations=262144`。它们限制流程路由次数，不等于模型或工具调用次数。`RunLimits` 的模型轮次硬上限为 4,096，工具调用硬上限为 65,536；具体调用还受更小预算限制。
 

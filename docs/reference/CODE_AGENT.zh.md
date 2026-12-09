@@ -110,7 +110,7 @@ CLI 继续复用 `longo-cli` 的 `AgentApplication` 组合面，不引入 Code �
 默认 `CodeEditingProtocol.COMPATIBLE_JSON` 暴露 `read_file`、`read_files`、`list_files`、
 `search_files`、`edit_file`、`write_file`、`apply_patch`、`run_command` 八个工具。
 显式选择 `LARK_APPLY_PATCH` 时保留四个读取工具和 `run_command`，以一个 freeform `apply_patch`
-承担编辑，共六个工具。两种模式复用同一 workspace authority、journal 与 Runtime，不增加另一条执行路径。
+承担编辑，共六个工具。两种模式复用同一工作区权限边界、日志和运行时，不增加另一条执行路径。本地 Product Host 仅在确切模型能力配置同时声明自由文本和 Lark 语法工具支持时选择 `LARK_APPLY_PATCH`。其余配置（包括能力未知的配置）使用 `COMPATIBLE_JSON`。嵌入式应用可以显式选择自己支持的协议。
 
 ### 3.1 `read_file`
 
@@ -312,8 +312,7 @@ endpoint 与 identity 固定为显式参数；远端连接拒绝。随后在同�
 [Execution Reliability & Recovery](EXECUTION_RELIABILITY.zh.md)。
 
 第一方产品通过 App Protocol 的 `RunCollaborationMode` 提供 `DEFAULT` / `PLAN`，其中 PLAN 仅在 Host 声明 `PLAN_RUNS` 时准入。
-`ProductToolPolicy` 在 effect/approval 判断前限制 PLAN 不得执行工作区修改或 command；底层 `readOnly()`
-仍是 CodeWorkspace 的窄权限机制，不能代替协议中的用户协作意图。
+`ProductToolPolicy` 在 Effect 与审批判断前禁止 PLAN 修改工作区或执行命令。本地宿主还会在工作区执行层禁用命令派发；未配置 OCI 时，不要求本地命令运行器。因此 Windows 原生环境可进行只读规划，但这不代表已经支持 Windows 命令沙箱。底层 `readOnly()` 仍是 CodeWorkspace 的窄权限机制，不能代替协议中的用户协作意图。
 
 一次真实修改若只缺当前验证，`CodeAgentService` 会暴露有界 `CodeDeliveryRecoveryState`：原始和当前 path
 facts 加完整 workspace tree digest。显式恢复在 Provider 构造前复核全部事实，将 carried prior change 与本轮
