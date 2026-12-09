@@ -19,6 +19,7 @@ import io.github.ohyusu.longo.core.ExecutionIdGenerator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,8 +28,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
@@ -97,6 +101,69 @@ class AgentLoopRunnerCloseTest {
         RuntimeException first = new IllegalStateException("first cancellation event failure");
         Error second = new AssertionError("second cancellation event failure");
         verifyClose(List.of(first, second), second, 0, first);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedActiveCancellationStillClosesRetainedSideCallAfterOriginalRunFinishes(boolean bindAfterClose) throws Exception {
+        var ids = new CloseThreadIds();
+        var main = new ControlledModel(1);
+        var side = new CompletableFuture<ModelResponse>();
+        var sideCancelled = new CountDownLatch(1);
+        var sideCall = new AtomicReference<RunModelCallScope.Call>();
+        side.whenComplete((value, failure) -> sideCancelled.countDown());
+        AgentModel sideModel = new AgentModel() {
+            public String id() { return "close-retained-side"; }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) { return side; }
+        };
+        var options = AgentRunnerOptions.builder().idGenerator(ids).modelCallsBinding(scope ->
+                sideCall.set(scope.submit(TurnId.of("summary"), sideModel,
+                        new ModelRequest(List.of(AgentMessage.user(MessageId.of("summary-input"), "Summarize")),
+                                List.of(), Map.of()), Optional.empty(), RunStepAuthority.UNRESTRICTED,
+                        ignored -> {})));
+        var submitted = new AtomicReference<Runnable>();
+        if (bindAfterClose) options.executor(submitted::set);
+        var delayedWorker = Executors.newSingleThreadExecutor();
+        // The side call's forwarding is installed before the main Provider can enter.
+        var boundaries = Executors.newSingleThreadExecutor();
+        try (var runner = new AgentLoopRunner(options.build(), CausalCommitterFactory.none(), boundaries)) {
+            var agent = Agent.builder().id("close-retained").instructions("Answer").model(main).build();
+            var handle = (AgentLoopRunHandle) runner.start(agent, AgentRequest.text("go"));
+            if (!bindAfterClose) assertThat(main.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var failure = new IllegalStateException("active cancellation event unavailable");
+            ids.arm(List.of(failure));
+            try {
+                assertThat(catchThrowable(runner::close)).isSameAs(failure);
+            } finally {
+                ids.disarm();
+            }
+            assertThat(handle.cancellationRequested()).isFalse();
+            assertThat(handle.result().toCompletableFuture()).isNotDone();
+            assertThat(boundaries.isShutdown()).isFalse();
+            if (bindAfterClose) {
+                delayedWorker.execute(submitted.get());
+                assertThat(main.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            }
+            assertThat(sideCall.get().result().toCompletableFuture()).isNotDone();
+
+            main.complete(handle.id());
+
+            assertThat(awaitResult(handle).termination()).isEqualTo(RunTermination.COMPLETED);
+            assertThat(catchThrowable(() -> sideCall.get().result().toCompletableFuture().get(5, TimeUnit.SECONDS)))
+                    .hasCauseInstanceOf(RunStop.class);
+            assertThat(sideCancelled.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(side).isCancelled();
+            assertThat(sideCall.get().context().cancellationToken().isCancellationRequested()).isTrue();
+            assertThat(boundaries.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            ids.disarm();
+            main.pending.keySet().forEach(main::complete);
+            side.completeExceptionally(new IllegalStateException("test cleanup"));
+            boundaries.shutdownNow();
+            delayedWorker.shutdownNow();
+        }
     }
 
     private static void verifyClose(List<Throwable> failures, Throwable expectedFailure, int expectedCancellations,

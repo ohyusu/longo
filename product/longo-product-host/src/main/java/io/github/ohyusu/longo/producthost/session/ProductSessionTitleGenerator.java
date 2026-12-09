@@ -82,9 +82,13 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
     private final Supplier<ProductModelHandle> modelFactory;
     private final Clock clock;
     private final Duration timeout;
+    private final Object lifecycle = new Object();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final AtomicReference<CompletableFuture<Boolean>> active = new AtomicReference<>();
     private final AtomicReference<CompletableFuture<ModelResponse>> modelCall = new AtomicReference<>();
+    private final CompletableFuture<Void> cleanup = new CompletableFuture<>();
+    private boolean cancellationFinished;
+    private Throwable cleanupFailure;
     private final AtomicReference<UsageStatus> usageStatus = new AtomicReference<>(UsageStatus.NOT_STARTED);
     private final AtomicReference<ProductProviderTelemetry> providerTelemetry = new AtomicReference<>();
     private final AtomicReference<String> modelId = new AtomicReference<>("");
@@ -119,27 +123,29 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
         if (routedUserMessage.role() != MessageRole.USER) {
             throw new IllegalArgumentException("Session title input must be a USER message");
         }
-        if (closed.get()) {
-            return CompletableFuture.completedFuture(false);
+        synchronized (lifecycle) {
+            if (closed.get()) {
+                return CompletableFuture.completedFuture(false);
+            }
+            GenerationKey key = new GenerationKey(sessions, sessionId);
+            CompletableFuture<Boolean> offered = new CompletableFuture<>();
+            CompletableFuture<Boolean> shared = IN_FLIGHT.putIfAbsent(key, offered);
+            if (shared != null) {
+                usageStatus.compareAndSet(UsageStatus.NOT_STARTED, UsageStatus.SKIPPED);
+                return shared;
+            }
+            active.set(offered);
+            usageStatus.set(UsageStatus.QUEUED);
+            try {
+                EXECUTOR.execute(() -> generate(key, offered, routedUserMessage));
+            } catch (RuntimeException rejected) {
+                IN_FLIGHT.remove(key, offered);
+                active.compareAndSet(offered, null);
+                usageStatus.set(UsageStatus.SKIPPED);
+                offered.complete(false);
+            }
+            return offered;
         }
-        GenerationKey key = new GenerationKey(sessions, sessionId);
-        CompletableFuture<Boolean> offered = new CompletableFuture<>();
-        CompletableFuture<Boolean> shared = IN_FLIGHT.putIfAbsent(key, offered);
-        if (shared != null) {
-            usageStatus.compareAndSet(UsageStatus.NOT_STARTED, UsageStatus.SKIPPED);
-            return shared;
-        }
-        active.set(offered);
-        usageStatus.set(UsageStatus.QUEUED);
-        try {
-            EXECUTOR.execute(() -> generate(key, offered, routedUserMessage));
-        } catch (RuntimeException rejected) {
-            IN_FLIGHT.remove(key, offered);
-            active.compareAndSet(offered, null);
-            usageStatus.set(UsageStatus.SKIPPED);
-            offered.complete(false);
-        }
-        return offered;
     }
 
     private void generate(GenerationKey key, CompletableFuture<Boolean> result, AgentMessage routedUserMessage) {
@@ -158,7 +164,8 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
                 return;
             }
             String input = truncateUtf8(seed.input(), MAX_INPUT_BYTES);
-            try (ProductModelHandle handle = Objects.requireNonNull(modelFactory.get(), "modelFactory returned null")) {
+            ProductModelHandle handle = Objects.requireNonNull(modelFactory.get(), "modelFactory returned null");
+            try {
                 if (closed.get()) {
                     usageStatus.set(UsageStatus.SKIPPED);
                     return;
@@ -206,6 +213,13 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
                         call.cancel(true);
                     }
                 }
+            } finally {
+                try {
+                    handle.close();
+                } catch (RuntimeException | Error failure) {
+                    recordCleanupFailure(failure);
+                    throw failure;
+                }
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -220,9 +234,11 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
     }
 
     private void finish(GenerationKey key, CompletableFuture<Boolean> result, boolean applied) {
-        modelCall.set(null);
-        IN_FLIGHT.remove(key, result);
-        active.compareAndSet(result, null);
+        synchronized (lifecycle) {
+            modelCall.set(null);
+            IN_FLIGHT.remove(key, result);
+            active.compareAndSet(result, null);
+        }
         ProductProviderTelemetry telemetry = providerTelemetry.get();
         if (telemetry != null) {
             ProductProviderTelemetry.Snapshot snapshot = telemetry.snapshot();
@@ -236,6 +252,7 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
         } else if (usageStatus.get() == UsageStatus.QUEUED) {
             usageStatus.set(UsageStatus.SKIPPED);
         }
+        completeCleanupIfReady();
         if (!result.isDone()) {
             result.complete(applied);
         }
@@ -354,16 +371,62 @@ public final class ProductSessionTitleGenerator implements AutoCloseable {
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
-            return;
+        closeAsync();
+    }
+
+    /**
+     * Cancels derived work and observes release of this generator's owned model handle.
+     * A factory or Provider invocation already entered must return before cleanup is complete.
+     * The ordinary task result does not wait for this stage.
+     */
+    public CompletionStage<Void> closeAsync() {
+        synchronized (lifecycle) {
+            if (!closed.compareAndSet(false, true)) {
+                return cleanup.minimalCompletionStage();
+            }
         }
-        CompletableFuture<ModelResponse> call = modelCall.getAndSet(null);
-        if (call != null) {
-            call.cancel(true);
+        try {
+            CompletableFuture<ModelResponse> call = modelCall.getAndSet(null);
+            if (call != null) {
+                call.cancel(true);
+            }
+        } catch (RuntimeException | Error failure) {
+            recordCleanupFailure(failure);
+        } finally {
+            CompletableFuture<Boolean> generation = active.get();
+            if (generation != null) {
+                generation.cancel(true);
+            }
+            synchronized (lifecycle) {
+                cancellationFinished = true;
+            }
+            completeCleanupIfReady();
         }
-        CompletableFuture<Boolean> generation = active.getAndSet(null);
-        if (generation != null) {
-            generation.cancel(true);
+        return cleanup.minimalCompletionStage();
+    }
+
+    private void recordCleanupFailure(Throwable failure) {
+        synchronized (lifecycle) {
+            if (cleanupFailure == null) {
+                cleanupFailure = failure;
+            } else if (cleanupFailure != failure) {
+                cleanupFailure.addSuppressed(failure);
+            }
+        }
+    }
+
+    private void completeCleanupIfReady() {
+        Throwable failure;
+        synchronized (lifecycle) {
+            if (!cancellationFinished || active.get() != null) {
+                return;
+            }
+            failure = cleanupFailure;
+        }
+        if (failure == null) {
+            cleanup.complete(null);
+        } else {
+            cleanup.completeExceptionally(failure);
         }
     }
 

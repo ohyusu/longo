@@ -845,15 +845,20 @@ export class TerminalController {
   }
 
   async cancel(): Promise<void> {
-    if (this.runId.length === 0 || this.projection.snapshot().phase !== "running") return;
+    const runId = this.runId;
+    if (runId.length === 0 || this.projection.snapshot().phase !== "running") return;
+    const isCurrent = () => this.runId === runId && this.projection.snapshot().phase === "running";
     try {
       const result = await this.client.cancelRun({
-        runId: this.runId,
+        runId,
         reason: "Cancelled from Longo terminal",
       });
+      // Runtime termination can arrive before its cancellation acknowledgement.
+      if (!isCurrent()) return;
       this.projection.diagnostic(result.reason);
       this.notify();
     } catch (cause) {
+      if (!isCurrent()) return;
       this.fail(cause);
     }
   }

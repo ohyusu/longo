@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -146,6 +148,49 @@ class RunModelCallsBindingTest {
             assertEquals(12, seen.get().inputTokens());
             assertEquals(2, seen.get().outputTokens());
             assertEquals(result.usage(), seen.get());
+        }
+    }
+
+    @Test
+    void runnerReleasesCompletedScopeAfterItsLastRetainedSideCallSettles() throws Exception {
+        var original = new AtomicReference<RunModelCallScope>();
+        var sideObservation = new AtomicReference<CompletionStage<ModelResponse>>();
+        var pending = new CompletableFuture<ModelResponse>();
+        AgentModel sideModel = new AgentModel() {
+            public String id() { return "retained-side-model"; }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) { return pending; }
+        };
+        var options = AgentRunnerOptions.builder().modelCallsBinding(scope -> {
+            original.set(scope);
+            sideObservation.set(scope.submit(TurnId.of("summary"), sideModel, sideRequest(), Optional.empty(),
+                    RunStepAuthority.UNRESTRICTED, ignored -> {}).result());
+        }).build();
+        // This worker binds the side observation before it can dispatch the main
+        // call. Completing pending below therefore delivers the whole original
+        // completion chain on this test thread, without GC or scheduling polls.
+        var boundaries = Executors.newSingleThreadExecutor();
+        try (var runner = new AgentLoopRunner(options, CausalCommitterFactory.none(), boundaries)) {
+            var result = runner.start(agent(new AtomicInteger()), AgentRequest.text("go"))
+                    .result().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertEquals(RunTermination.COMPLETED, result.termination());
+            assertFalse(sideObservation.get().toCompletableFuture().isDone());
+            var registry = AgentLoopRunner.class.getDeclaredField("modelScopes");
+            registry.setAccessible(true);
+            var retained = (Map<?, ?>) registry.get(runner);
+            assertTrue(retained.containsValue(original.get()));
+            assertFalse(original.get().settlement().toCompletableFuture().isDone());
+
+            pending.complete(ModelResponse.completed(AgentMessage.assistant(
+                    MessageId.of("retained-side-answer"), "summary", List.of())));
+            sideObservation.get().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            original.get().settlement().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertTrue(retained.isEmpty(),
+                    "A live runner must release a closed scope after every original call has settled");
+        } finally {
+            pending.completeExceptionally(new IllegalStateException("test cleanup"));
+            boundaries.shutdownNow();
         }
     }
 

@@ -327,7 +327,7 @@ final class ProductCodeTask implements ProductTaskLifecycle {
             // the retained admission survives resource release in either case.
             cleanupResources();
         } else if (closing == active && closing.outcome().toCompletableFuture().isDone()) {
-            cleanupResources();
+            TASK_LIFECYCLE_EXECUTOR.execute(this::cleanupResources);
         } else {
             // Keep Runner executors, workspace and provider resources alive
             // while the admitted operations and Product finalizer settle.
@@ -365,14 +365,32 @@ final class ProductCodeTask implements ProductTaskLifecycle {
                 }
             }
         }
-        if (runLease.isReleased()) {
-            RETAINED_TASK_CLEANUPS.remove(this);
-        }
-        if (failure == null) {
-            cleanup.complete(null);
-        } else {
-            cleanup.completeExceptionally(failure);
-        }
+        Throwable resourceFailure = failure;
+        // Title work is independent of workspace ownership and the coding outcome,
+        // but task closure still owns the handle opened by that background worker.
+        // Release all settled main-task resources before observing its cleanup.
+        titleGeneration.closeAsync().whenComplete((ignored, titleFailure) -> {
+            Throwable combined = resourceFailure;
+            Throwable exactTitleFailure = titleFailure;
+            while (exactTitleFailure instanceof CompletionException completion && completion.getCause() != null) {
+                exactTitleFailure = completion.getCause();
+            }
+            if (exactTitleFailure != null) {
+                if (combined == null) {
+                    combined = exactTitleFailure;
+                } else if (combined != exactTitleFailure) {
+                    combined.addSuppressed(exactTitleFailure);
+                }
+            }
+            if (runLease.isReleased()) {
+                RETAINED_TASK_CLEANUPS.remove(this);
+            }
+            if (combined == null) {
+                cleanup.complete(null);
+            } else {
+                cleanup.completeExceptionally(combined);
+            }
+        });
     }
 
     private void awaitSettlement() {

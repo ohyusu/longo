@@ -101,6 +101,7 @@ public final class AgentLoopRunner implements AgentRunner {
     private final OfflineJsonSchemaValidator jsonSchemas = new OfflineJsonSchemaValidator();
     private final Object lifecycleLock = new Object();
     private final Set<AgentLoopRunHandle> activeRuns = ConcurrentHashMap.newKeySet();
+    private final Map<AgentLoopRunHandle, RunModelCallScope> modelScopes = new ConcurrentHashMap<>();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     /** Creates a loop runner without an external causal committer.
@@ -310,8 +311,15 @@ public final class AgentLoopRunner implements AgentRunner {
         try {
             startedAt = Objects.requireNonNull(clock.instant(), "Clock returned no instant");
             deadline = deadlineAfter(startedAt, request.limits().maxDuration());
-            handle.bindModelCalls(new RunModelCallScope(handle.id(), request.limits(), deadline, clock,
-                    boundaries, () -> handle.cancellationRequested()));
+            RunModelCallScope modelCalls = new RunModelCallScope(handle.id(), request.limits(), deadline, clock,
+                    boundaries, () -> handle.cancellationRequested());
+            handle.bindModelCalls(modelCalls);
+            synchronized (lifecycleLock) {
+                // The admitted handle retains its original cancellation fact,
+                // including when close ran before this worker began execution.
+                modelScopes.put(handle, modelCalls);
+            }
+            modelCalls.settlement().whenComplete((ignored, failure) -> modelScopes.remove(handle, modelCalls));
             initialMessages = new ArrayList<>();
         } catch (RuntimeException | Error initializationFailure) {
             failInitialization(handle, initializationFailure);
@@ -655,23 +663,35 @@ public final class AgentLoopRunner implements AgentRunner {
     }
 
     private void completeRun(AgentLoopRunHandle handle, AgentResult terminalResult, Throwable failure) {
+        RunModelCallScope closingScope = null;
         try {
-            activeRuns.remove(handle);
+            synchronized (lifecycleLock) {
+                activeRuns.remove(handle);
+                if (closed.get()) closingScope = modelScopes.get(handle);
+            }
         } finally {
             try {
                 runConcurrency.release();
             } finally {
-                // Capacity is reusable before either completion becomes visible,
-                // including initialization and terminal projection failures.
-                if (failure != null) {
-                    handle.failPublisher(failure);
-                } else {
-                    try {
-                        handle.finish(Objects.requireNonNull(terminalResult, "terminalResult"));
-                    } catch (Throwable publicationFailure) {
-                        handle.failPublisher(publicationFailure);
-                        if (publicationFailure instanceof Error fatal) throw fatal;
+                try {
+                    // Capacity is reusable before either completion becomes visible,
+                    // including initialization and terminal projection failures.
+                    if (failure != null) {
+                        handle.failPublisher(failure);
+                    } else {
+                        try {
+                            handle.finish(Objects.requireNonNull(terminalResult, "terminalResult"));
+                        } catch (Throwable publicationFailure) {
+                            handle.failPublisher(publicationFailure);
+                            if (publicationFailure instanceof Error fatal) throw fatal;
+                        }
                     }
+                } finally {
+                    // A failed active cancellation keeps its original Run outcome.
+                    // Once it finishes, close still owns any retained side calls.
+                    // Publish first so their cleanup cannot strand the Run result
+                    // or bypass close's deferred executor-shutdown continuation.
+                    if (closingScope != null) closingScope.revoke("Agent runner was closed");
                 }
             }
         }
@@ -1474,15 +1494,15 @@ public final class AgentLoopRunner implements AgentRunner {
     @Override
     public void close() {
         List<AgentLoopRunHandle> runs;
+        List<RunModelCallScope> scopes;
         synchronized (lifecycleLock) {
             if (!closed.compareAndSet(false, true)) {
                 return;
             }
             runs = List.copyOf(activeRuns);
-        }
-        if (runs.isEmpty()) {
-            shutdownOwnedExecutors();
-            return;
+            scopes = modelScopes.entrySet().stream()
+                    .filter(entry -> !activeRuns.contains(entry.getKey()))
+                    .map(Map.Entry::getValue).toList();
         }
         // Every captured run retains deferred owner cleanup even if a cancellation
         // acknowledgement fails synchronously.
@@ -1500,6 +1520,18 @@ public final class AgentLoopRunner implements AgentRunner {
                 closeFailure = closeFailure == null ? failure : retainFailure(closeFailure, failure);
             }
         }
+        // A successful Run releases its permit and leaves activeRuns while
+        // admitted side calls retain their original scope. Owner close must
+        // revoke those calls even when no ordinary Run is active, including a
+        // late-bound raw stage.
+        for (RunModelCallScope scope : scopes) {
+            try {
+                scope.revoke("Agent runner was closed");
+            } catch (RuntimeException | Error failure) {
+                closeFailure = closeFailure == null ? failure : retainFailure(closeFailure, failure);
+            }
+        }
+        if (runs.isEmpty()) shutdownOwnedExecutors();
         if (closeFailure instanceof Error error) {
             throw error;
         }
