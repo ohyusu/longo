@@ -176,9 +176,11 @@ class RunModelCallsBindingTest {
                     .result().toCompletableFuture().get(5, TimeUnit.SECONDS);
             assertEquals(RunTermination.COMPLETED, result.termination());
             assertFalse(sideObservation.get().toCompletableFuture().isDone());
-            var registry = AgentLoopRunner.class.getDeclaredField("modelScopes");
+            var owner = AgentLoopRunner.class.getDeclaredField("lifecycle");
+            owner.setAccessible(true);
+            var registry = AgentLoopLifecycle.class.getDeclaredField("modelScopes");
             registry.setAccessible(true);
-            var retained = (Map<?, ?>) registry.get(runner);
+            var retained = (Map<?, ?>) registry.get(owner.get(runner));
             assertTrue(retained.containsValue(original.get()));
             assertFalse(original.get().settlement().toCompletableFuture().isDone());
 
