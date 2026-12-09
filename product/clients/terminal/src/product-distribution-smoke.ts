@@ -275,6 +275,9 @@ const APPROVAL_ARGUMENTS = new Map([
 ]);
 const recordedRequests: RecordedProviderRequest[] = [];
 const recordedTitleRequests: RecordedProviderRequest[] = [];
+const EXPECTED_TITLE_CALLS = 6;
+const TITLE_INPUT_TOKENS = 17;
+const TITLE_OUTPUT_TOKENS = 5;
 let observeInterruptedRequest!: () => void;
 const interruptedRequestObserved = new Promise<void>((resolve) => {
   observeInterruptedRequest = resolve;
@@ -420,8 +423,8 @@ try {
   });
   const firstTerminal = await first.waitForTerminal(firstStarted.runId);
   assertTerminal(firstTerminal, FIRST_FINAL, "36", "9", {
-    inputTokens: "17",
-    outputTokens: "5",
+    inputTokens: String(TITLE_INPUT_TOKENS),
+    outputTokens: String(TITLE_OUTPUT_TOKENS),
   });
   const firstDiff = await first.readWorkspaceDiff({
     runId: firstStarted.runId,
@@ -436,6 +439,7 @@ try {
       `Read-only packaged turn returned inconsistent changed-path evidence: ${JSON.stringify(firstDiff)}`,
     );
   }
+  await awaitGeneratedTitle(first, SESSION_ID, 1);
   await shutdown(first);
 
   const second = createClient("second", {
@@ -501,6 +505,7 @@ try {
   const secondTerminal = await second.waitForTerminal(secondStarted.runId);
   await writeApprovals.settle();
   assertCompletedTerminal(secondTerminal, SECOND_FINAL, "90", "25", 2);
+  await awaitGeneratedTitle(second, BRANCH_SESSION_ID, 2);
   const secondDiff = await second.readWorkspaceDiff({
     runId: secondStarted.runId,
     cursor: 0,
@@ -780,6 +785,7 @@ try {
   });
   const profileTerminal = await fourth.waitForTerminal(profileStarted.runId);
   assertTerminal(profileTerminal, PROFILE_FINAL, "15", "4");
+  await awaitGeneratedTitle(fourth, PROFILE_BRANCH_SESSION_ID, 3);
   const sourceDigestBeforeHistoricalFork = await directoryDigest(sourcePackage);
   const historicalFork = await fourth.forkSession({
     sourceSessionId: SESSION_ID,
@@ -812,6 +818,7 @@ try {
   });
   const historicalTerminal = await fourth.waitForTerminal(historicalStarted.runId);
   assertTerminal(historicalTerminal, HISTORICAL_FINAL, "14", "4");
+  await awaitGeneratedTitle(fourth, HISTORICAL_BRANCH_SESSION_ID, 4);
   const fourSessionList = await fourth.listSessions({ limit: 100, archived: false, cursor: "" });
   assertExactSessionCount(fourSessionList.sessions, 4, "four-session list");
   assertRootSession(fourSessionList.sessions, 6);
@@ -975,6 +982,9 @@ try {
     throw new Error("Rejected workspace-lease probe appeared in the task list");
   }
 
+  // This fixture deliberately interrupts the main Provider stream, not title
+  // generation. Observe the derived title before retiring its original Host.
+  await awaitGeneratedTitle(fifth, INTERRUPTED_SESSION_ID, 5);
   await fifth.close();
   releaseInterruptedProvider(new Response(
     "interrupted host closed before Provider settlement",
@@ -1036,6 +1046,9 @@ try {
     INTERRUPTED_SESSION_ID,
     3,
   );
+  // Recovery continues the same logical task. The retained title must already
+  // be visible without creating another auxiliary Provider request.
+  await awaitGeneratedTitle(sixth, RECOVERY_SESSION_ID, 5);
   const interruptedRecoveryApprovals = observeSessionApprovals(sixth);
   const recoveryStarted = await sixth.startRun({
     prompt: plainPromptSubmission(RECOVERY_PROMPT),
@@ -1087,6 +1100,7 @@ try {
     RECOVERY_PROMPT,
     RECOVERY_FINAL,
   ]);
+  await awaitGeneratedTitle(sixth, RECOVERY_SESSION_ID, 5);
   await shutdown(sixth);
 
   const seventh = createClient("partial-delivery");
@@ -1127,6 +1141,7 @@ try {
     );
   }
   partialApprovals.dispose();
+  await awaitGeneratedTitle(seventh, DELIVERY_RECOVERY_SESSION_ID, EXPECTED_TITLE_CALLS);
   await shutdown(seventh);
 
   const eighth = createClient("delivery-continuation");
@@ -1193,6 +1208,7 @@ try {
     DELIVERY_RECOVERY_PROMPT,
     DELIVERY_RECOVERY_FINAL,
   ]);
+  await awaitGeneratedTitle(eighth, DELIVERY_RECOVERY_SESSION_ID, EXPECTED_TITLE_CALLS);
   await shutdown(eighth);
 
   assertProviderRequests();
@@ -1233,8 +1249,8 @@ try {
     auxiliaryProviderRequests: recordedTitleRequests.length,
     providerInputTokens: 434,
     providerOutputTokens: 119,
-    auxiliaryProviderInputTokens: 119,
-    auxiliaryProviderOutputTokens: 35,
+    auxiliaryProviderInputTokens: EXPECTED_TITLE_CALLS * TITLE_INPUT_TOKENS,
+    auxiliaryProviderOutputTokens: EXPECTED_TITLE_CALLS * TITLE_OUTPUT_TOKENS,
     thinkingMode: "session-profile-bound",
     sessionExecutionProfileRestored: true,
     privateToolContinuationPersisted: true,
@@ -2043,6 +2059,27 @@ function observeSessionApprovals(client: LongoAppClient): {
   };
 }
 
+async function awaitGeneratedTitle(
+  client: LongoAppClient,
+  sessionId: string,
+  expectedCalls: number,
+): Promise<void> {
+  // A coding result and its auxiliary title have independent lifetimes. The
+  // production task never waits for its title; this evidence fixture must.
+  const deadline = performance.now() + 12_000;
+  let observedTitle: string | undefined;
+  do {
+    const { sessions } = await client.listSessions({ limit: 100, archived: false, cursor: "" });
+    observedTitle = sessions.find((session) => session.sessionId === sessionId)?.title;
+    if (recordedTitleRequests.length > expectedCalls) {
+      throw new Error(`Unexpected auxiliary title dispatch at ${sessionId}: expected ${expectedCalls}, received ${recordedTitleRequests.length}`);
+    }
+    if (observedTitle === GENERATED_TITLE && recordedTitleRequests.length === expectedCalls) return;
+    await Bun.sleep(25);
+  } while (performance.now() < deadline);
+  throw new Error(`Missing generated logical task title at ${sessionId}: title=${JSON.stringify(observedTitle)}, expected calls=${expectedCalls}, actual=${recordedTitleRequests.length}`);
+}
+
 async function shutdown(client: LongoAppClient): Promise<void> {
   const closed = await client.shutdown();
   if (closed.exit.code !== 0 || closed.exit.signal !== null) {
@@ -2066,8 +2103,8 @@ function isTitleProviderRequest(value: unknown): boolean {
 }
 
 function providerTitleResponse(index: number, model: string): Response {
-  const inputTokens = 17;
-  const outputTokens = 5;
+  const inputTokens = TITLE_INPUT_TOKENS;
+  const outputTokens = TITLE_OUTPUT_TOKENS;
   const id = `chatcmpl_product_distribution_title_${index}`;
   return eventStream([{
     id,
@@ -2352,9 +2389,9 @@ function eventStream(chunks: readonly unknown[]): Response {
 }
 
 function assertProviderRequests(): void {
-  if (recordedTitleRequests.length !== 7) {
+  if (recordedTitleRequests.length !== EXPECTED_TITLE_CALLS) {
     throw new Error(
-      `Expected seven auxiliary title Provider requests; received ${recordedTitleRequests.length}`,
+      `Expected one auxiliary title Provider request for each of ${EXPECTED_TITLE_CALLS} logical tasks; received ${recordedTitleRequests.length}`,
     );
   }
   for (const titleRequest of recordedTitleRequests) {
