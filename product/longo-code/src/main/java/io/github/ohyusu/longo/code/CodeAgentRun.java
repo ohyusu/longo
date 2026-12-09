@@ -28,7 +28,7 @@ public final class CodeAgentRun {
 
     CodeAgentRun(AgentRunHandle runtime, CompletionStage<CodeRunOutcome> outcome) {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
-        this.outcome = Objects.requireNonNull(outcome, "outcome");
+        this.outcome = Objects.requireNonNull(outcome, "outcome").toCompletableFuture().minimalCompletionStage();
     }
 
     /**
@@ -83,7 +83,11 @@ public final class CodeAgentRun {
     }
 
     /**
-     * @return authoritative terminal coding-product assessment
+     * Observes the terminal product assessment without granting callers authority to finish the task.
+     * Completing, cancelling, or timing out a future obtained from this stage affects only that
+     * caller's wait. Use {@link #cancel(String)} to request cooperative Runtime cancellation.
+     *
+     * @return read-only authoritative terminal coding-product assessment
      */
     public CompletionStage<CodeRunOutcome> outcome() {
         return outcome;

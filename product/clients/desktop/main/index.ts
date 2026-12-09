@@ -67,12 +67,20 @@ import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter 
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
 import { WINDOWS_REFUSAL_MODE } from "./smoke-native-windows.js";
 import { createTaskRecoverySmoke } from "./smoke-task-recovery.js";
-import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "./smoke-session-selection.js";
+import { smokeProjectTaskRestorationExpression } from "./smoke-session-selection.js";
+import {
+  installSmokeLongTaskObserver,
+  measureSmokeSessionSelection,
+  readSmokeLongTasks,
+  recordSmokeMemory,
+  resetSmokeLongTasks,
+} from "./smoke-renderer-performance.js";
 import {
   boundedDiagnostic,
   reportNativeDiagnostic,
   smokeReadinessExpression,
   smokeRenderedTextExpression,
+  smokeStartupReadyExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
 import {
@@ -2057,7 +2065,7 @@ function registerDesktopBridge(): void {
     notification.show();
     return supported(undefined);
   });
-  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, (event, title: unknown) => {
+  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, async (event, title: unknown) => {
     if (!trustedSender(event)) return unsupported("desktop.invalidIpcSource");
     if (!isBoundedText(title, 256)) return unsupported("desktop.invalidWindowTitle");
     mainWindow?.setTitle(title);
@@ -2067,6 +2075,30 @@ function registerDesktopBridge(): void {
         : `${new URL(event.senderFrame.url).origin}#${String(smokeRendererGeneration)}`;
       if (smokeRendererReadyIdentities.has(senderIdentity)) return supported(undefined);
       smokeRendererReadyIdentities.add(senderIdentity);
+      const rendererOrigin = activeRendererOrigin;
+      const rendererGeneration = smokeRendererGeneration;
+      const currentRenderer = () => mainWindow?.isDestroyed() === false
+        && !event.sender.isDestroyed()
+        && mainWindow.webContents === event.sender
+        && activeRendererOrigin === rendererOrigin
+        && smokeRendererGeneration === rendererGeneration;
+      try {
+        await waitForSmokeRenderer(
+          () => currentRenderer()
+            ? event.sender.executeJavaScript(smokeStartupReadyExpression)
+            : Promise.resolve(true),
+          "visible product startup",
+        );
+      } catch (cause) {
+        if (!currentRenderer()) return supported(undefined);
+        smokeTrace(`renderer-startup-failed:${boundedDiagnostic(
+          cause instanceof Error ? cause.message : String(cause),
+        )}`);
+        process.exitCode = 1;
+        app.quit();
+        return supported(undefined);
+      }
+      if (!currentRenderer()) return supported(undefined);
       clearSmokeRendererDeadline();
       smokeTrace("renderer-ready");
       if (smokeRendererReadyCount === 0) {
@@ -2668,7 +2700,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   smokeTrace("daily-task-complete");
   await updateDailyTaskBrief();
   smokeTrace("daily-task-brief-saved");
-  await recordSmokeMemory(window, "before-review");
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric, "before-review");
 
   await clickSmokeSelector("[data-run-usage]", "model usage summary");
   await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
@@ -2728,7 +2760,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
     /^(Back to review|Back to task|返回审查总览|返回任务)$/u,
     "deep review close",
   );
-  await recordSmokeMemory(window, "after-review");
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric, "after-review");
   await ensureDailyReviewOpen();
   await clickSmokeButton(/^(Commit changes|提交变更)$/u, "delivery open");
   await clickSmokeButton(/^(Commit|确认提交)$/u, "delivery commit");
@@ -2909,7 +2941,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   const longTasks = await readSmokeLongTasks(window);
   smokeMetric("task-switch-long-task-count", longTasks.length);
   smokeMetric("task-switch-long-task-max-ms", Math.max(0, ...longTasks));
-  await recordSmokeMemory(window);
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric);
   smokeTrace(`daily-navigation:${selectedNavigation}`);
   smokeTrace("daily-task-switch-complete");
   await clickSmokeButton(/^(Back to task|返回任务)$/u, "return to task before unsent draft");
@@ -3418,113 +3450,7 @@ async function selectedSmokeSessionId(action: string): Promise<string> {
 }
 
 async function settleSmokeSessionSelection(targetSessionId: string, action: string): Promise<number> {
-  // Foreground interaction latency cannot be measured in an occluded page.
-  // Establish visibility before starting the clock, never substitute a timer
-  // for a frame or change the shipping app's background scheduling policy.
-  const window = mainWindow;
-  if (window === undefined) throw new Error(`${action} has no active Renderer`);
-  window.show();
-  window.focus();
-  window.webContents.focus();
-  await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
-    "document.visibilityState === 'visible' && document.hasFocus()",
-  ), `${action} requires a visible Desktop window`, 5_000);
-  process.stdout.write(`[desktop-probe] selection:start:${action}\n`);
-  if (mainWindow !== undefined) {
-    process.stdout.write(`[desktop-probe] window:${JSON.stringify({
-      visible: mainWindow.isVisible(), minimized: mainWindow.isMinimized(),
-      focused: mainWindow.isFocused(),
-      throttling: mainWindow.webContents.backgroundThrottling,
-    })}\n`);
-  }
-  const execution = mainWindow?.webContents.executeJavaScript(
-    smokeSessionSelectionExpression(targetSessionId, action),
-  );
-  if (execution === undefined) throw new Error(`${action} has no active Renderer`);
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const measured: unknown = await Promise.race([
-    execution,
-    new Promise<never>((_, reject) => {
-      watchdog = setTimeout(() => reject(new Error(`${action} Renderer selection watchdog expired`)), 20_000);
-    }),
-  ]).finally(() => {
-    if (watchdog !== undefined) clearTimeout(watchdog);
-  });
-  if (typeof measured !== "number" || !Number.isFinite(measured) || measured < 0) {
-    throw new Error(`${action} returned invalid Renderer timing evidence`);
-  }
-  process.stdout.write(`[desktop-probe] selection:complete:${action}\n`);
-  return measured;
-}
-
-async function installSmokeLongTaskObserver(window: BrowserWindow): Promise<void> {
-  const installed = await window.webContents.executeJavaScript(`(() => {
-    if (!('PerformanceObserver' in window)) return false;
-    window.__longoSmokeLongTasks = [];
-    const supported = PerformanceObserver.supportedEntryTypes?.includes('longtask') === true;
-    if (!supported) return false;
-    window.__longoSmokeLongTaskObserver?.disconnect();
-    window.__longoSmokeLongTaskObserver = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) window.__longoSmokeLongTasks.push(entry.duration);
-    });
-    window.__longoSmokeLongTaskObserver.observe({ type: 'longtask', buffered: true });
-    return true;
-  })()`);
-  if (installed !== true) throw new Error("Chromium Long Tasks API is unavailable in the Desktop Renderer");
-}
-
-async function resetSmokeLongTasks(window: BrowserWindow): Promise<void> {
-  const reset = await window.webContents.executeJavaScript(`(() => {
-    if (!Array.isArray(window.__longoSmokeLongTasks)) return false;
-    window.__longoSmokeLongTasks.length = 0;
-    return true;
-  })()`);
-  if (reset !== true) throw new Error("Desktop Renderer Long Task evidence was not initialized");
-}
-
-async function readSmokeLongTasks(window: BrowserWindow): Promise<readonly number[]> {
-  const durations: unknown = await window.webContents.executeJavaScript(`(() =>
-    Array.isArray(window.__longoSmokeLongTasks)
-      ? window.__longoSmokeLongTasks.filter((duration) => Number.isFinite(duration))
-      : null
-  )()`);
-  if (!Array.isArray(durations) || !durations.every((duration) => typeof duration === "number")) {
-    throw new Error("Desktop Renderer Long Task evidence is invalid");
-  }
-  return durations;
-}
-
-async function recordSmokeMemory(window: BrowserWindow, phase = ""): Promise<void> {
-  const metrics = app.getAppMetrics();
-  const rendererPid = window.webContents.getOSProcessId();
-  const renderer = metrics.find((metric) => metric.pid === rendererPid);
-  if (renderer === undefined) throw new Error("Desktop Renderer memory evidence is unavailable");
-  const rendererHeap: unknown = await window.webContents.executeJavaScript(`(() => {
-    const memory = performance.memory;
-    return memory && Number.isFinite(memory.usedJSHeapSize) && Number.isFinite(memory.totalJSHeapSize)
-      ? {
-          used: memory.usedJSHeapSize,
-          total: memory.totalJSHeapSize,
-          domNodes: document.getElementsByTagName('*').length,
-        }
-      : null;
-  })()`);
-  if (rendererHeap === null || typeof rendererHeap !== "object"
-      || !("used" in rendererHeap) || typeof rendererHeap.used !== "number"
-      || !("total" in rendererHeap) || typeof rendererHeap.total !== "number"
-      || !("domNodes" in rendererHeap) || typeof rendererHeap.domNodes !== "number") {
-    throw new Error("Desktop Renderer heap evidence is unavailable");
-  }
-  let totalWorkingSetKilobytes = 0;
-  for (const metric of metrics) {
-    totalWorkingSetKilobytes += metric.memory.workingSetSize;
-  }
-  const prefix = phase.length === 0 ? "" : `memory-${phase}-`;
-  smokeMetric(`${prefix}app-working-set-mb`, totalWorkingSetKilobytes / 1_024);
-  smokeMetric(`${prefix}renderer-working-set-mb`, renderer.memory.workingSetSize / 1_024);
-  smokeMetric(`${prefix}renderer-used-js-heap-mb`, rendererHeap.used / (1_024 * 1_024));
-  smokeMetric(`${prefix}renderer-total-js-heap-mb`, rendererHeap.total / (1_024 * 1_024));
-  smokeMetric(`${prefix}renderer-dom-nodes`, rendererHeap.domNodes);
+  return measureSmokeSessionSelection(targetSessionId, action, () => mainWindow, waitForSmokeRenderer);
 }
 
 async function driveWindowsSandboxRefusalSmoke(generation: number): Promise<void> {
@@ -3681,6 +3607,10 @@ async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
       }
       return true;
     })()`), "published recovery branch", 20_000);
+    if (taskRecoverySmoke.nativeWindows) {
+      await taskRecoverySmoke.verifyRecoveryRefusal();
+      return;
+    }
     await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
       if (document.querySelector('[data-context-status="running"]') !== null) return true;
       const back = [...document.querySelectorAll('button')].find((button) =>

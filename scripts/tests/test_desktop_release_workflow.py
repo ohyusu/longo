@@ -89,6 +89,12 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                 version = re.search(r"java-version: '(\d+)'", step).group(1)
             if "-Dtest=ProductProviderRuntimeTest" in step:
                 self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox", step)
+                for method in (
+                    "planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch",
+                    "customHostRunPolicyRejectsBeforeTaskAdmission",
+                    "legacyProductHostPolicyHooksRequireMigrationBeforeAdmission",
+                ):
+                    self.assertIn("+" + method, step)
                 self.assertEqual(version, "21")
                 self.assertIn("        shell: bash\n", step)
                 provider_checked = True

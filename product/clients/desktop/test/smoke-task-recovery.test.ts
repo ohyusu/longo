@@ -93,11 +93,13 @@ function smokeUi(language: "en" | "zh" = "en") {
   const state = {
     menuOpen: false, sessionCount: 0, retainDraft: true, approvalVisible: false,
     copy: refusalCopy[language], text: "Streaming checkpoint before renderer recovery.", quits: 0, evaluations: 0,
+    runningContext: false,
   };
   class Element {
     innerText = "";
     textContent = "";
     attributes: Record<string, string> = {};
+    dataset: Record<string, string> = {};
     getAttribute(name: string) { return this.attributes[name] ?? null; }
     click() {}
   }
@@ -111,6 +113,9 @@ function smokeUi(language: "en" | "zh" = "en") {
     permission.innerText = option.textContent;
   };
   const editor = new Element();
+  const recoveryLeaf = new Element();
+  recoveryLeaf.dataset = { sessionSelected: "true", sessionContinuation: "RECOVERY", sessionForkedFrom: "interrupted-root",
+    sessionPhase: "partial", sessionThreadState: "needs-you" };
   const window = {
     webContents: {
       async executeJavaScript(script: string): Promise<unknown> {
@@ -121,12 +126,15 @@ function smokeUi(language: "en" | "zh" = "en") {
             querySelectorAll: (selector: string) => {
               if (selector === '[role="combobox"]') return [permission];
               if (selector === '[role="option"]') return state.menuOpen ? [option] : [];
-              if (selector === "[data-session-selected]") return Array.from({ length: state.sessionCount }, () => new Element());
+              if (selector === "[data-session-selected]") return Array.from({ length: state.sessionCount }, () => recoveryLeaf);
               throw new Error("Unexpected selector: " + selector);
             },
             querySelector: (selector: string) => {
               if (selector === '[data-composer-input="true"]') return editor;
               if (selector === "[data-approval-dock]") return state.approvalVisible ? new Element() : null;
+              if (selector === '[data-session-selected="true"]') return state.sessionCount > 0
+                && recoveryLeaf.dataset.sessionSelected === "true" ? recoveryLeaf : null;
+              if (selector === '[data-context-status="running"]') return state.runningContext ? new Element() : null;
               throw new Error("Unexpected selector: " + selector);
             },
           },
@@ -158,10 +166,17 @@ function smokeUi(language: "en" | "zh" = "en") {
     trace: (phase) => { phases.push(phase); },
     quit: () => { state.quits += 1; },
   };
-  return { port, state, permission, option, editor, calls, phases, crash: () => { calls.push("crash"); } };
+  return { port, state, permission, option, editor, recoveryLeaf, calls, phases, crash: () => { calls.push("crash"); } };
 }
 
 const settleImmediate = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function hostRecoveryUi(language: "en" | "zh" = "en") {
+  const view = smokeUi(language);
+  view.state.sessionCount = 1;
+  return { ...view, port: { ...view.port,
+    environment: { ...view.port.environment, LONGO_DESKTOP_SMOKE: "active-host-crash" } } };
+}
 
 describe("Desktop task recovery Renderer conditions", () => {
   test("ordinary platforms and source Windows retain the command submission without a permission change", async () => {
@@ -260,5 +275,70 @@ describe("Desktop task recovery Renderer conditions", () => {
     assert.deepEqual(settled.phases, ["active-streaming-recovered", "active-read-tool-recovered", "active-run-complete"]);
     assert.equal(settled.state.quits, 1);
     assert.deepEqual(settled.calls, []);
+  });
+
+  test("Windows Host recovery refusal retains the published leaf and qualifies no active Run in both locales", async () => {
+    for (const language of ["en", "zh"] as const) {
+      const view = hostRecoveryUi(language);
+      const before = { ...view.recoveryLeaf.dataset };
+      await createTaskRecoverySmoke(view.port).verifyRecoveryRefusal();
+      assert.deepEqual(view.phases, ["windows-recovery-sandbox-refused"]);
+      assert.deepEqual(view.recoveryLeaf.dataset, before);
+      assert.equal(view.state.sessionCount, 1);
+      assert.equal(view.state.quits, 1);
+      assert.deepEqual(view.calls, ["refusal-visible"]);
+    }
+  });
+
+  test("Windows Host recovery cannot quit before the refusal copy is observed", async () => {
+    const view = hostRecoveryUi();
+    let reveal!: () => void;
+    const proof = new Promise<void>((resolve) => { reveal = resolve; });
+    const pending = createTaskRecoverySmoke({ ...view.port, waitCopy: async (...args) => {
+      await proof;
+      await view.port.waitCopy(...args);
+    } }).verifyRecoveryRefusal();
+    await settleImmediate();
+    assert.deepEqual(view.phases, []);
+    assert.equal(view.state.quits, 0);
+    reveal();
+    await pending;
+    assert.deepEqual(view.phases, ["windows-recovery-sandbox-refused"]);
+    assert.equal(view.state.quits, 1);
+  });
+
+  test("a Windows refusal cannot qualify a missing, consumed or active recovery leaf", async () => {
+    const mutations: Array<(view: ReturnType<typeof hostRecoveryUi>) => void> = [
+      (view) => { view.state.sessionCount = 0; }, (view) => { view.state.sessionCount = 2; },
+      (view) => { view.state.runningContext = true; }, (view) => { view.state.copy = "Recovery continuation is active."; },
+      ...["running", "cancelling", "waiting-for-approval", "waiting-for-question"].map((phase) =>
+        (view: ReturnType<typeof hostRecoveryUi>) => { view.recoveryLeaf.dataset.sessionPhase = phase; }),
+      (view) => { view.recoveryLeaf.dataset.sessionContinuation = "NORMAL"; },
+      (view) => { view.recoveryLeaf.dataset.sessionForkedFrom = ""; },
+      (view) => { view.recoveryLeaf.dataset.sessionSelected = "false"; },
+      (view) => { view.recoveryLeaf.dataset.sessionThreadState = "running"; },
+    ];
+    for (const mutate of mutations) {
+      const view = hostRecoveryUi();
+      mutate(view);
+      await assert.rejects(createTaskRecoverySmoke(view.port).verifyRecoveryRefusal());
+      assert.deepEqual(view.phases, []);
+      assert.equal(view.state.quits, 0);
+    }
+  });
+
+  test("Host recovery refusal is limited to the guarded packaged Windows fixture", async () => {
+    const view = hostRecoveryUi();
+    for (const override of [
+      { platform: "darwin" }, { platform: "linux" }, { packaged: false },
+      { environment: { ...view.port.environment, LONGO_DESKTOP_SMOKE: WINDOWS_REFUSAL_MODE } },
+      { environment: { ...view.port.environment, DEEPSEEK_API_KEY: "real-key" } },
+    ]) {
+      await assert.rejects(createTaskRecoverySmoke({ ...view.port, ...override }).verifyRecoveryRefusal());
+    }
+    assert.deepEqual(view.calls, []);
+    assert.deepEqual(view.phases, []);
+    assert.equal(view.state.quits, 0);
+    assert.equal(view.state.evaluations, 0);
   });
 });

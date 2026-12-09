@@ -141,11 +141,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Verify Provider protocols and task admission without paid models
+        id: provider-admission
         shell: bash
         run: >-
           ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test
-          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox
+          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox+planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission+legacyProductHostPolicyHooksRequireMigrationBeforeAdmission
           -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Preserve native Provider and task admission reports
+        if: ${{ always() && (steps.provider-admission.outcome == 'success' || steps.provider-admission.outcome == 'failure') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: longo-task-admission-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            product/longo-web/target/surefire-reports/TEST-io.github.ohyusu.longo.web.ProductProviderRuntimeTest.xml
+            product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml
+          if-no-files-found: error
+          retention-days: 14
       - name: Select the JDK bundled with the Local Desktop distribution
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
