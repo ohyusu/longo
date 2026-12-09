@@ -93,7 +93,7 @@ class LongoCodeProductHostTest {
 
     @Test
     void selectsOneEditingProtocolFromPositiveProviderCapabilityEvidence() {
-        assertThat(LongoCodeProductHost.editingProtocol(ProductModelCapabilityProfile.unknown()))
+        assertThat(ProductModelCapabilityProfile.unknown().editingProtocol())
             .isEqualTo(CodeEditingProtocol.COMPATIBLE_JSON);
         ProductModelCapabilityProfile grammar = new ProductModelCapabilityProfile(0,
                 ProductModelCapabilityProfile.ContextWindowMode.UNKNOWN,
@@ -103,7 +103,7 @@ class LongoCodeProductHostTest {
                         ProductModelCapabilityProfile.ToolInputMode.FREEFORM_TEXT,
                         ProductModelCapabilityProfile.ToolInputMode.LARK_GRAMMAR));
 
-        assertThat(LongoCodeProductHost.editingProtocol(grammar)).isEqualTo(CodeEditingProtocol.LARK_APPLY_PATCH);
+        assertThat(grammar.editingProtocol()).isEqualTo(CodeEditingProtocol.LARK_APPLY_PATCH);
     }
 
     @Test

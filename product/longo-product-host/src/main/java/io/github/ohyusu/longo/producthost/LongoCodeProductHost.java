@@ -120,7 +120,6 @@ import io.github.ohyusu.longo.code.evidence.CodeArtifactPage;
 import io.github.ohyusu.longo.code.evidence.CodeDeliveryRecoveryState;
 import io.github.ohyusu.longo.code.evidence.CodeRunOutcome;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
-import io.github.ohyusu.longo.code.workspace.CodeEditingProtocol;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
 import io.github.ohyusu.longo.api.runtime.AgentRequest;
 import io.github.ohyusu.longo.api.RunLimits;
@@ -382,7 +381,7 @@ public class LongoCodeProductHost implements CodeProductHost {
                 .builder(taskConfiguration.workspace())
                 .maximumCommandDuration(taskConfiguration.commandTimeout())
                 .verificationGuidance(taskConfiguration.experiments().verificationGuidance())
-                .editingProtocol(editingProtocol(modelProfile));
+                .editingProtocol(modelProfile.editingProtocol());
             Optional<Path> artifactDirectory = execution
                 .map(ProductTaskExecution::artifactDirectory)
                 .or(taskConfiguration::artifactDirectory);
@@ -1468,13 +1467,6 @@ public class LongoCodeProductHost implements CodeProductHost {
         return runEvidenceStoreIfSafe()
             .map(store -> store.matchesContinuableDelivery(exactSession, snapshotVersion, pending.orElseThrow()))
             .orElse(false);
-    }
-
-    static CodeEditingProtocol editingProtocol(
-            ProductModelCapabilityProfile profile) {
-        return Objects.requireNonNull(profile, "profile").supportsLarkGrammarTools()
-                ? CodeEditingProtocol.LARK_APPLY_PATCH
-                : CodeEditingProtocol.COMPATIBLE_JSON;
     }
 
     static void requireStableCapabilityProfile(
