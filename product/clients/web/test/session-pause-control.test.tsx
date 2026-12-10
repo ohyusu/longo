@@ -208,6 +208,45 @@ test("a pre-offer read cannot restore an old gate after a lost resume acknowledg
   expect(f.store.getSnapshot().commands[0]?.original).toMatchObject({ method: "turn/resume", params: { request: { causeRef: first } } });
   expect(f.methods.offer).toHaveBeenCalledTimes(1);
 });
+test("stopping observation settles the outstanding pause read without restarting it; a new observer can refresh", async () => {
+  const held = deferred<{ declaration: SessionPauseState }>();
+  const read = vi.fn(async () => ({ declaration: observation() }));
+  const f = fixture({ pauseState: read }); await observe(f.store);
+  read.mockClear(); read.mockImplementationOnce(() => held.promise);
+  const pending = f.store.refreshPauseState();
+  let stop = () => {};
+  try {
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    stop = f.store.observe(20); stop();
+    held.resolve({ declaration: observation("PAUSED", [cause("obsolete")]) });
+    await pending;
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(f.store.getSnapshot().pauseState?.gate).toBe("OPEN");
+    stop = f.store.observe(60_000);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(f.store.getSnapshot().pauseState?.gate).toBe("OPEN");
+    expect(f.methods.offer).not.toHaveBeenCalled();
+  } finally { stop(); held.resolve({ declaration: observation() }); await pending; }
+});
+
+test("a pause accepted after observer stop keeps its receipt without launching another observation", async () => {
+  const read = vi.fn(async () => ({ declaration: observation() }));
+  const offered = deferred<SessionCommandResult>();
+  const offer = vi.fn((_original: OriginalSessionCommand) => offered.promise);
+  const f = fixture({ pauseState: read, offer }); await observe(f.store);
+  const command = f.store.pause();
+  let stop = () => {};
+  try {
+    await vi.waitFor(() => expect(offer).toHaveBeenCalledTimes(1));
+    stop = f.store.observe(20); stop();
+    const readCount = read.mock.calls.length;
+    offered.resolve(admission(offer.mock.calls[0]![0]));
+    await command;
+    expect(f.store.getSnapshot().commands[0]?.accepted?.disposition).toBe("ACCEPTED");
+    expect(read).toHaveBeenCalledTimes(readCount);
+  } finally { stop(); if (offer.mock.calls[0]) offered.resolve(admission(offer.mock.calls[0][0])); await command; }
+});
+
 test.each(["capability", "resume-action", "allowance"] as const)("a profile without pause %s has no controls or pause polling", async missing => {
   const declaration = (await sessionClient().methods.creationReceipt(turnTarget)).declaration;
   const receipt = declaration.commandView.receipt;

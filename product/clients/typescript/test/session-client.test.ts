@@ -149,6 +149,24 @@ test("output pagination reads the complete original cut and rejects gaps, duplic
   ]) await expect(readSessionOutputs({ outputs: async () => ({ declaration: changed }) } as unknown as LongoSessionClient, originalTurn)).rejects.toThrow();
 });
 
+test("superseded output observation settles its current page without dispatching the next page or returning a partial collection", async () => {
+  const originalTurn = { apiVersion: "1", readCut: cut, turn: { outputs: { count: "2", collectionRef: "outputs-a" } } };
+  const first = { outputId: "first", kind: "MESSAGE", contentRef: `sha256:${"a".repeat(64)}`, byteLength: "10", mediaType: "application/json" };
+  const page = { apiVersion: "1", readCut: cut, collectionRef: "outputs-a", items: [first], nextPageRef: "next" };
+  let current = true;
+  let calls = 0;
+  let settle!: (value: { declaration: typeof page }) => void;
+  const client = { outputs: () => { calls++; return new Promise<typeof response>(resolve => { settle = resolve; }); } } as unknown as LongoSessionClient;
+  const response = { declaration: page };
+  const pending = readSessionOutputs(client, originalTurn, () => current);
+  expect(calls).toBe(1);
+  current = false;
+  settle(response);
+  await expect(pending).rejects.toThrow("Output observation superseded");
+  await expect(readSessionOutputs(client, originalTurn, () => false)).rejects.toThrow("Output observation superseded");
+  expect(calls).toBe(1);
+});
+
 test("public content is bound to kind, exact byte length and digest before display", () => {
   const declaration = { content: [{ text: "Final answer <script>unsafe()</script>", type: "text" }], schema: "compileflow-agent.message-payload/v1" };
   const bytes = Buffer.from(JSON.stringify(declaration));
