@@ -68,6 +68,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     needs: paired-product
+    env:
+      PROVIDER_ADMISSION_TESTS: ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox+planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission+legacyProductHostPolicyHooksRequireMigrationBeforeAdmission
     strategy:
       fail-fast: false
       matrix:
@@ -142,13 +144,22 @@ jobs:
           retention-days: 14
       - name: Verify Provider protocols and task admission without paid models
         id: provider-admission
+        if: runner.os != 'Windows'
         shell: bash
         run: >-
           ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test
-          -Dtest=ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox+planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission+legacyProductHostPolicyHooksRequireMigrationBeforeAdmission
+          "-Dtest=$PROVIDER_ADMISSION_TESTS"
           -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Verify Provider protocols and task admission without paid models on Windows
+        id: provider-admission-windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: >-
+          .\mvnw.cmd -B -ntp "-Pmanaged-product,desktop-product-providers" -pl :longo-web -am test
+          "-Dtest=$env:PROVIDER_ADMISSION_TESTS"
+          "-Dsurefire.failIfNoSpecifiedTests=false"
       - name: Preserve native Provider and task admission reports
-        if: ${{ always() && (steps.provider-admission.outcome == 'success' || steps.provider-admission.outcome == 'failure') }}
+        if: ${{ always() && (steps.provider-admission.outcome == 'success' || steps.provider-admission.outcome == 'failure' || steps.provider-admission-windows.outcome == 'success' || steps.provider-admission-windows.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: longo-task-admission-${{ runner.os }}-${{ runner.arch }}

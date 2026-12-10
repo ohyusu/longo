@@ -79,28 +79,57 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
                 self.replace_in_job("packaged-clean-room", old, replacement)
                 self.assertIn("selected matrix runner", self.assert_rejected().stderr)
 
-    def test_matrix_uses_bash_for_provider_profiles_and_bundles_the_local_jdk(self):
+    def test_matrix_uses_native_maven_wrappers_with_identical_provider_coverage(self):
         matrix = self.workflow.read_text().split("  packaged-clean-room:\n", 1)[1].split("  publish-release:\n", 1)[0]
-        java_steps = re.split(r"^      - ", matrix, flags=re.MULTILINE)
+        steps = re.split(r"^      - ", matrix, flags=re.MULTILINE)
         version = None
-        provider_checked = False
-        for step in java_steps:
+        provider_steps = {}
+        for step in steps:
             if "actions/setup-java@" in step:
                 version = re.search(r"java-version: '(\d+)'", step).group(1)
-            if "-Dtest=ProductProviderRuntimeTest" in step:
-                self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox", step)
-                for method in (
-                    "planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch",
-                    "customHostRunPolicyRejectsBeforeTaskAdmission",
-                    "legacyProductHostPolicyHooksRequireMigrationBeforeAdmission",
-                ):
-                    self.assertIn("+" + method, step)
+            if "-Dtest=" in step and "PROVIDER_ADMISSION_TESTS" in step:
                 self.assertEqual(version, "21")
-                self.assertIn("        shell: bash\n", step)
-                provider_checked = True
+                step_id = re.search(r"^        id: (.+)$", step, re.MULTILINE).group(1)
+                self.assertNotIn(step_id, provider_steps)
+                provider_steps[step_id] = step
+                self.assertNotIn("continue-on-error:", step)
             if "bun run package:" in step or "run-linux-desktop-evidence.sh package:" in step:
-                self.assertTrue(provider_checked)
+                self.assertEqual(set(provider_steps), {"provider-admission", "provider-admission-windows"})
                 self.assertEqual(version, "17")
+        self.assertEqual(set(provider_steps), {"provider-admission", "provider-admission-windows"})
+        unix = provider_steps["provider-admission"]
+        windows = provider_steps["provider-admission-windows"]
+        self.assertIn("        if: runner.os != 'Windows'\n", unix)
+        self.assertIn("        shell: bash\n", unix)
+        self.assertIn("          ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test\n", unix)
+        self.assertIn("        if: runner.os == 'Windows'\n", windows)
+        self.assertIn("        shell: pwsh\n", windows)
+        self.assertIn(r'          .\mvnw.cmd -B -ntp "-Pmanaged-product,desktop-product-providers" -pl :longo-web -am test' + "\n", windows)
+        selector = re.search(r"^      PROVIDER_ADMISSION_TESTS: (.+)$", matrix, re.MULTILINE).group(1)
+        self.assertIn('"-Dtest=$PROVIDER_ADMISSION_TESTS"', unix)
+        self.assertIn('"-Dtest=$env:PROVIDER_ADMISSION_TESTS"', windows)
+        self.assertEqual(selector, "ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#"
+            "unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+"
+            "windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox+"
+            "planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission+"
+            "legacyProductHostPolicyHooksRequireMigrationBeforeAdmission")
+        for step in (unix, windows):
+            self.assertIn("-Dsurefire.failIfNoSpecifiedTests=false", step)
+        report = next(step for step in steps if step.startswith("name: Preserve native Provider and task admission reports\n"))
+        for step_id in provider_steps:
+            for outcome in ("success", "failure"):
+                self.assertIn(f"steps.{step_id}.outcome == '{outcome}'", report)
+        self.assertIn("if-no-files-found: error", report)
+
+    def test_routine_windows_ci_checks_cold_native_maven_bootstrap(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = workflow.split("  desktop-windows-state:\n", 1)[1].split("\n  product-renderer:\n", 1)[0]
+        self.assertIn("runs-on: windows-latest", job)
+        self.assertIn("java-version: '21'", job)
+        self.assertIn("name: Verify cold native Windows Maven bootstrap", job)
+        self.assertIn("shell: pwsh", job)
+        self.assertIn("MAVEN_USER_HOME: ${{ runner.temp }}/longo-native-maven-bootstrap", job)
+        self.assertIn(r"run: .\mvnw.cmd -B -ntp --version", job)
 
     def test_unpacked_evidence_round_trip_keeps_native_layout(self):
         workflow = self.workflow.read_text()
