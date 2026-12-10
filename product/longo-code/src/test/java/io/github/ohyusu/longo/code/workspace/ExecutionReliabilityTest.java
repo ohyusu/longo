@@ -158,6 +158,28 @@ class ExecutionReliabilityTest {
     }
 
     @Test
+    void finalLiveOutputAccountsForIncompleteUtf8AtActualEndOfBothStreams() throws Exception {
+        try (CodeWorkspace workspace = CodeWorkspace.builder(root).build()) {
+            List<ToolProgress> progress = new CopyOnWriteArrayList<>();
+            ToolResult result = invoke(tool(workspace, "run_command"),
+                    Map.of("argv", javaCommand("incomplete-utf8-at-eof")), progress::add);
+            assertThat(result.outcome()).isEqualTo(ToolResult.Outcome.SUCCEEDED);
+            Map<String, String> last = progress.get(progress.size() - 1).attributes();
+            assertThat(last).containsEntry("phase", "settling")
+                    .containsEntry("stdoutTail", "a�").containsEntry("stdoutBytes", "3");
+            assertThat(last.get("stderrTail")).endsWith("b�");
+            JsonNode output = JSON.readTree(result.structuredJson().orElseThrow());
+            assertThat(output.get("stdout").get("content").stringValue()).isEqualTo("a�");
+            assertThat(output.get("stderr").get("content").stringValue()).endsWith("b�");
+            assertThat(workspace.readArtifact(output.get("stdout").get("artifact").stringValue(), 0, 100).bytes())
+                    .containsExactly(new byte[] {'a', (byte) 0xe7, (byte) 0x95});
+            byte[] stderr = workspace.readArtifact(output.get("stderr").get("artifact").stringValue(), 0, 65_536).bytes();
+            assertThat(stderr).endsWith(new byte[] {'b', (byte) 0xf0, (byte) 0x9f});
+            assertThat(last.get("stderrBytes")).isEqualTo(Integer.toString(stderr.length));
+        }
+    }
+
+    @Test
     void artifactReferencesAreOpaqueRangedAndDigestChecked() throws Exception {
         Path directory = Files.createDirectory(root.resolve("artifacts"));
         Clock clock = Clock.fixed(Instant.parse("2026-08-09T00:00:00Z"), ZoneOffset.UTC);
