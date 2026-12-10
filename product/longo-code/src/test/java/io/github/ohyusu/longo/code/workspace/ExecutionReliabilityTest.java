@@ -122,6 +122,42 @@ class ExecutionReliabilityTest {
     }
 
     @Test
+    void liveOutputDoesNotExposeLongTerminalControlStringsOrDuplicateLineEndings() throws Exception {
+        String output = "before\r\n\u001b]0;" + "non-display-parameter".repeat(150)
+                + "\u001b\\after\r\n\u009b2J\u001bP" + "private-control-data".repeat(150)
+                + "\u001b\\中文😀\r\nend";
+        try (CodeWorkspace workspace = CodeWorkspace.builder(root).build()) {
+            List<ToolProgress> progress = new CopyOnWriteArrayList<>();
+            ToolResult result = invoke(tool(workspace, "run_command"),
+                    Map.of("argv", javaCommand("echo-stdin"), "stdin", output), progress::add);
+            assertThat(result.outcome()).isEqualTo(ToolResult.Outcome.SUCCEEDED);
+            assertThat(progress).isNotEmpty().allSatisfy(update -> assertThat(update.attributes().get("stdoutTail"))
+                    .doesNotContain("non-display-parameter", "private-control-data"));
+            Map<String, String> last = progress.get(progress.size() - 1).attributes();
+            assertThat(last.get("stdoutTail")).isEqualTo("before\nafter\n中文😀\nend");
+            assertThat(last.get("stdoutBytes")).isEqualTo(Integer.toString(output.getBytes(StandardCharsets.UTF_8).length));
+            JsonNode stdout = JSON.readTree(result.structuredJson().orElseThrow()).get("stdout");
+            assertThat(workspace.readArtifact(stdout.get("artifact").stringValue(), 0, 65_536).bytes())
+                    .containsExactly(output.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void liveOutputMarksCharacterBudgetTruncationEvenWithinByteBudget() throws Exception {
+        String output = "head" + "x".repeat(1450);
+        try (CodeWorkspace workspace = CodeWorkspace.builder(root).build()) {
+            List<ToolProgress> progress = new CopyOnWriteArrayList<>();
+            ToolResult result = invoke(tool(workspace, "run_command"),
+                    Map.of("argv", javaCommand("echo-stdin"), "stdin", output), progress::add);
+            assertThat(result.outcome()).isEqualTo(ToolResult.Outcome.SUCCEEDED);
+            Map<String, String> last = progress.get(progress.size() - 1).attributes();
+            assertThat(last.get("stdoutTail")).isEqualTo("x".repeat(1400));
+            assertThat(last.get("stdoutTruncated")).isEqualTo("true");
+            assertThat(last.get("stdoutBytes")).isEqualTo(Integer.toString(output.length()));
+        }
+    }
+
+    @Test
     void artifactReferencesAreOpaqueRangedAndDigestChecked() throws Exception {
         Path directory = Files.createDirectory(root.resolve("artifacts"));
         Clock clock = Clock.fixed(Instant.parse("2026-08-09T00:00:00Z"), ZoneOffset.UTC);
