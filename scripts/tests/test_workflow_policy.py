@@ -143,6 +143,22 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertEqual(postgres_command[:8], command[:3] + ["-Psession-postgres"] + command[3:])
         self.assertEqual(postgres_command.count("verify"), 1)
 
+    def test_security_cache_keys_follow_the_build_purpose(self):
+        jobs = job_blocks((WORKFLOWS / "security.yml").read_text())
+        def cache_inputs(job):
+            match = re.search(r"(?m)^          cache-dependency-path: \|\n((?: {12}[^\n]+\n)+)", job)
+            self.assertIsNotNone(match)
+            self.assertIn("cache: maven", job)
+            return set(line.strip() for line in match.group(1).splitlines())
+        sdk = cache_inputs(jobs["codeql-sdk"])
+        scan = cache_inputs(jobs["dependency-scan"])
+        self.assertEqual(sdk, {"**/pom.xml", "**/.mvn/wrapper/maven-wrapper.properties",
+                               "**/.mvn/extensions.xml", "**/.mvn/maven.config", ".github/workflows/security.yml"})
+        self.assertEqual(scan - sdk, {"scripts/release-modules.txt", "scripts/release-artifact-variants.json"})
+        self.assertIn("-Prelease-artifacts -DskipTests clean package", jobs["dependency-scan"])
+        self.assertNotIn("continue-on-error:", jobs["dependency-scan"])
+        self.assertNotIn("cache: maven", jobs["codeql"])
+
     def test_automatic_runs_do_not_cancel_explicit_or_scheduled_validation(self):
         ci = (WORKFLOWS / "ci.yml").read_text()
         security = (WORKFLOWS / "security.yml").read_text()
