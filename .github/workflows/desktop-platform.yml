@@ -143,6 +143,9 @@ jobs:
             target/local-sandbox-evidence.json
           if-no-files-found: error
           retention-days: 14
+      - name: Record native admission evidence start
+        shell: bash
+        run: echo "NATIVE_ADMISSION_STARTED_AT=$(python3 -c 'import time; print(time.time())')" >> "$GITHUB_ENV"
       - name: Verify Provider protocols and task admission without paid models
         id: provider-admission
         if: runner.os != 'Windows'
@@ -159,11 +162,13 @@ jobs:
           .\mvnw.cmd -B -ntp "-Pmanaged-product,desktop-product-providers" -pl :longo-web -am test
           "-Dtest=$env:PROVIDER_ADMISSION_TESTS"
           "-Dsurefire.failIfNoSpecifiedTests=false"
-      - name: Require both native Provider and task admission reports
+      - name: Require complete native Provider and task admission evidence
         shell: bash
-        run: |
-          test -s product/longo-web/target/surefire-reports/TEST-io.github.ohyusu.longo.web.ProductProviderRuntimeTest.xml
-          test -s product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml
+        run: >-
+          python3 -B scripts/verify-durable-conformance.py
+          --native-admission-platform '${{ runner.os }}'
+          --reports-not-before "$NATIVE_ADMISSION_STARTED_AT"
+          --output target/native-admission-evidence.json
       - name: Preserve native Provider and task admission reports
         if: ${{ always() && (steps.provider-admission.outcome == 'success' || steps.provider-admission.outcome == 'failure' || steps.provider-admission-windows.outcome == 'success' || steps.provider-admission-windows.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -172,6 +177,7 @@ jobs:
           path: |
             product/longo-web/target/surefire-reports/TEST-io.github.ohyusu.longo.web.ProductProviderRuntimeTest.xml
             product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml
+            target/native-admission-evidence.json
           if-no-files-found: ${{ (steps.provider-admission.outcome == 'success' || steps.provider-admission-windows.outcome == 'success') && 'error' || 'warn' }}
           retention-days: 14
       - name: Select the JDK bundled with the Local Desktop distribution

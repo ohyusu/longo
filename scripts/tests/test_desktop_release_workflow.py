@@ -120,12 +120,23 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
             for outcome in ("success", "failure"):
                 self.assertIn(f"steps.{step_id}.outcome == '{outcome}'", report)
         self.assertIn("&& 'error' || 'warn'", report)
-        required = next(step for step in steps if step.startswith("name: Require both native Provider and task admission reports\n"))
-        self.assertNotIn("        if:", required)
-        self.assertNotIn("continue-on-error:", required)
+        started = next(step for step in steps if step.startswith("name: Record native admission evidence start\n"))
+        required = next(step for step in steps if step.startswith("name: Require complete native Provider and task admission evidence\n"))
+        for step in (started, required):
+            self.assertNotIn("        if:", step)
+            self.assertNotIn("continue-on-error:", step)
+        self.assertIn("NATIVE_ADMISSION_STARTED_AT=$(python3", started)
+        self.assertIn("python3 -B scripts/verify-durable-conformance.py", required)
+        self.assertIn("--native-admission-platform '${{ runner.os }}'", required)
+        self.assertIn('--reports-not-before "$NATIVE_ADMISSION_STARTED_AT"', required)
+        self.assertIn("--output target/native-admission-evidence.json", required)
+        for step in provider_steps.values():
+            self.assertLess(steps.index(started), steps.index(step))
+            self.assertLess(steps.index(step), steps.index(required))
+        self.assertLess(steps.index(required), steps.index(report))
         for report_path in ("product/longo-web/target/surefire-reports/TEST-io.github.ohyusu.longo.web.ProductProviderRuntimeTest.xml",
-                            "product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml"):
-            self.assertIn("test -s " + report_path, required)
+                            "product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml",
+                            "target/native-admission-evidence.json"):
             self.assertIn(report_path, report)
         self.assertIn("run-name: Desktop evidence / ${{ inputs.publish_installers && 'publish' || 'unsigned' }} / ${{ inputs.macos_runner }} / ${{ github.ref_name }}", self.workflow.read_text())
 
