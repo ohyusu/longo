@@ -83,6 +83,7 @@ export class SessionControlStore {
   private modelProgressInFlight: Promise<void> | undefined;
   private pauseRead: { readonly generation: number; readonly epoch: number; readonly selected: TurnTargetParams; readonly pending: Promise<void> } | undefined;
   private pauseObservationEpoch = 0;
+  private observationLifetime = 0;
   private contentRead: SessionContentRead | undefined;
   private observationGeneration = 0;
   private refreshGeneration = -1;
@@ -170,9 +171,11 @@ export class SessionControlStore {
     if (selected === undefined || !("turnId" in selected) || this.state.pauseSupport === "UNSUPPORTED") return;
     if (this.pauseRead !== undefined) return this.pauseRead.pending;
     const generation = this.observationGeneration, epoch = this.pauseObservationEpoch;
+    const lifetime = this.observationLifetime;
     const current = () => this.state.selection === selected && generation === this.observationGeneration && epoch === this.pauseObservationEpoch;
     const pending = Promise.resolve().then(async () => {
       try {
+        if (!current()) return;
         if (this.state.pauseSupport !== "SUPPORTED") {
           const pauseSupport = readSessionPauseSupport({ scope: selected.scope, sessionId: selected.sessionId },
             await this.client.creationReceipt({ scope: selected.scope, sessionId: selected.sessionId }));
@@ -180,6 +183,7 @@ export class SessionControlStore {
           this.publish({ pauseSupport });
           if (pauseSupport !== "SUPPORTED") { this.clearPauseObservation(); return; }
         }
+        if (!current()) return;
         const pauseState = readSessionPauseState(selected, await this.client.pauseState(selected));
         if (!current()) return;
         const { pauseDiagnostic: _diagnostic, ...rest } = this.state; this.state = rest;
@@ -205,8 +209,10 @@ export class SessionControlStore {
     }).finally(() => {
       if (this.pauseRead?.pending === pending) this.pauseRead = undefined;
       this.publish({ pauseRefreshing: this.pauseRead !== undefined });
-      // A target change or control offer invalidated this read while it was outstanding. Re-read once.
-      if (!current() && this.state.selection !== undefined && "turnId" in this.state.selection) void this.refreshPauseState();
+      // A target change or control offer may need a replacement read, but a stopped
+      // observer must not dispatch one after its last in-flight request settles.
+      if (lifetime === this.observationLifetime && !current() && this.state.selection !== undefined
+        && "turnId" in this.state.selection) void this.refreshPauseState();
     });
     this.pauseRead = { generation, epoch, selected, pending };
     this.publish({ pauseRefreshing: true });
@@ -232,7 +238,9 @@ export class SessionControlStore {
     const work = async () => {
       this.publish({ refreshing: true });
       try {
+        if (!current()) return;
         const snapshot = requireSessionObservation(await this.client.snapshot({ scope: selected.scope, sessionId: selected.sessionId }));
+        if (!current()) return;
         const readiness = await this.client.workspaceReadiness({ scope: selected.scope, sessionId: selected.sessionId });
         if (!current()) return;
         const failure = readiness.preparationFailure[0];
@@ -245,14 +253,18 @@ export class SessionControlStore {
         let references: readonly SessionDocument[] = [];
         if ("turnId" in selected) {
           observed = requireSessionObservation(await this.client.turn(selected));
+          if (!current()) return;
           const progress = sessionObject(sessionObject(observed.turn).progress);
           const refs = progress.interactionRefs;
           if (Array.isArray(refs)) for (const value of refs) {
+            if (!current()) return;
             const ref = sessionObject(value); const turnRef = sessionObject(ref.turnRef); const session = sessionObject(turnRef.sessionRef);
             interactions.push(requireSessionObservation(await this.client.interaction({ scope: sessionText(session.scope),
               sessionId: sessionText(session.sessionId), turnId: sessionText(turnRef.turnId), interactionId: sessionText(ref.interactionId) })));
           }
-          references = await readSessionOutputs(this.client, observed);
+          if (!current()) return;
+          references = await readSessionOutputs(this.client, observed, current);
+          if (!current()) return;
           const previous = sameOutputPrefix(this.state.turn, observed)
             ? new Map(this.state.outputs.map(view => [JSON.stringify(view.reference), view])) : new Map<string, SessionOutputView>();
           outputs = references.map(reference => previous.get(JSON.stringify(reference)) ?? { reference });
@@ -273,6 +285,7 @@ export class SessionControlStore {
         });
         this.publish({ snapshot, ...(observed === undefined ? {} : { turn: observed }), outputs, interactions, reviews,
           submissionReadiness: readiness.state, ...(diagnostic === undefined ? {} : { diagnostic }) });
+        if (!current()) return;
         this.queueContent(selected, generation, observed, references, outputs);
         this.queueModelProgress(selected, generation, observed);
       } catch (cause) {
@@ -393,7 +406,11 @@ export class SessionControlStore {
       if (!stopped) timer = setTimeout(() => void tick(), intervalMs);
     };
     void tick();
-    return () => { stopped = true; unwatch?.(); if (timer !== undefined) clearTimeout(timer); this.observationGeneration++; this.clearModelProgress(); };
+    return () => {
+      if (stopped) return;
+      stopped = true; unwatch?.(); if (timer !== undefined) clearTimeout(timer);
+      this.observationLifetime++; this.observationGeneration++; this.clearModelProgress();
+    };
   }
   async reviewWorkspace(): Promise<void> {
     await this.action(async () => {
@@ -693,7 +710,7 @@ export class SessionControlStore {
   private async send(command: OriginalSessionCommand, retryOriginal = false): Promise<void> {
     let acceptedOriginal: OriginalSessionCommand | undefined;
     let retirement: SessionWorkRetirement | undefined;
-    const generation = this.observationGeneration;
+    const generation = this.observationGeneration, lifetime = this.observationLifetime;
     let original = command;
     const retainedControl = () => this.state.commands.find(card => sameControl(card.original, command)
       && (command.method !== "turn/pause" || !card.retired));
@@ -755,7 +772,7 @@ export class SessionControlStore {
     };
     if (isControl(original)) await this.controlAction(original, work);
     else await this.action(work);
-    if (isPauseControl(original)) void this.refreshPauseState();
+    if (isPauseControl(original) && lifetime === this.observationLifetime) void this.refreshPauseState();
     // Projection observation must never keep the command channel occupied after the offer completes.
     if (retirement !== undefined) {
       try { await this.retireAcceptedWork(retirement, generation); }

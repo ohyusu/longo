@@ -16,6 +16,8 @@ function fixture() {
   let cut = { ...readCut }; let references = [first, suffix]; let state = "RUNNING";
   const content = vi.fn(async (_request: { contentRef: string }) => body("current authorized body"));
   const interactionRef = { turnRef: { sessionRef: { scope: turnTarget.scope, sessionId: turnTarget.sessionId }, turnId: turnTarget.turnId }, interactionId: "original-decision" };
+  const interaction = vi.fn(async () => ({ declaration: { apiVersion: "1", readCut: { ...cut },
+    interaction: { interactionRef, revision: "1", state: "PENDING", preparedCallRef: "original-call", preparedCallViewRef: "original-view" } } }));
   const { client, methods } = sessionClient({
     turn: vi.fn(async () => {
       const observation = turnObservation(turnTarget, state, references.length);
@@ -26,12 +28,11 @@ function fixture() {
     outputs: vi.fn(async (request: { originalTurn: SessionDocument }) => ({ declaration: {
       apiVersion: "1", readCut: request.originalTurn.readCut, collectionRef: "outputs-1", items: [...references],
     } })),
-    interaction: vi.fn(async () => ({ declaration: { apiVersion: "1", readCut: { ...cut },
-      interaction: { interactionRef, revision: "1", state: "PENDING", preparedCallRef: "original-call", preparedCallViewRef: "original-view" } } })),
+    interaction,
     content,
   });
   const store = new SessionControlStore(client, sessionAuthority, "parent", intentStorage(), () => {});
-  return { store, content, methods, interactionRef,
+  return { store, content, methods, interaction, interactionRef,
     advance: (revision: string, next = [latest], nextState = "WAITING", observedAt = readCut.observedAt) => {
       cut = { ...readCut, revision, viewRef: "view-" + revision, observedAt }; references = next; state = nextState;
     } };
@@ -153,4 +154,44 @@ test("stopping observation fences late bodies and their unread suffix without ca
     expect(f.content).toHaveBeenCalledTimes(1);
     expect(f.methods.offer).not.toHaveBeenCalled();
   } finally { stop(); old.resolve(body("late after unmount")); await selected; }
+});
+
+test("a replaced selection stops dispatching the obsolete snapshot's unread suffix", async () => {
+  const f = fixture();
+  const held = deferred<{ declaration: { lifecycle: string } }>();
+  f.methods.snapshot.mockImplementationOnce(() => held.promise);
+  const old = f.store.select(turnTarget);
+  const selected = { scope: "other-scope", sessionId: "other-session" };
+  try {
+    await vi.waitFor(() => expect(f.methods.snapshot).toHaveBeenCalledTimes(1));
+    const replacement = f.store.select(selected);
+    held.resolve({ declaration: { lifecycle: "OPEN" } });
+    await Promise.all([old, replacement]);
+    expect(f.methods.workspaceReadiness.mock.calls).toEqual([[selected]]);
+    expect(f.methods.turn).not.toHaveBeenCalled();
+    expect(f.methods.outputs).not.toHaveBeenCalled();
+    expect(f.store.getSnapshot().selection).toEqual(selected);
+    expect(f.store.getSnapshot().submissionReadiness).toBe("READY");
+    expect(f.methods.offer).not.toHaveBeenCalled();
+  } finally { held.resolve({ declaration: { lifecycle: "OPEN" } }); await old; }
+});
+
+test("a stopped observer cannot start interactions or outputs when its outstanding Turn read settles", async () => {
+  const f = fixture();
+  const held = deferred<{ declaration: SessionDocument }>();
+  f.methods.turn.mockImplementationOnce(() => held.promise);
+  const selected = f.store.select(turnTarget);
+  let stop = () => {};
+  try {
+    await vi.waitFor(() => expect(f.methods.turn).toHaveBeenCalledTimes(1));
+    stop = f.store.observe(20); stop();
+    const old = turnObservation(turnTarget, "WAITING", 2);
+    held.resolve({ declaration: { ...old, turn: { ...old.turn as SessionDocument,
+      progress: { state: "WAITING", interactionRefs: [f.interactionRef] } } } });
+    await selected;
+    expect(f.interaction).not.toHaveBeenCalled();
+    expect(f.methods.outputs).not.toHaveBeenCalled();
+    expect(f.store.getSnapshot().turn).toBeUndefined();
+    expect(f.methods.offer).not.toHaveBeenCalled();
+  } finally { stop(); held.resolve({ declaration: turnObservation(turnTarget) }); await selected; }
 });

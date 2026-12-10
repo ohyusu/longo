@@ -150,8 +150,9 @@ export function acceptedSessionLookup(original: OriginalSessionCommand, lookup: 
   return { ...result, projectionFailure: priorAcceptance.projectionFailure };
 }
 
-/** Pages are all pinned to the original Turn read cut. No later snapshot or local cursor is substituted. */
-export async function readSessionOutputs(client: LongoSessionClient, originalTurn: SessionDocument): Promise<readonly SessionDocument[]> {
+/** Pages are pinned to the original Turn cut. An obsolete observer stops before dispatching another page, never returning a partial collection. */
+export async function readSessionOutputs(client: LongoSessionClient, originalTurn: SessionDocument,
+  current: () => boolean = () => true): Promise<readonly SessionDocument[]> {
   const outputs = sessionObject(sessionObject(originalTurn.turn).outputs);
   const count = sessionText(outputs.count);
   if (!/^(0|[1-9][0-9]*)$/u.test(count) || BigInt(count) > 4096n) throw new Error("Output collection exceeds the display bound");
@@ -159,8 +160,10 @@ export async function readSessionOutputs(client: LongoSessionClient, originalTur
   const ids = new Set<string>(); const cursors = new Set<string>();
   let previousPage: SessionDocument = {};
   for (let pageNumber = 0; pageNumber < 256; pageNumber++) {
+    if (!current()) throw new Error("Output observation superseded");
     const request = { originalTurn, previousPage, maxItems: 100, maxBytes: 262144 };
     const response = await client.outputs(request);
+    if (!current()) throw new Error("Output observation superseded");
     validateSessionResult("turn/outputs", request, response);
     const page = requireSessionObservation(response);
     for (const raw of page.items as readonly unknown[]) {
