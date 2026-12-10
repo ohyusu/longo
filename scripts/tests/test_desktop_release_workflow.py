@@ -119,7 +119,15 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
         for step_id in provider_steps:
             for outcome in ("success", "failure"):
                 self.assertIn(f"steps.{step_id}.outcome == '{outcome}'", report)
-        self.assertIn("if-no-files-found: error", report)
+        self.assertIn("&& 'error' || 'warn'", report)
+        required = next(step for step in steps if step.startswith("name: Require both native Provider and task admission reports\n"))
+        self.assertNotIn("        if:", required)
+        self.assertNotIn("continue-on-error:", required)
+        for report_path in ("product/longo-web/target/surefire-reports/TEST-io.github.ohyusu.longo.web.ProductProviderRuntimeTest.xml",
+                            "product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml"):
+            self.assertIn("test -s " + report_path, required)
+            self.assertIn(report_path, report)
+        self.assertIn("run-name: Desktop evidence / ${{ inputs.publish_installers && 'publish' || 'unsigned' }} / ${{ inputs.macos_runner }} / ${{ github.ref_name }}", self.workflow.read_text())
 
     def test_routine_windows_ci_checks_cold_native_maven_bootstrap(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()

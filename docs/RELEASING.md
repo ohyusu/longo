@@ -34,6 +34,27 @@ Ordinary pushes and pull requests run SDK, client and source checks with JDK 17.
 
 Live model conformance is optional; only request it with explicit authorization and available quota. Source and SDK releases do not require paid model requests or desktop signing credentials. Keep short-lived diagnostics separate from retained release evidence.
 
+### Reuse validation evidence
+
+Qualify a fixed candidate commit rather than launching the full platform matrix
+for each intermediate change. Before manually dispatching a workflow, inspect
+existing runs for that exact commit and required configuration, for example:
+
+```bash
+gh run list --workflow desktop-platform.yml --commit "$(git rev-parse HEAD)" \
+  --limit 20 --json databaseId,displayTitle,status,conclusion,url
+```
+
+Desktop run titles distinguish unsigned evidence from publishing and record the
+selected macOS runner. Reuse a matching active run or completed successful run;
+missing, expired or differently configured evidence is not a pass. Coordinate a
+single maintainer for each candidate. Do not dispatch another full workflow just
+to check progress. For a runner acquisition failure, rerun only the affected job
+on the same commit when capacity is available. For code or configuration failures,
+fix the cause and validate the corrected commit. Do not repeatedly retry Maven
+Central HTTP 429 responses: respect rate limits and reuse dependency caches. Never
+mark a skipped, cancelled or incomplete check as passing evidence.
+
 ## Build the candidate
 
 After review, ensure the intended local tag already exists at the exact candidate HEAD. The following commands check that tag, build the SDK and create a new source archive. They do not upload a Maven bundle or publish a GitHub Release.

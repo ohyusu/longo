@@ -34,6 +34,17 @@ python3 scripts/release_source_policy.py --root . --history "$(git rev-parse HEA
 
 在线模型兼容性验证是可选项，只在明确授权且有可用额度时请求。源码及 SDK 发布不要求付费模型调用或桌面签名凭据。短期诊断资料与需要保留的发布证据分开保存。
 
+### 复用验证证据
+
+固定候选提交进行验收，不要为每次中间改动启动完整平台矩阵。手动触发工作流前，先核查同一提交及所需配置的已有运行，例如：
+
+```bash
+gh run list --workflow desktop-platform.yml --commit "$(git rev-parse HEAD)" \
+  --limit 20 --json databaseId,displayTitle,status,conclusion,url
+```
+
+Desktop 运行标题区分未签名验证与正式发布，并记录选定的 macOS 运行器。复用配置一致的在途运行或已成功完成的运行；证据缺失、过期或配置不同均不算通过。每个候选版本由一位维护者协调验收，不要为查询进度而重复触发完整工作流。运行器分配失败时，待资源可用后仅重跑同一提交的受影响任务；代码或配置失败时，修复根因并验证修正后的提交。Maven Central 返回 HTTP 429 时，不要反复重试，应遵守限流并复用依赖缓存。不得将跳过、取消或证据不完整的检查视为通过。
+
 ## 构建候选版本
 
 审查后，确认预期的本地发布标签已经存在，并指向候选 HEAD。以下命令检查该标签，构建 SDK 并生成新源码归档，不上传 Maven 包或发布 GitHub Release：
