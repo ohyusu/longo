@@ -277,3 +277,67 @@ test.each(["session/submit", "interaction/respond"] as const)("FOUND for the sam
   expect(store.getSnapshot().commands[0]?.original).toEqual(original);
   expect(store.getSnapshot().selection).toBeUndefined(); expect(methods.offer).not.toHaveBeenCalled();
 });
+
+test.each([false, true])("stopped background recovery ignores the settled lookup (failure: %s)", async failed => {
+  const original = submitOriginal(); const storage = intentStorage();
+  storage.setItem(key, JSON.stringify([{ original, accepted: admission(original) }]));
+  let finish!: (value: ReturnType<typeof found>) => void;
+  let reject!: (cause: Error) => void;
+  const held = new Promise<ReturnType<typeof found>>((resolve, fail) => { finish = resolve; reject = fail; });
+  const command = vi.fn(() => held);
+  const { client, methods } = sessionClient({ command });
+  const store = new SessionControlStore(client, sessionAuthority, "parent", storage, () => {});
+  let stopped = false;
+  const recovering = store.recoverCommands(() => stopped);
+  expect(command).toHaveBeenCalledTimes(1);
+  stopped = true;
+  if (failed) reject(new Error("old observer disconnected")); else finish(found(original));
+  await recovering;
+  expect(store.getSnapshot().commands[0]).toEqual({ original, accepted: admission(original) });
+  expect(methods.turn).not.toHaveBeenCalled(); expect(methods.offer).not.toHaveBeenCalled();
+});
+
+test("remounts share one outstanding background recovery and the current observer resumes reading", async () => {
+  vi.useFakeTimers();
+  const original = submitOriginal(); const storage = intentStorage();
+  storage.setItem(key, JSON.stringify([{ original, accepted: admission(original) }]));
+  let finish!: (value: ReturnType<typeof found>) => void;
+  const held = new Promise<ReturnType<typeof found>>(resolve => { finish = resolve; });
+  const command = vi.fn().mockReturnValueOnce(held).mockResolvedValue(found(original));
+  const { client, methods } = sessionClient({ command });
+  const store = new SessionControlStore(client, sessionAuthority, "parent", storage, () => {});
+  let stop = () => {};
+  try {
+    for (let i = 0; i < 8; i++) { stop = store.observe(10); stop(); }
+    stop = store.observe(10);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(methods.turn).not.toHaveBeenCalled();
+    finish(found(original));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(methods.turn).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().commands[0]?.lookup?.status).toBe("FOUND");
+    expect(methods.offer).not.toHaveBeenCalled();
+  } finally { stop(); finish(found(original)); vi.useRealTimers(); }
+});
+
+test("background recovery cannot retire a command from a terminal read that settles after it stops", async () => {
+  const original = submitOriginal(); const storage = intentStorage();
+  storage.setItem(key, JSON.stringify([{ original, accepted: admission(original) }]));
+  const target = { ...turnTarget, turnId: "turn-original-key" };
+  let finish!: (value: { declaration: ReturnType<typeof turnObservation> }) => void;
+  const held = new Promise<{ declaration: ReturnType<typeof turnObservation> }>(resolve => { finish = resolve; });
+  const turn = vi.fn().mockReturnValueOnce(held).mockResolvedValue({ declaration: turnObservation(target, "TERMINAL") });
+  const { client, methods } = sessionClient({ command: async () => found(original), turn });
+  const store = new SessionControlStore(client, sessionAuthority, "parent", storage, () => {});
+  let stopped = false;
+  const recovering = store.recoverCommands(() => stopped);
+  await vi.waitFor(() => expect(turn).toHaveBeenCalledTimes(1));
+  stopped = true; finish({ declaration: turnObservation(target, "TERMINAL") });
+  await recovering;
+  expect(store.getSnapshot().commands[0]?.retired).not.toBe(true);
+  await store.recoverCommands();
+  expect(store.getSnapshot().commands[0]?.retired).toBe(true);
+  expect(methods.offer).not.toHaveBeenCalled();
+});
