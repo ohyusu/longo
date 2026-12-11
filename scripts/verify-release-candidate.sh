@@ -27,7 +27,7 @@ if ! "$jdeps_command" --help 2>&1 | grep -q -- '--ignore-missing-deps'; then
 fi
 
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=project.version)
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
 ALLOW_SNAPSHOT_RELEASE=${ALLOW_SNAPSHOT_RELEASE:-0} \
     sh scripts/check-release-version.sh "$project_version"
 LONGO_PROJECT_VERSION=$project_version \

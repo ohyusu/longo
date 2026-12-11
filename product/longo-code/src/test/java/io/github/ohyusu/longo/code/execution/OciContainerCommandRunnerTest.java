@@ -70,6 +70,47 @@ class OciContainerCommandRunnerTest {
     }
 
     @Test
+    void disabledDispatchStillRequiresAndRecoversTheConfiguredOciDomain() throws Exception {
+        Path runtime = fakeDocker();
+        Path root = Files.createDirectory(temporary.resolve("workspace"));
+        Path artifacts = Files.createDirectory(temporary.resolve("artifacts"));
+        List<Path> domains;
+        try (CodeWorkspace original = CodeWorkspace.builder(root).artifactDirectory(artifacts)
+                .isolateCommandsInContainer(runtime, IMAGE, "linux/amd64").recoverableExecution().build()) {
+            CommandRunner.CommandOccurrence occurrence =
+                    original.commandRunner().dispatch(List.of("/usr/bin/true"), root, Map.of());
+            occurrence.process().toHandle().onExit().get(5, TimeUnit.SECONDS);
+            try (var files = Files.list(artifacts.resolve("execution-control"))) {
+                domains = files.filter(path -> path.toString().endsWith(".domain")).toList();
+            }
+            assertThat(domains).hasSize(1);
+        }
+
+        Files.writeString(runtime.resolveSibling("docker.rm-fails"), "fail cleanup");
+        assertThatThrownBy(() -> CodeWorkspace.builder(root).artifactDirectory(artifacts)
+                .isolateCommandsInContainer(runtime, IMAGE, "linux/amd64")
+                .disableCommands().recoverableExecution(true).build())
+            .isInstanceOf(IOException.class)
+            .hasMessageContaining("workspace remains occupied");
+        assertThat(domains.get(0)).exists();
+        Files.delete(runtime.resolveSibling("docker.rm-fails"));
+
+        try (CodeWorkspace recovered = CodeWorkspace.builder(root).artifactDirectory(artifacts)
+                .isolateCommandsInContainer(runtime, IMAGE, "linux/amd64")
+                .disableCommands().recoverableExecution(true).build()) {
+            assertThat(domains.get(0)).doesNotExist();
+            assertThat(recovered.commandRunner().recoverableExecutionDomainRequired()).isTrue();
+            recovered.commandRunner().recoverExecutionDomains();
+            String before = Files.readString(runtime.resolveSibling("docker.log"));
+            assertThatThrownBy(() -> recovered.commandRunner().dispatch(List.of("/usr/bin/true"), root, Map.of()))
+                .isInstanceOf(IOException.class)
+                .hasMessage("Command execution is disabled for this workspace");
+            assertThat(Files.readString(runtime.resolveSibling("docker.log"))).isEqualTo(before);
+            assertThat(recovered.commandRunner().configuredEvidence()).containsEntry("mechanism", "DISABLED");
+        }
+    }
+
+    @Test
     void durableIdentityPrecedesStartAndRecoveryPrecedesAnyFreshWorkspaceProbe() throws Exception {
         Path runtime = fakeDocker();
         Path workspaceRoot = Files.createDirectory(temporary.resolve("workspace"));
@@ -194,7 +235,8 @@ class OciContainerCommandRunnerTest {
                 .contains(
                         "JAVA_TOOL_OPTIONS=-Duser.home=/home/longo"
                         + " -Djava.util.prefs.userRoot=/home/longo/.java/.userPrefs"
-                        + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs")
+                        + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs"
+                        + " -Djava.io.tmpdir=/tmp/compileflow")
                 .contains("LANG=C.UTF-8")
                 .contains("SAFE=unset")
                 .contains("KEY=unset")

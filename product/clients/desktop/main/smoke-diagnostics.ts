@@ -32,6 +32,43 @@ export function reportNativeDiagnostic(scope: string, detail: string): void {
   process.stderr.write(`[longo:${scope}] ${boundedDiagnostic(detail)}\n`);
 }
 
+/** React's title request can precede its first commit and retained draft hydration. */
+export const smokeStartupReadyExpression = `(() => {
+  const main = document.querySelector('#root main');
+  return main instanceof HTMLElement
+    && (main.dataset.productStateReady === 'true'
+      || main.dataset.productStateReady === undefined && main.querySelector('textarea#session-input') !== null)
+    && getComputedStyle(main).visibility === 'visible'
+    && main.getClientRects().length > 0;
+})()`;
+
+/** Keep navigation-relative durations separate from the Electron main-process clock. */
+export const smokeStartupNavigationMetrics = Object.freeze([
+  "renderer-navigation-response-end-ms",
+  "renderer-navigation-dom-interactive-ms",
+  "renderer-navigation-dom-content-loaded-ms",
+  "renderer-navigation-load-end-ms",
+  "renderer-navigation-visible-ms",
+] as const);
+
+/** Collect only numeric timing evidence from the same probe that observes readiness. */
+export const smokeStartupObservationExpression = `(() => {
+  if (!(${smokeStartupReadyExpression})) return null;
+  try {
+    const navigation = performance.getEntriesByType('navigation')[0];
+    return {
+      'renderer-navigation-response-end-ms': navigation?.responseEnd,
+      'renderer-navigation-dom-interactive-ms': navigation?.domInteractive,
+      'renderer-navigation-dom-content-loaded-ms': navigation?.domContentLoadedEventEnd,
+      'renderer-navigation-load-end-ms': navigation?.loadEventEnd,
+      'renderer-navigation-visible-ms': performance.now(),
+    };
+  } catch {
+    // Missing timing support is not a failure to observe visible readiness.
+    return {};
+  }
+})()`;
+
 /** Read-only state captured after a packaged smoke times out. */
 export const smokeReadinessExpression = `(() => ({
   completion: [...document.querySelectorAll('[data-task-completion]')].map((element) => ({

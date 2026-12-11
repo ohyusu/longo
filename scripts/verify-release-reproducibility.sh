@@ -87,7 +87,7 @@ if [ "$compare_tested" -eq 1 ]; then
 fi
 
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=project.version)
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
 python3 scripts/release_artifacts.py prepare-staging --root "$project_root" --version "$project_version"
 cp -R "$second_build/target/release-staging/." target/release-staging/
 

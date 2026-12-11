@@ -95,7 +95,7 @@ for (const executable of [java, jar, jlink]) await access(executable);
 requireProductJavaVersion(executionMode, await capture(java, ["-version"], projectRoot, true));
 const maven = mavenExecutable();
 const projectVersion = (await capture(maven,
-  ["-q", "-DforceStdout", "-Dstyle.color=never", "help:evaluate", "-Dexpression=project.version"],
+  ["-q", "-DforceStdout", "-Dstyle.color=never", "org.apache.maven.plugins:maven-help-plugin:evaluate", "-Dexpression=project.version"],
   projectRoot)).trim();
 if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/u.test(projectVersion)) {
   throw new Error(`Maven returned an invalid project version: ${projectVersion}`);

@@ -33,11 +33,22 @@ jobs:
     if: github.event.repository.visibility == 'public'
     name: Desktop state and credential files on Windows
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Exercise the same native wrapper that the Desktop Provider gate uses,
+      # with a cold distribution cache; do not depend on Git Bash's unzip.
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify cold native Windows Maven bootstrap
+        shell: pwsh
+        env:
+          MAVEN_USER_HOME: ${{ runner.temp }}/longo-native-maven-bootstrap
+        run: .\mvnw.cmd -B -ntp --version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.3.14'

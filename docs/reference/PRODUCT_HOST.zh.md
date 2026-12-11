@@ -98,9 +98,15 @@
 - 默认 Host command 仅继承 `JAVA_HOME`、`LANG`、`LC_ALL`、`PATH` 以及隔离的 HOME/TMPDIR 设置，
   不继承 Provider 密钥；启用 OCI boundary 后 workload 只继承 `LANG/LC_ALL` 与容器内固定 HOME/TMP；
 - 自定义 endpoint 默认必须为 HTTPS，只有 loopback 测试可使用 HTTP；
-- 每个宿主最多同时运行 1 个任务和 1 个工具调用。未配置 OCI 容器时，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。OCI 后端要求宿主使用 POSIX 文件系统。在原生 Windows 上，当前 alpha 会在首次模型请求前拒绝需要本地沙箱的任务。要支持命令执行恢复，需在受支持的宿主上使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
+- 每个宿主最多同时运行 1 个任务和 1 个工具调用。未配置 OCI 的编码任务中，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。OCI 后端要求宿主使用 POSIX 文件系统。原生 Windows 会在首次模型请求前拒绝需要本地沙箱的任务。未配置 OCI 时，`PLAN` 无须检查命令运行器，保留读取、搜索、上下文、技能及用户交互能力，但在所有审批策略下均禁止修改工作区或派发命令。接续已完成任务时仍保留内部交付恢复证据。已配置的 OCI 仍须通过准入检查。要支持命令执行恢复，需在受支持的宿主上使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
 
 该模块通过显式 `managed-product` profile 装配与回归，不在默认 SDK Reactor 中。它与 App Server、Terminal 一样不进入当前 Maven Central SDK 发布面；具体制品与 SBOM 范围由对应发布清单决定。
+
+### 自定义 Host 准入策略迁移
+
+自定义 Host 必须把业务准入检查迁移到 `requireRunPolicy(CodeApprovalPolicy, CodeCollaborationMode)`，并移除旧 `requireRunApprovalPolicy` 的单参数和双参数方法。`LongoCodeProductHost` 子类覆盖新钩子时，应调用 `super.requireRunPolicy(...)` 保留内置命令运行器检查。规划模式仍须在准备任务前执行自定义业务策略。
+
+App Protocol 的新 Run 准入与直接 `LongoCodeProductHost.open` 会拒绝仍暴露任一旧 public 签名的 Host，包括继承的方法和已编译的旧实现。签名检查通过后，准入仍正常调用新钩子。内容相同且已提交的输入仍通过协议重放对账返回，不重新执行新 Run 准入检查；独立实现的自定义 `CodeProductHost` 需自行在其直接开放的 open API 上执行准入策略。
 
 ## 2. 配置与首次启动
 

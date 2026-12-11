@@ -90,6 +90,90 @@ test("successful startup hands over a live runtime without closing its transport
 
 type DirectoryPage = { sessions: SessionSummary[]; nextCursor: string; totalSessions: number };
 
+test.each([
+  { operation: "archive", outcome: "fallback-first" }, { operation: "archive", outcome: "target-first" },
+  { operation: "delete", outcome: "fallback-first" }, { operation: "delete", outcome: "target-first" },
+  { operation: "archive", outcome: "target-fails" }, { operation: "delete", outcome: "target-fails" },
+  { operation: "archive", outcome: "fallback-fails" }, { operation: "delete", outcome: "fallback-fails" },
+] as const)("a late $operation preserves newer task navigation ($outcome)", async ({ operation, outcome }) => {
+  const lateFallback = outcome === "target-first" || outcome === "fallback-fails";
+  const transport = installTransport(undefined, false, true, 3);
+  const initialized = initializationResult(true);
+  transport.results.set("runtime/attach", {
+    ...initialized, capabilities: { ...initialized.capabilities, sessionArchive: true, sessionDelete: true },
+  });
+  const source = session();
+  const fallback = { ...source, sessionId: "session-fallback", title: "Default fallback", updatedAt: "2026-10-27T00:00:00Z" };
+  const target = { ...source, sessionId: "session-chosen", title: "Chosen task", updatedAt: "2026-10-26T00:00:00Z" };
+  const mutationStarted = deferred<void>();
+  const releaseMutation = deferred<void>();
+  const openingStarted = deferred<void>();
+  const releaseOpening = deferred<void>();
+  const fallbackStarted = deferred<void>();
+  const releaseFallback = deferred<void>();
+  let removal: Promise<boolean> | undefined;
+  let selection: Promise<boolean> | undefined;
+  let removed = false;
+  const write = transport.write.bind(transport);
+  vi.spyOn(transport, "write").mockImplementation(async bytes => {
+    const { id, method, params } = JSON.parse(new TextDecoder().decode(bytes)) as WireRequest;
+    if (method === `session/${operation}`) {
+      mutationStarted.resolve();
+      void releaseMutation.promise.then(() => {
+        removed = true;
+        transport.results.set(method, operation === "archive"
+          ? { sessionId: source.sessionId, found: true, archived: true }
+          : { sessionId: source.sessionId, deleted: true, cleanupPending: false });
+        return write(bytes);
+      });
+      return;
+    }
+    if (method === "session/list") {
+      const sessions = params.archived ? removed && operation === "archive" ? [source] : []
+        : removed ? [fallback, target] : [source, fallback, target];
+      transport.results.set(method, { sessions, nextCursor: "", totalSessions: sessions.length });
+    }
+    if (method === "session/open" && params.sessionId === target.sessionId) {
+      openingStarted.resolve();
+      void releaseOpening.promise.then(() => outcome === "target-fails" ? transport.rejectRequest(id) : write(bytes));
+      return;
+    }
+    if (method === "session/open" && params.sessionId === fallback.sessionId && lateFallback) {
+      fallbackStarted.resolve();
+      void releaseFallback.promise.then(() => outcome === "fallback-fails" ? transport.rejectRequest(id) : write(bytes));
+      return;
+    }
+    if (method === "session/transcript" && (outcome === "target-fails" && params.sessionId === target.sessionId
+      || outcome === "fallback-fails" && params.sessionId === fallback.sessionId)) return transport.rejectRequest(id);
+    return write(bytes);
+  });
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(source.sessionId);
+    removal = operation === "archive"
+      ? runtime.actions.archiveSession!(source.sessionId, true) : runtime.actions.deleteSession!(source.sessionId);
+    await bounded(mutationStarted.promise);
+    selection = runtime.actions.selectSession(target.sessionId);
+    await bounded(openingStarted.promise);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(source.sessionId);
+    releaseMutation.resolve();
+    if (lateFallback) await bounded(fallbackStarted.promise);
+    else expect(await bounded(removal)).toBe(true);
+    releaseOpening.resolve();
+    expect(await bounded(selection)).toBe(outcome !== "target-fails");
+    releaseFallback.resolve();
+    expect(await bounded(removal)).toBe(true);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(outcome === "target-fails" ? fallback.sessionId : target.sessionId);
+    expect(await runtime.actions.loadEarlierSessionHistory!()).toEqual({ hasMore: false });
+  } finally {
+    releaseMutation.resolve();
+    releaseOpening.resolve();
+    releaseFallback.resolve();
+    await Promise.allSettled([removal, selection]);
+    await releaseFixture(transport);
+  }
+});
+
 function pagedNavigationFixture(nextPage?: () => Promise<DirectoryPage>) {
   const transport = installTransport(undefined, false, true, 3);
   const initialized = initializationResult(true);
@@ -478,6 +562,8 @@ class StartupTransport implements AppByteTransport {
   closed = false;
   private readonly frames: Uint8Array[] = [];
   private wake: (() => void) | undefined;
+
+  rejectRequest(id: string): void { this.sendRemoteError(id); }
 
   constructor(
     private readonly failingMethod: "initialize" | "session/list" | undefined,

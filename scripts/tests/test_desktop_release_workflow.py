@@ -43,22 +43,112 @@ class DesktopReleaseWorkflowContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Desktop release workflow verified:", result.stdout)
 
-    def test_matrix_uses_bash_for_provider_profiles_and_bundles_the_local_jdk(self):
+    def test_macos_runner_choice_rejects_freeform_or_paid_options(self):
+        original = self.workflow.read_text()
+        for old, replacement in (
+            ("        type: choice", "        type: string"),
+            ("        default: macos-latest", "        default: macos-15-xlarge"),
+            ("          - macos-15\n", "          - macos-15-xlarge\n"),
+            ("          - macos-15\n", "          - macos-15\n          - macos-latest-xlarge\n"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assertEqual(original.count(old), 1)
+                self.workflow.write_text(original.replace(old, replacement, 1))
+                self.assertIn("standard ARM64 macOS runner choices", self.assert_rejected().stderr)
+
+    def test_macos_matrix_resolves_only_to_literal_free_runners(self):
+        original = self.workflow.read_text()
+        selection = "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-latest' }}"
+        for replacement in (
+            "${{ inputs.macos_runner }}",
+            selection.replace("'macos-15' ||", "inputs.macos_runner ||"),
+            selection.replace("'macos-latest'", "'macos-latest-xlarge'"),
+            selection.replace("'macos-15' ||", "'macos-15-xlarge' ||"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assertEqual(original.count(selection), 1)
+                self.workflow.write_text(original.replace(selection, replacement, 1))
+                self.assertIn("native runner matrix", self.assert_rejected().stderr)
+
+    def test_native_job_name_and_runner_follow_the_selected_matrix(self):
+        for old, replacement in (
+            ("name: ${{ matrix.os }} packaged clean room", "name: macos-latest packaged clean room"),
+            ("runs-on: ${{ matrix.os }}", "runs-on: macos-latest"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.replace_in_job("packaged-clean-room", old, replacement)
+                self.assertIn("selected matrix runner", self.assert_rejected().stderr)
+
+    def test_matrix_uses_native_maven_wrappers_with_identical_provider_coverage(self):
         matrix = self.workflow.read_text().split("  packaged-clean-room:\n", 1)[1].split("  publish-release:\n", 1)[0]
-        java_steps = re.split(r"^      - ", matrix, flags=re.MULTILINE)
+        steps = re.split(r"^      - ", matrix, flags=re.MULTILINE)
         version = None
-        provider_checked = False
-        for step in java_steps:
+        provider_steps = {}
+        for step in steps:
             if "actions/setup-java@" in step:
                 version = re.search(r"java-version: '(\d+)'", step).group(1)
-            if "-Dtest=ProductProviderRuntimeTest" in step:
-                self.assertIn("ProductCredentialAppProtocolTest#unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks", step)
+            if "-Dtest=" in step and "PROVIDER_ADMISSION_TESTS" in step:
                 self.assertEqual(version, "21")
-                self.assertIn("        shell: bash\n", step)
-                provider_checked = True
+                step_id = re.search(r"^        id: (.+)$", step, re.MULTILINE).group(1)
+                self.assertNotIn(step_id, provider_steps)
+                provider_steps[step_id] = step
+                self.assertNotIn("continue-on-error:", step)
             if "bun run package:" in step or "run-linux-desktop-evidence.sh package:" in step:
-                self.assertTrue(provider_checked)
+                self.assertEqual(set(provider_steps), {"provider-admission", "provider-admission-windows"})
                 self.assertEqual(version, "17")
+        self.assertEqual(set(provider_steps), {"provider-admission", "provider-admission-windows"})
+        unix = provider_steps["provider-admission"]
+        windows = provider_steps["provider-admission-windows"]
+        self.assertIn("        if: runner.os != 'Windows'\n", unix)
+        self.assertIn("        shell: bash\n", unix)
+        self.assertIn("          ./mvnw -B -ntp -Pmanaged-product,desktop-product-providers -pl :longo-web -am test\n", unix)
+        self.assertIn("        if: runner.os == 'Windows'\n", windows)
+        self.assertIn("        shell: pwsh\n", windows)
+        self.assertIn(r'          .\mvnw.cmd -B -ntp "-Pmanaged-product,desktop-product-providers" -pl :longo-web -am test' + "\n", windows)
+        selector = re.search(r"^      PROVIDER_ADMISSION_TESTS: (.+)$", matrix, re.MULTILINE).group(1)
+        self.assertIn('"-Dtest=$PROVIDER_ADMISSION_TESTS"', unix)
+        self.assertIn('"-Dtest=$env:PROVIDER_ADMISSION_TESTS"', windows)
+        self.assertEqual(selector, "ProductProviderRuntimeTest,ProductCredentialAppProtocolTest#"
+            "unavailableLocalSandboxDoesNotCreateEmptyTasks+unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks+"
+            "windowsPlanReadsWorkspaceWithoutCommandSandbox+windowsPlanRejectsForgedMutationWithoutCommandSandbox+"
+            "planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch+customHostRunPolicyRejectsBeforeTaskAdmission+"
+            "legacyProductHostPolicyHooksRequireMigrationBeforeAdmission")
+        for step in (unix, windows):
+            self.assertIn("-Dsurefire.failIfNoSpecifiedTests=false", step)
+        report = next(step for step in steps if step.startswith("name: Preserve native Provider and task admission reports\n"))
+        for step_id in provider_steps:
+            for outcome in ("success", "failure"):
+                self.assertIn(f"steps.{step_id}.outcome == '{outcome}'", report)
+        self.assertIn("&& 'error' || 'warn'", report)
+        started = next(step for step in steps if step.startswith("name: Record native admission evidence start\n"))
+        required = next(step for step in steps if step.startswith("name: Require complete native Provider and task admission evidence\n"))
+        for step in (started, required):
+            self.assertNotIn("        if:", step)
+            self.assertNotIn("continue-on-error:", step)
+        self.assertIn("NATIVE_ADMISSION_STARTED_AT=$(python3", started)
+        self.assertIn("python3 -B scripts/verify-durable-conformance.py", required)
+        self.assertIn("--native-admission-platform '${{ runner.os }}'", required)
+        self.assertIn('--reports-not-before "$NATIVE_ADMISSION_STARTED_AT"', required)
+        self.assertIn("--output target/native-admission-evidence.json", required)
+        for step in provider_steps.values():
+            self.assertLess(steps.index(started), steps.index(step))
+            self.assertLess(steps.index(step), steps.index(required))
+        self.assertLess(steps.index(required), steps.index(report))
+        for report_path in ("product/longo-web/target/surefire-reports/TEST-io.github.ohyusu.longo.web.ProductProviderRuntimeTest.xml",
+                            "product/longo-product-host/target/surefire-reports/TEST-io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest.xml",
+                            "target/native-admission-evidence.json"):
+            self.assertIn(report_path, report)
+        self.assertIn("run-name: Desktop evidence / ${{ inputs.publish_installers && 'publish' || 'unsigned' }} / ${{ inputs.macos_runner }} / ${{ github.ref_name }}", self.workflow.read_text())
+
+    def test_routine_windows_ci_checks_cold_native_maven_bootstrap(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = workflow.split("  desktop-windows-state:\n", 1)[1].split("\n  product-renderer:\n", 1)[0]
+        self.assertIn("runs-on: windows-latest", job)
+        self.assertIn("java-version: '21'", job)
+        self.assertIn("name: Verify cold native Windows Maven bootstrap", job)
+        self.assertIn("shell: pwsh", job)
+        self.assertIn("MAVEN_USER_HOME: ${{ runner.temp }}/longo-native-maven-bootstrap", job)
+        self.assertIn(r"run: .\mvnw.cmd -B -ntp --version", job)
 
     def test_unpacked_evidence_round_trip_keeps_native_layout(self):
         workflow = self.workflow.read_text()

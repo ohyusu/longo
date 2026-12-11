@@ -126,7 +126,7 @@ AgentLoopRunner ─ current reducer/boundaries ─ AgentHarness
 - Direct execution and Harness use the same `AgentLoopRunner`. Harness supplies a first-party `CausalCommitter` to read and save conversation records at defined execution points.
 - Before a step, Harness resolves a `HarnessStepSnapshot` containing the model, tools and context selected for that step. The kernel executes those bindings; it does not discover extensions.
 - Durable uses a CompileFlow Process rather than wrapping the whole `AgentLoopRunner`. It reuses the applicable causal rules but has a separate interpreter and recovery tests.
-- An Agent execution plan becomes a Process definition. CompileFlow tracks the process position and recovers its original operations.
+- Durable execution maps Agent operations to actions in a bundled Process definition. It does not generate a new workflow for each Agent or request. CompileFlow tracks the process position and recovers its original operations.
 - The product can display a Durable result in a session. It must not use that display projection as the source of recovery state.
 
 ### 2.2 Runtime and deployment identity
@@ -690,7 +690,7 @@ In Durable execution, approval can enter a CompileFlow Wait and later resolve th
 
 CompileFlow defines execution and recovery for a Process Action. An Action is either `ActionExecution.REPLAYABLE` or `EFFECT`. Its `EffectPolicy` describes manual, retry or reconcile recovery, including attempts, delays, recovery deadlines and a reconciliation Action. A Process can resolve an `EffectRecoveryPlan` before issuing an operation; the selected plan is fixed for that operation.
 
-Longo uses bundled TBBPM definitions through `ProcessDefinition.Classpath`. The embedded path uses `durable-agent`; the Managed path uses `durable-agent-managed-v1`. CompileFlow resolves the exact definition and drives the original Run. The Agent contract does not depend on BPMN or TBBPM syntax.
+Longo uses two bundled TBBPM definitions. Ordinary Durable Runs, including Managed Sessions without Context or Child controllers, use `durable-agent`. Managed Sessions with either controller enabled use `durable-agent-managed-v1`, with only the enabled controllers participating. Ordinary starts use `ProcessDefinition.Classpath`; prepared starts retain the exact source as an Inline definition. CompileFlow drives the original Run using that definition. The Agent contract does not depend on BPMN or TBBPM syntax.
 
 ### 10.2 Mapping agent work to process actions
 

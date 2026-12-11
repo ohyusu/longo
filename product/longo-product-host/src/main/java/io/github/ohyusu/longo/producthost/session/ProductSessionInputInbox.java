@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.producthost.session;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.ohyusu.longo.harness.session.input.SessionInputMutationOutcome;
 import io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFiles;
 import io.github.ohyusu.longo.api.identity.ExactTextDigests;
@@ -12,6 +13,7 @@ import static io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFile
 import static io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFiles.requirePrivateRegularFile;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
+import io.github.ohyusu.longo.api.content.MessageContent;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.api.runtime.RunTermination;
@@ -493,14 +495,23 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
     }
 
     private record StoredItem(String targetRunId, String placement, String messageId, String text,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> textParts,
             Map<String, String> metadata, String status, long ordinal, long revision, String createdAt,
             String updatedAt) {
         private StoredItem {
             targetRunId = required(targetRunId, "targetRunId", 160);
             placement = required(placement, "placement", 32);
             messageId = required(messageId, "messageId", 160);
-            text = Objects.requireNonNull(text, "text");
-            if (text.length() > 4_194_304) {
+            if (textParts == null) {
+                text = Objects.requireNonNull(text, "text");
+            } else {
+                textParts = List.copyOf(textParts);
+                if (text != null || textParts.isEmpty() || textParts.size() > 256) {
+                    throw new IllegalArgumentException("textParts must be one bounded, unambiguous content sequence");
+                }
+            }
+            long textLength = textParts == null ? text.length() : textParts.stream().mapToLong(String::length).sum();
+            if (textLength > 4_194_304) {
                 throw new IllegalArgumentException("text exceeds its bounded length");
             }
             metadata = Map.copyOf(Objects.requireNonNull(metadata, "metadata"));
@@ -510,20 +521,23 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
         }
 
         private static StoredItem from(SessionInputItem item) {
+            List<String> parts = item.message().content().stream().map(part -> {
+                if (part instanceof MessageContent.Text value) return value.value();
+                throw new IllegalStateException("Message contains non-text content");
+            }).toList();
             return new StoredItem(item.targetRunId().value(), item.placement().name(), item.message().id().value(),
-                    item.message().requireTextOnly(), item.message().metadata(), item.status().name(), item.ordinal(),
+                    parts.size() == 1 ? parts.get(0) : null, parts.size() == 1 ? null : parts,
+                    item.message().metadata(), item.status().name(), item.ordinal(),
                     item.revision(), item.createdAt().toString(), item.updatedAt().toString());
         }
 
         private SessionInputItem toItem(SessionId sessionId) {
-            AgentMessage message =
-                    AgentMessage
-                .builder(MessageId.of(messageId), MessageRole.USER)
-                .text(text)
-                .metadata(metadata)
-                .build();
+            var builder = AgentMessage.builder(MessageId.of(messageId), MessageRole.USER).metadata(metadata);
+            // Schema-2 snapshots without textParts retained exactly one text part.
+            if (textParts == null) builder.text(text);
+            else textParts.forEach(builder::text);
             return new SessionInputItem(sessionId, RunId.of(targetRunId), SessionInputPlacement.valueOf(placement),
-                    message, SessionInputStatus.valueOf(status), ordinal, revision, Instant.parse(createdAt),
+                    builder.build(), SessionInputStatus.valueOf(status), ordinal, revision, Instant.parse(createdAt),
                     Instant.parse(updatedAt));
         }
     }

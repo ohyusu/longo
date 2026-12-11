@@ -65,12 +65,23 @@ import { runHostConfigurationTransition, stopHostOwner } from "./host-configurat
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
 import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
-import { smokeProjectTaskRestorationExpression, smokeSessionSelectionExpression } from "./smoke-session-selection.js";
+import { WINDOWS_REFUSAL_MODE } from "./smoke-native-windows.js";
+import { createTaskRecoverySmoke } from "./smoke-task-recovery.js";
+import { smokeProjectTaskRestorationExpression } from "./smoke-session-selection.js";
+import {
+  installSmokeLongTaskObserver,
+  measureSmokeSessionSelection,
+  readSmokeLongTasks,
+  recordSmokeMemory,
+  resetSmokeLongTasks,
+} from "./smoke-renderer-performance.js";
 import {
   boundedDiagnostic,
   reportNativeDiagnostic,
   smokeReadinessExpression,
   smokeRenderedTextExpression,
+  smokeStartupNavigationMetrics,
+  smokeStartupObservationExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
 import {
@@ -188,6 +199,7 @@ const DESKTOP_SMOKE = DESKTOP_SMOKE_MODE === "1"
   || DESKTOP_SMOKE_MODE === "provider-unknown-recovery"
   || DESKTOP_SMOKE_MODE === "renderer-crash"
   || DESKTOP_SMOKE_MODE === "active-run-crash"
+  || DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE
   || DESKTOP_SMOKE_MODE === "project-task-switch"
   || DESKTOP_SMOKE_MODE === "owner-exit"
   || DESKTOP_SMOKE_MODE === "window-geometry"
@@ -234,6 +246,13 @@ const smokeRendererReadyIdentities = new Set<string>();
 let activeRendererOrigin: string | undefined;
 const runCredentialMutation = createCredentialMutationQueue();
 const rendererAutoRecovery = new RendererAutoRecoveryPolicy();
+const taskRecoverySmoke = createTaskRecoverySmoke({
+  platform: process.platform, packaged: app.isPackaged, environment: process.env,
+  evaluate: (script) => mainWindow?.webContents.executeJavaScript(script) ?? Promise.resolve(false),
+  wait: waitForSmokeRenderer, click: clickSmokeButton, enterPrompt: enterSmokePrompt,
+  waitCopy: waitForSmokeCopy, waitText: waitForSmokeText, trace: smokeTrace,
+  quit: () => { setImmediate(() => app.quit()); },
+});
 
 function desktopCopy(key: NativeCopyKey): string {
   return nativeCopy(nativeProductLocale, key);
@@ -339,6 +358,7 @@ async function startDesktop(): Promise<void> {
     const workspace = workspaceSelection.path;
     activeWorkspace = workspace;
     const product = await prepareProductStartup();
+    smokeMetric("startup-configuration-ready-ms", performance.now() - smokeProcessStartedAt);
     if (product.onboardingRequired) {
       const onboardingAccepted = await showOnboarding();
       if (DESKTOP_SMOKE_MODE === "onboarding") {
@@ -2047,7 +2067,7 @@ function registerDesktopBridge(): void {
     notification.show();
     return supported(undefined);
   });
-  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, (event, title: unknown) => {
+  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, async (event, title: unknown) => {
     if (!trustedSender(event)) return unsupported("desktop.invalidIpcSource");
     if (!isBoundedText(title, 256)) return unsupported("desktop.invalidWindowTitle");
     mainWindow?.setTitle(title);
@@ -2057,10 +2077,43 @@ function registerDesktopBridge(): void {
         : `${new URL(event.senderFrame.url).origin}#${String(smokeRendererGeneration)}`;
       if (smokeRendererReadyIdentities.has(senderIdentity)) return supported(undefined);
       smokeRendererReadyIdentities.add(senderIdentity);
+      const rendererOrigin = activeRendererOrigin;
+      const rendererGeneration = smokeRendererGeneration;
+      const currentRenderer = () => mainWindow?.isDestroyed() === false
+        && !event.sender.isDestroyed()
+        && mainWindow.webContents === event.sender
+        && activeRendererOrigin === rendererOrigin
+        && smokeRendererGeneration === rendererGeneration;
+      let startupNavigation: Record<string, unknown> | undefined;
+      try {
+        await waitForSmokeRenderer(
+          async () => {
+            if (!currentRenderer()) return true;
+            const observation: unknown = await event.sender.executeJavaScript(smokeStartupObservationExpression);
+            if (!isRecord(observation)) return false;
+            startupNavigation = observation;
+            return true;
+          },
+          "visible product startup",
+        );
+      } catch (cause) {
+        if (!currentRenderer()) return supported(undefined);
+        smokeTrace(`renderer-startup-failed:${boundedDiagnostic(
+          cause instanceof Error ? cause.message : String(cause),
+        )}`);
+        process.exitCode = 1;
+        app.quit();
+        return supported(undefined);
+      }
+      if (!currentRenderer()) return supported(undefined);
       clearSmokeRendererDeadline();
       smokeTrace("renderer-ready");
       if (smokeRendererReadyCount === 0) {
         smokeMetric("cold-start-ms", performance.now() - smokeProcessStartedAt);
+        for (const metric of smokeStartupNavigationMetrics) {
+          const value = startupNavigation?.[metric];
+          if (typeof value === "number" && Number.isFinite(value) && value > 0) smokeMetric(metric, value);
+        }
       }
       smokeRendererReadyCount += 1;
       if (DESKTOP_SMOKE_MODE === "host-restart") {
@@ -2113,6 +2166,14 @@ function registerDesktopBridge(): void {
         } else {
           finishRendererCrashSmokeWhenReady();
         }
+      } else if (DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE) {
+        void driveWindowsSandboxRefusalSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
+          smokeTrace(`windows-sandbox-refusal-failed:${boundedDiagnostic(
+            cause instanceof Error ? cause.message : String(cause),
+          )}`);
+          process.exitCode = 1;
+          app.quit();
+        });
       } else if (DESKTOP_SMOKE_MODE === "active-run-crash") {
         void driveActiveRunRendererCrashSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
           smokeTrace(`active-run-failed:${boundedDiagnostic(
@@ -2650,7 +2711,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   smokeTrace("daily-task-complete");
   await updateDailyTaskBrief();
   smokeTrace("daily-task-brief-saved");
-  await recordSmokeMemory(window, "before-review");
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric, "before-review");
 
   await clickSmokeSelector("[data-run-usage]", "model usage summary");
   await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
@@ -2710,7 +2771,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
     /^(Back to review|Back to task|返回审查总览|返回任务)$/u,
     "deep review close",
   );
-  await recordSmokeMemory(window, "after-review");
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric, "after-review");
   await ensureDailyReviewOpen();
   await clickSmokeButton(/^(Commit changes|提交变更)$/u, "delivery open");
   await clickSmokeButton(/^(Commit|确认提交)$/u, "delivery commit");
@@ -2891,7 +2952,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   const longTasks = await readSmokeLongTasks(window);
   smokeMetric("task-switch-long-task-count", longTasks.length);
   smokeMetric("task-switch-long-task-max-ms", Math.max(0, ...longTasks));
-  await recordSmokeMemory(window);
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric);
   smokeTrace(`daily-navigation:${selectedNavigation}`);
   smokeTrace("daily-task-switch-complete");
   await clickSmokeButton(/^(Back to task|返回任务)$/u, "return to task before unsent draft");
@@ -3400,203 +3461,62 @@ async function selectedSmokeSessionId(action: string): Promise<string> {
 }
 
 async function settleSmokeSessionSelection(targetSessionId: string, action: string): Promise<number> {
-  // Foreground interaction latency cannot be measured in an occluded page.
-  // Establish visibility before starting the clock, never substitute a timer
-  // for a frame or change the shipping app's background scheduling policy.
-  const window = mainWindow;
-  if (window === undefined) throw new Error(`${action} has no active Renderer`);
-  window.show();
-  window.focus();
-  window.webContents.focus();
-  await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
-    "document.visibilityState === 'visible' && document.hasFocus()",
-  ), `${action} requires a visible Desktop window`, 5_000);
-  process.stdout.write(`[desktop-probe] selection:start:${action}\n`);
-  if (mainWindow !== undefined) {
-    process.stdout.write(`[desktop-probe] window:${JSON.stringify({
-      visible: mainWindow.isVisible(), minimized: mainWindow.isMinimized(),
-      focused: mainWindow.isFocused(),
-      throttling: mainWindow.webContents.backgroundThrottling,
-    })}\n`);
-  }
-  const execution = mainWindow?.webContents.executeJavaScript(
-    smokeSessionSelectionExpression(targetSessionId, action),
-  );
-  if (execution === undefined) throw new Error(`${action} has no active Renderer`);
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const measured: unknown = await Promise.race([
-    execution,
-    new Promise<never>((_, reject) => {
-      watchdog = setTimeout(() => reject(new Error(`${action} Renderer selection watchdog expired`)), 20_000);
-    }),
-  ]).finally(() => {
-    if (watchdog !== undefined) clearTimeout(watchdog);
-  });
-  if (typeof measured !== "number" || !Number.isFinite(measured) || measured < 0) {
-    throw new Error(`${action} returned invalid Renderer timing evidence`);
-  }
-  process.stdout.write(`[desktop-probe] selection:complete:${action}\n`);
-  return measured;
+  return measureSmokeSessionSelection(targetSessionId, action, () => mainWindow, waitForSmokeRenderer);
 }
 
-async function installSmokeLongTaskObserver(window: BrowserWindow): Promise<void> {
-  const installed = await window.webContents.executeJavaScript(`(() => {
-    if (!('PerformanceObserver' in window)) return false;
-    window.__longoSmokeLongTasks = [];
-    const supported = PerformanceObserver.supportedEntryTypes?.includes('longtask') === true;
-    if (!supported) return false;
-    window.__longoSmokeLongTaskObserver?.disconnect();
-    window.__longoSmokeLongTaskObserver = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) window.__longoSmokeLongTasks.push(entry.duration);
-    });
-    window.__longoSmokeLongTaskObserver.observe({ type: 'longtask', buffered: true });
-    return true;
-  })()`);
-  if (installed !== true) throw new Error("Chromium Long Tasks API is unavailable in the Desktop Renderer");
-}
-
-async function resetSmokeLongTasks(window: BrowserWindow): Promise<void> {
-  const reset = await window.webContents.executeJavaScript(`(() => {
-    if (!Array.isArray(window.__longoSmokeLongTasks)) return false;
-    window.__longoSmokeLongTasks.length = 0;
-    return true;
-  })()`);
-  if (reset !== true) throw new Error("Desktop Renderer Long Task evidence was not initialized");
-}
-
-async function readSmokeLongTasks(window: BrowserWindow): Promise<readonly number[]> {
-  const durations: unknown = await window.webContents.executeJavaScript(`(() =>
-    Array.isArray(window.__longoSmokeLongTasks)
-      ? window.__longoSmokeLongTasks.filter((duration) => Number.isFinite(duration))
-      : null
-  )()`);
-  if (!Array.isArray(durations) || !durations.every((duration) => typeof duration === "number")) {
-    throw new Error("Desktop Renderer Long Task evidence is invalid");
-  }
-  return durations;
-}
-
-async function recordSmokeMemory(window: BrowserWindow, phase = ""): Promise<void> {
-  const metrics = app.getAppMetrics();
-  const rendererPid = window.webContents.getOSProcessId();
-  const renderer = metrics.find((metric) => metric.pid === rendererPid);
-  if (renderer === undefined) throw new Error("Desktop Renderer memory evidence is unavailable");
-  const rendererHeap: unknown = await window.webContents.executeJavaScript(`(() => {
-    const memory = performance.memory;
-    return memory && Number.isFinite(memory.usedJSHeapSize) && Number.isFinite(memory.totalJSHeapSize)
-      ? {
-          used: memory.usedJSHeapSize,
-          total: memory.totalJSHeapSize,
-          domNodes: document.getElementsByTagName('*').length,
-        }
-      : null;
-  })()`);
-  if (rendererHeap === null || typeof rendererHeap !== "object"
-      || !("used" in rendererHeap) || typeof rendererHeap.used !== "number"
-      || !("total" in rendererHeap) || typeof rendererHeap.total !== "number"
-      || !("domNodes" in rendererHeap) || typeof rendererHeap.domNodes !== "number") {
-    throw new Error("Desktop Renderer heap evidence is unavailable");
-  }
-  let totalWorkingSetKilobytes = 0;
-  for (const metric of metrics) {
-    totalWorkingSetKilobytes += metric.memory.workingSetSize;
-  }
-  const prefix = phase.length === 0 ? "" : `memory-${phase}-`;
-  smokeMetric(`${prefix}app-working-set-mb`, totalWorkingSetKilobytes / 1_024);
-  smokeMetric(`${prefix}renderer-working-set-mb`, renderer.memory.workingSetSize / 1_024);
-  smokeMetric(`${prefix}renderer-used-js-heap-mb`, rendererHeap.used / (1_024 * 1_024));
-  smokeMetric(`${prefix}renderer-total-js-heap-mb`, rendererHeap.total / (1_024 * 1_024));
-  smokeMetric(`${prefix}renderer-dom-nodes`, rendererHeap.domNodes);
+async function driveWindowsSandboxRefusalSmoke(generation: number): Promise<void> {
+  if (mainWindow === undefined || mainWindow.isDestroyed()) throw new Error("Windows refusal smoke has no Renderer");
+  await taskRecoverySmoke.verifyDefaultRefusal(generation);
 }
 
 async function driveActiveRunRendererCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-run-crash" || window === undefined || window.isDestroyed()) return;
-  if (generation === 1) {
-    await enterSmokePrompt("Prove active Electron Renderer recovery with one bounded command.", "active task submission");
-    await clickSmokeButton(/^(Send|发送)$/u, "active task submission");
-    smokeTrace("active-task-sent");
-    await waitForSmokeText("Streaming checkpoint before renderer recovery.");
-    smokeTrace("active-stream-visible");
-    smokeTrace("active-stream-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 2) {
-    await waitForSmokeText("Streaming checkpoint before renderer recovery.");
-    smokeTrace("active-streaming-recovered");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "approval after streaming recovery");
-    smokeTrace("active-approval-visible");
-    smokeTrace("active-approval-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 3) {
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "approval recovery");
-    smokeTrace("active-approval-recovered");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const dock = document.querySelector('[data-approval-dock]');
-      const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
-        .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
-      if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
-      allow.click();
-      return true;
-    })()`), "approval decision");
-    smokeTrace("active-approval-allowed");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') === null`,
-    ), "approval settlement");
-    smokeTrace("active-tool-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 4) {
-    await waitForSmokeText("Active Run recovered through streaming, approval, and tool execution.", 20_000);
-    smokeTrace("active-tool-recovered");
-    smokeTrace("active-run-complete");
-    setImmediate(() => app.quit());
-    return;
-  }
-  throw new Error(`unexpected active Renderer generation ${String(generation)}`);
+  await taskRecoverySmoke.recoverActiveRenderer(generation, () => { void crashRendererForSmoke(window); });
 }
 
 async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-host-crash" || window === undefined || window.isDestroyed()) return;
   if (generation === 1) {
+    await taskRecoverySmoke.selectFullAccess();
     await enterSmokePrompt("Prove safe recovery after the Java Host stops during an active task.", "active Host task submission");
     await clickSmokeButton(/^(Send|发送)$/u, "active Host task submission");
     smokeTrace("active-host-task-sent");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "interrupted workspace patch approval", 20_000);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const dock = document.querySelector('[data-approval-dock]');
-      const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
-        .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
-      if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
-      allow.click();
-      return true;
-    })()`), "interrupted workspace patch decision");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') === null`,
-    ), "interrupted workspace patch settlement");
-    smokeTrace("active-host-patch-approved");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const activity = document.querySelector('[data-context-status="running"]');
-      const liveCommentary = document.querySelector('[data-timeline-commentary]');
-      // A running status rail may be hidden while the streamed candidate owns
-      // the active surface. Both are Java-authoritative evidence that the
-      // approved ToolResult crossed the Step boundary into the next turn.
-      return (activity instanceof HTMLElement
-        && activity.dataset.modelActivityPhase === 'reasoning')
-        || liveCommentary !== null
-        || document.body.textContent?.includes('Streaming checkpoint before Java Host recovery.') === true;
-    })()`), "active Provider turn after approved workspace patch");
+    if (taskRecoverySmoke.nativeWindows) {
+      await waitForSmokeText("Streaming checkpoint before Java Host recovery.", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "native Windows explicit Full access patch settlement");
+      smokeTrace("active-host-patch-full-access-settled");
+    } else {
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') !== null`,
+      ), "interrupted workspace patch approval", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+        const dock = document.querySelector('[data-approval-dock]');
+        const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
+          .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
+        if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
+        allow.click();
+        return true;
+      })()`), "interrupted workspace patch decision");
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "interrupted workspace patch settlement");
+      smokeTrace("active-host-patch-approved");
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+        const activity = document.querySelector('[data-context-status="running"]');
+        const liveCommentary = document.querySelector('[data-timeline-commentary]');
+        // A running status rail may be hidden while the streamed candidate owns
+        // the active surface. Both are Java-authoritative evidence that the
+        // approved ToolResult crossed the Step boundary into the next turn.
+        return (activity instanceof HTMLElement
+          && activity.dataset.modelActivityPhase === 'reasoning')
+          || liveCommentary !== null
+          || document.body.textContent?.includes('Streaming checkpoint before Java Host recovery.') === true;
+      })()`), "active Provider turn after approved workspace patch");
+    }
     // Terminal Changes remain withheld until the interrupted Run settles, but
     // provisional model text is intentionally visible while the turn streams.
     smokeTrace("active-host-change-preserved");
@@ -3698,6 +3618,10 @@ async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
       }
       return true;
     })()`), "published recovery branch", 20_000);
+    if (taskRecoverySmoke.nativeWindows) {
+      await taskRecoverySmoke.verifyRecoveryRefusal();
+      return;
+    }
     await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
       if (document.querySelector('[data-context-status="running"]') !== null) return true;
       const back = [...document.querySelectorAll('button')].find((button) =>
@@ -3778,6 +3702,7 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     if (sourceWorkspace === undefined || targetWorkspace === sourceWorkspace) {
       throw new Error("project task switch smoke requires two distinct canonical workspaces");
     }
+    await taskRecoverySmoke.selectFullAccess();
     await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
     // A separate key press submits the draft after its trusted text input was observed.
     await sendSmokeComposerEnter(window.webContents);

@@ -225,7 +225,8 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
+            // Archival fences new run admission, not an already admitted run's
+            // journal or derived context checkpoint settlement.
             return readToolExchangeCheckpoint(path);
         });
     }
@@ -240,7 +241,6 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
             long currentRevision =
                     readToolExchangeCheckpoint(path).map(ProductToolExchangeCheckpointState::revision).orElse(0L);
             if (currentRevision != expectedRevision) {
@@ -256,7 +256,6 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
             return readConversationCompaction(path);
         });
     }
@@ -271,7 +270,6 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
             long currentRevision =
                     readConversationCompaction(path).map(ProductConversationCompactionState::revision).orElse(0L);
             if (currentRevision != expectedRevision) {

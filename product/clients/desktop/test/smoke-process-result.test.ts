@@ -25,12 +25,15 @@ describe("Packaged Desktop process evidence", () => {
     const output = [
       "[desktop-perf] startup-app-ready-ms=18.5",
       "[desktop-smoke] product-launched",
+      "[desktop-perf] startup-configuration-ready-ms=190",
       "[desktop-perf] startup-java-host-ready-ms=384",
       "[desktop-perf] startup-renderer-loaded-ms=diagnostic",
       "[desktop-perf] cold-start-ms=1099.1 unrelated text",
       "[desktop-perf] cold-start-ms=1100.7",
+      "[desktop-perf] renderer-navigation-visible-ms=802.3",
+      "[desktop-perf] renderer-navigation-url=https://example.invalid/",
     ].join("\r\n");
-    const expected = "startup-app-ready-ms=18.5 startup-java-host-ready-ms=384 cold-start-ms=1100.7";
+    const expected = "startup-app-ready-ms=18.5 startup-configuration-ready-ms=190 startup-java-host-ready-ms=384 cold-start-ms=1100.7 renderer-navigation-visible-ms=802.3";
     assert.equal(startupMetricSummary(output), expected);
     assert.equal(startupMetricSummary(output.replaceAll("\r\n", "\n")), expected);
     assert.equal(startupMetricSummary("ordinary process output"), "");

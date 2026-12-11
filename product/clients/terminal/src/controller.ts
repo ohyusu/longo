@@ -194,7 +194,7 @@ export class TerminalController {
       if (cause instanceof AppRemoteError
         && cause.reasonCode === "protocol.invalid-state") {
         this.projection.diagnostic(cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
-          ? "Task not started. This Windows host does not provide the required command sandbox. Use a macOS or Linux host with a supported sandbox."
+          ? "Task not started. Native Windows has no command sandbox. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox."
           : `Task was not started: ${cause.message}`);
         this.notify();
         return false;
@@ -211,9 +211,16 @@ export class TerminalController {
   async continueMostRecent(): Promise<boolean> {
     if (!this.canListSessions()) return false;
     const snapshot = this.projection.snapshot();
+    const request = ++this.sessionPickerRequest;
     try {
-      const result = await this.client.listSessions({ limit: 1, archived: false, cursor: "" });
-      if (!this.sameView(snapshot)) return false;
+      let result;
+      try {
+        result = await this.client.listSessions({ limit: 1, archived: false, cursor: "" });
+      } catch (cause) {
+        if (!this.currentPickerRequest(request, snapshot)) return false;
+        throw cause;
+      }
+      if (!this.currentPickerRequest(request, snapshot)) return false;
       const recent = result.sessions[0];
       if (recent === undefined) {
         this.projection.diagnostic(
@@ -838,15 +845,20 @@ export class TerminalController {
   }
 
   async cancel(): Promise<void> {
-    if (this.runId.length === 0 || this.projection.snapshot().phase !== "running") return;
+    const runId = this.runId;
+    if (runId.length === 0 || this.projection.snapshot().phase !== "running") return;
+    const isCurrent = () => this.runId === runId && this.projection.snapshot().phase === "running";
     try {
       const result = await this.client.cancelRun({
-        runId: this.runId,
+        runId,
         reason: "Cancelled from Longo terminal",
       });
+      // Runtime termination can arrive before its cancellation acknowledgement.
+      if (!isCurrent()) return;
       this.projection.diagnostic(result.reason);
       this.notify();
     } catch (cause) {
+      if (!isCurrent()) return;
       this.fail(cause);
     }
   }

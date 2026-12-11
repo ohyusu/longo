@@ -43,7 +43,9 @@ Desktop 默认使用 Longo 用户数据目录，也可通过 `--user-data-dir` �
 模型凭据通过 Host 管理，客户端不拥有运行时密钥或权限。不同操作系统的安全存储和沙箱能力
 需要独立验证。详见[威胁模型](../reference/THREAT_MODEL.zh.md)。
 
-创建新任务记录之前，Java 宿主先检查所选审批策略需要的命令运行器。配置 OCI 后，宿主文件系统和运行器必须受支持；未配置 OCI 时，除 `FULL_ACCESS` 外的策略要求本地沙箱（macOS Seatbelt 或 Linux bubblewrap）。Windows 原生环境不支持这一默认沙箱路径。前置检查不启动容器，也不证明隔离一定成功；打开执行器时仍需核对实际执行环境。未配置 OCI 时，`FULL_ACCESS` 选择明确不隔离的宿主进程方式，这并不代表 Windows 平台已经完成资格验证。
+Windows 原生环境支持规划模式，可读取项目并生成方案。该模式在所有审批策略下都由命令执行层拒绝调度。
+
+创建新任务记录之前，Java Host 检查已配置 OCI 运行器的宿主文件系统和可执行文件。未配置 OCI 时，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 下的编码任务需要本地沙箱，使用 macOS Seatbelt 或 Linux bubblewrap。Windows 原生环境无法提供这一命令隔离方式。未配置 OCI 时，`FULL_ACCESS` 选择不隔离的宿主进程执行。打开运行器时还会再次核对执行环境。平台资格验证还需要桌面实包测试。
 
 桌面实包测试先检查首次配置界面能否打开、渲染进程能否启动，以及关闭应用后 Java 进程是否退出，然后才提交任务。各版本的结果见 [Desktop 平台验证中的 Windows 作业](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml)。
 

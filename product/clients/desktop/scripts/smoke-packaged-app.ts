@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,8 @@ import { packagedLayout } from "./packaged-layout.js";
 import { isSessionTitleRequest, titleMetadataResponse } from "./smoke-title-provider.js";
 import { collectSmokeProcessResult, startupMetricSummary } from "./smoke-process-result.js";
 import type { AppResult } from "./smoke-process-result.js";
+import { PACKAGED_SMOKE_CREDENTIAL, WINDOWS_REFUSAL_MODE } from "../main/smoke-native-windows.js";
+import { hasSuccessfulToolReceipt } from "./smoke-tool-receipt.js";
 
 const MAX_OUTPUT_BYTES = 262_144;
 const TIMEOUT_MS = 60_000;
@@ -114,6 +116,19 @@ const ACTIVE_RUN_CRASH_PHASES = Object.freeze([
   "active-tool-recovered",
   "active-run-complete",
 ]);
+const WINDOWS_REFUSAL_PHASES = Object.freeze([...STARTUP_PHASES, "windows-default-sandbox-refused"]);
+const WINDOWS_ACTIVE_RUN_CRASH_PHASES = Object.freeze([
+  ...STARTUP_PHASES,
+  "windows-explicit-full-access",
+  "active-task-sent",
+  "active-stream-visible",
+  "active-stream-crash-injected",
+  "renderer-gone",
+  "renderer-ready",
+  "active-streaming-recovered",
+  "active-read-tool-recovered",
+  "active-run-complete",
+]);
 const ACTIVE_HOST_CRASH_PHASES = Object.freeze([
   "main-loaded",
   "single-instance-acquired",
@@ -136,6 +151,10 @@ const ACTIVE_HOST_CRASH_PHASES = Object.freeze([
   "active-host-interrupted-review",
   "active-host-recovery-continued",
 ]);
+const WINDOWS_ACTIVE_HOST_CRASH_PHASES = Object.freeze(ACTIVE_HOST_CRASH_PHASES.flatMap((phase) =>
+  phase === "active-host-task-sent" ? ["windows-explicit-full-access", phase]
+    : phase === "active-host-patch-approved" ? ["active-host-patch-full-access-settled"]
+    : phase === "active-host-recovery-continued" ? ["windows-recovery-sandbox-refused"] : [phase]));
 const PROJECT_TASK_SWITCH_PHASES = Object.freeze([
   "main-loaded",
   "single-instance-acquired",
@@ -158,7 +177,10 @@ const PROJECT_TASK_SWITCH_PHASES = Object.freeze([
   "renderer-ready",
   "project-switch-task-restored",
 ]);
-const PLACEHOLDER_CREDENTIAL = "desktop-smoke-non-network-placeholder";
+const WINDOWS_PROJECT_TASK_SWITCH_PHASES = Object.freeze(PROJECT_TASK_SWITCH_PHASES.flatMap((phase) =>
+  phase === "project-switch-task-sent" ? ["windows-explicit-full-access", phase] : [phase]));
+const PLACEHOLDER_CREDENTIAL = PACKAGED_SMOKE_CREDENTIAL;
+const nativeWindows = process.platform === "win32";
 const ENCODER = new TextEncoder();
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const layout = packagedLayout(desktopRoot);
@@ -214,6 +236,9 @@ const activeProvider = Bun.serve({
       }), activeEventStreamHeaders());
     }
     if (activeProviderRequests === 2) {
+      if (nativeWindows && !hasSuccessfulToolReceipt(payload, "call_desktop_active_recovery_list", "list_files")) {
+        return new Response("native Windows inventory must return a successful authoritative Tool fact", { status: 409 });
+      }
       return new Response([
         activeSseText({
           id: "desktop_active_recovery_final",
@@ -225,7 +250,9 @@ const activeProvider = Bun.serve({
             delta: {
               role: "assistant",
               reasoning_content: "verify Electron Renderer recovery",
-              content: "Active Run recovered through streaming, approval, and tool execution.",
+              content: nativeWindows
+                ? "Active Run recovered through streaming and read-only tool execution."
+                : "Active Run recovered through streaming, approval, and tool execution.",
             },
             finish_reason: null,
           }],
@@ -308,6 +335,9 @@ const interruptedProvider = Bun.serve({
       ].join(""), activeEventStreamHeaders());
     }
     if (interruptedProviderRequests === 2) {
+      if (nativeWindows && !hasSuccessfulToolReceipt(payload, "call_desktop_active_host_patch", "apply_patch")) {
+        return new Response("native Windows patch must return a successful authoritative Tool fact", { status: 409 });
+      }
       // This is the original Provider turn that is deliberately left open
       // until the Java Host is killed. A recovery action must not reuse it.
       return new Response(new ReadableStream<Uint8Array>({
@@ -540,6 +570,21 @@ try {
   }
   assertOrderedExactPhases(ownerExitResult.output, OWNER_EXIT_PHASES);
   await assertDesktopOwnedHostExited(ownerExitResult.output);
+  const windowsRefusalResult = nativeWindows ? await runPackagedApp({
+    ...environment,
+    LONGO_PRODUCT_STATE_FILE: join(stateRoot, "windows-sandbox-refusal-ui.json"),
+    LONGO_BASE_URL: `http://127.0.0.1:${String(activeProvider.port)}/v1/`,
+    LONGO_DESKTOP_SMOKE: WINDOWS_REFUSAL_MODE,
+  }) : undefined;
+  if (windowsRefusalResult !== undefined) {
+    if (windowsRefusalResult.code !== 0 || windowsRefusalResult.signal !== null) {
+      throw new Error(`Native Windows default sandbox refusal smoke failed\n${windowsRefusalResult.output}`);
+    }
+    assertOrderedExactPhases(windowsRefusalResult.output, WINDOWS_REFUSAL_PHASES);
+    if (activeProviderRequests !== 0 || activeTitleProviderRequests !== 0) {
+      throw new Error("Native Windows default sandbox refusal must precede every Provider call");
+    }
+  }
   let toolReleased = false;
   const activeRunCrashResult = await runPackagedApp({
     ...environment,
@@ -565,7 +610,7 @@ try {
       `Packaged Desktop did not render the deterministic active stream; Provider port=${String(activeProvider.port)}, requests=${String(activeProviderRequests)}, title requests=${String(activeTitleProviderRequests)}, stream open=${String(activeProviderStream !== undefined)}\n${activeRunCrashResult.output}`,
     );
   }
-  assertOrderedExactPhases(activeRunCrashResult.output, ACTIVE_RUN_CRASH_PHASES);
+  assertOrderedExactPhases(activeRunCrashResult.output, nativeWindows ? WINDOWS_ACTIVE_RUN_CRASH_PHASES : ACTIVE_RUN_CRASH_PHASES);
   if (activeProviderRequests !== 2) {
     throw new Error(`Active Renderer crash smoke expected two Provider turns; received ${String(activeProviderRequests)}`);
   }
@@ -586,17 +631,23 @@ try {
       `Packaged Desktop active Java Host crash smoke failed (code=${String(activeHostCrashResult.code)}, signal=${String(activeHostCrashResult.signal)})\n${activeHostCrashResult.output}`,
     );
   }
-  assertOrderedExactPhases(activeHostCrashResult.output, ACTIVE_HOST_CRASH_PHASES);
-  if (interruptedProviderRequests !== 3) {
+  assertOrderedExactPhases(activeHostCrashResult.output, nativeWindows ? WINDOWS_ACTIVE_HOST_CRASH_PHASES : ACTIVE_HOST_CRASH_PHASES);
+  if (nativeWindows && await readFile(join(workspace, "Interrupted.java"), "utf8")
+      !== "final class Interrupted { int value() { return 2; } }\n") {
+    throw new Error("Native Windows explicit Full access patch was not preserved across Host recovery");
+  }
+  const expectedInterruptedProviderRequests = nativeWindows ? 2 : 3;
+  if (interruptedProviderRequests !== expectedInterruptedProviderRequests) {
     throw new Error(
-      `Active Host crash smoke expected one interrupted turn plus one explicit recovery dispatch; received ${String(interruptedProviderRequests)}`,
+      `Active Host crash smoke expected ${String(expectedInterruptedProviderRequests)} Provider calls; received ${String(interruptedProviderRequests)}`,
     );
   }
   // Title generation follows a settled model response. Only the root task has one:
-  // the recovery stream stays open until the running boundary is observed.
-  if (titleRequestsAtRecoveryDispatch !== 1 || interruptedTitleProviderRequests !== 1) {
+  // Windows refuses recovery before dispatch; other platforms keep its stream open.
+  const expectedTitlesAtRecoveryDispatch = nativeWindows ? undefined : 1;
+  if (titleRequestsAtRecoveryDispatch !== expectedTitlesAtRecoveryDispatch || interruptedTitleProviderRequests !== 1) {
     throw new Error(
-      `Active Host crash smoke expected one root title and no title during the open recovery stream; `
+      `Active Host crash smoke expected one root title and recovery dispatch=${String(!nativeWindows)}; `
       + `before recovery=${String(titleRequestsAtRecoveryDispatch)}, total=${String(interruptedTitleProviderRequests)}`,
     );
   }
@@ -614,7 +665,7 @@ try {
       `Packaged Desktop project task switch smoke failed (code=${String(projectTaskSwitchResult.code)}, signal=${String(projectTaskSwitchResult.signal)})\n${projectTaskSwitchResult.output}`,
     );
   }
-  assertOrderedExactPhases(projectTaskSwitchResult.output, PROJECT_TASK_SWITCH_PHASES);
+  assertOrderedExactPhases(projectTaskSwitchResult.output, nativeWindows ? WINDOWS_PROJECT_TASK_SWITCH_PHASES : PROJECT_TASK_SWITCH_PHASES);
   if (projectSwitchProviderRequests !== 1) {
     throw new Error(
       `Project task switch smoke must preserve one settled Provider dispatch; received ${String(projectSwitchProviderRequests)}`,
@@ -630,6 +681,7 @@ try {
     rendererCrashResult,
     ...(windowCloseResult === undefined ? [] : [windowCloseResult]),
     ownerExitResult,
+    ...(windowsRefusalResult === undefined ? [] : [windowsRefusalResult]),
     activeRunCrashResult,
     activeHostCrashResult,
     projectTaskSwitchResult,
@@ -641,7 +693,7 @@ try {
   const coldStartSamples = coldStartOutputs.map((output) => exactPerformanceMetric(output, "cold-start-ms"));
   const packagedColdStartP95Ms = percentile(coldStartSamples, 0.95);
   const packagedColdStartMaxMs = Math.max(...coldStartSamples);
-  const expectedSampleCount = process.platform === "darwin" ? 9 : 8;
+  const expectedSampleCount = process.platform === "darwin" || nativeWindows ? 9 : 8;
   if (coldStartSamples.length !== expectedSampleCount
       || packagedColdStartP95Ms > PACKAGED_COLD_START_P95_BUDGET_MS
       || packagedColdStartMaxMs > PACKAGED_COLD_START_MAX_BUDGET_MS) {
@@ -653,9 +705,12 @@ try {
   }
   const platformLifecycle = process.platform === "darwin"
     ? ", plus macOS background retention"
-    : "";
+    : nativeWindows ? ", plus native Windows default sandbox refusal and explicit Full access fixture tasks (no command sandbox qualification)" : "";
+  const hostRecovery = nativeWindows
+    ? "idle Java Host recovery, interrupted-change review and refused recovery admission"
+    : "idle/active Java Host recovery";
   process.stdout.write(
-    `Verified packaged Browser Host, Desktop startup (p95 ${packagedColdStartP95Ms.toFixed(1)}ms; samples ${coldStartSamples.map((value) => value.toFixed(1)).join("/")}ms), exact cross-project task resume, active/idle Renderer recovery, idle/active Java Host recovery, and crash-time owner reaping${platformLifecycle}: ${basename(executable)} -> shared renderer -> bundled Java Host\n`,
+    `Verified packaged Browser Host, Desktop startup (p95 ${packagedColdStartP95Ms.toFixed(1)}ms; samples ${coldStartSamples.map((value) => value.toFixed(1)).join("/")}ms), exact cross-project task resume, active/idle Renderer recovery, ${hostRecovery}, and crash-time owner reaping${platformLifecycle}: ${basename(executable)} -> shared renderer -> bundled Java Host\n`,
   );
 } finally {
   try {
@@ -914,12 +969,11 @@ function releaseActiveToolCall(): void {
       delta: {
         tool_calls: [{
           index: 0,
-          id: "call_desktop_active_recovery_sleep",
+          id: nativeWindows ? "call_desktop_active_recovery_list" : "call_desktop_active_recovery_sleep",
           type: "function",
-          function: {
-            name: "run_command",
-            arguments: JSON.stringify({ argv: activeToolCommand(), timeoutSeconds: 10 }),
-          },
+          function: nativeWindows
+            ? { name: "list_files", arguments: JSON.stringify({ path: "", maxResults: 16 }) }
+            : { name: "run_command", arguments: JSON.stringify({ argv: ["/bin/sleep", "5"], timeoutSeconds: 10 }) },
         }],
       },
       finish_reason: null,
@@ -936,12 +990,6 @@ function releaseActiveToolCall(): void {
   controller.enqueue(ENCODER.encode("data: [DONE]\n\n"));
   controller.close();
   activeProviderStream = undefined;
-}
-
-function activeToolCommand(): readonly string[] {
-  return process.platform === "win32"
-    ? ["C:\\Windows\\System32\\ping.exe", "-n", "6", "127.0.0.1"]
-    : ["/bin/sleep", "5"];
 }
 
 function activeSse(value: unknown): Uint8Array {

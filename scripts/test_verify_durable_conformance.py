@@ -531,7 +531,7 @@ class LocalSandboxEvidenceGateTest(unittest.TestCase):
 
     def platform_report(self, platform):
         suite = ET.Element("testsuite", name=EVIDENCE.LOCAL_SANDBOX_CLASS,
-                           tests="10", failures="0", errors="0", skipped="1")
+                           tests="11", failures="0", errors="0", skipped="1")
         properties = ET.SubElement(suite, "properties")
         ET.SubElement(properties, "property", name="os.name", value="Linux" if platform == "Linux" else "Mac OS X")
         ET.SubElement(properties, "property", name="longo.test.requireLocalSandbox", value="true")
@@ -553,7 +553,7 @@ class LocalSandboxEvidenceGateTest(unittest.TestCase):
         for platform in EVIDENCE.LOCAL_SANDBOX_PLATFORM_METHODS:
             with self.subTest(platform=platform):
                 result = self.check(self.platform_report(platform), platform)
-                self.assertEqual((result["tests"], result["passed"], result["skipped"]), (10, 9, 1))
+                self.assertEqual((result["tests"], result["passed"], result["skipped"]), (11, 10, 1))
                 self.assertIn(EVIDENCE.LOCAL_SANDBOX_PLATFORM_METHODS[platform], result["reports"][0]["passedCases"])
 
     def test_missing_report_is_rejected(self):
@@ -612,6 +612,81 @@ class LocalSandboxEvidenceGateTest(unittest.TestCase):
         self.check(suite, "Linux")
         with self.assertRaisesRegex(ValueError, "failed, skipped or retried"):
             EVIDENCE.verify_report(self.path, EVIDENCE.LOCAL_SANDBOX_CLASS, EVIDENCE.LOCAL_SANDBOX_COMMON, 1)
+
+
+class NativeAdmissionEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+
+    def reports(self, platform):
+        operating_system = {"Linux": "Linux", "macOS": "Mac OS X", "Windows": "Windows Server 2025"}[platform]
+        reports = []
+        for module, identity, methods in EVIDENCE.NATIVE_ADMISSION_REPORTS:
+            path = self.root / "product" / module / "target/surefire-reports" / ("TEST-" + identity + ".xml")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            suite = ET.Element("testsuite", name=identity, tests=str(sum(methods.values())),
+                               failures="0", errors="0", skipped="0")
+            properties = ET.SubElement(suite, "properties")
+            for name, value in {"os.name": operating_system, "java.specification.version": "21",
+                                "longo.test.productProviders": "true"}.items():
+                ET.SubElement(properties, "property", name=name, value=value)
+            for method, count in methods.items():
+                for index in range(1, count + 1):
+                    case_name = method + ("()" if count == 1 else f"(String)[{index}]")
+                    ET.SubElement(suite, "testcase", classname=identity, name=case_name)
+            ET.ElementTree(suite).write(path)
+            reports.append((path, suite))
+        return reports
+
+    def test_all_three_platforms_require_the_complete_47_case_matrix(self):
+        for platform in EVIDENCE.NATIVE_ADMISSION_PLATFORMS:
+            with self.subTest(platform=platform):
+                self.reports(platform)
+                result = EVIDENCE.verify_native_admission(self.root, 1, platform)
+                self.assertEqual(result["platform"], platform)
+                self.assertEqual((result["tests"], result["passed"], result["skipped"]), (47, 47, 0))
+                self.assertEqual([report["tests"] for report in result["reports"]], [14, 33])
+
+    def test_every_required_invocation_is_checked_independent_of_total_count(self):
+        for report_index, (_, _, methods) in enumerate(EVIDENCE.NATIVE_ADMISSION_REPORTS):
+            for method, count in methods.items():
+                for invocation in range(count):
+                    with self.subTest(method=method, invocation=invocation):
+                        path, suite = self.reports("Linux")[report_index]
+                        case = [c for c in suite.findall("testcase") if c.get("name").startswith(method + "(")][invocation]
+                        case.set("name", "unrelatedPassingTest()")
+                        ET.ElementTree(suite).write(path)
+                        with self.assertRaisesRegex(ValueError, "expected .* passed invocations"):
+                            EVIDENCE.verify_native_admission(self.root, 1, "Linux")
+
+    def test_report_missing_stale_skipped_or_failed_is_rejected(self):
+        for report_index in range(2):
+            for fault in ("missing", "stale", "skipped", "failure", "error"):
+                with self.subTest(report=report_index, fault=fault):
+                    path, suite = self.reports("Windows")[report_index]
+                    if fault == "missing":
+                        path.unlink()
+                    elif fault == "stale":
+                        os.utime(path, (1, 1))
+                    else:
+                        ET.SubElement(suite.find("testcase"), fault)
+                        ET.ElementTree(suite).write(path)
+                    with self.assertRaises(ValueError):
+                        EVIDENCE.verify_native_admission(self.root, 2, "Windows")
+
+    def test_os_jdk_and_product_provider_activation_cannot_be_forgone(self):
+        for report_index, property_name, value in (
+                (0, "os.name", "Windows 11"), (1, "os.name", "Mac OS X"),
+                (0, "java.specification.version", "17"), (1, "java.specification.version", "17"),
+                (0, "longo.test.productProviders", "false")):
+            with self.subTest(report=report_index, property=property_name):
+                path, suite = self.reports("Linux")[report_index]
+                next(prop for prop in suite.findall("properties/property") if prop.get("name") == property_name).set("value", value)
+                ET.ElementTree(suite).write(path)
+                with self.assertRaises(ValueError):
+                    EVIDENCE.verify_native_admission(self.root, 1, "Linux")
 
 
 if __name__ == "__main__":

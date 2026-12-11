@@ -52,7 +52,7 @@ output_directory=$build_root/bundle
 
 cd "$project_root"
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=project.version)
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
 case "$project_version" in
     ''|*[!A-Za-z0-9._+-]*)
         echo "Maven returned an invalid project version: $project_version" >&2

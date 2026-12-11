@@ -58,7 +58,7 @@ else
         exit 1
     fi
     project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-        help:evaluate -Dexpression=project.version)
+        org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
 fi
 
 temporary_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-public-api.XXXXXX")

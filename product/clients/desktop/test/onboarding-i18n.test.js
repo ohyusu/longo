@@ -35,9 +35,9 @@ describe("Desktop onboarding product language", () => {
     assert.equal(onboardingCopy("en-US", "save"), "Save and start");
   });
 
-  test("explains default task support before Windows users enter a provider key", () => {
-    assert.match(onboardingCopy("en-US", "introWindows"), /default approval policy.*macOS or Linux/u);
-    assert.match(onboardingCopy("zh-CN", "introWindows"), /默认审批策略.*macOS 或 Linux/u);
+  test("explains planning and coding support before Windows users enter a provider key", () => {
+    assert.match(onboardingCopy("en-US", "introWindows"), /Plan mode.*default approval policy.*macOS or Linux/u);
+    assert.match(onboardingCopy("zh-CN", "introWindows"), /规划模式.*默认审批策略.*macOS 或 Linux/u);
     const html = readFileSync(new URL("../onboarding/index.html", import.meta.url), "utf8");
     assert.ok(html.indexOf('id="setup-intro"') >= 0 && html.indexOf('id="setup-intro"') < html.indexOf('id="api-key"'));
   });

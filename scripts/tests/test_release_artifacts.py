@@ -424,7 +424,10 @@ class Gates(unittest.TestCase):
             'harness-tests-consumer/dependency-tree.txt','harness-tests-consumer/test-classpath.txt',
             'harness-tests-consumer/resolved-bytes.json','file-consumer-bom/bom.sha256',
             'protocol-bom-classpath.stdout','http-bom-jpms.exit','http-bom-consumer/resolved-bytes.json',
-            'protocol-bom-consumer/assembly-poms.sha256']
+            'protocol-bom-consumer/assembly-poms.sha256','openai-runtime-classpath.txt',
+            'openai-resolve.maven-config-entries']
+        wanted += [label + '.' + suffix for label in ('openai-resolve','openai-runtime')
+                   for suffix in ('argv','tool.argv','stdout','stderr','exit','started','finished')]
         excluded=['local-repository/secret','candidate-repository/artifact.jar','harness-tests-local-repository/x',
             'user-home/key','maven-user-home/settings.xml','tmp/token','consumer-settings.xml',
             'implicit-env.txt','harness-tests-consumer/src/test.java','harness-tests-consumer/target/test.class',

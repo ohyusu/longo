@@ -1,4 +1,6 @@
 package io.github.ohyusu.longo.core.interpreter;
+
+import static io.github.ohyusu.longo.core.interpreter.AgentLoopLifecycle.retainFailure;
 import io.github.ohyusu.longo.api.event.EventCode;
 import io.github.ohyusu.longo.api.model.ModelFailureKind;
 import io.github.ohyusu.longo.core.model.ModelAttemptBudgetException;
@@ -61,13 +63,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
@@ -98,9 +98,7 @@ public final class AgentLoopRunner implements AgentRunner {
     private final Semaphore runConcurrency;
     private final Semaphore toolConcurrency;
     private final OfflineJsonSchemaValidator jsonSchemas = new OfflineJsonSchemaValidator();
-    private final Object lifecycleLock = new Object();
-    private final Set<AgentLoopRunHandle> activeRuns = ConcurrentHashMap.newKeySet();
-    private final AtomicBoolean closed = new AtomicBoolean();
+    private final AgentLoopLifecycle lifecycle = new AgentLoopLifecycle();
     /** Creates a loop runner without an external causal committer.
      * @param options immutable runner configuration */
     public AgentLoopRunner(AgentRunnerOptions options) {
@@ -225,7 +223,7 @@ public final class AgentLoopRunner implements AgentRunner {
         Objects.requireNonNull(runCommitterFactory, "runCommitterFactory");
         Objects.requireNonNull(stepMaterializer, "stepMaterializer");
         Objects.requireNonNull(controlInboxFactory, "controlInboxFactory");
-        if (closed.get()) {
+        if (lifecycle.closed()) {
             throw new IllegalStateException("Agent runner is closed");
         }
         agent
@@ -238,8 +236,8 @@ public final class AgentLoopRunner implements AgentRunner {
         RunEventEmitter events = new RunEventEmitter(runId, clock, ids, publisher, options.maxReplayEvents(),
                 request.limits().maxOutputCharacters());
         AgentLoopRunHandle handle;
-        synchronized (lifecycleLock) {
-            if (closed.get()) {
+        synchronized (lifecycle.lock()) {
+            if (lifecycle.closed()) {
                 throw new IllegalStateException("Agent runner is closed");
             }
             if (!runConcurrency.tryAcquire()) {
@@ -250,7 +248,7 @@ public final class AgentLoopRunner implements AgentRunner {
                 controlInbox = Objects.requireNonNull(controlInboxFactory.open(runId),
                         "controlInboxFactory returned null");
                 handle = new AgentLoopRunHandle(runId, publisher, events, controlInbox);
-                activeRuns.add(handle);
+                lifecycle.admitted(handle);
             } catch (RuntimeException | Error failure) {
                 try {
                     settleUnstartedControlInbox(controlInbox);
@@ -305,8 +303,10 @@ public final class AgentLoopRunner implements AgentRunner {
         try {
             startedAt = Objects.requireNonNull(clock.instant(), "Clock returned no instant");
             deadline = deadlineAfter(startedAt, request.limits().maxDuration());
-            handle.bindModelCalls(new RunModelCallScope(handle.id(), request.limits(), deadline, clock,
-                    boundaries, () -> handle.cancellationRequested()));
+            RunModelCallScope modelCalls = new RunModelCallScope(handle.id(), request.limits(), deadline, clock,
+                    boundaries, () -> handle.cancellationRequested());
+            handle.bindModelCalls(modelCalls);
+            lifecycle.retainModelCalls(handle, modelCalls);
             initialMessages = new ArrayList<>();
         } catch (RuntimeException | Error initializationFailure) {
             failInitialization(handle, initializationFailure);
@@ -639,34 +639,27 @@ public final class AgentLoopRunner implements AgentRunner {
         if (failure instanceof Error fatal) throw fatal;
     }
 
-    private static Throwable retainFailure(Throwable original, Throwable subsequent) {
-        if (original == subsequent) return original;
-        if (subsequent instanceof Error && !(original instanceof Error)) {
-            subsequent.addSuppressed(original);
-            return subsequent;
-        }
-        original.addSuppressed(subsequent);
-        return original;
-    }
-
     private void completeRun(AgentLoopRunHandle handle, AgentResult terminalResult, Throwable failure) {
+        RunModelCallScope closingScope = null;
         try {
-            activeRuns.remove(handle);
+            closingScope = lifecycle.removeActive(handle);
         } finally {
             try {
                 runConcurrency.release();
             } finally {
-                // Capacity is reusable before either completion becomes visible,
-                // including initialization and terminal projection failures.
-                if (failure != null) {
-                    handle.failPublisher(failure);
-                } else {
-                    try {
-                        handle.finish(Objects.requireNonNull(terminalResult, "terminalResult"));
-                    } catch (Throwable publicationFailure) {
-                        handle.failPublisher(publicationFailure);
-                        if (publicationFailure instanceof Error fatal) throw fatal;
+                try {
+                    if (failure != null) {
+                        handle.failPublisher(failure);
+                    } else {
+                        try {
+                            handle.finish(Objects.requireNonNull(terminalResult, "terminalResult"));
+                        } catch (Throwable publicationFailure) {
+                            handle.failPublisher(publicationFailure);
+                            if (publicationFailure instanceof Error fatal) throw fatal;
+                        }
                     }
+                } finally {
+                    if (closingScope != null) closingScope.revoke("Agent runner was closed");
                 }
             }
         }
@@ -1511,39 +1504,7 @@ private static RuntimeException selectToolFailure(RuntimeException current, Runt
 
     @Override
     public void close() {
-        List<AgentLoopRunHandle> runs;
-        synchronized (lifecycleLock) {
-            if (!closed.compareAndSet(false, true)) {
-                return;
-            }
-            runs = List.copyOf(activeRuns);
-        }
-        if (runs.isEmpty()) {
-            shutdownOwnedExecutors();
-            return;
-        }
-        // Every captured run retains deferred owner cleanup even if a cancellation
-        // acknowledgement fails synchronously.
-        AtomicInteger remaining = new AtomicInteger(runs.size());
-        runs.forEach(handle -> handle.result().whenComplete((ignored, failure) -> {
-            if (remaining.decrementAndGet() == 0) {
-                shutdownOwnedExecutors();
-            }
-        }));
-        Throwable closeFailure = null;
-        for (AgentLoopRunHandle handle : runs) {
-            try {
-                handle.cancel("Agent runner was closed");
-            } catch (RuntimeException | Error failure) {
-                closeFailure = closeFailure == null ? failure : retainFailure(closeFailure, failure);
-            }
-        }
-        if (closeFailure instanceof Error error) {
-            throw error;
-        }
-        if (closeFailure instanceof RuntimeException failure) {
-            throw failure;
-        }
+        lifecycle.close(this::shutdownOwnedExecutors);
     }
 
     private void shutdownOwnedExecutors() {

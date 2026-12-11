@@ -6,10 +6,19 @@ Longo Code Desktop runs the shared Web interface in Electron. It starts the loca
 
 ## Windows alpha support
 
-The default approval policy cannot start a task on native Windows. The bundled Java Host checks the required command launcher before creating new task state. The local sandbox supports macOS and Linux, and an explicitly configured OCI runner requires a POSIX host filesystem and a valid executable. Launcher availability does not prove that isolation will succeed. See [execution reliability](../../../docs/reference/EXECUTION_RELIABILITY.md).
+Plan mode can read the project and produce a plan on native Windows when no OCI runner is configured. The Host grants read and interaction capabilities, rejects model-requested file edits, and disables command dispatch for these runs.
 
-The packaged smoke checks onboarding, Renderer startup and Java process cleanup
-before it submits a task. For results from a specific build, see the Windows job
+Coding tasks under the default approval policy require a supported command sandbox. The bundled Java Host checks the command launcher before creating new task state. The local sandbox supports macOS and Linux, and an explicitly configured OCI runner requires a POSIX host filesystem and a valid executable. Launcher availability does not prove that isolation will succeed. See [execution reliability](../../../docs/reference/EXECUTION_RELIABILITY.md).
+
+The packaged smoke checks onboarding, Renderer startup and Java process cleanup,
+then verifies the default refusal before any Provider call and that the draft is
+retained. Only in its disposable loopback-Provider fixture, it explicitly selects
+Full access for a read-only Tool, a workspace patch that remains reviewable after
+a Host crash, and cross-project continuation. The Windows recovery action publishes
+a recovery branch but refuses its new Run before another Provider call: its default
+approval policy still requires an unavailable command sandbox. It does not certify
+a Windows command sandbox or approval-gated command execution. macOS and Linux retain the full command/approval recovery
+scenarios. For results from a specific build, see the Windows job
 in [Desktop platform evidence](https://github.com/ohyusu/longo/actions/workflows/desktop-platform.yml).
 
 ## Linux packaged evidence
@@ -124,4 +133,6 @@ For visual review, start the shared Vite renderer at http://127.0.0.1:4173 and r
 
 Packaged smoke verifies cold start, idle/active Host failure, renderer crash during a Run, macOS background retention and reopening an exact task from another project without another model call. Killing Java during streaming must leave RECOVERY_REQUIRED; only an explicit user action may prepare a recovery branch. It also runs the packaged `longo code --web --no-open` entry without a system JDK or Node, verifying the shared renderer, local CSP, one-shot bootstrap and replay rejection. Actual signed OS credential upgrades and installers require their own native-platform evidence; source or unsigned tests do not establish it.
 
-The cold-start clock starts in the Electron main module and stops at the first ready signal from the Java-backed renderer. Each `[desktop-startup]` line gives cumulative milliseconds from that same start for one scenario. The release check requires p95 ≤ 5,000 ms and a maximum ≤ 7,500 ms. The samples include the first launch using saved provider and model settings, labeled `saved-configuration`. With eight launches on Linux or Windows and nine on macOS, the nearest-rank p95 is the slowest launch in that run.
+The cold-start clock starts in the Electron main module and stops when the Java-backed product interface has mounted and is visible in the renderer. The coding workbench must also finish its initial attempt to load saved product state before the smoke records readiness or begins a recovery scenario. This signal includes the existing degraded interface after a failed state read; scenarios that require particular restored state must check that state separately.
+
+Each `[desktop-startup]` line gives cumulative milliseconds from that same start for one scenario. The release check requires p95 ≤ 5,000 ms and a maximum ≤ 7,500 ms. The samples include the first launch using saved provider and model settings, labeled `saved-configuration`. With eight launches on Linux and nine on Windows or macOS, the nearest-rank p95 is the slowest launch in that run.

@@ -28,7 +28,11 @@ require_once "Managed Product build JDK" "          java-version: '21'"
 require_once "explicit publication repository" '          GH_REPO: ${{ github.repository }}'
 
 require_once "installer dispatch input" "      publish_installers:"
-require_once "native runner matrix" "        os: [macos-latest, ubuntu-latest, windows-latest]"
+require_once "macOS runner dispatch input" "      macos_runner:"
+require_once "native runner matrix" "        os: [\"\${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-latest' }}\", ubuntu-latest, windows-latest]"
+require_once "native admission fresh evidence boundary" "      - name: Record native admission evidence start"
+require_once "native admission exact-method evidence gate" "          --native-admission-platform '\${{ runner.os }}'"
+require_once "native admission evidence artifact" "            target/native-admission-evidence.json"
 require_once "native sandbox fresh evidence boundary" "      - name: Record native sandbox evidence start"
 require_once "native sandbox exact-method evidence gate" "          --local-sandbox-platform '\${{ runner.os }}'"
 require_once "native sandbox raw JUnit upload" "            product/longo-code/target/surefire-reports/TEST-io.github.ohyusu.longo.code.execution.LocalSandboxCommandRunnerTest.xml"
@@ -68,6 +72,15 @@ check(trigger.startswith("  workflow_dispatch:\n")
       and "  PUBLISH_INSTALLERS: ${{ " + selection + " }}" in workflow
       and "        type: boolean\n        default: false" in workflow,
       "dispatch", "explicit opt-in for installer publishing")
+macos_input = re.search(r"^      macos_runner:\n((?: {8,}.+(?:\n|$))+)", trigger, re.MULTILINE)
+check(macos_input is not None and macos_input[1].rstrip().endswith(
+    "        type: choice\n        default: macos-latest\n        options:\n"
+    "          - macos-latest\n          - macos-15"),
+    "dispatch", "the two standard ARM64 macOS runner choices")
+native = job("packaged-clean-room").splitlines()
+check("    name: ${{ matrix.os }} packaged clean room" in native
+      and "    runs-on: ${{ matrix.os }}" in native,
+      "packaged-clean-room", "the selected matrix runner in its job name and execution")
 producer = job("paired-product").splitlines()
 check("    uses: ./.github/workflows/compileflow-upstream.yml" in producer
       and not any(line.strip().startswith("compileflow_ref:") for line in producer),

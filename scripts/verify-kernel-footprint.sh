@@ -13,7 +13,7 @@ for command_name in jq wc awk tr cmp sort; do
 done
 
 project_version=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=project.version)
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)
 api_jar="longo-api/target/longo-api-$project_version.jar"
 core_jar="longo-core/target/longo-core-$project_version.jar"
 protocol_jar="longo-protocol/target/longo-protocol-$project_version.jar"
@@ -113,7 +113,7 @@ if ! cmp -s "$evidence_dir/third-party" "$evidence_dir/expected-third-party"; th
 fi
 
 maven_repository=$("$project_root/mvnw" -q -DforceStdout -Dstyle.color=never \
-    help:evaluate -Dexpression=settings.localRepository)
+    org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=settings.localRepository)
 if [ ! -d "$maven_repository" ]; then
     echo "Maven local repository is missing: $maven_repository" >&2
     exit 1
