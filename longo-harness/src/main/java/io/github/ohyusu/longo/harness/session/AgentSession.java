@@ -68,6 +68,8 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -804,6 +806,9 @@ public final class AgentSession implements AutoCloseable {
 
     private void execute(TurnEntry entry) {
         TurnOutcome outcome;
+        Error fatalFailure = null;
+        boolean childBlocked;
+        AgentRunHandle startedHandle = null;
         try {
             synchronized (lock) {
                 while(active!=null&&active!=entry&&!active.status.terminal()&&!closed)lock.wait(100);
@@ -892,6 +897,7 @@ public final class AgentSession implements AutoCloseable {
                     }
                 }
             });
+            startedHandle = handle;
             controlHooks.beforeHandleBinding(handle);
             List<ControlDispatch> dispatches = new ArrayList<>();
             boolean closing;
@@ -924,6 +930,22 @@ public final class AgentSession implements AutoCloseable {
                         .terminalFailure()
                         .map(failure -> failure.reasonCode()), now(), "NOT_REQUESTED");
         } catch (Throwable failure) {
+            if (startedHandle != null && entry.handle == null) {
+                try {
+                    // The Session has not installed its ownership pointer yet,
+                    // so explicitly revoke a Run admitted before the binding hook
+                    // failed. Cancellation is logical cleanup; the runner owns
+                    // eventual physical/provider quiescence and semaphore release.
+                    startedHandle.cancel("Session binding failed").toCompletableFuture().join();
+                } catch (Throwable cancellationFailure) {
+                    if (cancellationFailure != failure) failure.addSuppressed(cancellationFailure);
+                }
+            }
+            // AgentLoopRunner deliberately preserves fatal VM/linkage failures by
+            // completing its handle exceptionally. Unwrap that completion here so
+            // a Session cannot silently turn an Error into an UNKNOWN Turn while
+            // still performing the normal owned-state cleanup below.
+            fatalFailure = fatalCause(failure);
             synchronized (lock) {
                 boolean neverBound = entry.handle == null;
                 boolean expired = failure instanceof BeforeStartDeadline;
@@ -941,22 +963,41 @@ public final class AgentSession implements AutoCloseable {
             entry.handle = null;
             entry.finalClosed=true;
             if(childWork!=null&&childWork.unresolved(entry)){
-                entry.status=TurnStatus.RUNNING;append(entry,"turn.child-blocked",null);lock.notifyAll();return;
-            }
-            entry.status = outcome.status();
-            if(childWork!=null&&childWork.failedDisposition(entry)&&entry.status==TurnStatus.SUCCEEDED){entry.outcome=childFailure(outcome);entry.status=TurnStatus.FAILED;}
-            active = null;
-            append(entry, "turn.completed", null);
-            lock.notifyAll();
-            for (CommandEntry command : entry.controls) {
-                if (command.disposition.status() == ControlApplicationStatus.PENDING) {
-                    dispose(command,
-                            command.dispatched ? ControlApplicationStatus.UNKNOWN : ControlApplicationStatus.NOT_APPLIED,
-                            command.dispatched ? "TARGET_TERMINATED_BEFORE_ACK" : "TARGET_TERMINATED_BEFORE_APPLICATION");
+                entry.status=TurnStatus.RUNNING;append(entry,"turn.child-blocked",null);lock.notifyAll();
+                childBlocked = true;
+            } else {
+                childBlocked = false;
+                entry.status = outcome.status();
+                if(childWork!=null&&childWork.failedDisposition(entry)&&entry.status==TurnStatus.SUCCEEDED){entry.outcome=childFailure(outcome);entry.status=TurnStatus.FAILED;}
+                active = null;
+                append(entry, "turn.completed", null);
+                lock.notifyAll();
+                for (CommandEntry command : entry.controls) {
+                    if (command.disposition.status() == ControlApplicationStatus.PENDING) {
+                        dispose(command,
+                                command.dispatched ? ControlApplicationStatus.UNKNOWN : ControlApplicationStatus.NOT_APPLIED,
+                                command.dispatched ? "TARGET_TERMINATED_BEFORE_ACK" : "TARGET_TERMINATED_BEFORE_APPLICATION");
+                    }
                 }
             }
         }
+        if (childBlocked) {
+            if (fatalFailure != null) throw fatalFailure;
+            return;
+        }
         publishCompletion(entry);
+        if (fatalFailure != null) {
+            throw fatalFailure;
+        }
+    }
+
+    private static Error fatalCause(Throwable failure) {
+        Throwable current = failure;
+        while ((current instanceof CompletionException || current instanceof ExecutionException)
+                && current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current instanceof Error error ? error : null;
     }
 
     private static TurnOutcome childFailure(TurnOutcome original){return new TurnOutcome(original.turnId(),TurnStatus.FAILED,original.text(),original.termination(),Optional.of("CHILD_WORK_NOT_ADOPTED"),original.finishedAt(),original.verification());}

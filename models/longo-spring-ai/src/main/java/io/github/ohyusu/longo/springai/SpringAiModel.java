@@ -739,10 +739,14 @@ public final class SpringAiModel implements AgentModel {
                     }
                     ToolResultPayload payload = toolMessage.toolResultPayload().orElseThrow();
                     String text = payload.requireTextOnly();
+                    String admissionExplanation = toolMessage.metadata().get("runtime.result-admission.explanation");
+                    String providerBody = payload.structuredJson().orElse(text);
+                    if (admissionExplanation != null && !admissionExplanation.isBlank()) {
+                        providerBody = admissionExplanation + "\n[Tool-owned output follows]\n" + providerBody;
+                    }
                     responses.add(
                             new ToolResponseMessage.ToolResponse(callId, name,
-                                    ToolResultFactProjection.text(toolMessage.toolResult().orElseThrow(),
-                                            payload.structuredJson().orElse(text))));
+                                    ToolResultFactProjection.text(toolMessage.toolResult().orElseThrow(), providerBody)));
                 }
                 converted.add(ToolResponseMessage
                     .builder()

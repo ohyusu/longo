@@ -37,11 +37,13 @@ class PublicApiJavaHomeTest(unittest.TestCase):
             jar.chmod(0o755)
             temporary_parent = root / "owned-temporary"
             temporary_parent.mkdir()
+            runtime_temporary = root / "runtime-temporary"
+            runtime_temporary.mkdir()
             environment = {
                 "PATH": os.defpath, "JAVA_HOME": str(jdk),
                 "LONGO_PROJECT_VERSION": "fixture-1",
                 "FIXTURE_JAVAP_LOG": str(javap_log),
-                "TMPDIR": str(temporary_parent),
+                "TMPDIR": str(runtime_temporary),
                 "LANG": "C", "LC_ALL": "C",
             }
             child = subprocess.Popen(

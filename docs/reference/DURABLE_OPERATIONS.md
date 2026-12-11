@@ -64,7 +64,7 @@ public final class MountOperations {
 
 The application configures a bounded HTTP executor before invoking it. The gateway owns connection and header/body/response deadlines. The adapter creates no thread pool, does not start or stop the server and does not close the borrowed Host. Close workers, HTTP and other resources according to the existing service lifecycle; closing the page must not send a new business cancellation.
 
-Use a complete path without a trailing slash for `mountPath`, for example `/agent-operations`. Use the exact externally visible origin for `publicOrigin`, for example `https://operations.example.com`, with no path, query or fragment. Preserve the original path and same-origin relationship; avoid reverse-proxy rewrites that send requests into another domain.
+Use a complete path without a trailing slash for `mountPath`, for example `/agent-operations`. The path is at most 256 characters; each segment uses ASCII letters, digits, underscores or hyphens. Use the externally visible HTTP(S) origin for `publicOrigin`, for example `https://operations.example.com`, with no path (including a trailing slash), query, fragment or user credentials. Explicit ports must be in 1–65,535. Configuration normalizes host case and omits the default HTTP/HTTPS port. Preserve the original path and same-origin relationship; avoid reverse-proxy rewrites that send requests into another domain.
 
 The page is at `/agent-operations/`. The browser uses only the existing enterprise login session. After verifying the session, the gateway supplies verified Bearer credentials to backend requests. The gateway must isolate direct access and overwrite corresponding authentication headers from clients. The page neither receives nor stores tokens and never asks users to enter them. Direct API clients may supply Bearer credentials through the application's existing management authentication. Do not record actual credentials in URLs, source repositories, diagnostic logs or example results.
 
@@ -157,7 +157,7 @@ Protocol relative to `mountPath`:
 
 The `effectRef` is a URL-safe reference supplied by the ActiveWork response. Direct clients may also encode the original effectId UTF-8 bytes as unpadded Base64URL; the service decodes and validates canonical original Effect identity. Do not substitute a Tool name, Run ID or mutable sequence number.
 
-All POST requests use `Content-Type: application/json` and `X-CFA-Operations: 1`. Counts, revision, sequence and limit use canonical decimal strings to avoid JavaScript number rounding. Request limit is 16,384 bytes, response limit 4 MiB; the default page size is 50 and maximum is 200. Unknown fields, duplicate JSON fields, noncanonical numbers, path encoding and paths with a query are rejected.
+All POST requests require a single `Content-Type: application/json` (optionally `charset=utf-8`) and a single `X-CFA-Operations: 1`. When supplied, `Origin` must exactly match the normalized public origin; `Sec-Fetch-Site` must be `same-origin` or `none`. Requests with `Content-Encoding` are rejected. Counts, revision, sequence and limit use canonical decimal strings to avoid JavaScript number rounding. Request limit is 16,384 bytes, response limit 4 MiB; the default page size is 50 and maximum is 200. Unknown fields, duplicate JSON fields, noncanonical numbers, path encoding and paths with a query are rejected.
 
 Reconciliation request example:
 

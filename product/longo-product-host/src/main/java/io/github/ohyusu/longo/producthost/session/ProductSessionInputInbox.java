@@ -473,7 +473,11 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
             workspace = required(workspace, "workspace", 16_384);
             sessionId = required(sessionId, "sessionId", 160);
             items = List.copyOf(Objects.requireNonNull(items, "items"));
-            prompts = prompts == null ? List.of() : List.copyOf(prompts);
+            // Persisted owner-private state is authoritative input material. A
+            // missing prompt collection is malformed state, not an empty one:
+            // silently normalizing it would drop prepared prompt bindings after
+            // restart and could make a later offer lose its exact provenance.
+            prompts = List.copyOf(Objects.requireNonNull(prompts, "prompts"));
             if (items.size() > MAX_ITEMS_PER_SESSION || prompts.size() > MAX_ITEMS_PER_SESSION
                     || items.stream().anyMatch(Objects::isNull) || prompts.stream().anyMatch(Objects::isNull)) {
                 throw new IllegalArgumentException("Stored Session input items exceed their bound");

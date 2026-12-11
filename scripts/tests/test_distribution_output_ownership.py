@@ -114,9 +114,11 @@ class DistributionOutputOwnershipTest(unittest.TestCase):
         self.project = self.root / "project"
         self.caller = self.root / "caller"
         self.temporary = self.root / "temporary"
+        self.runtime_temporary = self.root / "runtime-temporary"
         self.bin = self.root / "fixture-bin"
         self.java_home = self.root / "fixture-jdk"
-        for path in (self.project, self.caller, self.temporary, self.bin, self.java_home / "bin"):
+        for path in (self.project, self.caller, self.temporary, self.runtime_temporary,
+                     self.bin, self.java_home / "bin"):
             path.mkdir(parents=True)
         for relative in (
             PRODUCT, SMOKE, "scripts/windows-batch-command.ts",
@@ -316,7 +318,7 @@ exit 33
                    if script == PRODUCT else ["/bin/sh", str(self.project / script), str(output)])
         environment = {
             "PATH": str(self.bin) + os.pathsep + "/usr/bin:/bin",
-            "JAVA_HOME": str(self.java_home), "TMPDIR": str(self.temporary),
+            "JAVA_HOME": str(self.java_home), "TMPDIR": str(self.runtime_temporary),
             "LONGO_EXECUTION_MODE": "local",
             "LONGO_FIXTURE_MODE": mode, "LONGO_FIXTURE_REPO": str(self.project),
             "LONGO_FIXTURE_OUTPUT": str(output), "LONGO_FIXTURE_CALLS": str(self.calls),

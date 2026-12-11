@@ -77,8 +77,10 @@ class PublicApiSurfaceTest(unittest.TestCase):
                            check=True, capture_output=True, text=True, timeout=15)
             temporary_parent = root / "temporary"
             temporary_parent.mkdir()
+            runtime_temporary = root / "runtime-temporary"
+            runtime_temporary.mkdir()
             environment = dict(os.environ, LONGO_PROJECT_VERSION="fixture-1",
-                               TMPDIR=str(temporary_parent), LANG="C", LC_ALL="C")
+                               TMPDIR=str(runtime_temporary), LANG="C", LC_ALL="C")
             command = ["/bin/sh", str(root / "scripts/verify-public-api.sh")]
             result = subprocess.run(command + ["--update"], cwd=root, env=environment,
                                     capture_output=True, text=True, timeout=30)

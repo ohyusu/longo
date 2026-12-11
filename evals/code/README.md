@@ -330,7 +330,7 @@ security find-generic-password -w -s longo-deepseek |
 both `DEEPSEEK_API_KEY` and `--credential-file`. Credential input still occurs only after offline
 admission and never enters argv, the public plan, or retained result evidence.
 
-Supply one raw `--offline-evidence` file per selected task. Before reading credentials, building adapters or calling the provider, `run-polybench` revalidates the task/image and runtime identities, preparation, offline Maven policy, Surefire test results and container cleanup. The planned and admitted task sets must match exactly. The public plan records the validated digests.
+Supply one raw `--offline-evidence` file per selected task. Before reading credentials, building adapters or calling the provider, `run-polybench` revalidates the task/image and runtime identities, preparation, offline Maven policy, Surefire test results and container cleanup. Each task’s baseline and any reference verification must use the CPU, memory and PID limits specified in the paid plan. The planned and admitted task sets must match exactly. The public plan records the validated digests.
 
 Run the synthetic OCI and Product gates without pulling an image.
 

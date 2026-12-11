@@ -999,6 +999,10 @@ def offline_admission_plan_facts(
     except OSError as error:
         raise PairError("paid PolyBench runtime is unavailable") from error
     runtime_digest = sha256_file(runtime)
+    execution = plan.get("execution")
+    planned_resources = execution.get("resources") if isinstance(execution, dict) else None
+    if not isinstance(planned_resources, dict):
+        raise PairError("PolyBench plan is missing its OCI resource limits")
     task_evidence: list[dict[str, Any]] = []
     for item in tasks:
         item_runtime = item.get("runtime")
@@ -1016,8 +1020,11 @@ def offline_admission_plan_facts(
                 or not isinstance(item_runtime, dict)
                 or item_runtime.get("clientSha256") != runtime_digest):
             raise PairError("offline admission is not ready for the selected runtime")
+        if canonical(item.get("resourceLimits")) != canonical(planned_resources):
+            raise PairError(f"offline verification resource limits differ from the plan for {item['taskId']}")
         task_evidence.append({
             "taskId": item["taskId"],
+            "resourceLimits": item["resourceLimits"],
             "offlineEnvelopeSha256": item.get("offlineEnvelopeSha256"),
             "preparationSha256": item.get("preparationSha256"),
             "verificationSha256": item.get("verificationSha256"),

@@ -217,6 +217,30 @@ class ProductSessionInputInboxTest {
     }
 
     @Test
+    void nullPreparedPromptCollectionIsRejectedClosedAfterRestart() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace-null-prompts"));
+        Path state = temporary.resolve("state-null-prompts");
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var inbox = new ProductSessionInputInbox(state, workspace, clock);
+        inbox.preparePrompt(SESSION, MessageId.of("prepared-null-prompts"),
+                prompt("Review ", "workspace-ref:" + "a".repeat(64), "Order.java"));
+        Path stateFile;
+        try (var files = Files.walk(state)) {
+            stateFile = files.filter(path -> path.getFileName().toString().endsWith(".json"))
+                    .findFirst().orElseThrow();
+        }
+        String corrupted = Files.readString(stateFile).replace("\"prompts\":[", "\"prompts\":null");
+        assertThat(corrupted).contains("\"prompts\":null");
+        Files.writeString(stateFile, corrupted);
+
+        var restarted = new ProductSessionInputInbox(state, workspace, clock);
+        assertThatThrownBy(() -> restarted.snapshot(SESSION))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Could not read Session input state");
+        assertThat(Files.readString(stateFile)).isEqualTo(corrupted);
+    }
+
+    @Test
     void optimisticEditAndDiscardArePersistedAsAuthoritativeOutcomes() throws Exception {
         Path workspace = Files.createDirectory(temporary.resolve("workspace-edit"));
         Path state = temporary.resolve("state-edit");

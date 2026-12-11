@@ -665,9 +665,13 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             case TOOL -> {
                 ToolResultPayload payload = message.toolResultPayload().orElseThrow();
                 String text = payload.requireTextOnly();
-                yield Map.of("role", "tool", "tool_call_id", message.inResponseTo().orElseThrow().value(), "content",
-                        ToolResultFactProjection.text(message.toolResult().orElseThrow(),
-                                payload.structuredJson().orElse(text)));
+                    String admissionExplanation = message.metadata().get("runtime.result-admission.explanation");
+                    String providerBody = payload.structuredJson().orElse(text);
+                    if (admissionExplanation != null && !admissionExplanation.isBlank()) {
+                        providerBody = admissionExplanation + "\n[Tool-owned output follows]\n" + providerBody;
+                    }
+                    yield Map.of("role", "tool", "tool_call_id", message.inResponseTo().orElseThrow().value(), "content",
+                            ToolResultFactProjection.text(message.toolResult().orElseThrow(), providerBody));
             }
         };
     }

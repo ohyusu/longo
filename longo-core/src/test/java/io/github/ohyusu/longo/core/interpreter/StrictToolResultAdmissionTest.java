@@ -43,12 +43,9 @@ class StrictToolResultAdmissionTest {
                 Fixture fixture = new Fixture(inner, hasSchema);
                 AgentResult result = fixture.run();
                 assertRejectedSuccess(result, fixture);
-                assertTrue(toolMessage(result)
-                    .toolResultPayload()
-                    .orElseThrow()
-                    .requireTextOnly()
+                assertTrue(toolMessage(result).metadata().get("runtime.result-admission.explanation")
                     .contains("strict JSON syntax contract: INVALID_JSON"));
-                assertTrue(toolMessage(result).toolResultPayload().orElseThrow().structuredJson().isEmpty());
+                assertEquals(Optional.of(inner), toolMessage(result).toolResultPayload().orElseThrow().structuredJson());
             }
         }
     }
@@ -84,7 +81,7 @@ class StrictToolResultAdmissionTest {
         Fixture fixture = new Fixture("9".repeat(4096), true);
         AgentResult result = fixture.run();
         assertRejectedSuccess(result, fixture);
-        String explanation = toolMessage(result).toolResultPayload().orElseThrow().requireTextOnly();
+        String explanation = toolMessage(result).metadata().get("runtime.result-admission.explanation");
         assertTrue(explanation.contains("exceeds the JSON Schema evaluation limits"));
         assertFalse(explanation.contains("strict JSON syntax contract"));
         Fixture healthy = new Fixture("1", true);

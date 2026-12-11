@@ -323,6 +323,7 @@ class PostgresSessionGeneration2IT {
                 "UPDATE compileflow_agent_session_entry SET message_key=decode('006200610064','hex')",
                 "UPDATE compileflow_agent_session_entry SET sequence=2",
                 "UPDATE compileflow_agent_session SET payload_bytes=4097",
+                "UPDATE compileflow_agent_session SET payload_bytes=0",
                 "UPDATE compileflow_agent_session_entry SET entry_payload="
                 + "substring(entry_payload from 1 for octet_length(entry_payload)-1)");
         for (String mutation : mutations) {
@@ -333,6 +334,19 @@ class PostgresSessionGeneration2IT {
             execute(mutation);
             assertFailure(() -> store.page(SessionCursor.start(id), 10), "session.invalid-data");
         }
+    }
+
+    @Test
+    void aLoweredHeaderChargeCannotBypassAppendCapacityChecks() throws SQLException {
+        reset();
+        SessionId id = SessionId.of("tampered-charge");
+        PostgresSessionStore store = new PostgresSessionStore(dataSource, "tampered-charge", 4096, 100);
+        SessionEntry first = entry(1, "first", "retained");
+        store.append(id, 0, List.of(first)).toCompletableFuture().join();
+        execute("UPDATE compileflow_agent_session SET payload_bytes=0");
+
+        assertFailure(() -> store.append(id, 1, List.of(entry(2, "second", "next"))), "session.invalid-data");
+        assertFailure(() -> store.head(id), "session.invalid-data");
     }
 
     @Test

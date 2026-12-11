@@ -50,6 +50,8 @@ class ToolTest {
         assertThat(rejected.admission()).isEqualTo(ToolResult.ResultAdmission.REJECTED);
         assertThat(rejected.disposition()).isEqualTo(ToolResult.Disposition.STOP);
         assertThat(rejected.admissionCode()).isEqualTo("TOOL_OUTPUT_INVALID");
+        assertThat(rejected.structuredJson()).contains("{\"id\":1}");
+        assertThat(rejected.metadata()).containsEntry("runtime.result-admission.explanation", "Result did not match the schema");
         assertThatThrownBy(() -> new ToolResult(ToolResult.Outcome.UNKNOWN, ToolResult.Disposition.CONTINUE,
                 "response lost", "RESPONSE_LOST", Map.of()))
             .isInstanceOf(IllegalArgumentException.class)

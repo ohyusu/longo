@@ -35,6 +35,8 @@ class PublicApiToolFailureTest(unittest.TestCase):
         self.log = self.root / "tool-calls.txt"
         self.temporary_parent = self.root / "owned-temporary"
         self.temporary_parent.mkdir()
+        self.runtime_temporary = self.root / "runtime-temporary"
+        self.runtime_temporary.mkdir()
         signature = self.root / "signatures.txt"
         metadata = self.root / "metadata.txt"
         boundary = (
@@ -79,7 +81,7 @@ class PublicApiToolFailureTest(unittest.TestCase):
             "FIXTURE_TOOL_LOG": str(self.log),
             "FIXTURE_SIGNATURE": str(signature),
             "FIXTURE_METADATA": str(metadata),
-            "TMPDIR": str(self.temporary_parent),
+            "TMPDIR": str(self.runtime_temporary),
             "LANG": "C", "LC_ALL": "C",
         }
         code, output, calls = self.invoke("none", "--update")

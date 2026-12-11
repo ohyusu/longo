@@ -1,5 +1,4 @@
 package io.github.ohyusu.longo.core.interpreter;
-
 import io.github.ohyusu.longo.api.event.EventCode;
 import io.github.ohyusu.longo.api.model.ModelFailureKind;
 import io.github.ohyusu.longo.core.model.ModelAttemptBudgetException;
@@ -64,6 +63,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -80,7 +80,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-
 /** Provider-neutral owner and driver of the supported Agent execution loop.
  * <p>The sequential Provider topology, complete Tool-batch settlement and steering/follow-up consumption points are supported behavior of this runner, not the Causal Constitution itself.
  * Future interpreters may use different mechanisms only after independently proving the same authority, occurrence, binding, uncertainty and linearization laws.</p> */
@@ -102,20 +101,17 @@ public final class AgentLoopRunner implements AgentRunner {
     private final Object lifecycleLock = new Object();
     private final Set<AgentLoopRunHandle> activeRuns = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean();
-
     /** Creates a loop runner without an external causal committer.
      * @param options immutable runner configuration */
     public AgentLoopRunner(AgentRunnerOptions options) {
         this(options, CausalCommitterFactory.none());
     }
-
     /** First-party Harness bridge; exactly one committer is opened per run.
      * @param options immutable runner configuration
      * @param committerFactory default per-run committer factory */
     public AgentLoopRunner(AgentRunnerOptions options, CausalCommitterFactory committerFactory) {
         this(options, committerFactory, null);
     }
-
     AgentLoopRunner(AgentRunnerOptions options, CausalCommitterFactory committerFactory,
             ExecutorService ownedBoundaryExecutor) {
         this.options = Objects.requireNonNull(options, "options");
@@ -164,7 +160,6 @@ public final class AgentLoopRunner implements AgentRunner {
             this.readBatchExecutor = null;
         }
     }
-
     static ThreadPoolExecutor boundedExecutor(int workerLimit, ThreadFactory threads) {
         // A completed result can admit its successor before the worker returns to the pool.
         ThreadPoolExecutor pool = new ThreadPoolExecutor(workerLimit, workerLimit, 60L, TimeUnit.SECONDS,
@@ -958,6 +953,7 @@ public final class AgentLoopRunner implements AgentRunner {
         List<AgentMessage> messages = new ArrayList<>(prepared.size());
         RuntimeException batchFailure = null;
         ToolCompletion completion = null;
+        Error fatalFailure = null;
         boolean priorWriteFailed = false;
         int next = 0;
         while (next < prepared.size()) {
@@ -1007,6 +1003,9 @@ public final class AgentLoopRunner implements AgentRunner {
                 if (settlement.failure() != null || isTerminalToolResult(settlement.result())) {
                     stopAfterSettledBatch = true;
                 }
+                if (settlement.failure() instanceof ToolFatalFailure fatal) {
+                    fatalFailure = fatal.error();
+                }
                 if (completion != null) {
                     stopAfterSettledBatch = true;
                 }
@@ -1023,8 +1022,17 @@ public final class AgentLoopRunner implements AgentRunner {
                             "Tool was not executed because an earlier tool ended the run");
             emitToolResult(handle, turnId, skipped.call(), result);
             AgentMessage message = toolMessage(skipped.call(), result);
-            committer.commitToolResult(message);
+            try {
+                committer.commitToolResult(message);
+            } catch (RuntimeException commitFailure) {
+                batchFailure = selectToolFailure(batchFailure, commitFailure);
+            } catch (Error fatal) {
+                fatalFailure = fatal;
+            }
             messages.add(message);
+        }
+        if (fatalFailure != null) {
+            throw fatalFailure;
         }
         return new ToolBatchExecution(messages, batchFailure, state, completion);
     }
@@ -1075,11 +1083,30 @@ public final class AgentLoopRunner implements AgentRunner {
                                 "Read batch executor rejected an admitted Tool"))));
             }
         }
-        CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new)).join();
-        return pending.stream().map(CompletableFuture::join).toList();
+        List<ToolTaskResult> outcomes = new ArrayList<>(pending.size());
+        for (int index = 0; index < pending.size(); index++) {
+            try {
+                outcomes.add(pending.get(index).join());
+            } catch (CancellationException cancelled) {
+                outcomes.add(ToolTaskResult.failure(batch.get(index).call(),
+                        new AgentCancellationException("Tool batch was cancelled")));
+            } catch (CompletionException failed) {
+                Throwable cause = failed.getCause() == null ? failed : failed.getCause();
+                if (cause instanceof Error fatal) {
+                    outcomes.add(ToolTaskResult.fatal(batch.get(index).call(), fatal));
+                } else if (cause instanceof RuntimeException runtime) {
+                    outcomes.add(ToolTaskResult.failure(batch.get(index).call(), runtime));
+                } else {
+                    outcomes.add(ToolTaskResult.failure(batch.get(index).call(),
+                            new RunStop(RunTermination.INTERNAL_FAILURE, "tool.read-batch-failed",
+                                    "Read batch task failed: " + safeMessage(cause))));
+                }
+            }
+        }
+        return List.copyOf(outcomes);
     }
 
-    private ToolSettlement settleToolOutcome(TurnId turnId, PreparedTool tool, ToolTaskResult outcome,
+private ToolSettlement settleToolOutcome(TurnId turnId, PreparedTool tool, ToolTaskResult outcome,
             AgentLoopRunHandle handle, CausalCommitter committer) {
         ToolResult result;
         RuntimeException outcomeFailure;
@@ -1101,29 +1128,39 @@ public final class AgentLoopRunner implements AgentRunner {
             alreadyEmitted = false;
             outcomeFailure = outcome.failure();
         }
+        if (outcome.fatal() != null) {
+            result = ToolResult.terminalFailure("TOOL_EXECUTION_ERROR",
+                    "Tool handler terminated with a fatal error: " + safeMessage(outcome.fatal()));
+            outcomeFailure = new ToolFatalFailure(outcome.fatal());
+            alreadyEmitted = false;
+        }
         if (!alreadyEmitted) {
             emitToolResult(handle, turnId, tool.call(), result);
         }
         AgentMessage message = toolMessage(tool.call(), result);
         try {
             committer.commitToolResult(message);
-        } catch (AgentCancellationException cancelled) {
-            if (isToolOutcomeUnknown(outcomeFailure)) {
-                outcomeFailure.addSuppressed(cancelled);
-                throw outcomeFailure;
-            }
-            throw cancelled;
-        } catch (CausalCommitException commitFailure) {
-            if (isToolOutcomeUnknown(outcomeFailure)) {
+        } catch (RuntimeException commitFailure) {
+            if (outcomeFailure == null) {
+                outcomeFailure = commitFailure;
+            } else if (isToolOutcomeUnknown(outcomeFailure)) {
                 outcomeFailure.addSuppressed(commitFailure);
-                throw outcomeFailure;
+            } else if (commitFailure instanceof CausalCommitException causal && causal.outcomeUnknown()) {
+                outcomeFailure.addSuppressed(commitFailure);
+            } else {
+                outcomeFailure.addSuppressed(commitFailure);
             }
-            throw commitFailure;
+        } catch (Error fatal) {
+            if (outcomeFailure == null) {
+                outcomeFailure = new ToolFatalFailure(fatal);
+            } else {
+                outcomeFailure.addSuppressed(fatal);
+            }
         }
         return new ToolSettlement(message, result, outcomeFailure, completion);
     }
 
-    private ToolBatchExecution completePreflightFailure(List<ToolCall> calls, List<PreparedTool> prepared,
+private ToolBatchExecution completePreflightFailure(List<ToolCall> calls, List<PreparedTool> prepared,
             RuntimeException failure, int failedIndex, AgentLoopState state, TurnId turnId, AgentLoopRunHandle handle,
             CausalCommitter committer) {
         List<AgentMessage> messages = new ArrayList<>(calls.size());
@@ -1169,7 +1206,7 @@ public final class AgentLoopRunner implements AgentRunner {
         return ToolResult.terminalFailure("TOOL_BATCH_FAILURE", safeMessage(failure));
     }
 
-    private static RuntimeException selectToolFailure(RuntimeException current, RuntimeException candidate) {
+private static RuntimeException selectToolFailure(RuntimeException current, RuntimeException candidate) {
         if (candidate == null) {
             return current;
         }
@@ -1259,6 +1296,8 @@ public final class AgentLoopRunner implements AgentRunner {
             return ToolTaskResult.failure(prepared.call(), failure);
         } catch (RuntimeException failure) {
             return ToolTaskResult.failure(prepared.call(), failure);
+        } catch (Error fatal) {
+            return ToolTaskResult.fatal(prepared.call(), fatal);
         } finally {
             if (acquired) {
                 toolConcurrency.release();
@@ -1470,7 +1509,6 @@ public final class AgentLoopRunner implements AgentRunner {
         return message.length() <= 2_048 ? message : message.substring(0, 2_048);
     }
 
-
     @Override
     public void close() {
         List<AgentLoopRunHandle> runs;
@@ -1530,40 +1568,6 @@ public final class AgentLoopRunner implements AgentRunner {
             return new PreparedTool(Objects.requireNonNull(call, "call"), null, Objects.requireNonNull(result, "result"),
                     declaredEffectKind);
         }
-    }
-
-    private record ToolTaskResult(ToolCall call, ToolResult result, RuntimeException failure) {
-        private static ToolTaskResult success(ToolCall call, ToolResult result) {
-            return new ToolTaskResult(Objects.requireNonNull(call, "call"), Objects.requireNonNull(result, "result"),
-                    null);
-        }
-
-        private static ToolTaskResult failure(ToolCall call, RuntimeException failure) {
-            return new ToolTaskResult(Objects.requireNonNull(call, "call"), null,
-                    Objects.requireNonNull(failure, "failure"));
-        }
-    }
-
-    private record ToolSettlement(AgentMessage message, ToolResult result, RuntimeException failure,
-            ToolResultSemantics.Complete completion) {}
-
-    private record ToolExecutionObservation(ToolResult committedResult, ToolResult.Outcome handlerOutcome,
-            ToolOutputValidationOutcome outputValidation) {
-        private ToolExecutionObservation {
-            committedResult = Objects.requireNonNull(committedResult, "committedResult");
-            handlerOutcome = Objects.requireNonNull(handlerOutcome, "handlerOutcome");
-            outputValidation = Objects.requireNonNull(outputValidation, "outputValidation");
-        }
-
-        private static ToolExecutionObservation committed(ToolResult result) {
-            return new ToolExecutionObservation(result, result.outcome(), ToolOutputValidationOutcome.NOT_APPLICABLE);
-        }
-    }
-
-    private enum ToolOutputValidationOutcome {
-        NOT_APPLICABLE,
-        ACCEPTED,
-        REJECTED
     }
 
     private record ToolBatchPreflight(List<PreparedTool> prepared, RuntimeException failure, int failedIndex,

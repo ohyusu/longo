@@ -22,6 +22,7 @@ import java.util.Objects;
  */
 public final class ToolResultSemantics {
     private static final int MAX_REASON = 2_048;
+    private static final String ADMISSION_EXPLANATION_KEY = "runtime.result-admission.explanation";
 
     private ToolResultSemantics() {
     }
@@ -71,6 +72,10 @@ public final class ToolResultSemantics {
      */
     public static String diagnosticSummary(ToolResult result) {
         Objects.requireNonNull(result, "result");
+        String admissionExplanation = result.metadata().get(ADMISSION_EXPLANATION_KEY);
+        if (admissionExplanation != null && !admissionExplanation.isBlank()) {
+            return admissionExplanation;
+        }
         StringBuilder summary = new StringBuilder();
         for (ToolResultPayload.Part part : result.payload().parts()) {
             if (part instanceof ToolResultPayload.Text text) {

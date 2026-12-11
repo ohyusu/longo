@@ -33,6 +33,7 @@ from polybench_evaluator import (
     sha256_bytes,
     sha256_file,
     utc_now,
+    validate_resource_limits,
     write_result,
 )
 from process_lifecycle import source_revision
@@ -67,6 +68,15 @@ def _object(value: Any, where: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise EvaluationError(f"{where} must be an object")
     return value
+
+
+def _verification_limits(verification: dict[str, Any], where: str) -> dict[str, Any]:
+    isolation = _object(verification.get("isolation"), f"{where}.isolation")
+    limits = _object(isolation.get("resourceLimits"), f"{where}.isolation.resourceLimits")
+    if set(limits) != {"cpus", "memory", "pids"}:
+        raise EvaluationError(f"{where}.isolation.resourceLimits must specify cpus, memory and pids")
+    validate_resource_limits(**limits)
+    return limits
 
 
 def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -996,6 +1006,7 @@ def _admit(
         verification, verification_digest, verification_runtime = _verify_verification(
             root, summary, contract, corpus, platform
         )
+    resource_limits = _verification_limits(verification, "verification")
     hydration_identity = _hydration_identity(preparation, "preparation")
     _same(
         _hydration_identity(verification, "verification"),
@@ -1003,6 +1014,11 @@ def _admit(
         "verification dependency hydration",
     )
     if reference_verification is not None:
+        _same(
+            _verification_limits(reference_verification, "referenceVerification"),
+            resource_limits,
+            "reference verification resource limits",
+        )
         _same(
             _hydration_identity(reference_verification, "referenceVerification"),
             hydration_identity,
@@ -1097,6 +1113,7 @@ def _admit(
         "offlineEnvelopeSha256": summary_digest,
         "preparationSha256": preparation_digest,
         "verificationSha256": verification_digest,
+        "resourceLimits": resource_limits,
         "referenceVerificationSha256": reference_digest,
         "contractEvidenceMode": contract_mode,
         "referencePatch": (

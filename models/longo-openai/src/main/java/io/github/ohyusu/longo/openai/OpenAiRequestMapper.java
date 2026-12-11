@@ -289,6 +289,10 @@ final class OpenAiRequestMapper {
         String callId = message.inResponseTo().orElseThrow().value();
         ToolResultPayload payload = message.toolResultPayload().orElseThrow();
         String facts = ToolResultFactProjection.header(message.toolResult().orElseThrow());
+        String admissionExplanation = message.metadata().get("runtime.result-admission.explanation");
+        if (admissionExplanation != null && !admissionExplanation.isBlank()) {
+            facts += "\n[Result admission explanation]\n" + admissionExplanation;
+        }
         if (custom) {
             List<ResponseCustomToolCallOutput.Output.FunctionAndCustomToolCallOutput> parts = new ArrayList<>();
             parts.add(ResponseCustomToolCallOutput.Output.FunctionAndCustomToolCallOutput.ofInputText(ResponseInputText

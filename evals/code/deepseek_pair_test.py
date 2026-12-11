@@ -1924,10 +1924,34 @@ class DeepSeekPairTest(unittest.TestCase):
             admission = self.offline_admission(runtime)
             facts = pair.offline_admission_plan_facts(admission, plan, str(runtime))
             self.assertEqual(["example__project-1"], [item["taskId"] for item in facts["tasks"]])
+            self.assertEqual(plan["execution"]["resources"], facts["tasks"][0]["resourceLimits"])
             self.assertEqual(0, facts["modelResults"])
 
             admission["tasks"][0]["taskId"] = "unselected-task"
             with self.assertRaisesRegex(pair.PairError, "exactly the selected"):
+                pair.offline_admission_plan_facts(admission, plan, str(runtime))
+
+    def test_paid_polybench_rejects_offline_limits_that_differ_from_the_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / "podman"
+            runtime.write_bytes(b"reviewed-runtime")
+            plan = pair.experiment_plan(self.polybench_arguments(root), {
+                "corpusId": "polybench-development-v1",
+                "purpose": "development",
+                "materializedMetadataSha256": "a" * 64,
+                "tasks": ["example__project-1"],
+            })
+            admission = self.offline_admission(runtime)
+            task = admission["tasks"][0]
+            expected = plan["execution"]["resources"]
+            for field, other in (("cpus", "2"), ("memory", "1536m"), ("pids", 256)):
+                for limits in ({**expected, field: other}, {k: v for k, v in expected.items() if k != field}):
+                    with self.subTest(limits=limits), self.assertRaises(pair.PairError):
+                        task["resourceLimits"] = limits
+                        pair.offline_admission_plan_facts(admission, plan, str(runtime))
+            del task["resourceLimits"]
+            with self.assertRaises(pair.PairError):
                 pair.offline_admission_plan_facts(admission, plan, str(runtime))
 
     def test_paid_polybench_plan_rejects_non_aligned_prompt_verifier_contract(self) -> None:
@@ -2376,6 +2400,7 @@ class DeepSeekPairTest(unittest.TestCase):
                 "offlineEnvelopeSha256": "1" * 64,
                 "preparationSha256": "2" * 64,
                 "verificationSha256": "3" * 64,
+                "resourceLimits": {"cpus": "4", "memory": "12g", "pids": 2048},
                 "preparationReady": True,
                 "offlineEnvelopeReady": True,
                 "contractReviewReady": True,
