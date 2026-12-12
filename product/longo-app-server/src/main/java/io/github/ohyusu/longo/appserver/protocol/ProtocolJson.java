@@ -128,7 +128,7 @@ public final class ProtocolJson {
         frame.put("jsonrpc", "2.0");
         frame.put("id", boundedId(id));
         frame.put("result", Objects.requireNonNull(result, "result"));
-        return write(frame);
+        return write(frame, id);
     }
 
     public static byte[] error(String id, int code, AppProtocol.AppErrorReason reason, String message) {
@@ -213,6 +213,10 @@ public final class ProtocolJson {
     }
 
     private static byte[] write(Object value) {
+        return write(value, null);
+    }
+
+    private static byte[] write(Object value, String requestId) {
         BoundedFrameOutputStream output = new BoundedFrameOutputStream();
         try {
             MAPPER.writeValue(output, value);
@@ -221,7 +225,7 @@ public final class ProtocolJson {
             for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
                 if (cause instanceof FrameLimitExceeded) {
                     throw new ProtocolFailure(-32603, AppProtocol.AppErrorReason.FRAME_TOO_LARGE,
-                            "Server frame exceeds the configured byte limit", null, failure);
+                            "Server frame exceeds the configured byte limit", requestId, failure);
                 }
             }
             if (failure instanceof JacksonException) {

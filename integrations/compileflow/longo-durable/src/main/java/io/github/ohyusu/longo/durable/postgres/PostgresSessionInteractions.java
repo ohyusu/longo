@@ -501,14 +501,10 @@ final class PostgresSessionInteractions implements DurableAgentInbox {
             PostgresSessionAuthority.requireRetainedCommandScope(c, protocol.scope(), scope, head.values());
             Row command = one(c, "SELECT * FROM cfa_durable_command WHERE scope_ref=? AND command_key=?", scope, key);
             requireResponseActor(command, principal.actor(), target);
-            ControlView control = new ControlView(ControlView.Application.valueOf(command.text("application")),
-                    command.text("disposition_code"), command.number("disposition_revision"),
-                    Optional.ofNullable(command.text("ack_basis")),
-                    Optional.ofNullable(command.instant("claim_closed_at")),
-                    Optional
-                        .ofNullable(command.text("ack_evidence_ref"))
-                        .map(v -> "sha256:" + v));
-            return new CommandLookup(scope, head.number("revision"), Optional.of(receipt(command)), Optional.of(control),
+            var control = PostgresSessionCommands.controlView(c, settings,
+                    new PostgresSessionAuthority.Row(command.values()));
+            if (control.isEmpty()) throw fail(Reason.INTEGRITY_FAILURE);
+            return new CommandLookup(scope, head.number("revision"), Optional.of(receipt(command)), control,
                     cut(c, head, principal.actor()), "FULL");
         });
     }

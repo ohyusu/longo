@@ -66,6 +66,9 @@ public final class WorkspaceEvidence {
     private final RepositoryOwnership repositoryOwnership;
     private final Map<String, String> observedFiles = new LinkedHashMap<>();
     private final Set<String> explicitlyChangedFiles = new LinkedHashSet<>();
+    // A missing scan entry is not a creation receipt. Only journaled, committed creates
+    // and moves may authorize deleting a task-created file on a later undo.
+    private final Map<String, String> creations = new LinkedHashMap<>();
     private final List<Map<String, Object>> commands = new ArrayList<>();
     private List<Map<String, Object>> patchRecovery = List.of();
     private boolean observedFilesTruncated;
@@ -121,10 +124,11 @@ public final class WorkspaceEvidence {
                         git.dirtyPathsTruncated(), git.dirtyKnown(), Optional.ofNullable(git.unavailableReason())),
                 state.project(),
                 new TreeSnapshot(tree.digest(), tree.complete(), tree.files(), tree.bytes(), tree.unavailableReason(),
-                        Instant.parse(tree.capturedAt()), tree.fileDigests(), tree.fileMetadata()), state.baselineText(), artifactDirectory,
+                        Instant.parse(tree.capturedAt()), tree.fileDigests(), tree.fileMetadata(), tree.excluded()), state.baselineText(), artifactDirectory,
                 new RepositoryOwnership(ownership.repository(), ownership.complete(), new TreeSet<>(ownership.tracked())));
         evidence.observedFiles.putAll(state.observedFiles());
         evidence.explicitlyChangedFiles.addAll(state.explicitlyChangedFiles());
+        evidence.creations.putAll(state.creations());
         evidence.commands.addAll(state.commands());
         evidence.patchRecovery = List.copyOf(state.patchRecovery());
         evidence.observedFilesTruncated = state.observedFilesTruncated();
@@ -137,18 +141,18 @@ public final class WorkspaceEvidence {
     }
 
     synchronized WorkspaceEvidenceCheckpoint.State persistentState() {
-        return new WorkspaceEvidenceCheckpoint.State(2, startedAt.toString(), root,
+        return new WorkspaceEvidenceCheckpoint.State(3, startedAt.toString(), root,
                 new WorkspaceEvidenceCheckpoint.Git(baseline.repository(), baseline.head().orElse(null),
                         baseline.dirtyPaths(), baseline.dirtyPathsTruncated(), baseline.dirtyKnown(),
                         baseline.unavailableReason().orElse(null)), project,
                 new WorkspaceEvidenceCheckpoint.Tree(baselineTree.digest(), baselineTree.complete(),
                         baselineTree.files(), baselineTree.bytes(), baselineTree.unavailableReason(),
-                        baselineTree.capturedAt().toString(), baselineTree.fileDigests(), baselineTree.fileMetadata()), baselineText,
+                        baselineTree.capturedAt().toString(), baselineTree.fileDigests(), baselineTree.fileMetadata(), baselineTree.excluded()), baselineText,
                 new WorkspaceEvidenceCheckpoint.Ownership(repositoryOwnership.repository(),
                         repositoryOwnership.complete(), List.copyOf(repositoryOwnership.tracked())),
                 Map.copyOf(observedFiles), List.copyOf(explicitlyChangedFiles), List.copyOf(commands), patchRecovery,
                 observedFilesTruncated, commandsTruncated, verifiedWorkspaceDigest, verifiedCommandDigest, verifiedKind,
-                verifiedScopePaths);
+                verifiedScopePaths, Map.copyOf(creations));
     }
 
     synchronized void attachCheckpoint(WorkspaceEvidenceCheckpoint value) {
@@ -171,6 +175,20 @@ public final class WorkspaceEvidence {
         } else {
             observedFilesTruncated = true;
         }
+    }
+
+    synchronized void committedPatch(String path, String before, String after) {
+        if (after.equals("absent")) {
+            creations.remove(path);
+        } else if (before.equals("absent") || before.equals(creations.get(path))) {
+            if (creations.containsKey(path) || creations.size() < MAX_FILE_RECORDS) creations.put(path, after);
+        } else {
+            creations.remove(path);
+        }
+    }
+
+    synchronized boolean created(String path, String digest) {
+        return digest.equals(creations.get(path));
     }
 
     public synchronized void changed(String path, String sha256) {
@@ -423,11 +441,19 @@ public final class WorkspaceEvidence {
         boolean unlistedChangeObserved = false;
         TreeSet<String> paths = new TreeSet<>(baselineTree.fileDigests().keySet());
         paths.addAll(current.fileDigests().keySet());
+        paths.addAll(explicitlyChangedFiles);
         for (String path : paths) {
             String before = baselineTree.fileDigests().get(path);
             String after = current.fileDigests().get(path);
             // An incomplete inventory cannot attest that an unlisted path was absent.
             if ((before == null && !baselineTree.complete()) || (after == null && !current.complete())) {
+                continue;
+            }
+            if ((before == null && baselineTree.excludes(path)) || (after == null && current.excludes(path))) {
+                // Filters changed the inventory. Never export a guessed addition/deletion or
+                // publish the contents of an existing file newly revealed by an ignore edit.
+                truncated = true;
+                unlistedChangeObserved = true;
                 continue;
             }
             if (before != null && after != null
@@ -474,6 +500,7 @@ public final class WorkspaceEvidence {
         try {
             faults.hit(FaultPoint.WORKSPACE_CAPTURE, 0);
             List<PathFact> files = new ArrayList<>();
+            Set<String> excluded = new LinkedHashSet<>();
             boolean[] complete = {true};
             String[] reason = {""};
             int[] entries = {0};
@@ -496,6 +523,7 @@ public final class WorkspaceEvidence {
                         if (isArtifactDirectory(directory, artifactDirectory) || vcsDirectory(directory)
                                 || (!owned && ownership.canFilterUnownedPaths() && parentIgnore.ignores(directory, true))
                                 || skipConventionalDirectory(directory, ownership, owned)) {
+                            exclude(excluded, relative);
                             return FileVisitResult.SKIP_SUBTREE;
                         }
                         ignoreByDirectory.put(directory, parentIgnore.descend(directory));
@@ -520,6 +548,7 @@ public final class WorkspaceEvidence {
                     boolean owned = ownership.owns(relative) || explicit.contains(relative);
                     if ((!owned && ownership.canFilterUnownedPaths() && ignore.ignores(file, false))
                             || (!owned && conventionalBuildPath(relative) && ownership.canFilterUnownedPaths())) {
+                        exclude(excluded, relative);
                         return FileVisitResult.CONTINUE;
                     }
                     if (++entries[0] > MAX_TREE_FILES) {
@@ -665,7 +694,7 @@ public final class WorkspaceEvidence {
             }
             update(digest, complete[0] ? "complete" : "partial");
             return new TreeSnapshot(HexFormat.of().formatHex(digest.digest()), complete[0], hashedFiles, bytes,
-                    reason[0], Instant.now(), fileDigests, metadata);
+                    reason[0], Instant.now(), fileDigests, metadata, excluded);
         } catch (IOException | NoSuchAlgorithmException failure) {
             return new TreeSnapshot("", false, 0, 0, failure.getClass().getSimpleName(), Instant.now(), Map.of(), Map.of());
         }
@@ -710,6 +739,7 @@ public final class WorkspaceEvidence {
 
     private record RepositoryOwnership(boolean repository, boolean complete, TreeSet<String> tracked) {
         private static RepositoryOwnership capture(Path root) {
+            if (noRepositoryMarker(root)) return new RepositoryOwnership(false, true, new TreeSet<>());
             CommandResult inside = runGit(root, "rev-parse", "--is-inside-work-tree");
             if (!provesWorkTree(inside)) {
                 return new RepositoryOwnership(false, provesNoWorkTree(root, inside), new TreeSet<>());
@@ -782,6 +812,11 @@ public final class WorkspaceEvidence {
         digest.update((byte) 0);
     }
 
+    private static void exclude(Set<String> excluded, String path) {
+        if (excluded.size() < MAX_TREE_FILES) excluded.add(path);
+        else excluded.add("."); // Coverage overflow precludes any new absence claims.
+    }
+
     public enum FileKind { REGULAR_FILE, SYMBOLIC_LINK }
 
     /** File facts distinct from the existing content fingerprint; unsupported is not an unreadable mode. */
@@ -798,8 +833,23 @@ public final class WorkspaceEvidence {
     }
 
     public record TreeSnapshot(String digest, boolean complete, int files, long bytes, String unavailableReason,
-            Instant capturedAt, Map<String, String> fileDigests, Map<String, FileMetadata> fileMetadata) {
+            Instant capturedAt, Map<String, String> fileDigests, Map<String, FileMetadata> fileMetadata,
+            Set<String> excluded) {
+        public TreeSnapshot(String digest, boolean complete, int files, long bytes, String unavailableReason,
+                Instant capturedAt, Map<String, String> fileDigests, Map<String, FileMetadata> fileMetadata) {
+            this(digest, complete, files, bytes, unavailableReason, capturedAt, fileDigests, fileMetadata, Set.of("."));
+        }
+
+        boolean excludes(String path) {
+            if (excluded.contains(".") || excluded.contains(path)) return true;
+            for (int end = path.indexOf('/'); end >= 0; end = path.indexOf('/', end + 1)) {
+                if (excluded.contains(path.substring(0, end))) return true;
+            }
+            return false;
+        }
+
         public TreeSnapshot {
+            excluded = Set.copyOf(excluded);
             fileDigests = Map.copyOf(fileDigests);
             fileMetadata = Map.copyOf(fileMetadata);
             if (!fileDigests.keySet().equals(fileMetadata.keySet())) {
@@ -852,6 +902,12 @@ public final class WorkspaceEvidence {
                 return false;
             }
         }
+        return noRepositoryMarker(root);
+    }
+
+    // Git inherits no external work-tree selection. Prove absence using the same bounded
+    // ancestor walk before paying for a subprocess in ordinary non-repository workspaces.
+    private static boolean noRepositoryMarker(Path root) {
         Path ancestor = root;
         for (int depth = 0; ancestor != null && depth < MAX_REPOSITORY_DISCOVERY_ANCESTORS; depth++) {
             try {
@@ -869,6 +925,7 @@ public final class WorkspaceEvidence {
     private record GitState(boolean repository, Optional<String> head, List<String> dirtyPaths,
             boolean dirtyPathsTruncated, boolean dirtyKnown, Optional<String> unavailableReason) {
         private static GitState capture(Path root) {
+            if (noRepositoryMarker(root)) return new GitState(false, Optional.empty(), List.of(), false, true, Optional.empty());
             CommandResult inside = runGit(root, "rev-parse", "--is-inside-work-tree");
             if (!provesWorkTree(inside)) {
                 boolean absent = provesNoWorkTree(root, inside);
@@ -902,6 +959,42 @@ public final class WorkspaceEvidence {
             result.put("dirtyPathsTruncated", dirtyPathsTruncated);
             result.put("unavailableReason", unavailableReason.orElse(null));
             return result;
+        }
+    }
+
+    /** Resolve Git's output from the actual command directory into workspace-relative paths. */
+    public static List<String> checkedGitPaths(Path root, Path cwd) {
+        if (!cwd.startsWith(root)) return List.of();
+        // A clean nested checkout cannot certify the outer workspace. The workspace
+        // itself may be a subdirectory of its repository.
+        CommandResult top = runGit(cwd, "rev-parse", "--show-toplevel");
+        if (top.exitCode() != 0 || top.truncated() || !top.output().endsWith("\n")) return List.of();
+        try {
+            Path repository = Path.of(top.output().substring(0, top.output().length() - 1));
+            if (!root.startsWith(repository)) return List.of();
+            CommandResult staged = runGit(cwd, "diff", "--cached", "--quiet", "--");
+            if (staged.exitCode() != 0 || staged.truncated()) return List.of();
+
+            // Plain diff uses repository-relative paths unless diff.relative limits
+            // the check to cwd. In either case only publish names inside this workspace.
+            CommandResult relative = runGit(cwd, "config", "--bool", "--get", "diff.relative");
+            boolean unset = relative.exitCode() == 1 && relative.output().isEmpty();
+            if (relative.truncated() || !unset && (relative.exitCode() != 0
+                    || !Set.of("true\n", "false\n").contains(relative.output()))) return List.of();
+            Path base = relative.output().equals("true\n") ? cwd : repository;
+            CommandResult names = runGit(cwd, "diff", "--no-renames", "--name-only", "-z", "--");
+            if (names.exitCode() != 0 || names.truncated() || !names.output().endsWith("\0")) return List.of();
+            var paths = new ArrayList<String>();
+            for (String name : names.output().split("\0")) {
+                Path file = base.resolve(name);
+                if (!file.startsWith(root)) continue;
+                String path = root.relativize(file).toString().replace(root.getFileSystem().getSeparator(), "/");
+                if (paths.size() >= MAX_FILE_RECORDS || !WorkspacePaths.canPublishChangePath(path)) return List.of();
+                paths.add(path);
+            }
+            return List.copyOf(paths);
+        } catch (java.nio.file.InvalidPathException unsupported) {
+            return List.of();
         }
     }
 

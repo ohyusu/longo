@@ -36,6 +36,7 @@ export interface TerminalAppController {
   respondApproval(
     outcome: "APPROVED" | "DENIED",
     scope?: ApprovalScope,
+    displayedApprovalId?: string,
   ): Promise<void>;
   cancel(): Promise<void>;
   openSessionPicker(query?: string): Promise<void>;
@@ -248,6 +249,13 @@ export function TerminalApp({ controller, syntaxStyle, treeSitterClient, onExit 
   };
 
   useKeyboard((key) => {
+    if (key.ctrl && key.name === "c") {
+      key.preventDefault();
+      key.stopPropagation();
+      if (snapshot.phase === "running") void controller.cancel();
+      else if (snapshot.phase !== "closing" && snapshot.phase !== "closed") onExit();
+      return;
+    }
     if (snapshot.artifactViewer !== undefined) {
       const previous = key.name === "left" || key.name === "p";
       const next = key.name === "right" || key.name === "n";
@@ -299,28 +307,23 @@ export function TerminalApp({ controller, syntaxStyle, treeSitterClient, onExit 
       return;
     }
     if (snapshot.approval !== undefined && snapshot.approval.submittedOutcome === undefined) {
+      if (key.ctrl || key.meta || key.shift || key.option || key.super || key.hyper
+        || key.repeated || key.eventType === "repeat" || key.eventType === "release") return;
+      const approvalId = snapshot.approval.approvalId;
       if (key.name === "a" || key.name === "s" || key.name === "p"
         || key.name === "d" || key.name === "escape") {
         key.preventDefault();
         key.stopPropagation();
       }
-      if (key.name === "a") void controller.respondApproval("APPROVED").catch(() => undefined);
+      if (key.name === "a") void controller.respondApproval("APPROVED", "ONCE", approvalId).catch(() => undefined);
       if (key.name === "s" && snapshot.approval.sessionGrant !== undefined) {
-        void controller.respondApproval("APPROVED", "SESSION").catch(() => undefined);
+        void controller.respondApproval("APPROVED", "SESSION", approvalId).catch(() => undefined);
       }
       if (key.name === "p" && snapshot.approval.projectGrant !== undefined) {
-        void controller.respondApproval("APPROVED", "PROJECT").catch(() => undefined);
+        void controller.respondApproval("APPROVED", "PROJECT", approvalId).catch(() => undefined);
       }
       if (key.name === "d" || key.name === "escape") {
-        void controller.respondApproval("DENIED").catch(() => undefined);
-      }
-      return;
-    }
-    if (key.ctrl && key.name === "c") {
-      if (snapshot.phase === "running") {
-        void controller.cancel();
-      } else if (snapshot.phase === "ready" || snapshot.phase === "failed") {
-        onExit();
+        void controller.respondApproval("DENIED", "ONCE", approvalId).catch(() => undefined);
       }
       return;
     }

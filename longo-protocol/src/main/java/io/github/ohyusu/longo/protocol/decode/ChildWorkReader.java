@@ -16,7 +16,7 @@ public final class ChildWorkReader {
   */
  public static ChildSubmitRequest submit(RawJsonValue.ObjectValue b){
   JsonFields.exact(b,Set.of("destination","submission"),Set.of());var input=obj(b,"submission");
-  if(!RequestReaderV1.validateSubmit(input))throw JsonFields.invalid();var s=RequestReaderV1.readSubmit(input);
+  var s=RequestReaderV1.readSubmit(input);
   Optional<SubmitRequest.History> h=s.history().map(x->x instanceof CommandIntentInput.ExactCommittedHead e?SubmitRequest.History.exactCommittedHead(e.head()):SubmitRequest.History.serialCommittedAtStart());
   var submission=SubmitRequest.of(s.input().content(),s.input().metadata(),h,s.expectedConfigRevision(),s.deadline());if(s.memory().isPresent())submission=submission.withMemory(s.memory().get());if(s.context().isPresent())submission=submission.withContext(s.context().get());return new ChildSubmitRequest(destination(obj(b,"destination")),submission);
  }

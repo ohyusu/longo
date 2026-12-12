@@ -212,8 +212,11 @@ class ProviderToolResultViewTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="longo-provider-view-")
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
-        self.enterContext(patch("socket.socket", side_effect=AssertionError("NO_NETWORK_IN_RESPOND_FIXTURE")))
-        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("NO_PROCESS_IN_RESPOND_FIXTURE")))
+        for target, reason in (("socket.socket", "NO_NETWORK_IN_RESPOND_FIXTURE"),
+                               ("subprocess.Popen", "NO_PROCESS_IN_RESPOND_FIXTURE")):
+            guard = patch(target, side_effect=AssertionError(reason))
+            guard.start()
+            self.addCleanup(guard.stop)
 
     def invoke(self, case, change=None, check_success=True):
         with tempfile.TemporaryDirectory(dir=self.directory) as path:

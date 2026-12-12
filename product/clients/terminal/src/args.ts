@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { productExecutionMode, productHostClass, PRODUCT_STATUS_HOST_CLASS, requirePackagedExecutionMode } from "../../../../scripts/product-execution-mode.js";
 
+import { availableProductProviders } from "./product-config.js";
+
 const MAX_ARGUMENTS = 256;
 const MAX_ARGUMENT_CHARACTERS = 16_384;
 const MAX_SESSION_ID_CHARACTERS = 160;
@@ -124,7 +126,7 @@ export const TERMINAL_USAGE = `Usage:
   longo [options]
   longo configure [--provider <id> --model <id> [--reasoning-effort <auto|off|low|high|max>] [--base-url <https-url>]]
   longo config show
-  longo auth <login|status|logout> <openai|openai-compatible|zhipu|deepseek|anthropic>
+  longo auth <login|status|logout> <${availableProductProviders().join("|")}>
   longo doctor [--json] [--check-credential]
 
 Options:
@@ -156,11 +158,11 @@ export interface BundledRuntimeLaunch {
   readonly args: readonly string[];
 }
 
-export function bundledRuntimeLaunch(web: boolean): BundledRuntimeLaunch {
+export function bundledRuntimeLaunch(web: boolean, environment: Readonly<NodeJS.ProcessEnv> = process.env): BundledRuntimeLaunch {
   const runtimeRoot = resolve(dirname(process.execPath), "runtime");
+  const executionMode = productExecutionMode(environment.LONGO_EXECUTION_MODE);
+  requirePackagedExecutionMode(executionMode, readFileSync(resolve(runtimeRoot, "../EXECUTION_MODES"), "utf8"));
   if (process.platform === "win32") {
-    const executionMode = productExecutionMode(process.env.LONGO_EXECUTION_MODE);
-    requirePackagedExecutionMode(executionMode, readFileSync(resolve(runtimeRoot, "../EXECUTION_MODES"), "utf8"));
     const command = resolve(runtimeRoot, "jre", "bin", "java.exe");
     if (!existsSync(command)) {
       throw new Error(`Bundled Runtime is missing at ${command}; development runs require --runtime-command`);

@@ -477,11 +477,18 @@ final class LocalChildWork {
     Agent tools(Agent base,AgentSession.TurnEntry parent){
         if(base.tools().stream().anyMatch(t->t.spec().name().equals("child_submit")||t.spec().name().equals("child_collect")))throw reject("CHILD_TOOL_NAME_CONFLICT");
         String command="{\"type\":\"object\",\"properties\":{\"scope\":{\"type\":\"string\"},\"commandId\":{\"type\":\"string\"}},\"required\":[\"scope\",\"commandId\"],\"additionalProperties\":false}";
-        String destination="{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"kind\":{\"const\":\"NEW_SESSION\"},\"target\":{\"type\":\"object\",\"properties\":{\"targetId\":{\"type\":\"string\"},\"bindingRef\":{\"type\":\"string\"}},\"required\":[\"targetId\",\"bindingRef\"],\"additionalProperties\":false}},\"required\":[\"kind\",\"target\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"kind\":{\"const\":\"FOLLOW_UP\"},\"linkCommand\":"+command+",\"expectedGoalRevision\":{\"type\":\"string\",\"pattern\":\"^[1-9][0-9]*$\"}},\"required\":[\"kind\",\"linkCommand\",\"expectedGoalRevision\"],\"additionalProperties\":false}]}";
+        // The full target set can exceed the Tool description even with legal IDs.
+        // Bind each id/digest pair together in the schema; admission still checks the actual target.
+        String targets = new String(InternalMaterialCodec.encode(Map.of(
+                "enum", runtime.options.targets().stream().map(t -> ChildWorkCodec.target(t.ref())).toList(),
+                "type", "object", "additionalProperties", false, "required", List.of("targetId", "bindingRef"),
+                "properties", Map.of("targetId", Map.of("type", "string"), "bindingRef", Map.of("type", "string"))),
+                32_768).bytes(), StandardCharsets.UTF_8);
+        String destination="{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"kind\":{\"const\":\"NEW_SESSION\"},\"target\":" + targets + "},\"required\":[\"kind\",\"target\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"kind\":{\"const\":\"FOLLOW_UP\"},\"linkCommand\":"+command+",\"expectedGoalRevision\":{\"type\":\"string\",\"pattern\":\"^[1-9][0-9]*$\"}},\"required\":[\"kind\",\"linkCommand\",\"expectedGoalRevision\"],\"additionalProperties\":false}]}";
         String submitSchema="{\"type\":\"object\",\"properties\":{\"destination\":"+destination+",\"input\":{\"type\":\"string\"}},\"required\":[\"destination\",\"input\"],\"additionalProperties\":false}";
         String collectSchema="{\"type\":\"object\",\"properties\":{\"workCommand\":"+command+",\"goalRevision\":{\"type\":\"string\",\"pattern\":\"^[1-9][0-9]*$\"}},\"required\":[\"workCommand\",\"goalRevision\"],\"additionalProperties\":false}";
-        String targets=new String(InternalMaterialCodec.encode(Map.of("targets",runtime.options.targets().stream().map(t->ChildWorkCodec.target(t.ref())).toList()),16384).bytes(),StandardCharsets.UTF_8);
-        var submit=Tool.builder("child_submit").description("Admit required work in a persistent child Session. Collect the exact returned work before finalizing. Approved targets: "+targets).inputSchema(submitSchema).effect(EffectKind.WRITE).timeout(Duration.ofHours(1)).handler((invocation,context)->{
+        var submit=Tool.builder("child_submit").description("Admit required work in a persistent child Session. "
+                + "Use one exact approved target from the schema. Collect the exact returned work before finalizing.").inputSchema(submitSchema).effect(EffectKind.WRITE).timeout(Duration.ofHours(1)).handler((invocation,context)->{
             try{
                 checkInvocation(parent,invocation);var request=ChildWorkReader.toolSubmit(invocation.input().raw());
                 String key="child-tool-"+InternalMaterialCodec.encode(Map.of("sessionScope",owner.publicRef.scope(),"sessionId",owner.publicRef.sessionId(),"parentTurn",parent.turnRef().turnId(),"runId",invocation.runId().value(),"providerTurn",invocation.turnId().value(),"callId",invocation.callId().value()),16384).digest().substring(7);

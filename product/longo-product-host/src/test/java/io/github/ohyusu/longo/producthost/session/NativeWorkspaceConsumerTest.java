@@ -310,6 +310,22 @@ class NativeWorkspaceConsumerTest {
         return new ManagedWorkspaceCommandConfiguration(CommandRunner.unconfinedHost(),root.resolve("command-home"),root.resolve("command-tmp"),
                 true,"none",Duration.ofSeconds(10),Map.of("EXACT",value));
     }
+    private static boolean inputBudgetUnchanged(Map<String, Object> facts) {
+        return Integer.valueOf(1).equals(facts.get("originalMaxAttempts"))
+                && Integer.valueOf(3).equals(facts.get("originalMaxReconcileAttempts"));
+    }
+
+    @Test void actualAttemptCountsCannotSubstituteForTheOriginalBudget() {
+        var facts = new HashMap<String, Object>(Map.of("dispatchAttempts", 1, "reconcileAttempts", 3,
+                "originalMaxAttempts", 1, "originalMaxReconcileAttempts", 3));
+        assertTrue(inputBudgetUnchanged(facts));
+        facts.put("originalMaxAttempts", 2);
+        assertFalse(inputBudgetUnchanged(facts));
+        facts.put("originalMaxAttempts", 1);
+        facts.put("originalMaxReconcileAttempts", 4);
+        assertFalse(inputBudgetUnchanged(facts));
+    }
+
     private static void verifyUnknownCommand(Path root,javax.sql.DataSource database,ConsumerSetup setup,Host host,
             WorkspaceResourcePlan ready,SessionRef session,TurnRef turn,InteractionView pending,SessionHandle handle,String endpoint)throws Exception{
         var prepared=assertInstanceOf(PreparedWorkspaceCommand.class,setup.runtime().preparedOperation(pending.preparedCallRef()));
@@ -318,16 +334,31 @@ class NativeWorkspaceConsumerTest {
         Map<String,Object> attemptFacts=null;
         long end=System.nanoTime()+Duration.ofSeconds(45).toNanos();
         while(System.nanoTime()<end){
-            try(var c=database.getConnection();var sql=c.createStatement();var rows=sql.executeQuery("SELECT run_id,effect_id,status,dispatch_attempts,reconcile_attempts,review_reason,max_attempts,max_reconcile_attempts FROM cf_durable_effect WHERE element_id='tool'")){
-                if(rows.next()&&rows.getInt(5)>=3&&"UNKNOWN".equals(rows.getString(3))&&"EFFECT_RECONCILE_ATTEMPTS_EXHAUSTED".equals(rows.getString(6))){
-                    attemptFacts=new TreeMap<>();attemptFacts.put("nativeRunId",rows.getString(1));attemptFacts.put("nativeEffectId",rows.getString(2));
-                    attemptFacts.put("nativeStatus",rows.getString(3));attemptFacts.put("dispatchAttempts",rows.getInt(4));attemptFacts.put("reconcileAttempts",rows.getInt(5));
-                    attemptFacts.put("reviewReason",rows.getString(6));attemptFacts.put("originalMaxAttempts",rows.getInt(7));attemptFacts.put("originalMaxReconcileAttempts",rows.getInt(8));break;
+            try (var c = database.getConnection(); var sql = c.prepareStatement(
+                    "SELECT run_id,effect_id,status,dispatch_attempts,reconcile_attempts,review_reason,max_attempts,max_reconcile_attempts "
+                            + "FROM cf_durable_effect WHERE element_id='tool' AND run_id::text=?")) {
+                sql.setString(1, prepared.source().occurrenceRef().runRef().runId());
+                try (var rows = sql.executeQuery()) {
+                    if (rows.next() && rows.getInt(5) >= 3 && "UNKNOWN".equals(rows.getString(3))
+                            && "EFFECT_RECONCILE_ATTEMPTS_EXHAUSTED".equals(rows.getString(6))) {
+                        attemptFacts = new TreeMap<>();
+                        attemptFacts.put("nativeRunId", rows.getString(1));
+                        attemptFacts.put("nativeEffectId", rows.getString(2));
+                        attemptFacts.put("nativeStatus", rows.getString(3));
+                        attemptFacts.put("dispatchAttempts", rows.getInt(4));
+                        attemptFacts.put("reconcileAttempts", rows.getInt(5));
+                        attemptFacts.put("reviewReason", rows.getString(6));
+                        attemptFacts.put("originalMaxAttempts", rows.getInt(7));
+                        attemptFacts.put("originalMaxReconcileAttempts", rows.getInt(8));
+                        break;
+                    }
                 }
             }
             Thread.sleep(100);
         }
         assertNotNull(attemptFacts,"Original command did not reach its reconcile boundary");
+        boolean inputBudgetUnchanged = inputBudgetUnchanged(attemptFacts);
+        assertTrue(inputBudgetUnchanged, "The native effect must retain the configured dispatch and reconciliation limits");
         assertEquals("UNKNOWN",attemptFacts.get("nativeStatus"));assertEquals(1,attemptFacts.get("dispatchAttempts"));
         assertEquals(3,attemptFacts.get("reconcileAttempts"));assertEquals("EFFECT_RECONCILE_ATTEMPTS_EXHAUSTED",attemptFacts.get("reviewReason"));
         assertEquals("frozen-stdin",Files.readString(ready.executionWorkspace().resolve("once")));
@@ -360,9 +391,13 @@ class NativeWorkspaceConsumerTest {
         Files.write(root.resolve("original-command-stdin.bin"),spec.stdin());
         assertAllWorkspacesHeld(operation);
         assertArrayEquals(originalBytes,setup.runtime().preparedOperation(pending.preparedCallRef()).bytes());
-        try(var c=database.getConnection();var sql=c.createStatement();var rows=sql.executeQuery("SELECT count(*),count(DISTINCT input_digest),count(DISTINCT effect_id),count(*) FILTER (WHERE operation='DISPATCH'),count(*) FILTER (WHERE operation='RECONCILE') FROM cf_durable_effect_attempt WHERE element_id='tool'")){
+        try(var c=database.getConnection();var sql=c.prepareStatement("SELECT count(*),count(DISTINCT input_digest),count(DISTINCT effect_id),count(*) FILTER (WHERE operation='DISPATCH'),count(*) FILTER (WHERE operation='RECONCILE') FROM cf_durable_effect_attempt WHERE element_id='tool' AND run_id::text=? AND effect_id::text=?")){
+            sql.setString(1,(String)attemptFacts.get("nativeRunId"));
+            sql.setString(2,(String)attemptFacts.get("nativeEffectId"));
+            try(var rows=sql.executeQuery()){
             rows.next();assertEquals(4,rows.getInt(1));assertEquals(1,rows.getInt(2));assertEquals(1,rows.getInt(3));assertEquals(1,rows.getInt(4));assertEquals(3,rows.getInt(5));
             attemptFacts.put("attemptsShareOriginalInputDigest",true);
+            }
         }
         var current=handle.turn(turn).toCompletableFuture().join();
         var effects=handle.effects(EffectCursor.first(current),PageReadLimits.maximum()).toCompletableFuture().join();assertEquals(1,effects.items().size());
@@ -376,7 +411,7 @@ class NativeWorkspaceConsumerTest {
         oracle.put("commandOutput",Files.readString(ready.executionWorkspace().resolve("once")));oracle.put("dispatchCountFile",Files.readString(ready.executionWorkspace().resolve("dispatch-count")));
         oracle.put("writerSettled",original.writerSettled());oracle.put("checkpointState",original.checkpointState());oracle.put("allWorkspacesHeld",operation.requiredWorkspaces().stream().map(Path::toString).toList());
         oracle.put("repeatedObservationAndExecuteChangedResult",false);oracle.put("wrongDigestRejected",true);oracle.put("preparedBytesUnchanged",true);oracle.put("providerCalls",setup.fixture().model.calls.get());
-        oracle.put("nativeInputBudgetUnchanged",true);oracle.put("effectKnowledge",effects.items().get(0).effectKnowledge().name());oracle.put("dispatchKnowledge",effects.items().get(0).dispatchKnowledge().name());
+        oracle.put("nativeInputBudgetUnchanged",inputBudgetUnchanged);oracle.put("effectKnowledge",effects.items().get(0).effectKnowledge().name());oracle.put("dispatchKnowledge",effects.items().get(0).dispatchKnowledge().name());
         oracle.replaceAll((key,value)->value instanceof Number?value.toString():value);
         Files.write(root.resolve("command-consumer-oracle.json"),NativeWorkspacePublication.canonical(oracle));stage(root,"07-command-unknown-original-retained",oracle);
         System.out.println("NATIVE_COMMAND_UNKNOWN_SUCCESS prepared="+prepared.digest()+" dispatch=1 reconcile=3 fullW="+operation.requiredWorkspaces().size());

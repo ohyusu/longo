@@ -106,7 +106,6 @@ import type {
   TerminalReadResult,
   TerminalResizeParams,
   TerminalResizeResult,
-  TerminalSnapshot,
   TerminalWriteParams,
   TerminalWriteResult,
   RunCancelParams,
@@ -176,8 +175,12 @@ import { COMPLETE_RUNTIME_CAPABILITY_KEYS } from "./runtime-capabilities.js";
 import {
   assertTerminalDimensions,
   assertTerminalIdentity,
-  invalidTerminalResult,
-  requireTerminalCapabilities,
+  assertTerminalCloseResult,
+  assertTerminalListResult,
+  assertTerminalOpenResult,
+  assertTerminalReadResult,
+  assertTerminalResizeResult,
+  assertTerminalWriteResult,
 } from "./terminal-validation.js";
 
 /** First-party run intent; security admission is explicit at every call site. */
@@ -187,6 +190,7 @@ export type RunStartRequest = Omit<RunStartParams, "modelProfileId" | "collabora
 };
 import {
   decodeJsonLines,
+  encodeAppRequest,
   MAX_APP_FRAME_BYTES,
   parseJsonFrame,
 } from "./jsonl.js";
@@ -229,6 +233,8 @@ export interface InitializedAppClient {
 
 export interface TerminalRunEventProjector {
   readonly event: AppEvent;
+  /** Terminal identity only. No final content can be verified after a replay gap. */
+  readonly historyComplete?: false;
   readonly finalText?: string;
   readonly structuredOutput?: string;
   readonly usage?: TerminalUsageProjection;
@@ -270,6 +276,7 @@ export class LongoAppClient {
   private readonly eventIdBySequence = new Map<string, string>();
   private readonly runIds = new Set<string>();
   private readonly sequences = new Map<string, number>();
+  private readonly incompleteRuns = new Map<string, string>();
   private readonly terminalValues = new Map<string, RunValueProjection>();
   private readonly terminalResults = new Map<string, TerminalRunEventProjector>();
   private readonly terminalWaiters = new Map<
@@ -428,20 +435,24 @@ export class LongoAppClient {
     }
     try {
       const catalog = await this.request("runtime/list", {});
-      return await this.attachRuntimeRuns(catalog.runs.map((run) => run.runId));
+      return await this.attachRuntimeRuns(catalog.runs.map((run) => run.runId),
+        new Map(catalog.runs.map((run) => [run.runId, run.sessionId])));
     } catch (cause) {
       this.failStartup(cause);
       throw cause;
     }
   }
 
-  private async attachRuntimeRuns(runIds: readonly string[]): Promise<readonly RuntimeSnapshotResult[]> {
+  private async attachRuntimeRuns(runIds: readonly string[], sessions?: ReadonlyMap<string, string>): Promise<readonly RuntimeSnapshotResult[]> {
     try {
       const snapshots: RuntimeSnapshotResult[] = [];
       for (const runId of runIds) {
         const snapshot = await this.readRuntimeSnapshot(runId);
         if (this.state !== "REATTACHING") {
           throw new AppTransportClosed("App client closed during Runtime attachment");
+        }
+        if (!snapshot.complete && sessions !== undefined && sessions.get(runId) !== snapshot.sessionId) {
+          throw violation("client.runtime-snapshot-conflict", "Incomplete snapshot belongs to another Session");
         }
         this.applyRuntimeSnapshot(snapshot);
         snapshots.push(snapshot);
@@ -477,10 +488,17 @@ export class LongoAppClient {
         maxEvents: 128,
       });
       if (!page.complete) {
-        throw violation(
-          "client.runtime-snapshot-incomplete",
-          "Java cannot provide a complete bounded Run snapshot",
-        );
+        // A replay gap has only two safe representations. Never combine a
+        // partial event stream with an independently observed terminal.
+        const last = page.events[0];
+        const terminal = page.lifecycle === "TERMINAL" && page.events.length === 1 && last !== undefined
+          && last.authoritative && last.sessionId === page.sessionId && last.sequence === page.snapshotSequence
+          && (last.type === "run/completed" || last.type === "run/failed");
+        if (first !== undefined || page.nextCursor !== -1
+          || !(terminal || (page.lifecycle === "RUNNING" && page.events.length === 0))) {
+          throw violation("client.runtime-snapshot-incomplete", "Java returned ambiguous incomplete Run evidence");
+        }
+        return page;
       }
       if (first === undefined) {
         first = page;
@@ -519,6 +537,15 @@ export class LongoAppClient {
       );
     }
     return { ...first, cursor: 0, events, nextCursor: -1 };
+  }
+
+  /** An incomplete active Run can be cancelled, but cannot accept new instructions. */
+  runHistoryUnavailable(runId: string): boolean {
+    return this.incompleteRuns.has(runId);
+  }
+
+  runningWithoutHistory(runId: string): boolean {
+    return this.incompleteRuns.has(runId) && this.activeRunIds.has(runId);
   }
 
   async startRun(params: RunStartRequest): Promise<RunStartedResult> {
@@ -807,7 +834,7 @@ export class LongoAppClient {
         "Runtime does not advertise session-lineage capability",
       );
     }
-    if (!isBoundedText(params.sessionId, 160)
+    if (!isCanonicalText(params.sessionId, 160)
       || !isIntegerInRange(params.limit, 1, maximum)) {
       throw new TypeError(
         "session/lineage requires a bounded Session identity and limit",
@@ -880,7 +907,7 @@ export class LongoAppClient {
         "Runtime does not advertise reversible Session archive capability",
       );
     }
-    if (!isBoundedText(params.sessionId, 160) || typeof params.archived !== "boolean") {
+    if (!isCanonicalText(params.sessionId, 160) || typeof params.archived !== "boolean") {
       throw new TypeError("session/archive requires a bounded Session identity and exact collection state");
     }
     return this.request("session/archive", params);
@@ -893,7 +920,7 @@ export class LongoAppClient {
         "Runtime does not advertise irreversible Session deletion",
       );
     }
-    if (!isBoundedText(params.sessionId, 160)) {
+    if (!isCanonicalText(params.sessionId, 160)) {
       throw new TypeError("session/delete requires a bounded Session identity");
     }
     return this.request("session/delete", params);
@@ -907,7 +934,7 @@ export class LongoAppClient {
       );
     }
     const title = params.title.replace(/\s+/gu, " ").trim();
-    if (!isBoundedText(params.sessionId, 160)
+    if (!isCanonicalText(params.sessionId, 160)
       || !isBoundedDisplayText(title, 160, false)) {
       throw new TypeError(
         "session/rename requires a bounded Session identity and display-safe title",
@@ -1351,6 +1378,10 @@ export class LongoAppClient {
     params: AppProtocolMethodMap[M]["params"],
   ): Promise<AppResult<M>> {
     this.assertRequestState(method);
+    if ((method === "run/steer" || method === "run/followUp") && isRecord(params)
+      && typeof params.runId === "string" && this.runHistoryUnavailable(params.runId)) {
+      return Promise.reject(violation("client.runtime-snapshot-incomplete", "Cannot submit input without Run history"));
+    }
     if (this.pending.size >= MAX_PENDING_REQUESTS) {
       return Promise.reject(violation(
         "client.request-capacity",
@@ -1361,22 +1392,13 @@ export class LongoAppClient {
     let bytes: Uint8Array;
     let requestParams: unknown;
     try {
-      const encoded = JSON.stringify({
-        jsonrpc: "2.0",
-        id,
-        method,
-        params,
-      });
-      bytes = UTF8.encode(`${encoded}\n`);
-      if (bytes.length - 1 > MAX_APP_FRAME_BYTES) {
-        return Promise.reject(violation(
-          "client.request-too-large",
-          "App request exceeds the version-one frame byte limit",
-        ));
-      }
+      const frame = encodeAppRequest(id, method, params);
+      bytes = frame.bytes;
+      const encoded = frame.encoded;
       // Correlate replies with the exact sent values, independent of later caller mutations.
       requestParams = (JSON.parse(encoded) as { readonly params?: unknown }).params;
     } catch (cause) {
+      if (cause instanceof AppProtocolViolation) return Promise.reject(cause);
       return Promise.reject(new AppProtocolViolation(
         "client.request-not-json",
         "App request cannot be represented as JSON",
@@ -1996,6 +2018,10 @@ export class LongoAppClient {
           "Runtime emitted an event after the authoritative task-final",
         );
       }
+      if (this.runHistoryUnavailable(event.runId)) {
+        this.acceptIncompleteRunEvent(event);
+        return;
+      }
       const values = this.terminalValues.get(event.runId)
         ?? new RunValueProjection();
       this.terminalValues.set(event.runId, values);
@@ -2008,8 +2034,7 @@ export class LongoAppClient {
           );
         }
         const terminal = values.finish(event);
-        this.terminalResults.set(event.runId, terminal);
-        this.terminalWaiters.get(event.runId)?.resolve(terminal);
+        this.settleTerminal(event.runId, terminal);
         this.activeRunIds.delete(event.runId);
         this.sequences.delete(event.runId);
       }
@@ -2084,13 +2109,28 @@ export class LongoAppClient {
     }
     this.runIds.add(snapshot.runId);
     this.activeRunIds.add(snapshot.runId);
+    if (!snapshot.complete) this.incompleteRuns.set(snapshot.runId, snapshot.sessionId);
     for (const event of snapshot.events) {
       this.rememberEventIdentity(event);
-      this.applyAttachedRunEvent(event);
+      if (snapshot.complete) this.applyAttachedRunEvent(event);
+      else this.acceptIncompleteRunEvent(event);
     }
     if (this.activeRunIds.has(snapshot.runId)) {
       this.sequences.set(snapshot.runId, snapshot.snapshotSequence);
     }
+  }
+
+  private acceptIncompleteRunEvent(event: AppEvent): void {
+    if (this.incompleteRuns.get(event.runId) !== event.sessionId) {
+      throw violation("client.runtime-snapshot-conflict", "Incomplete Run event belongs to another Session");
+    }
+    // Do not reconstruct an approval, output or tool result from an unknown prefix.
+    if (event.type !== "run/completed" && event.type !== "run/failed") return;
+    if (!event.authoritative) throw violation("client.terminal-not-authoritative", "Task-final must be authoritative");
+    this.settleTerminal(event.runId, { event, historyComplete: false });
+    this.activeRunIds.delete(event.runId);
+    this.sequences.delete(event.runId);
+    this.notifyEventListeners(event);
   }
 
   private applyAttachedRunEvent(event: AppEvent): void {
@@ -2117,12 +2157,18 @@ export class LongoAppClient {
         );
       }
       const terminal = values.finish(event);
-      this.terminalResults.set(event.runId, terminal);
-      this.terminalWaiters.get(event.runId)?.resolve(terminal);
+      this.settleTerminal(event.runId, terminal);
       this.activeRunIds.delete(event.runId);
       this.sequences.delete(event.runId);
     }
     this.notifyEventListeners(event);
+  }
+
+  private settleTerminal(runId: string, terminal: TerminalRunEventProjector): void {
+    this.terminalResults.set(runId, terminal);
+    this.terminalValues.delete(runId);
+    this.terminalWaiters.get(runId)?.resolve(terminal);
+    this.terminalWaiters.delete(runId);
   }
 
   private ensureTerminalWaiter(
@@ -2189,6 +2235,8 @@ export class LongoAppClient {
     for (const waiter of this.terminalWaiters.values()) {
       waiter.reject(failure);
     }
+    this.terminalWaiters.clear();
+    this.terminalValues.clear();
     this.completion.reject(failure);
     this.notifyDiagnostic("App protocol client failed", failure);
     void this.close().catch((closeFailure: unknown) => {
@@ -2214,6 +2262,8 @@ export class LongoAppClient {
           waiter.reject(failure);
         }
       }
+      this.terminalWaiters.clear();
+      this.terminalValues.clear();
       this.completion.resolve();
     }
   }
@@ -2535,7 +2585,7 @@ function assertRuntimeListResult(
   for (const run of value.runs) {
     if (!isRecord(run) || !hasExactKeys(run, ["sessionId", "runId", "lifecycle"])
       || typeof run.sessionId !== "string" || run.sessionId.length > 160
-      || run.sessionId !== run.sessionId.trim()
+      || (run.sessionId !== "" && !isCanonicalText(run.sessionId, 160))
       || !isBoundedText(run.runId, 160)
       || (run.lifecycle !== "RUNNING" && run.lifecycle !== "TERMINAL")
       || runIds.has(run.runId)
@@ -2572,7 +2622,7 @@ function assertRuntimeSnapshotResult(
       && value.lifecycle !== "TERMINAL")
     || typeof value.sessionId !== "string"
     || value.sessionId.length > 160
-    || value.sessionId !== value.sessionId.trim()
+    || (value.sessionId !== "" && !isCanonicalText(value.sessionId, 160))
     || typeof value.runId !== "string"
     || value.runId.length > 160
     || value.runId !== value.runId.trim()
@@ -2837,7 +2887,7 @@ function assertSessionListResult(
         "taskOutcome",
         "executionEnvironment",
       ])
-      || !isBoundedText(session.sessionId, 160)
+      || !isCanonicalText(session.sessionId, 160)
       || !isSessionTitle(session.title)
       || !isIsoInstant(session.updatedAt)
       || !isIntegerInRange(session.messageCount, 1, Number.MAX_SAFE_INTEGER)
@@ -2853,7 +2903,7 @@ function assertSessionListResult(
       || ((session.completion === "COMPLETED")
         !== (session.continuation === "NORMAL"))
       || typeof session.forkedFromSessionId !== "string"
-      || session.forkedFromSessionId.length > 160
+      || (session.forkedFromSessionId !== "" && !isCanonicalText(session.forkedFromSessionId, 160))
       || (session.forkedFromSessionId.length === 0
         ? session.forkedFromVersion !== 0
         : session.forkedFromSessionId === session.sessionId
@@ -3124,7 +3174,7 @@ function assertSessionLineageResult(
     }
     return value as unknown as SessionLineageResult;
   }
-  if (!isBoundedText(value.rootSessionId, 160)
+  if (!isCanonicalText(value.rootSessionId, 160)
     || value.sessions.length === 0
     || value.totalSessions < value.sessions.length
     || value.truncated !== (value.totalSessions > value.sessions.length)) {
@@ -3154,7 +3204,7 @@ function assertSessionLineageResult(
         "taskOutcome",
         "executionEnvironment",
       ])
-      || !isBoundedText(session.sessionId, 160)
+      || !isCanonicalText(session.sessionId, 160)
       || !isSessionTitle(session.title)
       || !isIsoInstant(session.updatedAt)
       || !isIntegerInRange(session.messageCount, 1, Number.MAX_SAFE_INTEGER)
@@ -3170,7 +3220,7 @@ function assertSessionLineageResult(
       || ((session.completion === "COMPLETED")
         !== (session.continuation === "NORMAL"))
       || typeof session.forkedFromSessionId !== "string"
-      || session.forkedFromSessionId.length > 160
+      || (session.forkedFromSessionId !== "" && !isCanonicalText(session.forkedFromSessionId, 160))
       || (session.forkedFromSessionId.length === 0
         ? session.forkedFromVersion !== 0
         : session.forkedFromSessionId === session.sessionId
@@ -3270,8 +3320,8 @@ function assertSessionForkResult(
 }
 
 function assertSessionRecoverParams(params: SessionRecoverParams): void {
-  if (!isBoundedText(params.sourceSessionId, 160)
-    || !isBoundedText(params.targetSessionId, 160)
+  if (!isCanonicalText(params.sourceSessionId, 160)
+    || !isCanonicalText(params.targetSessionId, 160)
     || params.sourceSessionId === params.targetSessionId
     || (params.modelProfile !== "INHERIT" && params.modelProfile !== "CURRENT")) {
     throw violation(
@@ -3286,7 +3336,7 @@ function assertRunStartParams(params: RunStartParams): void {
     || !hasExactKeys(params, ["prompt", "inputId", "sessionId", "intent", "approvalPolicy", "collaborationMode", "modelProfileId", "metadata"])
     || !isProductPromptSubmission(params.prompt)
     || !isBoundedText(params.inputId, 160)
-    || (params.sessionId !== "" && !isBoundedText(params.sessionId, 160))
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || (params.intent !== "NORMAL"
       && params.intent !== "RECOVERY"
       && params.intent !== "DELIVERY_RECOVERY")
@@ -3323,8 +3373,8 @@ function assertRunTextControlParams(params: RunTextControlParams): void {
 }
 
 function assertSessionForkParams(params: SessionForkParams): void {
-  if (!isBoundedText(params.sourceSessionId, 160)
-    || !isBoundedText(params.targetSessionId, 160)
+  if (!isCanonicalText(params.sourceSessionId, 160)
+    || !isCanonicalText(params.targetSessionId, 160)
     || params.sourceSessionId === params.targetSessionId
     || (params.modelProfile !== "INHERIT" && params.modelProfile !== "CURRENT")
     || (params.sourceVersion !== -1
@@ -3355,7 +3405,7 @@ function assertSessionTranscriptParams(
     1,
     params.snapshotVersion + 1,
   );
-  if (!isBoundedText(params.sessionId, 160)
+  if (!isCanonicalText(params.sessionId, 160)
     || (!initial && !bound)
     || !isIntegerInRange(params.maxItems, 1, maximum)) {
     throw violation(
@@ -3371,7 +3421,7 @@ function assertSessionOpenParams(
 ): void {
   const transcriptMaximum = initialized?.capabilities.maxSessionTranscriptItems;
   const evidenceMaximum = initialized?.capabilities.maxSessionRunEvidenceItems;
-  if (!isBoundedText(params.sessionId, 160)
+  if (!isCanonicalText(params.sessionId, 160)
     || transcriptMaximum === undefined
     || evidenceMaximum === undefined
     || !isIntegerInRange(params.maxTranscriptItems, 1, transcriptMaximum)
@@ -3678,7 +3728,7 @@ function assertSessionTranscriptResult(
 }
 
 function assertSessionInputListParams(params: SessionInputListParams): void {
-  if (!isBoundedText(params.sessionId, 160)) {
+  if (!isCanonicalText(params.sessionId, 160)) {
     throw violation(
       "client.params-invalid",
       "session/input/list requires a bounded Session identity",
@@ -3726,7 +3776,7 @@ function assertSessionInputIdentityParams(
   params: SessionInputReadParams,
   method: string,
 ): void {
-  if (!isBoundedText(params.sessionId, 160)
+  if (!isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.inputId, 160)) {
     throw violation(
       "client.params-invalid",
@@ -3878,7 +3928,7 @@ function assertSessionRunEvidenceParams(
     params.snapshotVersion === 0 ? 1 : 2,
     params.snapshotVersion + 1,
   ));
-  if (!isBoundedText(params.sessionId, 160)
+  if (!isCanonicalText(params.sessionId, 160)
     || (!initial && !fixed)
     || !isIntegerInRange(params.maxItems, 1, maximum)) {
     throw violation(
@@ -4029,7 +4079,7 @@ function assertSessionRunDiffParams(
       "cursor",
       "maxEntries",
     ])
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isIntegerInRange(
       params.sessionVersion,
       1,
@@ -4266,7 +4316,7 @@ function assertProductStateReadParams(params: ProductStateReadParams): void {
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId"])
     || typeof params.sessionId !== "string"
-    || params.sessionId.length > 160) {
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))) {
     throw violation(
       "client.params-invalid",
       "product/state/read requires one bounded draft slot",
@@ -4290,7 +4340,7 @@ function assertProductStateUpdateParams(
       Number.MAX_SAFE_INTEGER,
     )
     || typeof params.sessionId !== "string"
-    || params.sessionId.length > 160
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || !isProductUiPreferences(params.preferences)
     || !isProductPromptDraft(params.draft)) {
     throw violation(
@@ -4483,7 +4533,7 @@ function assertTaskCriterionEvidenceResult(
     || !hasExactKeys(value, ["sessionId", "briefRevision", "runId", "criteria"])
     || value.sessionId !== brief.sessionId
     || value.briefRevision !== brief.revision
-    || value.runId !== latestRunId
+    || value.runId !== (brief.revision === 0 ? "" : latestRunId)
     || !Array.isArray(value.criteria)
     || value.criteria.length !== brief.successCriteria.length
     || !value.criteria.every(isTaskCriterionEvidence)
@@ -4552,7 +4602,7 @@ function assertProductArtifactStageParams(
       && params.scope !== "SESSION"
       && params.scope !== "WORKSPACE")
     || typeof params.sessionId !== "string"
-    || params.sessionId.length > 160
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || ((params.scope === "SESSION") !== (params.sessionId.length > 0))
     || !isBoundedDisplayText(params.label, 512, false)
     || typeof params.mediaType !== "string"
@@ -4764,6 +4814,7 @@ function assertWorkspaceReferenceSearchParams(
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "query", "kinds", "limit"])
     || !isBoundedDisplayText(params.sessionId, 160, true)
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || !isBoundedDisplayText(params.query, 256, false)
     || !Array.isArray(params.kinds)
     || params.kinds.length < 1
@@ -4785,6 +4836,7 @@ function assertWorkspaceReferenceSearchSessionParams(
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "searchSessionId", "query", "kinds", "limit"])
     || !isBoundedDisplayText(params.sessionId, 160, true)
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || typeof params.searchSessionId !== "string"
     || !/^workspace-search:[a-f0-9]{32}$/u.test(params.searchSessionId)) {
     throw violation(
@@ -4806,6 +4858,7 @@ function assertWorkspaceReferenceSearchSessionStopParams(
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "searchSessionId"])
     || !isBoundedDisplayText(params.sessionId, 160, true)
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || typeof params.searchSessionId !== "string"
     || !/^workspace-search:[a-f0-9]{32}$/u.test(params.searchSessionId)) {
     throw violation(
@@ -5010,6 +5063,7 @@ function assertWorkspaceFileOpenParams(params: WorkspaceFileOpenParams, maximumL
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "path", "startLine", "maxLines", "maxBytes"])
     || !isBoundedDisplayText(params.sessionId, 160, true)
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || !isBoundedDisplayText(params.path, 4096, false)
     || /[\u0000-\u001f\u007f]/u.test(params.path)
     || !isIntegerInRange(params.startLine, 1, 2_147_483_647)
@@ -5034,6 +5088,7 @@ function assertWorkspaceFilePreviewParams(
       "maxBytes",
     ])
     || !isBoundedDisplayText(params.sessionId, 160, true)
+    || (params.sessionId !== "" && !isCanonicalText(params.sessionId, 160))
     || typeof params.referenceId !== "string"
     || !/^workspace-ref:[a-f0-9]{64}$/u.test(params.referenceId)
     || !isWorkspaceRelativePath(params.path)
@@ -5132,120 +5187,6 @@ function assertManagedWorktreeCreateResult(
 function isAbsoluteDisplayPath(value: unknown): value is string {
   return isBoundedDisplayText(value, 8_192, false)
     && (value.startsWith("/") || value.startsWith("\\\\") || /^[A-Za-z]:[\\/]/u.test(value));
-}
-
-function assertTerminalSnapshot(value: unknown, sessionId?: string): TerminalSnapshot {
-  if (!isRecord(value)
-    || !hasExactKeys(value, ["terminalId", "sessionId", "title", "status", "outputCursor", "exitCode"])
-    || typeof value.terminalId !== "string" || value.terminalId.trim().length === 0
-    || value.terminalId.length > 160
-    || typeof value.sessionId !== "string" || value.sessionId.trim().length === 0
-    || value.sessionId.length > 160
-    || (sessionId !== undefined && value.sessionId !== sessionId)
-    || typeof value.title !== "string" || value.title.trim().length === 0 || value.title.length > 160
-    || (value.status !== "RUNNING" && value.status !== "EXITED")
-    || !isIntegerInRange(value.outputCursor, 0, Number.MAX_SAFE_INTEGER)
-    || !isIntegerInRange(value.exitCode, -1, Number.MAX_SAFE_INTEGER)
-    || (value.status === "RUNNING" && value.exitCode !== -1)
-    || (value.status === "EXITED" && value.exitCode < 0)) {
-      throw invalidTerminalResult();
-  }
-  return value as unknown as TerminalSnapshot;
-}
-
-function assertTerminalListResult(
-  value: unknown,
-  params: TerminalListParams,
-  initialized: InitializeResult | undefined,
-): TerminalListResult {
-  const capabilities = requireTerminalCapabilities(initialized);
-  if (!isRecord(value) || !hasExactKeys(value, ["terminals"])
-    || !Array.isArray(value.terminals)
-    || value.terminals.length > capabilities.maxTerminalSessions) {
-    throw invalidTerminalResult();
-  }
-  const identities = new Set<string>();
-  for (const item of value.terminals) {
-    const terminal = assertTerminalSnapshot(item, params.sessionId);
-    if (identities.has(terminal.terminalId)) {
-      throw invalidTerminalResult();
-    }
-    identities.add(terminal.terminalId);
-  }
-  return value as unknown as TerminalListResult;
-}
-
-function assertTerminalOutputResult(
-  value: unknown,
-  terminal: TerminalSnapshot,
-  requestedCursor: number,
-  maxCharacters: number,
-): void {
-  if (!isRecord(value) || typeof value.output !== "string" || value.output.length > maxCharacters
-    || !isIntegerInRange(value.nextCursor, 0, terminal.outputCursor)
-    || typeof value.truncated !== "boolean") {
-    throw invalidTerminalResult();
-  }
-  const start = value.nextCursor - value.output.length;
-  if (start < requestedCursor || value.truncated !== (start > requestedCursor)) {
-    throw invalidTerminalResult();
-  }
-}
-
-function assertTerminalOpenResult(
-  value: unknown,
-  params: TerminalOpenParams,
-  initialized: InitializeResult | undefined,
-): TerminalOpenResult {
-  const capabilities = requireTerminalCapabilities(initialized);
-  if (!isRecord(value) || !hasExactKeys(value, ["terminal", "output", "nextCursor", "truncated"])) {
-    throw invalidTerminalResult();
-  }
-  const terminal = assertTerminalSnapshot(value.terminal, params.sessionId);
-  assertTerminalOutputResult(value, terminal, 0, capabilities.maxTerminalReadCharacters);
-  return value as unknown as TerminalOpenResult;
-}
-
-function assertTerminalReadResult(
-  value: unknown,
-  params: TerminalReadParams,
-  initialized: InitializeResult | undefined,
-): TerminalReadResult {
-  requireTerminalCapabilities(initialized);
-  if (!isRecord(value) || !hasExactKeys(value, ["terminal", "output", "nextCursor", "truncated"])) {
-    throw invalidTerminalResult();
-  }
-  const terminal = assertTerminalSnapshot(value.terminal);
-  if (terminal.terminalId !== params.terminalId) {
-    throw invalidTerminalResult();
-  }
-  assertTerminalOutputResult(value, terminal, params.cursor, params.maxCharacters);
-  return value as unknown as TerminalReadResult;
-}
-
-function assertTerminalWriteResult(value: unknown, params: TerminalWriteParams): TerminalWriteResult {
-  if (!isRecord(value) || !hasExactKeys(value, ["terminalId", "accepted"])
-    || value.terminalId !== params.terminalId || typeof value.accepted !== "boolean") {
-    throw invalidTerminalResult();
-  }
-  return value as unknown as TerminalWriteResult;
-}
-
-function assertTerminalResizeResult(value: unknown, params: TerminalResizeParams): TerminalResizeResult {
-  if (!isRecord(value) || !hasExactKeys(value, ["terminalId", "columns", "rows", "accepted"])
-    || value.terminalId !== params.terminalId || value.columns !== params.columns || value.rows !== params.rows
-    || typeof value.accepted !== "boolean") {
-    throw invalidTerminalResult();
-  }
-  return value as unknown as TerminalResizeResult;
-}
-
-function assertTerminalCloseResult(value: unknown, params: TerminalCloseParams): TerminalCloseResult {
-  if (!isRecord(value) || !hasExactKeys(value, ["terminalId", "closed"])
-    || value.terminalId !== params.terminalId || typeof value.closed !== "boolean") {
-    throw invalidTerminalResult();
-  }
-  return value as unknown as TerminalCloseResult;
 }
 
 function isProductUiPreferences(value: unknown): boolean {
@@ -5509,7 +5450,7 @@ function assertQuestionAnswerParams(params: QuestionAnswerParams): void {
 }
 
 function assertApprovalGrantListParams(params: ApprovalGrantListParams): void {
-  if (!isBoundedText(params.sessionId, 160)) {
+  if (!isCanonicalText(params.sessionId, 160)) {
     throw new TypeError("sessionId must identify one approval-grant owner");
   }
 }
@@ -5707,7 +5648,11 @@ function assertWorkspaceDiffResult(
       "nextCursor",
       "totalEntries",
       "truncated",
+      "snapshotId",
     ])
+    || typeof value.snapshotId !== "string"
+    || !value.snapshotId || value.snapshotId.length > 160
+    || (params.cursor !== 0 && params.snapshotId !== value.snapshotId)
     || value.runId !== params.runId
     || value.cursor !== params.cursor
     || !Array.isArray(value.entries)

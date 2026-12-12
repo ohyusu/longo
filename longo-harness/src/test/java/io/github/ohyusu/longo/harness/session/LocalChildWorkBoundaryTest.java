@@ -73,6 +73,28 @@ class LocalChildWorkBoundaryTest {
   ChildSettlementRequest disposition(CommandRef w){var v=view(w);return new ChildSettlementRequest(v.workRevision(),List.of(new ChildSettlementRequest.Item(w,v.delivery().map(ChildWorkResponse.Delivery::deliveryRef),ChildSettlementRequest.Disposition.NOT_ADOPTED,"EXPLICIT_NOT_ADOPTED")));}
   public void close(){held.complete(answer());parent.close();runtime.close();child.close();}
  }
+ @Test void maxLengthApprovedTargetsRemainUsableInASingleDeclaration() throws Exception {
+  var observed = new AtomicReference<ModelRequest>();
+  try (var f = new Fixture(false, Clock.systemUTC(), x -> model((request, context) -> {
+    observed.set(request);
+    return CompletableFuture.completedFuture(answer());
+  }), null)) {
+   var access = f.child.sessionAccess();
+   var scope = ParentScopeRef.of(await(access.creationScope()).scope());
+   var targets = new ArrayList<ChildSessionTarget>();
+   for (int i = 0; i < 64; i++) {
+    targets.add(ChildSessionTarget.of(String.format(Locale.ROOT, "%0256d", i), access, scope,
+        CreateSessionRequest.defaults(), RunLimits.defaults()));
+   }
+   try (var runtime = new ChildSessionRuntime(new ChildSessionOptions(targets, 1, 1))) {
+    f.parent.childWork = new LocalChildWork(f.parent, runtime);
+    assertEquals(TurnStatus.SUCCEEDED, await(f.parent.completion(f.start().turnId())).status());
+    String schema = ((ToolInputContract.JsonSchema) observed.get().tools().stream().filter(t -> t.name().equals("child_submit"))
+        .findFirst().orElseThrow().inputContract()).schema();
+    for (var target : targets) assertTrue(schema.contains(json(ChildWorkCodec.target(target.ref()))));
+   }
+  }
+ }
  @Test void actualToolResultAndNextOriginalStepAdoptBeforeFinalAndNewCommandsRemainNonControl()throws Exception{
   AtomicReference<CommandRef> work=new AtomicReference<>();AtomicInteger calls=new AtomicInteger();
   try(var f=new Fixture(false,Clock.systemUTC(),x->model((r,c)->{int n=calls.incrementAndGet();if(n==1)return CompletableFuture.completedFuture(tool("child_submit",json(Map.of("destination",Map.of("kind","NEW_SESSION","target",ChildWorkCodec.target(x.target.ref())),"input","goal"))));if(n==2){var message=r.messages().stream().filter(m->m.role()==MessageRole.TOOL).reduce((a,b)->b).orElseThrow();var v=ChildWorkReader.read(message.toolResultPayload().orElseThrow().structuredJson().orElseThrow().getBytes(StandardCharsets.UTF_8));work.set(v.workCommand());return CompletableFuture.completedFuture(tool("child_collect",json(Map.of("workCommand",ChildWorkCodec.command(v.workCommand()),"goalRevision","1"))));}assertTrue(r.messages().stream().flatMap(m->m.toolResultPayload().stream()).anyMatch(p->p.structuredJson().orElse("").contains("outputText")));return CompletableFuture.completedFuture(answer());}),null)){
@@ -234,7 +256,7 @@ class LocalChildWorkBoundaryTest {
   Instant now=Instant.now().truncatedTo(ChronoUnit.SECONDS).plusNanos(123456789);Clock clock=Clock.fixed(now,ZoneOffset.UTC);
   try(var f=new Fixture(false,clock,null,null)){
    Instant authorized=now.plusSeconds(30).truncatedTo(ChronoUnit.MICROS);var request=SubmitRequest.of(List.of(MessageContent.text("work")),Optional.empty(),Optional.empty(),OptionalLong.empty(),Optional.of(authorized));var turn=f.start(request);assertTrue(f.entered.await(5,TimeUnit.SECONDS));
-   synchronized(f.parent.lock){assertNotEquals(0,f.parent.turns.get(turn.turnId()).executionDeadline.getNano()%1000);}
+   synchronized(f.parent.lock){assertNotEquals(0, now.getNano() % 1000);assertEquals(authorized,f.parent.turns.get(turn.turnId()).executionDeadline);}
    var a=f.admit(turn,"work");var v=f.view(a.commandRef());assertEquals(authorized,v.deadline());assertEquals(0,v.deadline().getNano()%1000);assertEquals(v,ChildWorkReader.read(ChildWorkCodec.encode(v).bytes()));f.delivery(a.commandRef());f.held.complete(answer());f.blocked(turn);f.parent.childWork.settle(turn,f.disposition(a.commandRef()),"settle",f.parent.actor,()->{});await(f.parent.completion(turn.turnId()));
   }
  }

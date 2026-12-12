@@ -73,6 +73,22 @@ class DeepSeekPairRecoveryTest(unittest.TestCase):
             self.assertEqual(retained, self.identities(root))
             self.assertFalse((root / "recovered.json").exists())
 
+    def test_raw_success_cannot_override_product_verification_or_intervention(self):
+        for key in ("productCompleted", "behaviorResolved", "unknownOperations", "manualInterventions"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.write_run(root, self.plan(["complete-task"]), ["complete-task"])
+                trial = root / "candidate" / "complete-task" / "trial.json"
+                row = pair.load_json(trial)
+                if key in row:
+                    row[key] = False
+                else:
+                    row["metrics"][key] = 1
+                trial.write_bytes(pair.canonical(row))
+                with self.assertRaisesRegex(pair.PairError, "success conflicts"):
+                    self.recover(root, ["complete-task"])
+                self.assertFalse((root / "recovered.json").exists())
+
     def test_unknown_fact_is_preserved_without_success_or_retry_authority(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -224,7 +240,9 @@ class DeepSeekPairRecoveryTest(unittest.TestCase):
                                         "retryBackoffMs": 0, "retryFailureCodes": [],
                                         "firstEventP95Ms": 120, "completionP95Ms": 700},
             },
-            "candidate": {"paths": ["src/Fixture.java"]},
+            "candidate": {"paths": ["src/main/java/Fixture.java"], "hiddenTestOverlap": [], "pathPolicyPassed": True},
+            "verification": {"resolved": not unknown},
+            "adapter": {"exitCode": 0, "timedOut": False, "startError": None},
         }
         (trial_root / "trial.json").write_bytes(pair.canonical(trial) + b"\n")
 

@@ -63,7 +63,7 @@ export function parseTerminalProductCommand(
   if (first === "auth") {
     if (argv.length !== 3) {
       throw new Error(
-        "Usage: longo auth <login|status|logout> <openai|openai-compatible|zhipu|deepseek|anthropic>",
+        "Usage: longo auth <login|status|logout> <" + availableProductProviders().join("|") + ">",
       );
     }
     const action = argv[1];

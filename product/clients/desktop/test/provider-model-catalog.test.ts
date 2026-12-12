@@ -121,12 +121,12 @@ describe("Desktop provider model catalog", () => {
     assert.equal(second.warning, "credential-required");
   });
 
-  test("serves a fresh cache immediately without a credential", async () => {
+  test("serves a fresh cache immediately for the same account", async () => {
     const cacheFile = await temporaryCache();
     await seed(cacheFile);
 
     const result = await discoverProductModels({
-      provider: "openai",
+      provider: "openai", apiKey: "seed-key",
       forceRefresh: false,
       cacheFile,
       now: () => new Date("2026-08-28T00:04:00Z"),
@@ -141,7 +141,7 @@ describe("Desktop provider model catalog", () => {
     assert.ok(result.models.includes("gpt-5.7-terra"));
   });
 
-  test("does not unlock secure credential storage while a fresh catalog cache is usable", async () => {
+  test("hides another account’s cached models without confirmation", async () => {
     const cacheFile = await temporaryCache();
     await seed(cacheFile);
     let credentialReads = 0;
@@ -160,12 +160,26 @@ describe("Desktop provider model catalog", () => {
       }) as typeof fetch,
     });
 
-    assert.equal(credentialReads, 0);
-    assert.equal(result.source, "cache");
-    assert.equal(result.warning, "");
+    assert.equal(credentialReads, 1);
+    assert.equal(result.source, "builtin");
+    assert.equal(result.warning, "credential-required");
+    assert.ok(!result.models.includes("gpt-5.7-terra"));
   });
 
-  test("resolves a stored credential only when an explicit refresh needs the provider", async () => {
+  test("switching accounts at the same endpoint bypasses the fresh directory", async () => {
+    const cacheFile = await temporaryCache();
+    await seed(cacheFile);
+    const result = await discoverProductModels({
+      provider: "openai", cacheFile, forceRefresh: false,
+      resolveApiKey: async () => "new-account",
+      now: () => new Date("2026-08-28T00:04:00Z"),
+      fetchImplementation: (async () => new Response(JSON.stringify({ object: "list", data: [{ id: "gpt-5.6" }] }))) as typeof fetch,
+    });
+    assert.equal(result.source, "live");
+    assert.deepEqual(result.models, ["gpt-5.6"]);
+  });
+
+  test("resolves a stored credential when an explicit refresh needs the provider", async () => {
     const cacheFile = await temporaryCache();
     await seed(cacheFile);
     let credentialReads = 0;
@@ -307,10 +321,9 @@ describe("Desktop provider model catalog", () => {
       }) as typeof fetch,
     });
 
-    assert.equal(result.source, "cache");
-    assert.equal(result.stale, true);
+    assert.equal(result.source, "builtin");
     assert.equal(result.warning, "credential-required");
-    assert.ok(result.models.includes("gpt-5.7-terra"));
+    assert.ok(!result.models.includes("gpt-5.7-terra"));
   });
 
   test("keeps stale cached models when refresh fails", async () => {
@@ -319,7 +332,7 @@ describe("Desktop provider model catalog", () => {
 
     const result = await discoverProductModels({
       provider: "openai",
-      apiKey: "offline-key",
+      apiKey: "seed-key",
       forceRefresh: true,
       cacheFile,
       now: () => new Date("2026-08-28T01:00:00Z"),
@@ -500,7 +513,7 @@ describe("Desktop provider model catalog", () => {
       fetchImplementation,
     });
     const cached = await discoverProductModels({
-      provider: "deepseek",
+      provider: "deepseek", apiKey: "fixture-key-never-persist",
       forceRefresh: false,
       cacheFile,
       now: () => new Date("2026-11-18T00:01:00Z"),

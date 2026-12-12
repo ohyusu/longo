@@ -27,7 +27,7 @@ if [ -z "$COLLECTOR_BIN" ] || [ ! -x "$COLLECTOR_BIN" ]; then
     echo "OTELCOL_BIN must name an executable OpenTelemetry Collector binary" >&2
     exit 2
 fi
-for command_name in curl rg ruby; do
+for command_name in curl ruby python3; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
         echo "Required command is unavailable: $command_name" >&2
         exit 2
@@ -69,33 +69,11 @@ done
     -Potel-collector verify \
     -Dlongo.otel.endpoint="http://127.0.0.1:$OTLP_HTTP_PORT"
 
-for expected in \
-    longo.run \
-    longo.model \
-    longo.run.duration \
-    longo.model.duration
-do
-    attempt=0
-    until rg -F "$expected" "$COLLECTOR_LOG" >/dev/null 2>&1; do
-        attempt=$((attempt + 1))
-        if [ "$attempt" -ge 40 ]; then
-            echo "Collector evidence is missing: $expected" >&2
-            sed -n '1,320p' "$COLLECTOR_LOG" >&2
-            exit 1
-        fi
-        sleep 0.25
-    done
-done
-
-for secret in \
-    collector-prompt-secret-64bd \
-    collector-instruction-secret-48ac \
-    collector-output-secret-15f2
-do
-    if rg -F "$secret" "$COLLECTOR_LOG" >/dev/null 2>&1; then
-        echo "Collector evidence leaked protected content: $secret" >&2
-        exit 1
-    fi
-done
+# ForceFlush has finished. Stop and reap the collector so delayed debug
+# output and shutdown records are included in the same redaction check.
+kill -TERM "$COLLECTOR_PID"
+wait "$COLLECTOR_PID"
+COLLECTOR_PID=
+python3 "$REPO_DIR/scripts/check_conformance_evidence.py" collector "$COLLECTOR_LOG"
 
 echo "OpenTelemetry Collector conformance verified: OTLP/HTTP traces+metrics, redaction"

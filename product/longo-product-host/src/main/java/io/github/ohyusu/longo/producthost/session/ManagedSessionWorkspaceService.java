@@ -55,7 +55,7 @@ final class ManagedSessionWorkspaceService {
             var files=git.reviewFiles(plan.sourceBaseCommit());
             var changed=files.stream().map(f->f.evidence().path()).toList();
             var candidates=new ArrayList<VerificationCandidate>();
-            for(Path path:ManagedWorkspaceCommandEvidence.candidates(resources.artifactRoot(binding))){
+            for(Path path:eligibleCommands(binding,paths,tree.digest(),changed)){
                 var original=ManagedWorkspaceCommandEvidence.read(path,resources,binding);
                 if(qualified(original,paths,tree.digest(),changed).isPresent())
                     candidates.add(new VerificationCandidate(path,WorkspaceResourceDocuments.digest(readBytes(path)),
@@ -80,7 +80,10 @@ final class ManagedSessionWorkspaceService {
                         ||!command.prepared().source().turnRef().equals(candidate.turnRef())
                         ||!command.operation().runId().equals(candidate.runId()))
                     throw new IllegalStateException("workspace.review-command-material-changed");
-                kind=qualified(command,paths,tree.digest(),capture.files().stream().map(f->f.evidence().path()).toList())
+                var changed = capture.files().stream().map(f->f.evidence().path()).toList();
+                if (!eligibleCommands(binding, paths, tree.digest(), changed).contains(candidate.material()))
+                    throw new IllegalStateException("workspace.review-verification-changed");
+                kind=qualified(command,paths,tree.digest(),changed)
                         .orElseThrow(()->new IllegalStateException("workspace.review-verification-changed"));
                 effective=Optional.of(command);
             }
@@ -188,7 +191,8 @@ final class ManagedSessionWorkspaceService {
             try{
                 var command=ManagedWorkspaceCommandEvidence.read(path,resources,binding);
                 var changed=new ArrayList<String>();for(var file:document.get("files"))changed.add(text(file,"path"));
-                if(!qualified(command,paths,tree.digest(),changed).filter(text(verification,"kind")::equals).isPresent()
+                if(!eligibleCommands(binding,paths,tree.digest(),changed).contains(path)
+                        || !qualified(command,paths,tree.digest(),changed).filter(text(verification,"kind")::equals).isPresent()
                         ||!command.spec().originalCommandDigest().equals(text(verification,"commandDigest")))
                     throw new IllegalStateException("workspace.review-verification-changed");
             }catch(IOException failure){throw new IllegalStateException("workspace.review-command-unavailable",failure);}
@@ -219,19 +223,106 @@ final class ManagedSessionWorkspaceService {
         return new ProductDeliveryEvidenceSource.Evidence(files,verified&&!files.isEmpty()?Optional.empty():Optional.of("A settled qualified verification covering this current Session review is required"),
                 text(v,"kind"),text(v,"commandDigest"),text(document,"workspaceDigest"));
     }
-    private Optional<String> qualified(ManagedWorkspaceCommandEvidence.Original original,WorkspacePaths paths,String tree,List<String> changed)throws IOException{
-        if(!original.spec().originalWorkspace().equals(paths.root().toString()))throw new IllegalStateException("workspace.verifier-path-mismatch");
-        var op=original.operation();var observed=CommandTool.observePrepared(paths,op.artifactDirectory(),op.occurrenceDigest().substring(7),op.preparedRef(),original.spec().originalCommandDigest());
-        if(!observed.writerSettled()||observed.result().isEmpty()||observed.result().orElseThrow().outcome()!=ToolResult.Outcome.SUCCEEDED)return Optional.empty();
-        var result=observed.result().orElseThrow();if(result.structuredJson().isEmpty())return Optional.empty();
-        var n=WorkspaceResourceDocuments.read(result.structuredJson().orElseThrow().getBytes(java.nio.charset.StandardCharsets.UTF_8),MAX_BYTES);
-        var verification=WorkspaceResourceDocuments.object(n,"verification");var settlement=WorkspaceResourceDocuments.object(n,"settlement");
-        if(!WorkspaceResourceDocuments.bool(verification,"accepted")||!tree.equals(text(settlement,"workspaceAfterDigest"))
-                ||!WorkspaceResourceDocuments.bool(settlement,"complete")||!original.spec().originalCommandDigest().equals(text(n,"commandDigest")))return Optional.empty();
-        var scopes=verification.get("scopePaths");if(scopes==null||!scopes.isArray())return Optional.empty();var pathsInScope=new ArrayList<String>();
-        for(var scope:scopes){if(!scope.isString())return Optional.empty();pathsInScope.add(scope.stringValue());}
-        if(changed.stream().anyMatch(path->pathsInScope.stream().noneMatch(scope->scope.equals(".")||path.equals(scope)||path.startsWith(scope+"/"))))return Optional.empty();
-        return Optional.of(text(verification,"kind"));
+    private List<Path> eligibleCommands(WorkspaceExecutionResources.Binding binding, WorkspacePaths paths,
+            String tree, List<String> changed) throws IOException {
+        record Success(int order, List<String> scopes) {}
+        var successes = new LinkedHashMap<Path, Success>();
+        var orders = new HashSet<Integer>();
+        var failures = new HashMap<String, Integer>();
+        var gitScopes = new HashMap<String, Set<String>>();
+        for (Path file : ManagedWorkspaceCommandEvidence.candidates(resources.artifactRoot(binding))) {
+            var command = ManagedWorkspaceCommandEvidence.read(file, resources, binding);
+            if (!command.prepared().expectedWorkspaceDigest().equals("sha256:" + tree)) continue;
+            int order = ManagedWorkspaceCommandEvidence.ordinal(file);
+            if (order > 0 && !orders.add(order)) throw new IllegalStateException("workspace.command-order-conflict");
+            var op = command.operation();
+            var observation = CommandTool.observePrepared(paths, op.artifactDirectory(),
+                    op.occurrenceDigest().substring(7), op.preparedRef(), command.spec().originalCommandDigest());
+            var candidate = classify(command.spec(), paths);
+            if (!candidate.candidate()) continue;
+            // Older material could claim paths from a different checkout. Only narrow
+            // retained coverage here, never attribute new paths to a past success.
+            if (gitScopes.size() >= 8) gitScopes.clear();
+            var gitScope = candidate.kind().equals("GIT_DIFF_CHECK")
+                    ? gitScopes.computeIfAbsent(command.spec().cwd(), cwd -> currentGitScope(paths, cwd))
+                    : null;
+            if (observation.writerSettled() && observation.result()
+                    .filter(r -> r.outcome() == ToolResult.Outcome.SUCCEEDED).isPresent()) {
+                qualified(command, paths, tree, changed, observation, candidate)
+                        .filter(q -> gitScope == null || gitScope.containsAll(q.scopes()))
+                        .ifPresent(q -> successes.put(file, new Success(order, q.scopes())));
+            } else {
+                var scopes = gitScope == null ? candidate.scopePaths() : gitScope;
+                for (String scope : scopes.isEmpty() ? List.of(".") : scopes)
+                    failures.merge(scope, order, Math::max);
+            }
+        }
+        // Candidate directory order is unrelated to execution order. Use the retained command
+        // scope, including a project-wide success later contradicted by a failing subproject.
+        return successes.entrySet().stream().filter(success -> failures.entrySet().stream().noneMatch(failure ->
+                failure.getValue() >= success.getValue().order() && success.getValue().scopes().stream()
+                        .anyMatch(scope -> overlaps(scope, failure.getKey())))).map(Map.Entry::getKey).toList();
+    }
+
+    private static Set<String> currentGitScope(WorkspacePaths paths, String cwd) {
+        try {
+            return Set.copyOf(WorkspaceEvidence.checkedGitPaths(paths.root(), paths.existingDirectory(cwd)));
+        } catch (IOException | IllegalArgumentException unavailable) {
+            return Set.of();
+        }
+    }
+
+    private static boolean overlaps(String left, String right) {
+        return left.equals(".") || right.equals(".") || left.equals(right)
+                || left.startsWith(right + "/") || right.startsWith(left + "/");
+    }
+
+    private static ProjectBaseline.VerificationCandidate classify(TrustedVerifierSpec spec, WorkspacePaths paths) {
+        return ProjectBaseline.classifyVerification("mixed", paths.root(),
+                paths.root().resolve(spec.cwd()).normalize(), spec.argv(), spec.mode());
+    }
+
+    private record Qualification(String kind, List<String> scopes) {}
+
+    private Optional<String> qualified(ManagedWorkspaceCommandEvidence.Original original,
+            WorkspacePaths paths, String tree, List<String> changed) throws IOException {
+        var op = original.operation();
+        var observed = CommandTool.observePrepared(paths, op.artifactDirectory(), op.occurrenceDigest().substring(7),
+                op.preparedRef(), original.spec().originalCommandDigest());
+        return qualified(original, paths, tree, changed, observed, classify(original.spec(), paths)).map(Qualification::kind);
+    }
+
+    private Optional<Qualification> qualified(ManagedWorkspaceCommandEvidence.Original original, WorkspacePaths paths,
+            String tree, List<String> changed, CommandSettlement.PreparedObservation observed,
+            ProjectBaseline.VerificationCandidate candidate) {
+        if (!original.spec().originalWorkspace().equals(paths.root().toString()))
+            throw new IllegalStateException("workspace.verifier-path-mismatch");
+        if (!candidate.qualified() || !observed.writerSettled() || observed.result().isEmpty()
+                || observed.result().orElseThrow().outcome() != ToolResult.Outcome.SUCCEEDED) return Optional.empty();
+        var result = observed.result().orElseThrow();
+        if (result.structuredJson().isEmpty()) return Optional.empty();
+        var n = WorkspaceResourceDocuments.read(
+                result.structuredJson().orElseThrow().getBytes(java.nio.charset.StandardCharsets.UTF_8), MAX_BYTES);
+        var verification = WorkspaceResourceDocuments.object(n, "verification");
+        var settlement = WorkspaceResourceDocuments.object(n, "settlement");
+        if (!WorkspaceResourceDocuments.bool(verification, "accepted")
+                || !tree.equals(text(settlement, "workspaceBeforeDigest"))
+                || !tree.equals(text(settlement, "workspaceAfterDigest"))
+                || !WorkspaceResourceDocuments.bool(settlement, "complete")
+                || !original.spec().originalCommandDigest().equals(text(n, "commandDigest"))) return Optional.empty();
+        var scopes = verification.get("scopePaths");
+        if (scopes == null || !scopes.isArray()) return Optional.empty();
+        var pathsInScope = new ArrayList<String>();
+        for (var scope : scopes) {
+            if (!scope.isString()) return Optional.empty();
+            pathsInScope.add(scope.stringValue());
+        }
+        String kind = text(verification, "kind");
+        // Git captures exact checked paths at execution. Other scopes come directly from the frozen invocation.
+        if (!candidate.kind().equals(kind) || !kind.equals("GIT_DIFF_CHECK") && !candidate.scopePaths().equals(pathsInScope)
+                || !io.github.ohyusu.longo.code.CodeDeliveryEvidence.validationCoversChanges(
+                        kind, pathsInScope, Set.copyOf(changed))) return Optional.empty();
+        return Optional.of(new Qualification(kind, pathsInScope));
     }
     private TurnResponse turn(TurnRef ref){try(var handle=access.session(ref.sessionRef())){if(!handle.ref().equals(ref.sessionRef()))throw new IllegalStateException("workspace.original-session-mismatch");return handle.turn(ref).toCompletableFuture().join();}}
     private WorkspaceResourcePreparation.CommittedResourcePlan original(SessionRef ref){var value=creation.recover(store,ProductSessionIdentity.alias(ref)).toCompletableFuture().join();if(!value.creation().session().equals(ref))throw new IllegalStateException("workspace.original-session-mismatch");return value;}

@@ -1,6 +1,7 @@
 package io.github.ohyusu.longo.example.managed;
 
 import io.github.ohyusu.longo.api.model.AgentModel;
+import io.github.ohyusu.longo.api.wire.WireScalars;
 import io.github.ohyusu.longo.openai.OpenAiResponsesModel;
 import com.openai.client.OpenAIClientAsync;
 import com.openai.client.okhttp.OpenAIOkHttpClientAsync;
@@ -20,7 +21,10 @@ final class ModelResources implements AutoCloseable {
         this.model = model;
     }
 
-    static ModelResources open(ManagedModelSpec spec, long responseWindowMillis, String apiKey) {
+    static ModelResources open(ManagedModelSpec spec, long responseWindowMillis, String releaseRef, String apiKey) {
+        // The verified manifest binds the endpoint, account, tenant and logical credential.
+        // Reopening that publication must reproduce the same Durable model identity.
+        String route = "longo-managed-release-v1:" + WireScalars.digest(releaseRef, "releaseRef");
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalArgumentException("Model credential is required");
         }
@@ -37,6 +41,7 @@ final class ModelResources implements AutoCloseable {
                     OpenAiResponsesModel
                         .builder(client, spec.modelId())
                         .id(spec.modelId())
+                        .continuationScope(route)
                         .streaming(false)
                         .promptCacheKeyEnabled(false)
                         .build());

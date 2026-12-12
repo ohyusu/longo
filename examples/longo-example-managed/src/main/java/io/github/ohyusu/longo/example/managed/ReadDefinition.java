@@ -59,7 +59,8 @@ public final class ReadDefinition implements AutoCloseable {
         if (!Arrays.equals(ReadReleaseAuthor.prepare(spec, actual).manifest().bytes(), prepared.manifest().bytes())) {
             throw new IllegalArgumentException("READ publication differs from its actual definition and artifacts");
         }
-        ModelResources resources = ModelResources.open(spec.model(), spec.modelResponseWindowMillis(), modelApiKey);
+        ModelResources resources = ModelResources.open(spec.model(), spec.modelResponseWindowMillis(),
+                prepared.manifest().digest(), modelApiKey);
         try {
             ReleaseManifest release = prepared.manifest();
             Tool tool = Tool

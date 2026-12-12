@@ -83,6 +83,7 @@ class ProductRevertReceiptOwnershipTest {
         Path workspace = Files.createDirectories(temporary.resolve("workspace")).toRealPath();
         Files.createDirectories(workspace.resolve("src"));
         Files.writeString(workspace.resolve(FILE), AFTER);
+        Files.setPosixFilePermissions(workspace.resolve(FILE), PosixFilePermissions.fromString("rw-------"));
         Path state = Files.createDirectories(temporary.resolve("state"));
         Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwx------"));
         SessionId session = SessionId.of("session-revert-owner");
@@ -126,7 +127,8 @@ class ProductRevertReceiptOwnershipTest {
 
     private static CodeDeliveryRecoveryState recovery(String text) {
         return new CodeDeliveryRecoveryState(Map.of(FILE, CodeDigests.sha256(BEFORE)),
-                Map.of(FILE, CodeDigests.sha256(text)), Map.of(FILE, BEFORE), "f".repeat(64));
+                Map.of(FILE, CodeDigests.sha256(text)), Map.of(FILE, BEFORE), "f".repeat(64),
+                Map.of(FILE, "rw-------"), Map.of(FILE, "rw-------"));
     }
 
     private static void writeEvidence(ProductRunEvidenceStore store, SessionId session, RunId run,

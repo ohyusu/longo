@@ -167,7 +167,11 @@ class RunLimitsEvidenceTest(unittest.TestCase):
     def test_synthetic_cohort_does_not_hide_rejected_or_stopped_explorations(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = pair.temporal_held_out_ledger(write_temporal_evidence(Path(directory)))
-        self.assertEqual(9, ledger["summary"]["realModelRuns"])
+        self.assertEqual(9, ledger["summary"]["declaredModelRuns"])
+        self.assertEqual(9, ledger["summary"]["identifiedAttempts"])
+        self.assertEqual(0, ledger["summary"]["realModelRuns"])
+        self.assertEqual("UNVERIFIED", ledger["summary"]["executionProvenance"])
+        self.assertFalse(ledger["admission"]["realDogfoodObserved"])
         self.assertEqual(2, ledger["summary"]["distinctPublicTemporalTasks"])
         self.assertEqual(3, ledger["summary"]["additionalExplorationRecords"])
         self.assertEqual(3, len({value["trajectorySha256"] for value in ledger["additionalExplorations"]}))

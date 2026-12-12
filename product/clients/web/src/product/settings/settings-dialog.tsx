@@ -345,6 +345,14 @@ export function SettingsDialog({
   useEffect(() => {
     if (!open) return;
     let active = true;
+    setModelCatalog(undefined);
+    // Never submit a partially typed key. Its directory must be explicitly
+    // refreshed or confirmed while saving the exact current configuration.
+    if (apiKey.length > 0) {
+      modelCatalogRevision.current++;
+      setModelCatalogLoading(false);
+      return;
+    }
     const revision = modelCatalogRevision.current + 1;
     modelCatalogRevision.current = revision;
     setModelCatalogLoading(true);
@@ -362,7 +370,7 @@ export function SettingsDialog({
     return () => {
       active = false;
     };
-  }, [baseUrl, open, platform, provider]);
+  }, [apiKey, baseUrl, open, platform, provider]);
 
   useEffect(() => {
     if (open) return;
@@ -439,11 +447,11 @@ export function SettingsDialog({
       const permissionUnverified = checked.value.status === "PERMISSION_DENIED";
       if (checked.value.status !== "READY" && !permissionUnverified) {
         setFeedback({ kind: "message", key: checked.value.status === "UNAUTHENTICATED"
-          || checked.value.status === "MODEL_UNAVAILABLE"
-          || checked.value.status === "INVALID_RESPONSE"
           ? input.apiKey.length > 0
             ? "settings.validationRejectedNewKey"
             : "settings.validationRejected"
+          : checked.value.status === "MODEL_UNAVAILABLE" ? "settings.validationModelUnavailable"
+          : checked.value.status === "INVALID_RESPONSE" ? "settings.validationInvalidResponse"
           : "settings.validationNotReady" });
         setStatusTone("error");
         return;
@@ -586,7 +594,9 @@ export function SettingsDialog({
       if (checked.supported) {
         setProviderCheck({ phase: "result", result: checked.value });
       } else if (checkProviderStatus !== undefined
+        && (checked.reason === "browserCredentials" || checked.reason === "desktop.productLauncherMissing")
         && apiKey.length === 0
+        && (configuration?.baseUrl ?? "").trim() === baseUrl.trim()
         && configuration?.provider === provider
         && configuration.model === model) {
         const result = await checkProviderStatus();
@@ -814,6 +824,9 @@ export function SettingsDialog({
                         onChange={(event) => {
                           configurationEdited.current = true;
                           invalidateProviderCheck();
+                          modelCatalogRevision.current++;
+                          setModelCatalog(undefined);
+                          setModelCatalogLoading(false);
                           setApiKey(event.target.value);
                         }}
                         type="password"
@@ -1291,11 +1304,9 @@ function providerCheckPresentation(
       status: state.result.status,
       tone: "success",
       label: t(draftPending ? "settings.connection.readyDraft" : "settings.connection.ready"),
-      detail: t(draftPending
-        ? "settings.connection.readyDraftDetail"
-        : state.result.provider === "zhipu"
-          ? "settings.connection.readyCredentialDetail"
-          : "settings.connection.readyDetail"),
+      detail: t(state.result.provider === "zhipu"
+        ? "settings.connection.readyCredentialDetail"
+        : draftPending ? "settings.connection.readyDraftDetail" : "settings.connection.readyDetail"),
     };
     case "UNAUTHENTICATED": return {
       status: state.result.status,

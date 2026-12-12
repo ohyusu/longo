@@ -137,7 +137,7 @@ final class ProductGitHubPullRequestService {
         Observation observed = observe(target);
         Optional<HostedPullRequest> created = newlyCreated(params, observed,
                 dispatched.success() && !dispatched.truncated() ? new String(dispatched.stdout(), StandardCharsets.UTF_8).strip() : "");
-        if (created.isPresent()) {
+        if (dispatched.started() && created.isPresent()) {
             return success(AppProtocol.GitPullRequestOutcome.CREATED, params, receipt(target, created.orElseThrow()));
         }
         if (!dispatched.started()) {

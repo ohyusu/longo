@@ -259,13 +259,7 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
     }
 
     private String usageRefusal(Connection c, String runId, RunLimits limits, String selecting, long newCharacters) throws SQLException {
-        List<String> calls = new ArrayList<>();
         Map<String, Long> settled = new LinkedHashMap<>();
-        try (PreparedStatement query = statement(c, "SELECT DISTINCT call_id FROM cfa_model_attempt WHERE tenant=? AND run_id=? ORDER BY call_id LIMIT 65537")) {
-            query.setString(1, tenant); query.setString(2, runId);
-            try (ResultSet rows = query.executeQuery()) { while (rows.next()) calls.add(rows.getString(1)); }
-        }
-        if (calls.size() > 65536) throw new IllegalStateException("Run attempt observation bound exceeded");
         try (PreparedStatement query = statement(c, "SELECT call_id,output_characters FROM cfa_model_logical_result WHERE tenant=? AND run_id=?")) {
             query.setString(1, tenant); query.setString(2, runId);
             try (ResultSet rows = query.executeQuery()) { while (rows.next()) settled.put(rows.getString(1), rows.getLong(2)); }
@@ -275,14 +269,13 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
         boolean inputReported = true, outputReported = true, costReported = true;
         try {
             for (long value : settled.values()) characters = Math.addExact(characters, value);
-            for (String call : calls) {
-                List<AttemptEvidence> facts = observeCall(c, new Identity(runId, call, 1));
-                ModelAttemptUsage.Projection projection = ModelAttemptUsage.project(facts);
+            for (var call : runUsage(c, runId)) {
+                ModelAttemptUsage.Projection projection = call.projection();
                 if (projection.overflow()) return "budget.usage-overflow";
                 ModelUsage usage = projection.usage();
                 input = Math.addExact(input, usage.inputTokens()); output = Math.addExact(output, usage.outputTokens()); cost = cost.add(usage.cost());
-                boolean complete = settled.containsKey(call) || call.equals(selecting)
-                        || facts.get(facts.size() - 1).attempt().outcome() == Outcome.UNKNOWN;
+                boolean complete = settled.containsKey(call.id()) || call.id().equals(selecting)
+                        || call.lastOutcome() == Outcome.UNKNOWN;
                 if (complete) {
                     inputReported &= usage.inputTokensReported(); outputReported &= usage.outputTokensReported(); costReported &= usage.costReported();
                 }
@@ -291,6 +284,56 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
         try { AgentModelBudget.enforceUsage(limits, new ModelUsage(input, output, cost, inputReported, outputReported, costReported), characters); }
         catch (AgentLoopState.Failure failure) { return failure.reasonCode(); }
         return null;
+    }
+
+    private record CallUsage(String id, Outcome lastOutcome, ModelAttemptUsage.Projection projection) {}
+
+    // Both ordered cursors are consumed under the same Run lock. Keep only one call's versions
+    // in memory at a time and leave response bodies out of budget checks entirely.
+    private List<CallUsage> runUsage(Connection c, String runId) throws SQLException {
+        var calls = new ArrayList<CallUsage>();
+        try (var attempts = statement(c, "SELECT call_id,attempt_no,reservation,outcome FROM cfa_model_attempt "
+                        + "WHERE tenant=? AND run_id=? ORDER BY call_id,attempt_no LIMIT 65537");
+                var observations = statement(c, "SELECT call_id,attempt_no,charge_id,usage FROM cfa_model_usage_evidence "
+                        + "WHERE tenant=? AND run_id=? ORDER BY call_id,attempt_no,charge_id,digest LIMIT 262145")) {
+            for (var query : List.of(attempts, observations)) {
+                query.setString(1, tenant);
+                query.setString(2, runId);
+                query.setFetchSize(128);
+            }
+            try (var rows = attempts.executeQuery(); var usage = observations.executeQuery()) {
+                boolean hasAttempt = rows.next(), hasUsage = usage.next();
+                int attemptCount = 0, observationCount = 0;
+                while (hasAttempt) {
+                    String call = rows.getString(1);
+                    var evidence = new ArrayList<List<UsageObservation>>();
+                    Outcome outcome;
+                    do {
+                        if (++attemptCount > 65536) throw new IllegalStateException("Run attempt bound exceeded");
+                        int number = rows.getInt(2);
+                        if (number != evidence.size() + 1 || number > 16)
+                            throw new IllegalStateException("Logical-call attempt sequence is not contiguous and bounded");
+                        if (!decode(rows.getBytes(3)).identity().equals(new Identity(runId, call, number)))
+                            throw new IllegalStateException("Logical-call reservation identity differs from its original row");
+                        outcome = Outcome.valueOf(rows.getString(4));
+                        var values = new ArrayList<UsageObservation>();
+                        while (hasUsage && call.equals(usage.getString(1)) && number == usage.getInt(2)) {
+                            if (++observationCount > 262144) throw new IllegalStateException("Run usage evidence bound exceeded");
+                            if (values.size() >= 256 * 16)
+                                throw new IllegalStateException("Attempt usage evidence bound exceeded");
+                            values.add(new UsageObservation(usage.getString(3),
+                                    AgentObservationCodec.decodeUsage(json.readValue(usage.getBytes(4), Map.class))));
+                            hasUsage = usage.next();
+                        }
+                        evidence.add(values);
+                        hasAttempt = rows.next();
+                    } while (hasAttempt && call.equals(rows.getString(1)));
+                    calls.add(new CallUsage(call, outcome, ModelAttemptUsage.projectObservations(evidence)));
+                }
+                if (hasUsage) throw new IllegalStateException("Usage evidence has no original logical-call reservation");
+            }
+        }
+        return calls;
     }
 
     private RunBudget requireBudget(Connection c, ModelCallContext context) throws SQLException {
@@ -525,7 +568,8 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
             if (current.outcome() != Outcome.OPEN) {
                 return current;
             }
-            BigDecimal cost = response.usage().costReported() ? response.usage().cost() : current.decisionCost();
+            BigDecimal cost = response.usage().costReported() ? response.usage().cost()
+                : current.decisionCost().max(response.usage().cost());
             Instant acceptedAt = now(connection);
             update(connection, id, Outcome.KNOWN_RESPONSE, bytes, cost, acceptedAt, Optional.empty());
             return new Attempt(current.reservation(), Outcome.KNOWN_RESPONSE, Optional.of(response), cost,
@@ -583,7 +627,8 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
                     : ModelAttemptStore.failureDecision(current.reservation(), knownFailureCode, retryAfter,
                             observedAt, providerResponseId, usage);
             Outcome outcome = decision.isPresent() ? Outcome.KNOWN_FAILURE : Outcome.UNKNOWN;
-            BigDecimal charged = decision.isPresent() && usage.costReported() ? usage.cost() : current.decisionCost();
+            BigDecimal charged = decision.isPresent() && usage.costReported() ? usage.cost()
+                : current.decisionCost().max(usage.cost());
             update(connection, id, outcome, null, charged, null, decision);
             return new Attempt(current.reservation(), outcome, Optional.empty(), charged, Optional.empty(), decision);
         });
@@ -644,22 +689,10 @@ public final class PostgresModelAttemptStore implements ModelAttemptStore {
                 decision = decision.add(entry.getValue());
                 boolean complete = !charges.getOrDefault(entry.getKey(), Map.of()).isEmpty();
                 for (var values : charges.getOrDefault(entry.getKey(), Map.of()).values()) {
-                    BigDecimal first = null;
-                    for (ModelUsage usage : values) {
-                        if (usage.costReported()) {
-                            if (first == null) {
-                                first = usage.cost();
-                            } else if (first.compareTo(usage.cost()) != 0) {
-                                conflict = true;
-                                first = first.max(usage.cost());
-                            }
-                        }
-                    }
-                    if (first == null) {
-                        complete = false;
-                    } else {
-                        observed = observed.add(first);
-                    }
+                    var charge = ModelAttemptUsage.chargeCost(values);
+                    observed = observed.add(charge.amount());
+                    complete &= charge.complete();
+                    conflict |= charge.conflict();
                 }
                 if (!complete) {
                     unknown.add(entry.getKey());

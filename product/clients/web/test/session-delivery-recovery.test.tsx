@@ -16,7 +16,7 @@ function originalDelivery(): SessionDeliveryCommitParams {
 }
 function unconfirmed(params: SessionDeliveryCommitParams) {
   return { ...session, reviewRef: params.reviewRef, operationId: params.operationId, outcome: "UNKNOWN",
-    currentHeadOid: params.expectedHeadOid, receipt: [], reasonCode: "git.commit-outcome-unknown",
+    currentHeadOid: params.expectedHeadOid, receipt: [] as readonly unknown[], reasonCode: "git.commit-outcome-unknown",
     explanation: "The original delivery could not be confirmed", deliveryComplete: false,
     targetHandoff: { status: "UNKNOWN" }, targetVerification: { status: "NOT_STARTED" } };
 }
@@ -254,4 +254,30 @@ test.each(["scope", "sessionId", "previewDigest"] as const)("commit message draf
   expect(deliveryCommit.mock.calls[0]?.[0]).toMatchObject({ ...second, message: "Deliver B" });
   await preview(first);
   expect(input().value).toBe("Message for A only");
+});
+
+test.each([0, 1, 128])("a full journal preserves %i unresolved originals on the next delivery", async (pending) => {
+  const storage = intentStorage();
+  const originals = Array.from({ length: 128 }, (_, index) => ({
+    ...originalDelivery(), reviewRef: "sha256:" + index.toString(16).padStart(64, "0"),
+    operationId: "11111111-1111-4111-8111-" + index.toString(16).padStart(12, "0"),
+  }));
+  // A different tab filled the journal after this page opened. Re-reading
+  // its immutable records twice must not depend on JS object identity.
+  const first = fixture(storage);
+  await prepareDelivery(first.store);
+  storage.setItem(deliveryStorageKey, JSON.stringify(originals));
+  const other = fixture(storage);
+  first.deliveryReconcile.mockImplementation(async (p) => {
+    if (originals.slice(0, pending).some((old) => old.operationId === p.operationId)) return unconfirmed(p);
+    return { ...unconfirmed(p), outcome: "COMMITTED", deliveryComplete: true,
+      receipt: [{ ...p, parentOid: p.expectedHeadOid, treeOid: p.expectedTreeOid }] };
+  });
+  await first.store.commitDelivery("Next reviewed change");
+  const saved = fixture(storage).store.getSnapshot().deliveryIntents;
+  expect(saved).toHaveLength(128);
+  expect(saved.slice(0, pending)).toEqual(originals.slice(0, pending));
+  expect(first.deliveryCommit).toHaveBeenCalledTimes(pending < 128 ? 1 : 0);
+  await other.store.select(session);
+  expect(JSON.parse(other.store.exportReference()!).deliveryIntents).toEqual(saved);
 });

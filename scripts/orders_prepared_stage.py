@@ -44,6 +44,27 @@ def exact_tree(root, recorded):
     return files
 
 
+STAGE_SOURCES = ("scripts/verify_managed_package.py", "scripts/verify_managed_orders_package.py",
+                 "scripts/fixtures/OrdersPackageFixture.java")
+
+
+def save_stage_sources(output, repo):
+    """Persist the initial consumer's exact source files before preparing the external target."""
+    root = output / "input"
+    root.mkdir()
+    original = {}
+    for name in STAGE_SOURCES:
+        source = repo / name
+        original[name] = file_hash(source)
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as stream:
+            stream.write(source.read_bytes())
+        require(file_hash(target) == original[name] == file_hash(source), "ORIGINAL_RUN_SOURCE_CHANGED")
+    with (root / "source-files.json").open("x", encoding="utf-8") as stream:
+        json.dump(original, stream, sort_keys=True)
+
+
 def load_prepared_stage(prior, runtime, environment):
     prior = prior.absolute()
     require(not any(parent.is_symlink() for parent in [prior, *prior.parents]), "STAGE_SYMLINK_FORBIDDEN")
@@ -60,8 +81,7 @@ def load_prepared_stage(prior, runtime, environment):
     require(not any((prior / "evidence" / x).exists() for x in forbidden)
             and not list((prior / "evidence").glob("service-*.log")), "PREVIOUS_SERVICE_START_FORBIDDEN")
     original = read(prior / "input/source-files.json")
-    require(set(original) == {"scripts/verify_managed_package.py", "scripts/verify_managed_orders_package.py",
-                             "scripts/fixtures/OrdersPackageFixture.java"}, "ORIGINAL_RUN_SOURCES_REQUIRED")
+    require(set(original) == set(STAGE_SOURCES), "ORIGINAL_RUN_SOURCES_REQUIRED")
     for name, expected in original.items():
         require(file_hash(prior / "input" / name) == expected, "ORIGINAL_RUN_SOURCE_CHANGED")
     runtime_files = read(prior / "evidence/runtime-files.json")
@@ -81,7 +101,7 @@ def load_prepared_stage(prior, runtime, environment):
     manifest = read(bundle / "release.json")
     spec = read(work / "orders-spec.json")
     require(spec["source"] == {"authorityId": "orders-package-source", "tenantId": "orders-package-tenant", "applicationId": "orders-app"}
-            and spec["target"] == {"authorityId": "orders-package-target", "tenantId": "orders-package-tenant", "applicationId": "orders-store"}
+            and spec["target"] == {"authorityId": "orders-package-target", "tenantId": "orders-package-tenant", "applicationId": "orders-app"}
             and spec["accountId"] == "orders-account" and spec["operationNamespace"] == "refund",
             "ORIGINAL_ORDERS_SCOPE_REQUIRED")
     declaration = manifest["definition"]["content"]

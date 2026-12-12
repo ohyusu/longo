@@ -223,6 +223,7 @@ public final class AgentHarness {
         requireActive(context);
         List<StepProblem> problems = new ArrayList<>();
         List<ResolvedContextItem> contextItems = new ArrayList<>();
+        List<AgentMessage> effectiveConversation = new ArrayList<>(context.conversation());
         Set<ContextIdentity> contextIds = new HashSet<>();
         long contextCharacters = 0;
         // Every Context item in this step is evaluated against one cutoff.
@@ -264,6 +265,23 @@ public final class AgentHarness {
                         "ContextContributor returned too much content", problems);
                 continue;
             }
+            // Validate the final messages while this entire contribution is still reversible.
+            List<AgentMessage> projected = new ArrayList<>(accepted.size());
+            try {
+                for (ResolvedContextItem resolved : accepted) {
+                    Map<String, String> metadata = new LinkedHashMap<>(resolved.item().metadata());
+                    metadata.put("harness.provider.id", resolved.contributor().id());
+                    metadata.put("harness.provider.revision", resolved.contributor().revision());
+                    resolved.contributor().artifactDigest()
+                            .ifPresent(value -> metadata.put("harness.provider.artifact", value));
+                    String id = "hctx_" + context.turnId().value() + "_" + (contextItems.size() + projected.size());
+                    projected.add(AgentMessage.context(MessageId.of(id), resolved.item().content(), metadata));
+                }
+            } catch (IllegalArgumentException invalid) {
+                handleInvalidProvider(outcome, "harness.context-provider-invalid",
+                        "Context items cannot carry their contributor provenance", problems);
+                continue;
+            }
             for (ResolvedContextItem resolved : accepted) {
                 ContextIdentity identity = new ContextIdentity(resolved.contributor(), resolved.item().id());
                 if (!contextIds.add(identity)) {
@@ -279,6 +297,7 @@ public final class AgentHarness {
                 throw failure("harness.context-limit", "Materialized context exceeds Harness limits");
             }
             contextItems.addAll(accepted);
+            effectiveConversation.addAll(projected);
         }
 
         List<ResolvedTool> tools = new ArrayList<>();
@@ -318,20 +337,6 @@ public final class AgentHarness {
         }
         if (problems.size() > limits.maxProblems()) {
             throw failure("harness.problem-limit", "Optional provider problems exceed Harness limit");
-        }
-        List<AgentMessage> effectiveConversation = new ArrayList<>(context.conversation());
-        int contextIndex = 0;
-        for (ResolvedContextItem resolved : contextItems) {
-            Map<String, String> metadata = new LinkedHashMap<>(resolved.item().metadata());
-            metadata.put("harness.provider.id", resolved.contributor().id());
-            metadata.put("harness.provider.revision", resolved.contributor().revision());
-            resolved
-                .contributor()
-                .artifactDigest()
-                .ifPresent(value -> metadata.put("harness.provider.artifact", value));
-            effectiveConversation.add(AgentMessage.context(MessageId.of(
-                            "hctx_" + context.turnId().value() + "_" + contextIndex++), resolved.item().content(),
-                    metadata));
         }
         return new StepDraft(runtimeIdentity, agentModel(agent), contextItems, tools, effectiveConversation,
                 agent.modelOptions(), agent.outputSchema(), problems);

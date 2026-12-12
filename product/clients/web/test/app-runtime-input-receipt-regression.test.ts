@@ -760,7 +760,7 @@ class InputTransport implements AppByteTransport {
       else this.reply(request, { sessionId: SESSION, found: true, snapshotVersion: 1, beforeSequence: 2,
         items: [], hasMore: false, nextBeforeSequence: 0 });
     } else if (request.method === "workspace/diff") {
-      this.reply(request, { runId: RUN, cursor: 0, nextCursor: -1, totalEntries: 1, truncated: false, entries: [{
+      this.reply(request, { runId: RUN, snapshotId: "diff-fixture", cursor: 0, nextCursor: -1, totalEntries: 1, truncated: false, entries: [{
         path: "README.md", baselineDigest: "a".repeat(64), digest: "b".repeat(64), additions: 1, deletions: 0,
         patchUri: `artifact://${"c".repeat(32)}`, patchDigest: "d".repeat(64), patchBytes: 50, patchAvailable: true,
         unavailableReasonCode: "", unavailableReason: "",

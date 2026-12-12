@@ -28,6 +28,32 @@ class WorkspaceResourceAdmissionTest {
     @TempDir Path temporary;
     private static final ProductModelProfile PROFILE = ProductModelProfile.parse("deepseek", "fixture", "max", 131072, "FIXED");
 
+    @Test void stagedPlanIsResumedBeforeAnotherSourceInspectionAndOnlyWithCurrentAuthority() throws Exception {
+        try (var f = fixture()) {
+            var parent = OwnerPrivateStateFiles.privateDirectory(f.data.resolve("catalog-v10/resource-requests"), "plan fixture");
+            var path = parent.resolve("original.plan.json");
+            var preparing = path.resolveSibling(path.getFileName() + ".preparing");
+            var expected = WorkspaceResourceDocuments.plan(f.plan);
+            assertTrue(ManagedWorkspacePreparation.recoverPlan(path, p -> fail("No plan yet")).isEmpty());
+            WorkspaceResourcePreparation.writeExact(preparing, expected);
+            assertThrows(IllegalStateException.class, () -> f.store.withProductControl(() ->
+                    ManagedWorkspacePreparation.recoverPlan(path, p -> { throw new IllegalStateException("access revoked"); })));
+            assertFalse(Files.exists(path));
+            assertArrayEquals(expected, Files.readAllBytes(preparing));
+            var retained = f.store.withProductControl(() -> ManagedWorkspacePreparation.recoverPlan(path,
+                    p -> assertEquals(f.plan, p))).orElseThrow();
+            assertEquals(f.plan.resourceOperationId(), retained.resourceOperationId());
+            assertFalse(Files.exists(preparing));
+            assertArrayEquals(expected, Files.readAllBytes(path));
+            Files.move(path, preparing);
+            Files.writeString(preparing, "{");
+            assertThrows(tools.jackson.core.exc.UnexpectedEndOfInputException.class, () -> f.store.withProductControl(() ->
+                    ManagedWorkspacePreparation.recoverPlan(path, p -> fail("Truncated plan cannot be authorized"))));
+            assertFalse(Files.exists(path));
+            assertEquals("{", Files.readString(preparing));
+        }
+    }
+
     @Test void realLocalReceiptPublishesUnderOriginalWholeSourceWAndReplaysWithoutAnotherSession() throws Exception {
         try (var f = fixture()) {
             var checks = new AtomicInteger();
@@ -45,6 +71,43 @@ class WorkspaceResourceAdmissionTest {
             assertEquals(f.created.receipt().commandRef(), second.creation().command());
             assertFalse(Files.exists(f.plan.targetRepositoryRoot()));
             for (Path path : f.required()) try (var lease = WorkspaceRunLeases.acquireRunLease(path)) { assertNotNull(lease); }
+        }
+    }
+
+    @Test void historicalReadyAndFailedPackagesDoNotExhaustConcurrentPreparationSlots() throws Exception {
+        try (var f = fixture()) {
+            var root = f.data.resolve("catalog-v10/sessions");
+            for (int i = 0; i < 33; i++) {
+                var path = OwnerPrivateStateFiles.privateDirectory(root.resolve("retained-" + i), "history fixture");
+                String state = i == 32 ? "FAILED" : "READY";
+                byte[] metadata = WorkspaceResourceDocuments.encode(java.util.Map.of("resourceRelation",
+                        java.util.Map.of("workspacePreparation", state)), 4096);
+                OwnerPrivateStateFiles.atomicCreate(path.resolve("metadata.json"), "history", output -> output.write(metadata));
+            }
+            var admission = f.admission((s, p) -> {}, p -> {});
+            var retained = admission.prepare(f.created.lookupRef(), f.created.result().sessionRef(), f.plan, "");
+            assertEquals(f.plan, retained.plan());
+            assertEquals(1, f.sessions.size());
+        }
+    }
+
+    @Test void outstandingPreparationLimitReleasesOnlyWhenWorkSettles() throws Exception {
+        try (var f = fixture()) {
+            var root = f.data.resolve("catalog-v10/sessions");
+            byte[] preparing = WorkspaceResourceDocuments.encode(java.util.Map.of("resourceRelation",
+                    java.util.Map.of("workspacePreparation", "PREPARING")), 4096);
+            for (int i = 0; i < 32; i++) {
+                var path = OwnerPrivateStateFiles.privateDirectory(root.resolve("retained-" + i), "history fixture");
+                OwnerPrivateStateFiles.atomicCreate(path.resolve("metadata.json"), "history", output -> output.write(preparing));
+            }
+            var admission = f.admission((s, p) -> {}, p -> {});
+            var unavailable = assertThrows(IllegalStateException.class,
+                    () -> admission.prepare(f.created.lookupRef(), f.created.result().sessionRef(), f.plan, ""));
+            assertEquals("session.resource-capacity-exhausted", unavailable.getMessage());
+            Files.write(root.resolve("retained-31/metadata.json"), WorkspaceResourceDocuments.encode(
+                    java.util.Map.of("resourceRelation", java.util.Map.of("workspacePreparation", "READY")), 4096));
+            assertEquals(f.plan, admission.prepare(f.created.lookupRef(), f.created.result().sessionRef(), f.plan, "").plan());
+            assertEquals(1, f.sessions.size());
         }
     }
 

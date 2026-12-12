@@ -71,7 +71,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     private final ReentrantLock lock;
     private final ProductGitHubPullRequestService pullRequests;
     private String deliveryIndexHead = "";
-    private Set<RunBinding> deliveryIndex = Set.of();
+    private List<ParsedCommit> deliveryIndex = List.of();
 
     /**
      * Exact retained task identity used by the Product inbox delivery projection.
@@ -509,7 +509,7 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
         GitResult dispatched = git("push", "--porcelain", lease, target.endpoint(),
                 params.expectedLocalOid() + ":" + target.remoteRef());
         RemoteObservation observed = observeRemote(target);
-        if (observed.available() && params.expectedLocalOid().equals(observed.oid())) {
+        if (dispatched.started() && observed.available() && params.expectedLocalOid().equals(observed.oid())) {
             AppProtocol.GitPushReceipt receipt = pushReceipt(params.sessionId(), params.runId(), target,
                     params.expectedLocalOid(), params.expectedRemoteOid());
             return pushed(AppProtocol.GitPushOutcome.PUSHED, params, observed.oid(), receipt);
@@ -1006,37 +1006,29 @@ public final class ProductGitDeliveryService implements GitDeliveryService {
     private Optional<AppProtocol.GitCommitReceipt> findRunReceipt(String sessionId, String runId) {
         String sessionDigest = sha256(sessionId);
         String runDigest = sha256(runId);
-        return recentCommits()
-            .stream()
-            .map(this::parseCommit)
-            .flatMap(Optional::stream)
+        return indexedCommits().stream()
             .filter(commit -> commit.sessionSha256().equals(sessionDigest) && commit.runSha256().equals(runDigest))
             .findFirst()
             .flatMap(commit -> receipt(commit, sessionId, runId));
     }
 
     private Set<RunBinding> committedRunBindings() {
-        String head = currentHead();
-        if (head.isEmpty()) {
-            return Set.of();
-        }
-        if (head.equals(deliveryIndexHead)) {
-            return deliveryIndex;
-        }
         LinkedHashSet<RunBinding> bindings = new LinkedHashSet<>();
-        recentCommits(head)
-            .stream()
-            .map(this::parseCommit)
-            .flatMap(Optional::stream)
-            .forEach(commit -> bindings.add(new RunBinding(commit.sessionSha256(), commit.runSha256())));
-        deliveryIndexHead = head;
-        deliveryIndex = Set.copyOf(bindings);
-        return deliveryIndex;
+        indexedCommits().forEach(commit -> bindings.add(new RunBinding(commit.sessionSha256(), commit.runSha256())));
+        return Set.copyOf(bindings);
     }
 
-    private List<String> recentCommits() {
+    // Cache only immutable commit facts. Receipt validation and target handoff still run for each request.
+    private synchronized List<ParsedCommit> indexedCommits() {
         String head = currentHead();
-        return head.isEmpty() ? List.of() : recentCommits(head);
+        if (head.isEmpty()) {
+            return List.of();
+        }
+        if (!head.equals(deliveryIndexHead)) {
+            deliveryIndex = recentCommits(head).stream().map(this::parseCommit).flatMap(Optional::stream).toList();
+            deliveryIndexHead = head;
+        }
+        return deliveryIndex;
     }
 
     private List<String> recentCommits(String... revisions) {

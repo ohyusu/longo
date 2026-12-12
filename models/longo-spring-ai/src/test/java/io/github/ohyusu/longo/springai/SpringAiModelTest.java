@@ -58,6 +58,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SpringAiModelTest {
 
     @Test
+    void scopedIndexedToolOrderMatchesReplayWhileUnscopedOrderRemainsFirstAppearance() {
+        for (boolean scoped : List.of(false, true)) {
+            var replay = scoped
+                    ? new SpringAiReplay(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "test", "model", "route")
+                    : null;
+            var accumulator = new SpringAiStreamAccumulator(context(), ignored -> {}, replay);
+            accumulator.accept(indexedToolPart(1, "second", "{}", false, ""));
+            accumulator.accept(indexedToolPart(0, "first", "{}", false, "tool_calls"));
+            var response = accumulator.finish();
+            assertThat(response.message().toolCalls().stream().map(c -> c.id().value()).toList())
+                    .isEqualTo(scoped ? List.of("first", "second") : List.of("second", "first"));
+            if (scoped) {
+                var restored = replay.restore(response.message()).orElseThrow();
+                assertThat(restored.getToolCalls().stream().map(c -> c.id()).toList())
+                        .containsExactly("first", "second");
+            }
+        }
+    }
+
+    @Test
     void distinguishesAuthoritativeOutcomesWithIdenticalToolContent() {
         CapturingChatModel chatModel = new CapturingChatModel(textResponse("answer", "stop", 1, 1));
         SpringAiModel model = SpringAiModel.builder(chatModel)

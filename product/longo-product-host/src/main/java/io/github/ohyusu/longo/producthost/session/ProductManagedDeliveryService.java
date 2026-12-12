@@ -58,7 +58,7 @@ public final class ProductManagedDeliveryService implements ProductGitDeliveryRo
             var committed=observedOriginal(environment);var plan=committed.plan();
             if(!plan.sourceBaseCommit().equals(expectedParentOid)||plan.sourceDirty()||plan.sourceBaseBranch().isEmpty())
                 return blocked("git.managed-base-mismatch","Managed delivery requires the original clean source branch and exact base");
-            var current=GitResourceWorkerLauncher.inspectSource(workerConfiguration.jdkHome,workerConfiguration.classpath,workerConfiguration.userHome,
+            var current=GitResourceWorkerLauncher.inspectDestination(workerConfiguration.jdkHome,workerConfiguration.classpath,workerConfiguration.userHome,
                     plan.sourceRepositoryRoot(),destination(plan),plan.materializationBudget());
             if(current.dirty()||!current.baseCommit().equals(plan.sourceBaseCommit())||!current.baseBranch().equals(plan.sourceBaseBranch()))
                 return blocked("git.managed-target-changed","The destination branch, HEAD or workspace changed from the original base");
@@ -74,6 +74,15 @@ public final class ProductManagedDeliveryService implements ProductGitDeliveryRo
             requireDeliveryAccess.accept(delivery);
             store.withResourceControl(committed,()->null);
             beforeSourceCommit.run();
+            requireDeliveryAccess.accept(delivery);
+            var current = GitResourceWorkerLauncher.inspectDestination(workerConfiguration.jdkHome,
+                    workerConfiguration.classpath, workerConfiguration.userHome,
+                    plan.sourceRepositoryRoot(), destination(plan), plan.materializationBudget());
+            if (current.dirty() || !current.baseCommit().equals(plan.sourceBaseCommit())
+                    || !current.baseBranch().equals(plan.sourceBaseBranch())) {
+                throw new IllegalStateException("git.managed-target-changed");
+            }
+            requireDeliveryAccess.accept(delivery);
             return sourceCommit.get();
         }catch(IOException failure){throw new IllegalStateException("git.reviewed-workspace-authority-unavailable",failure);}
     }

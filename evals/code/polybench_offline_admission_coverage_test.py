@@ -264,6 +264,8 @@ class OfflineTestObservationTest(unittest.TestCase):
                 self.assertTrue(result["allInputsFullyReverified"])
                 self.assertEqual(LIMITS, result["tasks"][0]["resourceLimits"])
                 self.assertEqual(1, result["counts"]["reverifiedEnvelopeTasks"])
+                self.assertEqual(0, result["counts"]["officialImagesExecutedWithRealEngine"])
+                self.assertEqual("UNVERIFIED", result["realEngineExecutionProvenance"])
                 self.assertEqual(0, result["counts"]["admittedTasks"])
                 self.assertEqual(0, result["modelResults"])
                 self.assertFalse(result["allModelTrialEligible"])

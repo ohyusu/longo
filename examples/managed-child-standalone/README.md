@@ -52,8 +52,8 @@ The first argument of the public authoring entry is the control directory. Expli
 ```sh
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control prepare-children /absolute/parent.json /absolute/new/parent-bundle
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control prepare /absolute/target.json /absolute/new/target-bundle
-java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control inspect /absolute/parent-bundle
-java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control open-check /absolute/parent-bundle /absolute/private/model-token
+java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control inspect /absolute/new/parent-bundle
+java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control open-check /absolute/new/parent-bundle /absolute/private/model-token
 ```
 
 `open-check` only verifies the original bundle, current application JAR and resource open/close of the public factory. It accesses no database and invokes no model. Formal service uses the declared credential identity `{"authorityId":"child-peer","logicalId":"model"}`. Example control files only coordinate the controlled peer; they grant no Child permission.
@@ -98,7 +98,7 @@ A successful scenario has 5 Provider calls, 3 original Runs, 1 target Session an
 After stopping and restarting the same Host, update only the service base URI in the Client configuration. A second JVM verifies original facts using READ and command lookup. It creates no Session, submits no new key and makes no additional Provider request:
 
 ```sh
-java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/consumer-evidence /absolute/new/recovery-result.json
+java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/new/consumer-evidence /absolute/new/recovery-result.json
 ```
 
 At peer exit, `peer-evidence/result.json` should record all 5 phases passing. Consumer results are protocol-level observations; database transaction counts, protected-material proof and stop/recovery qualification require independent oracles. On UNKNOWN or failure retain original facts. Do not change key/Run or renew budgets to turn an old failure into success.

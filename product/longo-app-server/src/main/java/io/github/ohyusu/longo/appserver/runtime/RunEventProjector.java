@@ -1,7 +1,5 @@
 package io.github.ohyusu.longo.appserver.runtime;
 
-import io.github.ohyusu.longo.appserver.protocol.AppProtocolLimits;
-
 import io.github.ohyusu.longo.appserver.task.CodeQuestionProvider;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
@@ -37,7 +35,6 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -46,10 +43,6 @@ import java.util.function.Supplier;
  */
 final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
     private static final int FINAL_TEXT_CHUNK_CHARACTERS = 48 * 1_024;
-    private static final int MAX_COMPACT_DELTA_CHARACTERS = 48 * 1_024;
-    private static final int MAX_RETAINED_SNAPSHOT_EVENTS = 10_000;
-    private static final long MAX_RETAINED_SNAPSHOT_BYTES = 16L * 1_024 * 1_024;
-    private static final int MAX_SNAPSHOT_PAGE_BYTES = 512 * 1_024;
     private final CodeAgentRun run;
     private final String sessionId;
     private final boolean assistantDeltas;
@@ -61,11 +54,10 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
     private final Consumer<CodeRunOutcome> terminalListener;
     private final Supplier<Map<String, Object>> providerUsageDetails;
     private final Map<String, Object> runPresentationDetails;
-    private final AtomicLong sequence = new AtomicLong();
+    private final RunEventHistory history = new RunEventHistory();
     private final AtomicBoolean finalEmitted = new AtomicBoolean();
     private final Set<String> artifacts = new TreeSet<>();
     private final List<CodeApprovalReceipt> approvalReceipts = new ArrayList<>();
-    private final List<AppProtocol.AppEvent> snapshotEvents = new ArrayList<>();
     private volatile Flow.Subscription subscription;
     private volatile boolean eventsDone;
     private volatile Throwable eventsFailure;
@@ -75,10 +67,7 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
     private volatile CodeRunOutcome outcome;
     private volatile Throwable outcomeFailure;
     private CodeAgentService.WorkspaceDiffSnapshot liveDiffPageSource;
-    private long snapshotBytes;
-    private long frozenThroughSequence;
-    private boolean snapshotComplete = true;
-
+    private String liveDiffId;
     RunEventProjector(CodeAgentRun run, String sessionId, boolean assistantDeltas, ApprovalBroker approvals,
             QuestionBroker questions, Consumer<CodeApprovalReceipt> approvalReceiptSink, ProtocolTransport.Writer writer,
             MessageId initialInputId, Consumer<CodeRunOutcome> terminalListener,
@@ -112,49 +101,8 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
         return run.id().value();
     }
 
-    synchronized SnapshotPage snapshot(long requestedSequence, int cursor, int maximum) {
-        long currentSequence = sequence.get();
-        if (requestedSequence < 0 || requestedSequence > currentSequence) {
-            throw new IllegalArgumentException("Runtime snapshot watermark is outside the current Run");
-        }
-        if (maximum < 1 || maximum > AppProtocolLimits.MAX_RUNTIME_SNAPSHOT_EVENTS) {
-            throw new IllegalArgumentException("Runtime snapshot page exceeds its event bound");
-        }
-        long resolvedSequence = requestedSequence == 0 ? currentSequence : requestedSequence;
-        frozenThroughSequence = Math.max(frozenThroughSequence, resolvedSequence);
-        if (!snapshotComplete) {
-            if (cursor != 0) {
-                throw new IllegalArgumentException("Incomplete Runtime snapshots have no page cursor");
-            }
-            return new SnapshotPage(resolvedSequence, 0, List.of(), -1, 0, false, false);
-        }
-        List<AppProtocol.AppEvent> stable =
-                snapshotEvents
-            .stream()
-            .filter(event -> event.sequence() <= resolvedSequence)
-            .toList();
-        boolean terminal =
-                stable
-            .stream()
-            .anyMatch(event -> event.type().equals("run/completed") || event.type().equals("run/failed"));
-        if (cursor < 0 || cursor > stable.size()) {
-            throw new IllegalArgumentException("Runtime snapshot cursor exceeds the stable watermark");
-        }
-        List<AppProtocol.AppEvent> page = new ArrayList<>();
-        int bytes = 0;
-        int index = cursor;
-        while (index < stable.size() && page.size() < maximum) {
-            AppProtocol.AppEvent event = stable.get(index);
-            int eventBytes = encodedEventBytes(event);
-            if (!page.isEmpty() && bytes + eventBytes > MAX_SNAPSHOT_PAGE_BYTES) {
-                break;
-            }
-            page.add(event);
-            bytes = Math.addExact(bytes, eventBytes);
-            index++;
-        }
-        int next = index < stable.size() ? index : -1;
-        return new SnapshotPage(resolvedSequence, cursor, List.copyOf(page), next, stable.size(), true, terminal);
+    synchronized RunEventHistory.SnapshotPage snapshot(long requestedSequence, int cursor, int maximum) {
+        return history.snapshot(requestedSequence, cursor, maximum);
     }
 
     CodeRunOutcome terminalOutcome() {
@@ -171,9 +119,10 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
             Supplier<CodeAgentService.WorkspaceDiffSnapshot> currentSnapshot) {
         Objects.requireNonNull(currentSnapshot, "currentSnapshot");
         CodeAgentService.WorkspaceDiffSnapshot snapshot;
-        if (cursor == 0 || liveDiffPageSource == null) {
+        if (cursor == 0) {
             snapshot = Objects.requireNonNull(currentSnapshot.get(), "Code service returned no workspace Diff");
             liveDiffPageSource = snapshot;
+            liveDiffId = java.util.UUID.randomUUID().toString();
         } else {
             // An active workspace may change between page requests. Continue
             // from the exact cursor-zero snapshot instead of splicing two
@@ -217,7 +166,15 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
                 .forEach(value -> artifacts.add(value.patchUri()));
         }
         int next = end < all.size() ? end : -1;
-        return new AppProtocol.WorkspaceDiffResult(runId(), cursor, page, next, all.size(), snapshot.truncated());
+        return new AppProtocol.WorkspaceDiffResult(runId(), cursor, page, next, all.size(), snapshot.truncated(), liveDiffId);
+    }
+
+    synchronized void requireDiffSnapshot(AppProtocol.WorkspaceDiffParams params) {
+        if (params.cursor() == 0) return;
+        String current = liveDiffPageSource == null ? "terminal" : liveDiffId;
+        if (!params.snapshotId().filter(current::equals).isPresent()) {
+            throw new IllegalArgumentException("Workspace Diff snapshot expired. Restart at cursor zero");
+        }
     }
 
     synchronized Optional<AppProtocol.WorkspaceDiffResult> retainedDiffContinuation(int cursor, int maximum) {
@@ -584,70 +541,10 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
         AppProtocol.AppEvent event;
         synchronized (this) {
             event = new AppProtocol.AppEvent(1, "appevt_" + UUID.randomUUID(), sessionId, runId(), turnId, toolCallId,
-                    sequence.incrementAndGet(), Instant.now().toString(), type, authoritative, data);
-            retainSnapshotEvent(event);
+                    history.nextSequence(), Instant.now().toString(), type, authoritative, data);
+            history.retain(event);
             writer.send(ProtocolJson.notification("run/event", event), afterWrite);
         }
-    }
-
-    private void retainSnapshotEvent(AppProtocol.AppEvent event) {
-        if (!snapshotComplete) {
-            return;
-        }
-        AppProtocol.AppEvent retained = compactVolatileProjection(event);
-        if (retained != event) {
-            AppProtocol.AppEvent previous = snapshotEvents.remove(snapshotEvents.size() - 1);
-            snapshotBytes -= encodedEventBytes(previous);
-        }
-        long retainedBytes = encodedEventBytes(retained);
-        if (snapshotEvents.size() >= MAX_RETAINED_SNAPSHOT_EVENTS
-                || snapshotBytes + retainedBytes > MAX_RETAINED_SNAPSHOT_BYTES) {
-            snapshotComplete = false;
-            snapshotEvents.clear();
-            snapshotBytes = 0;
-            return;
-        }
-        snapshotEvents.add(retained);
-        snapshotBytes += retainedBytes;
-    }
-
-    private AppProtocol.AppEvent compactAssistantDelta(AppProtocol.AppEvent event) {
-        if (!event.type().equals("assistant/delta") || snapshotEvents.isEmpty()) {
-            return event;
-        }
-        AppProtocol.AppEvent previous = snapshotEvents.get(snapshotEvents.size() - 1);
-        if (!previous.type().equals("assistant/delta") || previous.sequence() <= frozenThroughSequence
-                || !previous.turnId().equals(event.turnId()) || !previous.toolCallId().equals(event.toolCallId())
-                || !previous.data().keySet().equals(Set.of("text")) || !event.data().keySet().equals(Set.of("text"))
-                || !(previous.data().get("text") instanceof String before)
-                || !(event.data().get("text") instanceof String delta)
-                || before.length() + delta.length() > MAX_COMPACT_DELTA_CHARACTERS) {
-            return event;
-        }
-        return new AppProtocol.AppEvent(event.schemaVersion(), event.eventId(), event.sessionId(), event.runId(),
-                event.turnId(), event.toolCallId(), event.sequence(), event.occurredAt(), event.type(),
-                event.authoritative(), Map.of("text", before + delta));
-    }
-
-    private AppProtocol.AppEvent compactVolatileProjection(AppProtocol.AppEvent event) {
-        AppProtocol.AppEvent assistant = compactAssistantDelta(event);
-        if (assistant != event || snapshotEvents.isEmpty()
-                || !(event.type().equals("provider/progress") || event.type().equals("tool/progress"))) {
-            return assistant;
-        }
-        AppProtocol.AppEvent previous = snapshotEvents.get(snapshotEvents.size() - 1);
-        if (!previous.type().equals(event.type()) || previous.sequence() <= frozenThroughSequence
-                || !previous.turnId().equals(event.turnId()) || !previous.toolCallId().equals(event.toolCallId())
-                || previous.authoritative() || event.authoritative()) {
-            return event;
-        }
-        return new AppProtocol.AppEvent(event.schemaVersion(), event.eventId(), event.sessionId(), event.runId(),
-                event.turnId(), event.toolCallId(), event.sequence(), event.occurredAt(), event.type(), false,
-                event.data());
-    }
-
-    private static int encodedEventBytes(AppProtocol.AppEvent event) {
-        return ProtocolJson.notification("run/event", event).length;
     }
 
     private static String sha256(String value) {
@@ -764,11 +661,4 @@ final class RunEventProjector implements Flow.Subscriber<AgentEvent> {
     }
 
     private record Projection(String type, boolean authoritative, Map<String, Object> data) {}
-
-    record SnapshotPage(long snapshotSequence, int cursor, List<AppProtocol.AppEvent> events, int nextCursor,
-            int totalEvents, boolean complete, boolean terminal) {
-        SnapshotPage {
-            events = List.copyOf(events);
-        }
-    }
 }

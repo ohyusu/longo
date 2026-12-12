@@ -1,3 +1,5 @@
+import type { PlatformBridge } from "@ohyusu/longo-app-client/platform";
+import { SettingsUpdateSection, type UpdateState } from "@/product/settings/settings-update-section";
 import { useEffect, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { useSessionI18n } from "@/product/i18n/session-authority-i18n";
 import { sessionObject, sessionText, type SessionDeliveryCommitResult, type SessionDeliveryPreviewResult } from "@ohyusu/longo-app-client/client";
@@ -8,10 +10,24 @@ import { PreparedOperationReview } from "./prepared-operation-review";
 import { SESSION_CONTROL_OFFER_LIMIT, type SessionCommandCard, type SessionControlStore } from "./session-control-store";
 
 /** Session control UI bound to original authority references, without a local approval broker or implicit retry. */
-export function SessionWorkbench({ store }: { readonly store: SessionControlStore }) {
+export function SessionWorkbench({ store, platform }: { readonly store: SessionControlStore; readonly platform?: PlatformBridge }) {
   const { t } = useSessionI18n();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => store.observe(), [store]);
+  const [update, setUpdate] = useState<UpdateState>();
+  const checkUpdate = async () => {
+    if (!platform || update?.phase === "installing" || update?.phase === "checking") return;
+    setUpdate({ phase: "checking" });
+    try {
+      const result = await platform.checkUpdate();
+      setUpdate(result.supported ? { phase: result.value.available ? "available" : "current", version: result.value.version }
+        : { phase: "error", reason: result.reason });
+    } catch { setUpdate({ phase: "error", reason: "desktop.updateCheckFailed" }); }
+  };
+  const [switching, setSwitching] = useState(false);
+  const [blockedSwitch, setBlockedSwitch] = useState(false);
+  useEffect(() => platform?.onWorkspaceTransition(event => setSwitching(event.status === "started")), [platform]);
+  const transitioning = switching || update?.phase === "installing";
   const [copiedReference, setCopiedReference] = useState<string>();
   const [referenceInput, setReferenceInput] = useState("");
   const reference = taskReference(state.selection, state.deliveryIntents);
@@ -28,14 +44,45 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
   const draftKey = preview?.outcome === "READY"
     ? JSON.stringify([state.parentScope, preview.scope, preview.sessionId, preview.reviewRef, preview.previewDigest]) : "";
   const commitMessage = commitDrafts.get(draftKey) ?? "";
-  function setCommitMessage(text: string) {
+  function setCommitMessage(text: string, key = draftKey) {
     setCommitDrafts(current => {
       const next = new Map(current);
-      if (text.length > 0) next.set(draftKey, text);
-      else next.delete(draftKey);
+      if (text.length > 0) next.set(key, text);
+      else next.delete(key);
       return next;
     });
   }
+  // Only the exact message saved with an original delivery is recoverable.
+  // A failed journal write or a later edit must keep its own draft.
+  useEffect(() => {
+    setCommitDrafts(current => {
+      const next = new Map(current);
+      for (const item of state.deliveryIntents) {
+        const key = JSON.stringify([state.parentScope, item.scope, item.sessionId, item.reviewRef, item.previewDigest]);
+        if (next.get(key)?.trim() === item.message) next.delete(key);
+      }
+      return next.size === current.size ? current : next;
+    });
+  }, [state.deliveryIntents, state.parentScope]);
+  const owner = store.instructionDraftOwner();
+  const hasDraft = owner !== undefined || commitDrafts.size > 0;
+  function transitionBlocked() {
+    const latest = store.getSnapshot();
+    return transitioning || latest.busy || latest.controlsInFlight.length > 0
+      || store.instructionDraftOwner() !== undefined || commitDrafts.size > 0;
+  }
+  const blocked = transitionBlocked();
+  const reason = t(hasDraft ? "session.control.pendingDraft" : "session.control.pendingTransition");
+  useEffect(() => platform?.onMenuCommand((command) => {
+    if (command === "open-updates") void checkUpdate();
+    if (command === "reveal-project") void platform.revealWorkspace();
+    if (command === "select-project") {
+      const stop = transitionBlocked();
+      setBlockedSwitch(stop);
+      if (!stop) void platform.selectWorkspace();
+    }
+    if (command === "new-task" && !transitioning && !store.getSnapshot().busy) void store.create();
+  }), [platform, store, update, switching, commitDrafts]);
   const [scope, setScope] = useState(""); const [session, setSession] = useState(""); const [turn, setTurn] = useState("");
   const progress = state.turn === undefined ? undefined : sessionObject(sessionObject(state.turn.turn).progress);
   const originals = state.deliveryIntents.filter(p => p.scope === state.selection?.scope && p.sessionId === state.selection.sessionId);
@@ -51,6 +98,24 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
         <p>{state.authority.mode === "MANAGED" ? t("session.control.managed") : t("session.control.local")}</p></div>
       <button type="button" disabled={state.busy} onClick={() => void store.create()}>{t("session.new")}</button>
     </header>
+    {update && platform && <SettingsUpdateSection state={update} onCheck={checkUpdate}
+      restartBlocked={blocked} restartBlockedMessage={reason}
+      onInstall={() => {
+        if (update.phase !== "available" || transitionBlocked()) return;
+        setUpdate({ phase: "installing", version: update.version });
+        void platform.restartToUpdate().then((result) => {
+          if (!result.supported) setUpdate({ phase: "error", reason: result.reason });
+        }).catch(() => setUpdate({ phase: "error", reason: "desktop.updateInstallFailed" }));
+      }} />}
+    {blocked && blockedSwitch && update?.phase !== "available" && <p role="status">{reason}</p>}
+    {(blockedSwitch || update?.phase === "available") && <>
+      {owner && (owner.scope !== state.selection?.scope || owner.sessionId !== state.selection.sessionId) &&
+        <button type="button" disabled={state.busy} onClick={() => void store.select(owner)}>{t("session.control.openDraft")}</button>}
+      {Array.from(commitDrafts, ([key, text]) => key !== draftKey &&
+        <label key={key}>{t("session.control.savedMessage")}
+          <input value={text} onChange={event => setCommitMessage(event.target.value, key)} />
+        </label>)}
+    </>}
     {state.diagnostic !== undefined && <p role="alert">{state.diagnostic}</p>}
     <section className="flex flex-col gap-3 rounded-lg border p-5" aria-label={t("session.control.current")}>
       <h2 className="text-lg font-medium">{state.selection === undefined ? t("session.control.choose") : t("session.control.task", { sessionId: state.selection.sessionId })}</h2>
@@ -80,7 +145,7 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
       <SessionPauseControls store={store} state={state} />
       <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); void store.submit(state.instructionDraft); }}>
         <label htmlFor="session-input">{t("session.control.instruction")}</label>
-        <textarea id="session-input" value={state.instructionDraft} disabled={state.selection === undefined} onChange={event => store.editInstruction(event.target.value)} rows={4} />
+        <textarea id="session-input" value={state.instructionDraft} disabled={transitioning || state.selection === undefined} onChange={event => store.editInstruction(event.target.value)} rows={4} />
         <button type="submit" disabled={state.busy || state.selection === undefined || state.instructionDraft.length === 0 || state.submissionReadiness !== "READY"}>{t("session.control.submit")}</button>
       </form>
       {state.submissionReadiness !== "READY" && <p>{t("session.control.notReady")}</p>}
@@ -117,7 +182,7 @@ export function SessionWorkbench({ store }: { readonly store: SessionControlStor
           event.preventDefault(); void store.commitDelivery(commitMessage || state.deliveryPreview!.suggestedMessage);
         }}>
           <p>{t("session.delivery.commitDescription", { count: state.deliveryPreview.files.length, branch: state.deliveryPreview.branch })}</p>
-          <label>{t("session.delivery.message")}<input value={commitMessage} placeholder={state.deliveryPreview.suggestedMessage} onChange={event => setCommitMessage(event.target.value)} /></label>
+          <label>{t("session.delivery.message")}<input disabled={transitioning} value={commitMessage} placeholder={state.deliveryPreview.suggestedMessage} onChange={event => setCommitMessage(event.target.value)} /></label>
           <button type="submit" disabled={state.busy || state.deliveryIntents.some(p => p.scope === state.selection?.scope && p.sessionId === state.selection.sessionId && p.reviewRef === state.workspaceReview?.reviewRef)}>{t("session.delivery.commit")}</button>
         </form>}
       </div>}

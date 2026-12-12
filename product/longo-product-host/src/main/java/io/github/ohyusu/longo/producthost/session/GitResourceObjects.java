@@ -160,7 +160,7 @@ final class GitResourceObjects {
                     || !actual.getObjectId().equals(expected.objectId())) throw GitResourceFiles.failure("delivery-index-dirty");
         }
     }
-    private static void requireClean(Repository repository, List<Entry> files, WorkspaceResourcePlan.CheckoutPolicy policy,
+    static void requireClean(Repository repository, List<Entry> files, WorkspaceResourcePlan.CheckoutPolicy policy,
             GitResourceFiles.Budget budget) throws IOException {
         requireIndex(DirCache.read(repository), files);
         verifyCheckout(repository, files, policy, budget);

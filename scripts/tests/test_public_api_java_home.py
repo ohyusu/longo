@@ -35,8 +35,6 @@ class PublicApiJavaHomeTest(unittest.TestCase):
             jar = jdk / "bin/jar"
             jar.write_text("#!/bin/sh\nexit 97\n", encoding="utf-8")
             jar.chmod(0o755)
-            temporary_parent = root / "owned-temporary"
-            temporary_parent.mkdir()
             runtime_temporary = root / "runtime-temporary"
             runtime_temporary.mkdir()
             environment = {
@@ -59,7 +57,7 @@ class PublicApiJavaHomeTest(unittest.TestCase):
                     pass
                 child.communicate(timeout=3)
                 raise
-            self.assertEqual([], list(temporary_parent.iterdir()),
+            self.assertEqual([], list(runtime_temporary.iterdir()),
                              "The public CLI must release its temporary output")
             arguments = javap_log.read_text(encoding="utf-8") if javap_log.exists() else None
             return child.returncode, stdout + stderr, arguments

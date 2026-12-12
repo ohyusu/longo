@@ -510,18 +510,10 @@ final class DurableAgentActionBridge {
         if (resolution.binding() == null) {
             throw new IllegalStateException("Tool admission index does not identify an executable call");
         }
-        DurableToolAdmissionDecision decision;
-        managed.beforeNewExternalInvocation(frame,effectContext(frame,effectId,deadline(frame),Optional.empty()));
-        try {
-            decision = effectAwaiter.awaitAdmission(runtime
-                        .deployment()
-                        .hostPolicy()
-                        .toolAdmissionGate()
-                        .orElseThrow()
-                        .admit(toolAdmissionContext(frame, state, call, resolution.binding(), runtime)), deadline(frame));
-        } catch (RuntimeException failure) {
-            throw failure;
-        }
+        managed.beforeNewExternalInvocation(frame, effectContext(frame, effectId, deadline(frame), Optional.empty()));
+        var gate = runtime.deployment().hostPolicy().toolAdmissionGate().orElseThrow();
+        DurableToolAdmissionDecision decision = effectAwaiter.awaitAdmission(
+                gate.admit(toolAdmissionContext(frame, state, call, resolution.binding(), runtime)), deadline(frame));
         if (decision == null) {
             return admissionFailure(frame, state, calls, immediateResults(frame, calls, runtime), index,
                     RunTermination.HOST_FAILURE, "tool-admission.invalid-decision",
@@ -966,17 +958,8 @@ final class DurableAgentActionBridge {
         ToolResultSemantics.Decision decision = ToolResultSemantics.classify(result, completesRun);
         DurableAgentFrame staged = frame.stageToolMessage(AgentObservationCodec.encodeMessage(toolMessage(frame, call, result)));
         if (!(decision instanceof ToolResultSemantics.Continue)) {
-            List<ToolCall> calls = pendingCalls(state);
-            while (staged.toolIndex() < calls.size()) {
-                ToolCall skipped = calls.get(staged.toolIndex());
-                ToolResult skippedResult =
-                        ToolResult.failure("TOOL_BATCH_SKIPPED",
-                                "Tool was not executed because an earlier tool ended the run");
-                staged = staged.stageToolMessage(AgentObservationCodec.encodeMessage(toolMessage(frame, skipped, skippedResult)));
-            }
-            List<AgentMessage> results =
-                    staged.stagedToolMessages().stream().map(AgentObservationCodec::decodeMessage).toList();
-            AgentLoopState closed = state.completeToolBatch(results);
+            AgentLoopState closed = closeWithSkippedSuffix(staged, state,
+                    "Tool was not executed because an earlier tool ended the run");
             if (decision instanceof ToolResultSemantics.Stop stopped) {
                 return staged.terminate(DurableAgentStateCodec.encode(closed), stopped.termination(),
                         stopped.reasonCode(), stopped.reason());
@@ -1168,7 +1151,7 @@ final class DurableAgentActionBridge {
     }
 
     DurableAgentFrame interactionLimit(DurableAgentFrame frame) {
-        return terminate(frame, state(frame, resolve(frame).limits()), RunTermination.LIMIT_REACHED, "interaction.limit",
+        return stopUnexecutedTool(frame, state(frame, resolve(frame).limits()), "interaction.limit",
                 "Per-Turn Interaction limit reached before Wait creation");
     }
 
@@ -1176,7 +1159,36 @@ final class DurableAgentActionBridge {
         if (!deadlineExpired(frame)) {
             throw new IllegalStateException("Confirmed non-execution has not reached its deadline");
         }
-        return durationLimit(frame, state(frame, resolve(frame).limits()));
+        AgentLoopState state = state(frame, resolve(frame).limits());
+        if (state.phase() == AgentLoopState.Phase.TOOLS_PENDING) {
+            return stopUnexecutedTool(frame, state, "budget.duration",
+                    "Tool was confirmed not executed and the Run duration budget was exhausted");
+        }
+        return durationLimit(frame, state);
+    }
+
+    // Only for a selected call known not to have executed. An uncertain Effect must stay in recovery.
+    private DurableAgentFrame stopUnexecutedTool(DurableAgentFrame frame, AgentLoopState state, String code,
+            String reason) {
+        if (!frame.toolBatchAdmitted() || frame.currentToolCall().isEmpty() || !frame.currentToolResult().isEmpty()) {
+            throw new IllegalStateException("Expected a selected Tool without a result");
+        }
+        ToolCall call = AgentObservationCodec.decodeToolCall(frame.currentToolCall());
+        DurableAgentFrame staged = frame.stageToolMessage(AgentObservationCodec.encodeMessage(
+                toolMessage(frame, call, ToolResult.terminalFailure(code, reason))));
+        AgentLoopState closed = closeWithSkippedSuffix(staged, state,
+                "Tool was not executed because an earlier tool ended the run");
+        return terminate(staged, closed, RunTermination.LIMIT_REACHED, code, reason);
+    }
+
+    private AgentLoopState closeWithSkippedSuffix(DurableAgentFrame staged, AgentLoopState state, String reason) {
+        List<ToolCall> calls = pendingCalls(state);
+        List<AgentMessage> results = new ArrayList<>(calls.size());
+        staged.stagedToolMessages().forEach(message -> results.add(AgentObservationCodec.decodeMessage(message)));
+        for (int index = staged.toolIndex(); index < calls.size(); index++) {
+            results.add(toolMessage(staged, calls.get(index), ToolResult.failure("TOOL_BATCH_SKIPPED", reason)));
+        }
+        return state.completeToolBatch(results);
     }
 
     private DurableAgentFrame durationLimit(DurableAgentFrame frame, AgentLoopState state) {
@@ -1199,21 +1211,14 @@ final class DurableAgentActionBridge {
                 return terminate(frame,observed,known);
             }
         }
-        if(observed.phase()==AgentLoopState.Phase.TOOLS_PENDING) {
-            DurableAgentFrame staged=frame;
-            if(!staged.currentToolResult().isEmpty()) {
-                var call=AgentObservationCodec.decodeToolCall(staged.currentToolCall());
-                var result=AgentObservationCodec.decodeToolResult(staged.currentToolResult());
-                staged=staged.stageToolMessage(AgentObservationCodec.encodeMessage(toolMessage(frame,call,result)));
+        if (observed.phase() == AgentLoopState.Phase.TOOLS_PENDING) {
+            if (!frame.currentToolResult().isEmpty()) {
+                var call = AgentObservationCodec.decodeToolCall(frame.currentToolCall());
+                var result = AgentObservationCodec.decodeToolResult(frame.currentToolResult());
+                frame = frame.stageToolMessage(AgentObservationCodec.encodeMessage(toolMessage(frame, call, result)));
             }
-            var calls=pendingCalls(observed);
-            while(staged.toolIndex()<calls.size()) {
-                var skipped=calls.get(staged.toolIndex());
-                staged=staged.stageToolMessage(AgentObservationCodec.encodeMessage(toolMessage(frame,skipped,
-                        ToolResult.failure("TOOL_BATCH_SKIPPED","Tool was not executed because new execution adoption was refused"))));
-            }
-            observed=observed.completeToolBatch(staged.stagedToolMessages().stream().map(AgentObservationCodec::decodeMessage).toList());
-            frame=staged;
+            observed = closeWithSkippedSuffix(frame, observed,
+                    "Tool was not executed because new execution adoption was refused");
         }
         return terminate(frame,observed,"budget.duration".equals(reasonCode)?RunTermination.LIMIT_REACHED:RunTermination.REJECTED,reasonCode,reasonCode);
     }

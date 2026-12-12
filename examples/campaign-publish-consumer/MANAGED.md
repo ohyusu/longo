@@ -70,10 +70,12 @@ python3 examples/campaign-publish-consumer/verify-managed.py \
   --package "$MANAGED_PACKAGE" \
   --compiler-home "$JDK17_HOME" --java-home "$JAVA_HOME" \
   --output "$PWD/target/campaign-verification" \
-  --database-map "$DATABASE_MAP"
+  --case exact --database-map "$DATABASE_MAP"
 ```
 
 Repeat `--case` to select individual cases. With `--compile-only`, the driver builds the consumer JAR without a database assignment. An optional `--retained-root` shares immutable JDK and artifact bytes across cases.
+
+The single assignment above exercises only the normal `exact` path. To run all cases, remove `--case exact` and supply nine distinct database assignments under `cases` for `exact`, `lost_ack`, `cancelled`, `revoke_target`, `revoke_dispatch`, `stale_revision`, `digest_conflict`, `untyped`, `tampered_original`.
 
 ## Owned empty PostgreSQL cluster
 

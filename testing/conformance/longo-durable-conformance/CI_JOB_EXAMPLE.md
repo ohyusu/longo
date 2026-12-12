@@ -27,6 +27,8 @@ var binding = CiJobToolExample.bind(
 
 The wrapper centralizes the execute/reconcile result mapping and cancellation checks that each author would otherwise have to repeat. It remains copyable business reference code, not a general-purpose suspending Tool API.
 
+This example uses bounded reconciliation for `RUNNING` jobs because the original operation key supports both lookup and cancellation. An unconfirmed final result is `UNKNOWN`. Exhausting the budget requires manual review. For long jobs with callbacks, prefer an [explicit Wait](../../../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.md).
+
 ## Facts and lifecycle
 
 | Fact | Authority and handling |
@@ -51,12 +53,14 @@ The test connects neither to a model service nor real remote CI. It requires rea
 Run the following commands from the Longo root with JDK 21 or later. `CF_SOURCE` must point to the paired CompileFlow checkout at the commit recorded by [upstream.ref](../../../integrations/compileflow/upstream.ref), not an arbitrary SNAPSHOT. See the [paired dependency guide](../../../integrations/compileflow/README.md). Each project uses its own Maven wrapper. `LONGO_DURABLE_TEST_URL` must point to explicitly isolated test PostgreSQL, with a test role having `CREATEDB`. Each case creates a random database and preserves it for failure diagnosis; no other database is cleaned.
 
 ```bash
+set -eu
 export TEST_M2="$PWD/target/ci-job-example-maven-cache"
 export CF_SOURCE="$PWD/../compileflow"
 export CF_REV="$(cat integrations/compileflow/upstream.ref)"
 mkdir -p "$TEST_M2"
 
 (
+  set -eu
   cd "$CF_SOURCE"
   test "$(git rev-parse HEAD)" = "$CF_REV"
   ./mvnw -B -ntp -Dmaven.repo.local="$TEST_M2" \

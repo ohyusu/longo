@@ -80,7 +80,8 @@ public final class MaterialJoins {
             same(codec.schemaRevision(), content.schemaRevision(), "content codec revision");
         }
         for (ModelBinding model : release.modelBindings().values()) {
-            if (!release.credentialSlots().containsKey(model.credentialSlot())) {
+            CredentialSlot slot = release.credentialSlots().get(model.credentialSlot());
+            if (slot == null || !slot.requiredActions().contains(CredentialSlot.RequiredActions.MODEL_INFER)) {
                 throw invalid("model credential slot");
             }
         }
@@ -112,7 +113,9 @@ public final class MaterialJoins {
             } else {
                 throw invalid("tool kind");
             }
-            if (!release.credentialSlots().containsKey(credential)) {
+            CredentialSlot slot = release.credentialSlots().get(credential);
+            if (slot == null || (branch instanceof ReadToolBinding
+                    && !slot.requiredActions().contains(CredentialSlot.RequiredActions.READ_RESOURCE))) {
                 throw invalid("tool credential slot");
             }
             ResourceContract target = release.resourceContracts().get(resource);
@@ -195,16 +198,28 @@ public final class MaterialJoins {
      * @throws IllegalArgumentException if request identity or bytes differ, or the required metadata is invalid
      */
     public static String refundRequestId(CommandMaterial command, CommandIntentInput.Submit original) {
+        return findRefundRequestId(command, original).orElseThrow(() -> invalid("refundRequestId missing or invalid"));
+    }
+
+    /**
+     * Distinguishes a verified request without a valid business key from unverifiable original evidence.
+     *
+     * @param command original accepted SUBMIT material
+     * @param original original SUBMIT intent
+     * @return the valid key, or empty when the request cannot identify a refund
+     * @throws IllegalArgumentException if the original kind, intent or content differs
+     */
+    public static Optional<String> findRefundRequestId(CommandMaterial command, CommandIntentInput.Submit original) {
         same(command.kind(), CommandMaterial.Kind.SUBMIT, "submit kind");
         same(command.requestIntentRef(), CommandIntentCodec.encode(original).digest(), "original submit intent");
         verifyBlob(command.requestContent().content(), CommandIntentCodec.encodeRequest(original).bytes());
-        String key = original
-            .request()
-            .input()
-            .metadata()
-            .orElseThrow(() -> invalid("refundRequestId missing"))
-            .get("refundRequestId");
-        return WireScalars.opaqueRef(Objects.requireNonNull(key, "refundRequestId"), "refundRequestId");
+        String key = original.request().input().metadata().map(values -> values.get("refundRequestId")).orElse(null);
+        if (key == null) return Optional.empty();
+        try {
+            return Optional.of(WireScalars.opaqueRef(key, "refundRequestId"));
+        } catch (IllegalArgumentException malformed) {
+            return Optional.empty();
+        }
     }
 
     /**

@@ -58,7 +58,7 @@ client.json 沿用原 Child 示例，包含 sessionBaseUri、credentialFile、is
 java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient \
   exercise /absolute/client.json /absolute/new/child-evidence
 java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
-  exercise /absolute/client.json /absolute/child-evidence /absolute/new/branch-evidence
+  exercise /absolute/client.json /absolute/new/child-evidence /absolute/new/branch-evidence
 ```
 
 Branch exercise 启动八个同键请求并要求同一回执/目标；验证 PG 目标初始 head 为真实 genesis 1；再次分支；向源追加后缀；确认原 key 重放不改变来源；目标提交新 Turn 并完成独立 Run。原受控 peer 同时检查完整有效输入，阻止源后缀泄漏。
@@ -67,8 +67,8 @@ Branch exercise 启动八个同键请求并要求同一回执/目标；验证 PG
 
 ```sh
 java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
-  verify /absolute/client-after-restart.json /absolute/child-evidence \
-  /absolute/branch-evidence /absolute/new/restart-result.json
+  verify /absolute/client-after-restart.json /absolute/new/child-evidence \
+  /absolute/new/branch-evidence /absolute/new/restart-result.json
 ```
 
 verify 要求原 Fork receipt 字节、原父 scope/key 回查、目标 Run、SUBMIT receipt 和原 Child adoption Run 身份全部保留；不会创建替代目标。成功后有序停止 Host 与 peer，检查两者输出的 result.json。全部输出目录/结果文件应为新的路径，失败以非零退出保留原证据。

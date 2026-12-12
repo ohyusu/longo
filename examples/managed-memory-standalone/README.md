@@ -58,7 +58,7 @@ The actual trajectory requires four Provider calls: original P; exact claim A; h
 After stopping and restarting Host, keep the same database, Release, keys, actor/owner and commandPrefix; update only the service base URI in the Client configuration. Second JVM reads only original commands and materials:
 
 ```sh
-java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/consumer-evidence /absolute/new/recovery-result.json
+java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/new/consumer-evidence /absolute/new/recovery-result.json
 ```
 
 Verification must make zero new Provider calls. After stopping the original peer, its `result.json` should record all four stages passing. Retain original JSON, requests/responses, commands, JAR hashes, process identities and original failures from every stage. Do not repair failures by recreating Session or sending a new key. Creation and shutdown of PG, Host and Provider belong only to this formal verification owner; source code does not start or stop existing databases.

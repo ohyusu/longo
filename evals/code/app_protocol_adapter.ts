@@ -550,6 +550,7 @@ function observe(event: AppEvent): void {
     toolInputByToolCall.delete(event.toolCallId);
   } else if (event.type === "operation/unknown") {
     record("operation.unknown", {
+      toolCallId: event.toolCallId || undefined,
       runtimeSequence: event.sequence,
       runtimeCode: stringValue(event.data.runtimeCode),
     });

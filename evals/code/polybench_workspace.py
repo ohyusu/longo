@@ -59,7 +59,10 @@ def snapshot_workspace(
     allow_symlinks: bool = True,
     ignored_relative_paths: frozenset[str] = frozenset(),
 ) -> tuple[str, int, int]:
-    digest = hashlib.sha256()
+    # Versioned identity covers entry kind, relative path, modes and bytes.
+    # File owners and volatile timestamps deliberately do not affect replay.
+    digest = hashlib.sha256(b"polybench-workspace-v2\0")
+    digest.update(stat.S_IMODE(root.stat().st_mode).to_bytes(2, "big"))
     files = 0
     total = 0
     for path in sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix()):
@@ -82,15 +85,17 @@ def snapshot_workspace(
             if size < 0 or total + size > WORKSPACE_BYTE_LIMIT:
                 raise EvaluationError("copied workspace exceeds the byte bound")
         elif path.is_dir():
-            continue
+            kind = b"D"
+            value = b""
         else:
             raise EvaluationError(f"unsupported workspace entry: {relative}")
-        files += 1
+        files += int(kind != b"D")
         total += size if kind == b"F" else len(value)
         if files > WORKSPACE_FILE_LIMIT or total > WORKSPACE_BYTE_LIMIT:
             raise EvaluationError("copied workspace exceeds the file or byte bound")
         name = relative.encode("utf-8")
         digest.update(kind)
+        digest.update(stat.S_IMODE(path.lstat().st_mode).to_bytes(2, "big"))
         digest.update(len(name).to_bytes(4, "big"))
         digest.update(name)
         if kind == b"F":

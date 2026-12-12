@@ -72,9 +72,10 @@ public final class ToolResultSemantics {
      */
     public static String diagnosticSummary(ToolResult result) {
         Objects.requireNonNull(result, "result");
-        String admissionExplanation = result.metadata().get(ADMISSION_EXPLANATION_KEY);
-        if (admissionExplanation != null && !admissionExplanation.isBlank()) {
-            return admissionExplanation;
+        if (result.admission() == ToolResult.ResultAdmission.REJECTED) {
+            String explanation = result.metadata().get(ADMISSION_EXPLANATION_KEY);
+            return explanation != null && !explanation.isBlank() && explanation.length() <= MAX_REASON
+                    ? explanation : "Tool execution succeeded but result admission rejected its output";
         }
         StringBuilder summary = new StringBuilder();
         for (ToolResultPayload.Part part : result.payload().parts()) {

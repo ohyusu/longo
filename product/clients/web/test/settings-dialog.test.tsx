@@ -225,14 +225,14 @@ describe("SettingsDialog approval grant management", () => {
       revokeApprovalGrant: vi.fn(async () => false),
     } as const;
     const view = render(<SettingsDialog platform={desktop} {...common} />);
-    expect(screen.getByText("API 密钥只保存在系统安全凭据存储中。", { exact: false }))
+    expect(screen.getByText("正式安装包使用系统凭据库，本地目录构建使用用户私有文件。", { exact: false }))
       .toBeTruthy();
 
     view.unmount();
     render(<SettingsDialog platform={{ ...desktop, host: "browser" }} {...common} />);
     expect(screen.getByText("浏览器不会读取或保存 API 密钥。", { exact: false }))
       .toBeTruthy();
-    expect(screen.queryByText("API 密钥只保存在系统安全凭据存储中。", { exact: false }))
+    expect(screen.queryByText("正式安装包使用系统凭据库，本地目录构建使用用户私有文件。", { exact: false }))
       .toBeNull();
   });
 
@@ -713,7 +713,8 @@ describe("SettingsDialog approval grant management", () => {
     }));
     expect(listProductProviderModels).toHaveBeenCalledTimes(catalogReadsBeforeCheck);
     expect(await screen.findByText("草稿连接可用，尚未生效")).toBeTruthy();
-    expect(screen.getByText(/点击“保存并重连”后才会切换当前模型服务/u)).toBeTruthy();
+    expect(screen.getByText(/API 密钥有效，模型服务可达/u)).toBeTruthy();
+    expect(screen.queryByText(/API 密钥和模型已通过检查/u)).toBeNull();
     expect(screen.getByText("待保存的连接")).toBeTruthy();
   });
 
@@ -880,8 +881,8 @@ describe("SettingsDialog approval grant management", () => {
     await userEvent.click(screen.getByRole("button", { name: "保存并重连" }));
 
     await waitFor(() => expect(saveProductConfiguration).toHaveBeenCalledOnce());
-    expect(await screen.findByText(/配置和密钥已安全保存/u)).toBeTruthy();
-    expect(screen.getByText(/OpenAI 返回了 403/u)).toBeTruthy();
+    expect(await screen.findByText(/配置已保存，正在重连/u)).toBeTruthy();
+    expect(screen.getByText(/模型服务返回了 403。当前权限/u)).toBeTruthy();
     expect(restartProduct).toHaveBeenCalledOnce();
   });
 
@@ -1170,6 +1171,7 @@ describe("SettingsDialog approval grant management", () => {
     await userEvent.clear(modelId);
     await userEvent.type(modelId, "gpt-5.8-private");
     await userEvent.type(screen.getByLabelText("新 API 密钥"), "sk-openai-safe-key");
+    expect(screen.queryByText("已按当前 API 密钥同步")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "保存并重连" }));
 
     await waitFor(() => expect(saveProductConfiguration).toHaveBeenCalledWith({

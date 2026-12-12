@@ -25,6 +25,20 @@ class PostgresMemoryMaterialsTest {
     private static final Instant AT = Instant.parse("2026-10-28T10:00:00Z");
     private static final IntentActor ACTOR = new IntentActor("issuer", "subject", ActorKind.SERVICE);
 
+    @Test void evidenceAccountingChargesEachCommandRootOnce() {
+        var sources = List.of("first", "second").stream().map(command ->
+                new PostgresMemorySource(new MemorySourceRef.SubmissionSource(SESSION,
+                        CommandRef.of(SESSION.scope(), command)), REF, "cfa.command-intent/1",
+                        MemorySourceBinding.Origin.USER_INPUT, List.of(), List.of(),
+                        List.of(new PostgresMemorySource.Material(REF, "cfa.command-intent/1")))).toList();
+        var single = List.of(sources.get(0));
+        assertEquals(List.of(PostgresMemorySource.encode(single).digest()),
+                PostgresSessionMemory.sourceEvidence(single).stream().map(CanonicalMaterial::digest).toList());
+        assertEquals(List.of(PostgresMemorySource.encode(sources).digest(), PostgresMemorySource.encode(single).digest(),
+                        PostgresMemorySource.encode(List.of(sources.get(1))).digest()),
+                PostgresSessionMemory.sourceEvidence(sources).stream().map(CanonicalMaterial::digest).toList());
+    }
+
     @Test void historicalClaimReadsExactOldVersionAfterCorrectionAndSourceRevocation() {
         var state = new PostgresMemoryState(SCOPE);
         var original = claim(SCOPE, 1, "original");

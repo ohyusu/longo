@@ -72,7 +72,7 @@ Provider 视图，不进入 Session 或 Runtime result。遍历固定最多 32 �
 ```java
 try (CodeWorkspace workspace = CodeWorkspace.open(projectRoot)) {
     AgentHarness harness = AgentHarness.builder()
-            .contextContributor(workspace.contextSource())
+            .contextContributor(workspace.executionEnvironmentContextSource())
             .contextContributor(
                     workspace.repositoryInstructionsContextSource())
             .build();
@@ -213,10 +213,10 @@ JSON 模式另提供两个单文件入口：`edit_file` 接受扁平的精确唯
 9. 任一失败或取消逆序回滚已提交 state 和 owned empty directory；只有当前 new state 仍完全匹配时才
    恢复 old state，避免抹掉外部并发写。
 
-启动 workspace 时会扫描未完成 journal：全部 new state 表示最后一次 patch 已完成而不重放；全部
-old state 表示无需回滚；old/new 混合且无外部变化时按逆序从校验过的 backup 恢复；任一文件既非
-old 也非 new、父路径被换成符号链接、目录 ownership marker 缺失/变化、目录非空、backup 失效或
-权限/落盘证明不足时持久化 `UNKNOWN`，后续 patch 和 command 持续阻断，且不会覆盖外部内容。
+工作区启动时按发布顺序和残留的暂存文件核对未完成的补丁日志。已确认完成的补丁无需重放，未修改的文件无需回滚。
+只有能区分中断写入与外部独立修改时，才按逆序从已校验的备份恢复连续提交的部分。如果文件状态无法匹配、
+父路径被换成符号链接、目录归属标记缺失或变化、目录非空、备份失效，或者权限与落盘证据不足，
+系统会持久化 `UNKNOWN`，阻止后续补丁和命令，并保留外部内容。
 move 保证 bounded UTF-8 bytes 与可用时 POSIX mode，不冒充 inode/xattr 保持或对外部观察者瞬时可见的
 rename；整组 patch 仍不宣称跨文件系统或断电下的全局原子事务。
 如果回滚不能证明，返回 outcome `UNKNOWN`，
@@ -318,6 +318,9 @@ endpoint 与 identity 固定为显式参数；远端连接拒绝。随后在同�
 facts 加完整 workspace tree digest。显式恢复在 Provider 构造前复核全部事实，将 carried prior change 与本轮
 change 合并，再要求当前验证覆盖 union；因此 verify-only 任务可以完成原改动而不制造无关 edit。任何 workspace
 漂移、partial tree 或 path mismatch 都拒绝，普通 continuation 也不能越过待验证交付。
+
+忽略规则变化可能让原有文件重新可见，也可能隐藏已记录的变更。仅凭过滤后的清单缺少某条路径，无法证明文件由本次任务创建或删除。
+证据不完整时会阻止自动恢复。撤销前先核对预期内容和执行权限，随后恢复原状态。旧版检查点缺少必要证据时，需要人工检查工作区。
 
 Product Host 还为每个 Session-bound 可写任务安装同步 delivery checkpoint。`apply_patch` 完成提交与哈希复核、
 或已 dispatch command 记录当前 settlement 后，必须先捕获完整当前树并原子发布 outstanding change，Tool

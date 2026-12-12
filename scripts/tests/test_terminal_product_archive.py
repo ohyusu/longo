@@ -99,6 +99,15 @@ class TerminalProductArchiveTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertNotIn("Verified terminal product archive:", result.stdout)
 
+    def test_rejects_unlisted_files_and_duplicate_manifest_rows(self):
+        extra = self.bundle / "unexpected.txt"
+        extra.write_text("unlisted")
+        self.assert_rejected(self.invoke())
+        extra.unlink()
+        manifest = self.bundle / "SHA256SUMS"
+        manifest.write_text(manifest.read_text() * 2)
+        self.assert_rejected(self.invoke())
+
     def test_fresh_archive_and_checksum_match_extracted_verified_payload(self):
         result = self.invoke()
         self.assertEqual(0, result.returncode, result.stderr)

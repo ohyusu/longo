@@ -9,7 +9,10 @@ export interface SessionRunEvidenceWindow {
   readonly snapshotVersion: number;
   readonly nextBeforeVersion: number;
   readonly items: readonly SessionRunEvidence[];
+  /** Further pages can be requested within the client budget. */
   readonly hasMore: boolean;
+  /** The server still has facts outside this window. */
+  readonly hasEarlierEvidence?: boolean;
   readonly pagesLoaded: number;
 }
 
@@ -42,6 +45,7 @@ export function sessionRunEvidenceWindowFromPage(
     nextBeforeVersion: page.nextBeforeVersion,
     items: page.items,
     hasMore: page.hasMore,
+    hasEarlierEvidence: page.hasMore,
     pagesLoaded: 1,
   };
 }
@@ -70,6 +74,7 @@ export async function prependSessionRunEvidenceWindow(
     nextBeforeVersion: page.nextBeforeVersion,
     items: [...page.items, ...current.items],
     hasMore: page.hasMore && pagesLoaded < maxPages,
+    hasEarlierEvidence: page.hasMore,
     pagesLoaded,
   };
 }

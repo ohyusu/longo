@@ -342,13 +342,12 @@ scripts/verify-harnessbench-product-probe-stage.sh
 scripts/verify-harnessbench-trial.sh
 ```
 
-`polybench_offline_envelope.py` is the model-cost admission gate. It first prepares the frozen
-workspace/cache, then applies a fixed non-model marker patch in a fresh verifier. It admits a task only
-when preparation and verifier report that exact matching frozen-cache policy, XML is complete and
-retained with per-report digests and independently reparsed, every expected test is observed, at least
-one F2P test still fails so the baseline is genuinely unresolved, all P2P tests pass, cleanup
-settles and no build failure occurs. The probe never evaluates task success and
-always records `modelResults=0`.
+`polybench_offline_envelope.py` checks task readiness before a paid trial. It prepares a frozen workspace and Maven cache, then applies a non-model marker patch in a fresh verifier. Preparation and verification must use the same cache policy. The verifier must finish cleanup and retain complete XML evidence with checked digests and independently parsed results. The recorded `contractEvidenceMode` distinguishes two ways to qualify.
+
+- `baseline-failing-tests` requires every expected test to be observed, at least one F2P failure, all P2P tests passing and no build failure.
+- `baseline-compile-gap-plus-reference` requires a confirmed baseline compilation failure producing zero XML reports. The reference patch must build and pass all expected F2P and P2P tests with the same frozen cache.
+
+The probe records `modelResults=0` and does not evaluate task success.
 
 Evaluate a real candidate only after a reviewed Docker/Podman engine is available:
 

@@ -31,12 +31,34 @@ public final class ManagedAppServerPublicConsumerProbe {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 1) { peer(args[0]); return; }
+        turnRead();
         normal();
         timeout("silent");
         timeout("partial");
         earlyExit();
         remoteFailure();
         System.out.println("PASS managed-appserver-consumer bounded RPC scenarios=5");
+    }
+
+    private static void turnRead() {
+        var turn = Map.of("turnRef", Map.of("sessionRef", Map.of("scope", "scope", "sessionId", "s"), "turnId", "t"),
+                "progress", Map.of("state", "RUNNING"));
+        var read = JSON.valueToTree(Map.of("result", Map.of("declaration", Map.of(
+                "apiVersion", "1", "turn", turn, "readCut", Map.of("scope", "scope")))));
+        ManagedAppServerPublicConsumer.verifyTurnRead(read, "scope", "s", "t");
+        var error = JSON.valueToTree(Map.of("result", Map.of("declaration", Map.of(
+                "apiVersion", "1", "reply", "error", "error", Map.of("code", "NOT_FOUND")))));
+        rejectRead(error, "scope", "s", "t");
+        rejectRead(read, "other", "s", "t");
+        rejectRead(read, "scope", "other", "t");
+        rejectRead(read, "scope", "s", "other");
+        System.out.println("PASS ongoing turn and declared read failure or wrong reference");
+    }
+
+    private static void rejectRead(tools.jackson.databind.JsonNode read, String scope, String session, String turn) {
+        try { ManagedAppServerPublicConsumer.verifyTurnRead(read, scope, session, turn); }
+        catch (RuntimeException rejected) { return; }
+        throw new AssertionError("Turn read passed without the original observation");
     }
 
     private static void normal() throws Exception {

@@ -214,6 +214,7 @@ class AgentSessionContractTest {
 
     @Test
     void bindingHookFailureCancelsTheAdmittedRunBeforeSessionCleanup() throws Exception {
+        var queued = new java.util.concurrent.ArrayBlockingQueue<Runnable>(1);
         var hookEntered = new CountDownLatch(1);
         var bound = new AtomicReference<AgentRunHandle>();
         var calls = new AtomicInteger();
@@ -231,10 +232,11 @@ class AgentSessionContractTest {
             }
         };
         try (AgentSession session = new AgentSession(agent, AgentHarness.builder().build(),
-                AgentRunnerOptions.defaults(), 1, hooks)) {
+                AgentRunnerOptions.builder().executor(queued::add).build(), 1, hooks)) {
             CommandReceipt receipt = session.submit("input", "binding-hook");
             assertThat(hookEntered.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(await(session, receipt).status()).isEqualTo(TurnStatus.UNKNOWN);
+            queued.remove().run();
             assertThat(bound).hasValueSatisfying(handle -> {
                 try {
                     handle.result().toCompletableFuture().get(5, TimeUnit.SECONDS);

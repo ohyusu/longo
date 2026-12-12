@@ -75,8 +75,6 @@ class PublicApiSurfaceTest(unittest.TestCase):
             jar.parent.mkdir(parents=True)
             subprocess.run([self.jar, "--create", "--file", str(jar), "-C", str(classes), "."],
                            check=True, capture_output=True, text=True, timeout=15)
-            temporary_parent = root / "temporary"
-            temporary_parent.mkdir()
             runtime_temporary = root / "runtime-temporary"
             runtime_temporary.mkdir()
             environment = dict(os.environ, LONGO_PROJECT_VERSION="fixture-1",
@@ -92,7 +90,7 @@ class PublicApiSurfaceTest(unittest.TestCase):
                 checked = subprocess.run(command + ["--check"], cwd=root, env=environment,
                                          capture_output=True, text=True, timeout=30)
                 self.assertEqual(0, checked.returncode, checked.stdout + checked.stderr)
-            self.assertEqual([], list(temporary_parent.iterdir()))
+            self.assertEqual([], list(runtime_temporary.iterdir()))
             return result.returncode, result.stdout + result.stderr, generated
 
     def reject(self, *args, contains=None, **kwargs):

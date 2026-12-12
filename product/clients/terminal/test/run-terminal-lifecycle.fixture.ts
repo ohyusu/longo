@@ -10,9 +10,18 @@ class Client {
   constructor() { fail("client"); }
   async close() { closed.client++; await transport.close(); }
 }
+let requestExit!: () => void;
+let started = 0;
 class Controller {
   constructor(private readonly client: Client) { fail("controller"); }
-  async initialize() { fail("initialize"); }
+  stopAcceptingInput() {}
+  async initialize() { fail("initialize"); return true; }
+  async continueMostRecent() {
+    if (phase === "exit-before-selection") { requestExit(); await Promise.resolve(); }
+    if (phase === "superseded") { setTimeout(requestExit, 1); return false; }
+    return true;
+  }
+  async start() { started++; requestExit(); }
   async close() { closed.controller++; await this.client.close(); fail("close"); }
 }
 mock.module("@ohyusu/longo-app-client", () => ({
@@ -36,7 +45,8 @@ mock.module("@opentui/react", () => ({
     return {
       render(element: { props: { onExit(): void } }) {
         fail("render");
-        queueMicrotask(() => element.props.onExit());
+        requestExit = element.props.onExit;
+        if (!["exit-before-selection", "normal", "superseded"].includes(phase!)) setTimeout(requestExit, 1);
       },
       unmount() { closed.root++; fail("unmount"); },
     };
@@ -48,8 +58,8 @@ let failure = "";
 try {
   await runTerminal({
     runtimeCommand: "fixture", runtimeArgs: [], runtimeCwd: process.cwd(),
-    prompt: "", actor: "test", sessionId: "session-fixture",
-    bundledRuntime: false, continueSession: false, resumeSession: false, web: false, noOpen: false,
+    prompt: ["exit-before-selection", "normal", "superseded"].includes(phase!) ? "never send after exit" : "", actor: "test", sessionId: "session-fixture",
+    bundledRuntime: false, continueSession: ["exit-before-selection", "normal", "superseded"].includes(phase!), resumeSession: false, web: false, noOpen: false,
   }, new TerminalDiagnostics(), undefined);
 } catch (error) { failure = error instanceof Error ? error.message : String(error); }
-process.stdout.write(JSON.stringify({ closed, failure }));
+process.stdout.write(JSON.stringify({ closed, failure, started }));

@@ -193,10 +193,16 @@ public final class ToolResult {
         }
         String exactExplanation = ApiValues.requireNonBlankContent(explanation, "explanation", 2_048);
         Map<String, String> metadata = new LinkedHashMap<>(result.metadata);
-        metadata.put(ADMISSION_EXPLANATION_KEY, exactExplanation);
-        // Preserve the exact handler payload as an execution fact. The separate
-        // bounded metadata explanation is used for diagnostics and model-facing
-        // rejection summaries; it must never replace the observed payload.
+        // The explanation is optional diagnostics. Never evict or overwrite a
+        // handler fact, or turn a successful effect into a failed one for lack of space.
+        if (!metadata.containsKey(ADMISSION_EXPLANATION_KEY)) {
+            metadata.put(ADMISSION_EXPLANATION_KEY, exactExplanation);
+            try {
+                ApiValues.immutableStringMap(metadata, "metadata");
+            } catch (IllegalArgumentException full) {
+                metadata = result.metadata;
+            }
+        }
         return new ToolResult(Outcome.SUCCEEDED, ResultAdmission.REJECTED, Disposition.STOP,
                 result.payload, "", admissionCode, metadata);
     }

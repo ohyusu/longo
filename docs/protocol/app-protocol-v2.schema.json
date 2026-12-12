@@ -7415,6 +7415,7 @@
       "enum": [
         "READY",
         "NOT_READY",
+        "WAITING_FOR_CAPACITY",
         "UNKNOWN"
       ]
     },
@@ -8285,6 +8286,9 @@
         },
         "maxEntries": {
           "type": "integer"
+        },
+        "snapshotId": {
+          "type": "string"
         }
       }
     },
@@ -8297,7 +8301,8 @@
         "entries",
         "nextCursor",
         "totalEntries",
-        "truncated"
+        "truncated",
+        "snapshotId"
       ],
       "properties": {
         "runId": {
@@ -8320,6 +8325,9 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "snapshotId": {
+          "type": "string"
         }
       }
     },

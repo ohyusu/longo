@@ -431,6 +431,11 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
     @Override
     public CommandRunner.CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment)
             throws IOException {
+        return dispatch(command, cwd, environment, () -> true);
+    }
+
+    CommandRunner.CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment,
+            java.util.function.BooleanSupplier admitted) throws IOException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(cwd, "cwd");
         Objects.requireNonNull(environment, "environment");
@@ -511,6 +516,15 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
             throw new CommandRunner.DispatchOutcomeUnknownException("Container creation was not durably confirmed; "
                     + "recovery is required", creationFailure);
         }
+        if (!admitted.getAsBoolean()) {
+            try {
+                recoverExecutionDomains();
+            } catch (IOException cleanup) {
+                throw new CommandRunner.DispatchOutcomeUnknownException(
+                        "Command cancelled after container creation. Cleanup requires reconciliation", cleanup);
+            }
+            throw new IOException("Command cancelled or expired before container start");
+        }
         Process delegate;
         try {
             recordResourceReceipt(domain.containerId());
@@ -521,6 +535,7 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
             ProcessBuilder builder = new ProcessBuilder(start).directory(workspace.toFile());
             builder.environment().clear();
             builder.environment().putAll(controlEnvironment);
+            if (!admitted.getAsBoolean()) throw new IOException("Command expired before container start");
             delegate = builder.start();
         } catch (IOException | RuntimeException failure) {
             throw new CommandRunner.DispatchOutcomeUnknownException("Container start was not confirmed; the "

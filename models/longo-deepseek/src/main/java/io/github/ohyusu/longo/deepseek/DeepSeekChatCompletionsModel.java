@@ -663,13 +663,9 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             case CONTEXT -> Map.of("role", "user", "content", contextText(message));
             case ASSISTANT -> assistant(message);
             case TOOL -> {
-                ToolResultPayload payload = message.toolResultPayload().orElseThrow();
+                ToolResultPayload payload = ToolResultFactProjection.forProvider(message).toolResultPayload().orElseThrow();
                 String text = payload.requireTextOnly();
-                    String admissionExplanation = message.metadata().get("runtime.result-admission.explanation");
                     String providerBody = payload.structuredJson().orElse(text);
-                    if (admissionExplanation != null && !admissionExplanation.isBlank()) {
-                        providerBody = admissionExplanation + "\n[Tool-owned output follows]\n" + providerBody;
-                    }
                     yield Map.of("role", "tool", "tool_call_id", message.inResponseTo().orElseThrow().value(), "content",
                             ToolResultFactProjection.text(message.toolResult().orElseThrow(), providerBody));
             }
@@ -731,7 +727,8 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             throw new IllegalArgumentException("DeepSeek supports JSON-schema Tools only: " + tool.name());
         }
         try {
-            decoded = JSON.readValue(input.schema(), Object.class);
+            decoded = JSON.readerFor(Object.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readValue(input.schema());
         } catch (Exception invalid) {
             throw new IllegalArgumentException("Tool input schema is not valid JSON: " + tool.name(), invalid);
         }
@@ -891,6 +888,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         private volatile String responseId;
         private String responseModel;
         private String finishReason;
+        private boolean refused;
         private volatile ModelUsage usage = ModelUsage.unreported();
 
         private DeepSeekStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events,
@@ -945,7 +943,10 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 appendReasoning(reasoningFragment);
             }
             optionalString(delta, "content").ifPresent(this::appendText);
-            optionalString(delta, "refusal").ifPresent(this::appendText);
+            optionalString(delta, "refusal").filter(fragment -> !fragment.isEmpty()).ifPresent(fragment -> {
+                refused = true;
+                appendText(fragment);
+            });
             if (toolCalls != null && !toolCalls.isNull()) {
                 if (!toolCalls.isArray()) {
                     throw new InvalidStreamResponse("DeepSeek tool_calls must be an array");
@@ -1140,7 +1141,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 throw terminalKnownFailure("DEEPSEEK_INSUFFICIENT_SYSTEM_RESOURCE",
                         "DeepSeek interrupted generation because inference resources were unavailable");
             }
-            ModelResponseStatus status = switch (finishReason) {
+            ModelResponseStatus status = refused ? ModelResponseStatus.REJECTED : switch (finishReason) {
                 case "stop", "tool_calls" -> ModelResponseStatus.COMPLETE;
                 case "length" -> ModelResponseStatus.INCOMPLETE;
                 case "content_filter" -> ModelResponseStatus.REJECTED;

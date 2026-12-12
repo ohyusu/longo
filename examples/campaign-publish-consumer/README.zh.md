@@ -180,6 +180,8 @@ init → prepare → approve-loss → inspect-unknown → recover
 
 ### 对打包应用执行 JUnit 测试
 
+证据目录所在文件系统需支持密钥文件的 POSIX 权限设置。每个场景创建时及每个阶段进程启动前都要求至少 12 GiB 可用空间，空间不足会在该阶段执行前终止测试。
+
 将 CAMPAIGN_TEST_DB_URL 指向专用 PostgreSQL 实例的管理数据库，测试用户需有创建数据库权限。每个场景创建独立 UUID 库，导出 SQL 检查结果，最后删除自己创建的库。
 
 完成上述 package 和 classpath 步骤后，设置 CAMPAIGN_EVIDENCE_DIR 为源码树外新绝对目录，CAMPAIGN_PG_BIN 为 PostgreSQL 工具目录，再运行：
@@ -199,6 +201,6 @@ mvn -Dmaven.repo.local="$CAMPAIGN_M2" \
 
 package 已编译测试类但未执行测试；此命令运行这些测试，实际使用打包后的应用 JAR。Surefire XML 位于 target/surefire-reports；子进程日志、阶段结果和 SQL 检查保存在证据目录。不要公开 Inbox 密钥、凭据或原始数据库导出。
 
-八个数据库场景分别在 INTERPRETED 和 COMPILED 模式执行，另有进程清理和 SQL 环境测试。
+九个数据库场景（含只改正文、保留审批摘要及版本的用例）分别在 INTERPRETED 和 COMPILED 模式执行，另有进程清理和 SQL 环境测试。
 
 独立 SQL 检查实际草稿正文、摘要、版本、状态、发布 ID/键/数量及原回执字段与字节。内存中的回调及插入计数发生在事务提交前，只用于诊断，不能替代已提交 SQL 检查。

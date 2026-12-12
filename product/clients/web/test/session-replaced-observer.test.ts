@@ -77,3 +77,15 @@ test.each([false, true])("late admission preserves both commands and prior retir
   expect(Boolean(reloaded.getSnapshot().commands[0]?.retired)).toBe(retired);
   expect(active.methods.offer).toHaveBeenCalledTimes(retired ? 2 : 1);
 });
+
+test("the first cancel in an older tab reads a changed journal under lock without losing other work", async () => {
+  const storage = intentStorage();
+  const client = sessionClient();
+  const earlier = new SessionControlStore(client.client, sessionAuthority, "parent", storage, () => {});
+  await earlier.select({ scope: "scope", sessionId: "session", turnId: "turn" });
+  const other = submitOriginal("new-work");
+  storage.setItem("compileflow.original-session-intents.v1.parent", JSON.stringify([{ original: other }]));
+  await earlier.cancel();
+  expect(client.methods.offer).toHaveBeenCalledOnce();
+  expect(earlier.getSnapshot().commands.map(card => card.original.method)).toEqual(["session/submit", "turn/cancel"]);
+});

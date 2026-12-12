@@ -54,6 +54,11 @@ public final class ProductPromptResolver {
     }
 
     public CodePromptResolution resolve(AppProtocol.ProductPromptSubmission submission, String targetSessionId) {
+        return resolve(submission, targetSessionId, true);
+    }
+
+    public CodePromptResolution resolve(AppProtocol.ProductPromptSubmission submission, String targetSessionId,
+            boolean retainArtifacts) {
         Objects.requireNonNull(submission, "submission");
         Objects.requireNonNull(targetSessionId, "targetSessionId");
         Map<String, String> metadata = new LinkedHashMap<>();
@@ -105,7 +110,7 @@ public final class ProductPromptResolver {
             throw new IllegalArgumentException("Prompt metadata leaves no room for Java provenance");
         }
         CodePromptResolution resolution = new CodePromptResolution(text.toString(), metadata);
-        if (!artifactContext.isEmpty()) {
+        if (retainArtifacts && !artifactContext.isEmpty()) {
             artifactStore().retainForSubmission(artifactContext, targetSessionId);
         }
         return resolution;

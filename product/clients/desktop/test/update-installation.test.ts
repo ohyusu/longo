@@ -52,7 +52,7 @@ function fixture() {
     quitAndInstall: (): void => { calls.push("install"); },
   });
   const ctx = {
-    ipcMain: { handle: (channel: string, handler: Handler): void => { handlers.set(channel, handler); } },
+    ipcMain: { on: () => undefined, handle: (channel: string, handler: Handler): void => { handlers.set(channel, handler); } },
     DESKTOP_CHANNELS,
     trustedSender: () => true,
     allowPrereleaseUpdates: () => false,
@@ -96,7 +96,7 @@ function fixture() {
         });
       },
     } } },
-    Response, AbortSignal,
+    Response, AbortSignal, setTimeout,
   };
   // Execute the actual IPC registration and lifecycle functions without starting
   // Electron. Only the updater, native process and authenticated HTTP effects are
@@ -206,6 +206,23 @@ test("a lost shutdown response never authorizes forced stop or installation", as
   assert.equal(f.ctx.javaHost, f.host);
   assert.deepEqual(f.calls, ["download", "downloaded", "cancel-restart"]);
 });
+
+for (const firstStatus of [503, undefined]) {
+  test("uncertain shutdown restores only the original workspace after completion " + firstStatus, async () => {
+    const f = fixture();
+    f.download.resolve();
+    const paths: string[] = [];
+    f.ctx.mainWindow.webContents.session.fetch = async (url: string) => {
+      paths.push(new URL(url).pathname);
+      if (paths.length === 1 && firstStatus === undefined) throw new Error("lost response");
+      const status = paths.length === 1 ? firstStatus ?? 503 : paths.length === 2 ? 202 : 204;
+      return new Response(null, { status, headers: { "X-CompileFlow-Instance": f.endpoint.epoch } });
+    };
+    assert.deepEqual(await f.invoke(), { supported: false, reason: "desktop.productRestartUnavailable" });
+    assert.deepEqual(paths, ["/_shutdown-if-idle", "/_idle-shutdown-status", "/_idle-shutdown-status"]);
+    assert.deepEqual(f.calls, ["download", "downloaded", "cancel-restart", "physical-stop", "restart"]);
+  });
+}
 
 test("a permit from an old owner cannot stop a replacement owner", async () => {
   const f = fixture();

@@ -18,7 +18,7 @@ export LONGO_MANAGED_OBSERVATION_TEST_URL=jdbc:postgresql://127.0.0.1:5432/cfa_m
 export LONGO_PROTOCOL_TEST_USER=postgres
 # Set LONGO_PROTOCOL_TEST_PASSWORD for the local test database.
 export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
-./mvnw -Pcompileflow-durable-conformance \
+./mvnw -Pcompileflow-durable,compileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
   -Dtest=ManagedV1ConsumerConformanceTest,ManagedControlRecoveryConformanceTest,ManagedObservationConformanceTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
@@ -45,8 +45,11 @@ A、B、CONTROL、OBSERVATION 必须是四个不同的专用数据库。未设�
 
 Managed conformance 使用独立数据库、受控模型与真实服务/worker。推荐从 Longo 仓库根目录运行测试编排器：
 
+先按[配对依赖指南](../../../integrations/compileflow/README.zh.md)准备制品，继续使用同一个终端。编排脚本会清除 `MAVEN_ARGS`，请显式传入该仓库。
+
 ```sh
 python3 scripts/verify_managed_v2.py \
+  --local-repository "$pair_dir/repository" \
   --java-home "$JAVA_HOME" \
   --postgres-bin /path/to/postgresql/bin \
   --with-v1 \

@@ -51,6 +51,25 @@ class AppWebSocketSendQueueTest {
     }
 
     @Test
+    void offlineReplayHasRoomForHelloAndEveryRetainedFrame() throws Exception {
+        try (ConnectionProbe probe = new ConnectionProbe()) {
+            int retained = WebSocketEnvelopeCodec.MAX_REPLAY_FRAMES;
+            for (int index = 0; index < retained; index++) {
+                probe.publish("{}");
+            }
+            probe.hello(probe.connection, 0);
+            probe.scheduler.runNext();
+            assertThat(probe.wire.delivered.get(0)).contains("server_hello");
+            for (int sequence = 1; sequence <= retained; sequence++) {
+                probe.wire.completeNext(() -> {});
+                probe.scheduler.runNext();
+                assertThat(probe.wire.delivered.get(sequence)).contains("\"seq\":" + sequence);
+            }
+            assertThat(probe.wire.closeCodes).isEmpty();
+        }
+    }
+
+    @Test
     void aReplacementMustQueueItsReplayBeforeRetiringTheController() throws Exception {
         try (ConnectionProbe probe = new ConnectionProbe()) {
             int retained = 2_048;

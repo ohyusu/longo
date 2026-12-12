@@ -61,7 +61,7 @@ Repair tasks should consume results through the headless product boundary:
 ```java
 try (CodeWorkspace workspace = CodeWorkspace.open(projectRoot)) {
     AgentHarness harness = AgentHarness.builder()
-            .contextContributor(workspace.contextSource())
+            .contextContributor(workspace.executionEnvironmentContextSource())
             .contextContributor(
                     workspace.repositoryInstructionsContextSource())
             .build();
@@ -157,7 +157,7 @@ There is one commit path:
 8. Record a commit point after each state. After all writes, reread and verify absent/hash and permissions, record `COMPLETED`, and clean up markers.
 9. On any failure or cancellation, roll back committed states and owned empty directories in reverse order. Restore an old state only if the current new state still matches exactly, avoiding deletion of concurrent external writes.
 
-When a workspace opens, incomplete journals are scanned. All-new states establish that the last patch completed without replay; all-old states require no rollback; mixed old/new states with no external change are restored from verified backup in reverse order. A file matching neither old nor new state, a parent replaced by a symlink, missing/changed directory ownership marker, nonempty directory, invalid backup, or insufficient permission/durability proof persists `UNKNOWN`, continuously blocking subsequent patch and command operations without overwriting external content.
+When a workspace opens, it checks incomplete journals against the publication order and any remaining staging files. A proven completed patch requires no replay. Unchanged files require no rollback. Recovery restores a committed prefix from verified backups in reverse order only when it can distinguish an interrupted patch from an independent edit. A file matching neither old nor new state, a parent replaced by a symlink, missing/changed directory ownership marker, nonempty directory, invalid backup, or insufficient permission/durability proof persists `UNKNOWN`, continuously blocking subsequent patch and command operations without overwriting external content.
 Move preserves bounded UTF-8 bytes and POSIX mode where available; it does not claim inode/xattr preservation or an instantaneously visible rename to outside observers. The patch group still does not claim a globally atomic transaction across filesystems or under power loss.
 If rollback cannot be proven, return outcome `UNKNOWN`, never reporting uncertainty as "nothing written." Successful results likewise avoid ambiguous fields such as `atomic=true`, explicitly returning `failureModel="rollback-or-unknown"` and `crashAtomic=false`.
 
@@ -216,6 +216,8 @@ Current evidence is internal product JSON, not a frozen new platform DTO. It est
 First-party products expose `DEFAULT` / `PLAN` through App Protocol `RunCollaborationMode`, admitting PLAN only when the Host declares `PLAN_RUNS`. `ProductToolPolicy` prevents PLAN from executing workspace mutations or commands before effect/approval evaluation. The local Host also disables command dispatch at the workspace runner and skips the local command launcher requirement when OCI is not configured. This permits read-only planning on native Windows without implying support for a Windows command sandbox. Lower-level `readOnly()` remains a narrow CodeWorkspace permission mechanism, not a replacement for the protocol's user collaboration intent.
 
 When a real change lacks only current verification, `CodeAgentService` exposes bounded `CodeDeliveryRecoveryState`: original and current path facts plus the full workspace tree digest. Explicit recovery revalidates all facts before Provider construction, merges carried prior changes with current-run changes, and requires current verification to cover their union. A verify-only task can thus complete the original changes without manufacturing unrelated edits. Workspace drift, partial tree, or path mismatch rejects recovery, and ordinary continuation cannot bypass pending verification.
+
+A change to ignore rules can make an existing file visible or hide a tracked change. A missing path in a filtered inventory does not establish creation or deletion. Incomplete evidence blocks automatic recovery. A revert checks the expected content and executable mode before restoring the original state. If a legacy checkpoint lacks the required proof, the user must inspect the workspace.
 
 Product Host additionally installs a synchronous delivery checkpoint for each writable Session-bound task. After `apply_patch` commits and revalidates hashes, or after a dispatched command records current settlement, it must capture the complete current tree and atomically publish outstanding changes before the Tool result can return to Runtime and trigger the next Provider request. Nonzero commands are included because they may still change the workspace. Capture or publication failure returns `UNKNOWN/code.delivery-checkpoint-failed` and stops automatic continuation. The interrupted source's exact state transfers to an explicit `RECOVERY` target; recovery can verify without replaying writes. This is not arbitrary process checkpointing or command exactly-once.
 

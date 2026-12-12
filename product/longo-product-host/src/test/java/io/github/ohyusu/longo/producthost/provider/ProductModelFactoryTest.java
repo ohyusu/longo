@@ -260,7 +260,8 @@ class ProductModelFactoryTest {
                 assertThat(continuation.payload()).isEqualTo("verify");
                 assertThat(continuation.toString()).doesNotContain("verify");
             });
-            assertThat(events.toString()).doesNotContain("inspect carefully").doesNotContain("verify");
+            assertThat(streamFields(events)).doesNotContain("inspect carefully", "verify");
+            assertThat(events.toString()).doesNotContain("inspect carefully", "verify");
 
             RecordedRequest first = server.takeRequest();
             RecordedRequest second = server.takeRequest();
@@ -488,9 +489,30 @@ class ProductModelFactoryTest {
                 assertThat(response.message().requireTextOnly()).isEqualTo("你好，世界🙂");
                 assertThat(response.metadata()).containsEntry("deepseek.reasoning.characters",
                         Integer.toString("私密思考🙂".length()));
-                assertThat(events.toString()).contains("你好，世界🙂").doesNotContain("私密思考🙂");
+                String visible = events.stream()
+                        .filter(ModelStreamEvent.OutputTextDelta.class::isInstance)
+                        .map(ModelStreamEvent.OutputTextDelta.class::cast)
+                        .map(ModelStreamEvent.OutputTextDelta::text)
+                        .collect(java.util.stream.Collectors.joining());
+                assertThat(visible).isEqualTo("你好，世界🙂");
+                assertThat(streamFields(events)).doesNotContain("私密思考🙂");
+                assertThat(events.toString()).doesNotContain("你好，世界🙂", "私密思考🙂");
             }
         }
+    }
+
+    private static String streamFields(List<ModelStreamEvent> events) {
+        StringBuilder fields = new StringBuilder();
+        for (ModelStreamEvent event : events) {
+            if (event instanceof ModelStreamEvent.OutputTextDelta text) {
+                fields.append(text.text());
+            } else if (event instanceof ModelStreamEvent.ToolCallDelta call) {
+                fields.append(call.callId()).append(call.toolName()).append(call.argumentsDelta());
+            } else if (event instanceof ModelStreamEvent.ProviderEvent provider) {
+                fields.append(provider.code()).append(provider.attributes());
+            }
+        }
+        return fields.toString();
     }
 
     @Test

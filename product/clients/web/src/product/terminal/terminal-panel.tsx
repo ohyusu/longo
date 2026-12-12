@@ -44,7 +44,8 @@ export function TerminalPanel({
   const fit = useRef<FitAddon | null>(null);
   const currentId = useRef("");
   const cursor = useRef(0);
-  const inputTail = useRef(Promise.resolve());
+  const inputQueues = useRef(new Map<string, { tail: Promise<void>; paused: boolean }>());
+  const [pausedInputs, setPausedInputs] = useState<ReadonlySet<string>>(() => new Set());
   const [items, setItems] = useState<readonly TerminalSnapshot[]>([]);
   const itemsRef = useRef(items);
   const updateItems = useCallback((update: (current: readonly TerminalSnapshot[]) => readonly TerminalSnapshot[]) => {
@@ -100,12 +101,18 @@ export function TerminalPanel({
     const input = emulator.onData((data) => {
       const terminalId = currentId.current;
       if (terminalId.length === 0) return;
-      inputTail.current = inputTail.current
-        .then(async () => {
-          const result = await actions.writeTerminal(terminalId, data);
-          if (!result.accepted) setFailure(terminalEventText("terminal.writeRejected"));
-        })
-        .catch(() => setFailure(terminalEventText("terminal.unavailable")));
+      const queue = inputQueues.current.get(terminalId) ?? { tail: Promise.resolve(), paused: false };
+      if (queue.paused) return;
+      inputQueues.current.set(terminalId, queue);
+      const pause = () => {
+        queue.paused = true;
+        setPausedInputs((ids) => new Set([...ids, terminalId]));
+      };
+      queue.tail = queue.tail.then(async () => {
+        if (queue.paused) return;
+        const result = await actions.writeTerminal(terminalId, data);
+        if (!result.accepted) pause();
+      }).catch(pause);
     });
     const resize = new ResizeObserver(() => {
       fitter.fit();
@@ -270,6 +277,18 @@ export function TerminalPanel({
           <X className="terminal-panel__icon" />
         </Button>
       </header>
+      {pausedInputs.has(selectedId) && (
+        <div role="alert" className="terminal-panel__failure">
+          {i18n.t("terminal.inputPaused")}
+          <Button variant="secondary" size="sm" onClick={() => {
+            // Retire the old queue. Its pending callbacks stay paused forever,
+            // including a queued Enter that could execute a partial command.
+            inputQueues.current.delete(selectedId);
+            setPausedInputs((ids) => new Set([...ids].filter((id) => id !== selectedId)));
+            terminal.current?.focus();
+          }}>{i18n.t("terminal.resumeInput")}</Button>
+        </div>
+      )}
       {failure.length > 0 && (
         <div role="status" className="terminal-panel__failure">
           {failure}

@@ -55,7 +55,7 @@ class DeepSeekProductLiveIT {
 
         assertThat(response.message().requireTextOnly()).contains("DEEPSEEK_LIVE_OK");
         assertThat(response.message().toolCalls()).isEmpty();
-        assertThat(response.message().providerContinuation()).isEmpty();
+        assertFinalContinuation(model, response, events);
         assertThat(response.usage().inputTokensReported()).isTrue();
         assertThat(response.usage().outputTokensReported()).isTrue();
         assertAuthoritativeUsageSplit(usage);
@@ -111,12 +111,32 @@ class DeepSeekProductLiveIT {
 
         assertThat(finalResponse.message().requireTextOnly()).contains("DEEPSEEK_TOOL_LOOP_OK");
         assertThat(finalResponse.message().toolCalls()).isEmpty();
-        assertThat(finalResponse.message().providerContinuation()).isEmpty();
+        assertFinalContinuation(model, finalResponse, events);
         assertThat(events)
             .anyMatch(event -> event instanceof ModelStreamEvent.ProviderEvent provider
                     && provider.code().equals("deepseek.reasoning.started"));
         assertAuthoritativeUsageSplit(finalUsage);
         publish(reporter, model, "thinking-tool-loop", started, finalResponse, toolUsage.plus(finalUsage), events);
+    }
+
+    private static void assertFinalContinuation(String model, ModelResponse response, List<ModelStreamEvent> events) {
+        int characters = Integer.parseInt(response.metadata().get("deepseek.reasoning.characters"));
+        var state = response.message().providerContinuation();
+        assertThat(state.isPresent()).isEqualTo(characters > 0);
+        if (state.isPresent()) {
+            var continuation = state.orElseThrow();
+            assertThat(continuation.providerId()).isEqualTo("deepseek");
+            assertThat(continuation.modelId()).contains(model);
+            assertThat(continuation.protocol()).isEqualTo("deepseek.reasoning-content/1");
+            String reasoning = continuation.payload();
+            assertThat(reasoning.length()).isEqualTo(characters);
+            assertThat(response.message().requireTextOnly().contains(reasoning)).isFalse();
+            assertThat(events.stream().filter(ModelStreamEvent.OutputTextDelta.class::isInstance)
+                .map(ModelStreamEvent.OutputTextDelta.class::cast)
+                .map(ModelStreamEvent.OutputTextDelta::text)
+                .collect(java.util.stream.Collectors.joining()).contains(reasoning)).isFalse();
+            assertThat(response.toString().contains(reasoning)).isFalse();
+        }
     }
 
     private ProductHostConfiguration configuration(String model) {

@@ -382,6 +382,23 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     }
 
     /**
+     * Hosts with a transactional inbox should return the items and submitted prompts under
+     * one read lock. The default preserves the prompt projection of existing custom hosts.
+     */
+    default java.util.List<CodeSessionInputBinding> sessionInputSnapshot(SessionId sessionId) {
+        return sessionInputInbox().orElseThrow().snapshot(sessionId).stream()
+                .map(item -> {
+                    try {
+                        var prompt = sessionInputPrompt(sessionId, item.message().id());
+                        return new CodeSessionInputBinding(item, prompt.filter(CodeSessionInputPrompt::structurePreserved)
+                                .map(CodeSessionInputPrompt::prompt));
+                    } catch (CodeSessionInputPrompt.UnsupportedProjectionException unsupported) {
+                        return new CodeSessionInputBinding(item, Optional.empty());
+                    }
+                }).toList();
+    }
+
+    /**
      * Looks up an accepted control, including retained terminal audit items. Hosts
      * that store the submitted prompt return it with the matching inbox revision.
      */

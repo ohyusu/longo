@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.harness.step;
 
+import io.github.ohyusu.longo.api.model.projection.ToolResultFactProjection;
 import io.github.ohyusu.longo.harness.HarnessRuntimeIdentity;
 import io.github.ohyusu.longo.harness.tool.ResolvedTool;
 import io.github.ohyusu.longo.harness.model.ResolvedModel;
@@ -182,6 +183,7 @@ public final class StepDraft {
     public HarnessStepSnapshot freeze(Instant completedAt, StepSourceEvidence sourceEvidence) {
         requireMutable();
         frozen = true;
+        effectiveConversation = effectiveConversation.stream().map(ToolResultFactProjection::forProvider).toList();
         ModelRequest request = new ModelRequest(effectiveConversation,
                 tools
                     .stream()

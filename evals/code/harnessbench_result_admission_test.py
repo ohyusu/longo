@@ -22,7 +22,7 @@ class ResultAdmissionTest(unittest.TestCase):
             "schemaVersion": 1,
             "corpusId": "offline-result-contract",
             "taskId": task,
-            "taskContractSha256": "a" * 64,
+            "taskContractSha256": contract_digest(),
             "fixtureTreeSha256": "b" * 64,
             "promptSha256": "c" * 64,
             "modelId": "no-model-self-test",
@@ -42,8 +42,44 @@ class ResultAdmissionTest(unittest.TestCase):
         })
         path = self.root / arm / task / "result.json"
         path.parent.mkdir(parents=True, exist_ok=True)
+        retain_evidence(path, value)
         path.write_bytes(harnessbench.canonical_json(value) + b"\n")
         return path
+
+    def test_retained_success_is_reconstructed_with_trajectory_and_plan(self):
+        for field in ("adapter", "commands", "argv", "cwd", "guard", "checkpoint", "policy", "unknown", "manual", "legacy"):
+            with self.subTest(field=field):
+                value = result(True)
+                if field == "adapter":
+                    value["adapter"]["timedOut"] = True
+                elif field == "commands":
+                    value["verification"]["commands"].clear()
+                elif field in ("argv", "cwd"):
+                    value["verification"]["commands"][0][field] = ["other"] if field == "argv" else "other"
+                elif field == "guard":
+                    value["inputGuard"] = {"passed": False}
+                elif field == "checkpoint":
+                    value["inputGuard"] = {"passed": True, "checkpoints": [{"status": "FAIL"}]}
+                elif field == "policy":
+                    value["change"]["paths"] = ["unexpected.txt"]
+                elif field == "unknown":
+                    value["metrics"]["unknownOperations"] = 1
+                elif field == "manual":
+                    value["metrics"]["manualInterventions"] = 1
+                elif field == "legacy":
+                    del value["verification"]
+                path = self.write_result(value)
+                aggregate = harnessbench.aggregate(list(harnessbench.collect_results(path.parent).values()))
+                self.assertEqual(0, aggregate["verifiedSuccesses"])
+                self.assertEqual(1, aggregate["successEvidenceUnverified"])
+
+    def test_tool_unknown_is_counted_once_only_when_linked(self):
+        events = [{"type": "tool.finished", "outcome": "UNKNOWN", "toolCallId": "call"}]
+        self.assertEqual(1, harnessbench.unknown_operations(events))
+        events.append({"type": "operation.unknown", "toolCallId": "call"})
+        self.assertEqual(1, harnessbench.unknown_operations(events))
+        events.append({"type": "operation.unknown"})
+        self.assertEqual(2, harnessbench.unknown_operations(events))
 
     def test_collection_rejects_string_false_with_source_and_field(self):
         value = result(False)
@@ -174,8 +210,32 @@ class ResultAdmissionTest(unittest.TestCase):
         self.assertEqual(1, comparison["pairedRuns"])
 
 
+def retain_evidence(path, value):
+    if value["verifiedTaskSuccess"] is not True:
+        return
+    value["runId"] = "fixture"
+    trajectory = path.parent / "trajectory.jsonl"
+    trajectory.write_bytes(b"".join(harnessbench.canonical_json({
+        "schemaVersion": 1, "sequence": index, "runId": "fixture",
+        "timestamp": "2026-10-28T00:00:00Z", **event,
+    }) + b"\n" for index, event in enumerate([
+        {"type": "run.started"}, {"type": "run.completed", "usageComplete": False}
+    ], start=1)))
+    value["trajectory"], _ = harnessbench.validate_trajectory(trajectory, "fixture", harnessbench.TRAJECTORY_LIMIT)
+def contract_digest():
+    return harnessbench.sha256_bytes(harnessbench.canonical_json(result(True)["verification"]["task"]))
+
+
 def result(success, *, cost="0.1"):
+    task = {"verification": {"commands": [{"argv": ["check"]}], "requiredChangedPaths": [],
+                             "allowedChangedGlobs": [], "forbiddenChangedGlobs": []}}
+    process = {"startError": None, "exitCode": 0, "timedOut": False}
+    command = dict(process, argv=["check"], cwd="workspace")
+    command["invocationSha256"] = harnessbench.invocation_digest(
+        task["verification"]["commands"][0], command["argv"], command["cwd"])
     return {
+        **({"verification": {"task": task, "commands": [command], "passed": True},
+            "adapter": process} if success else {}),
         "verifiedTaskSuccess": success,
         "productCompleted": success,
         "agentDurationMs": 100,
@@ -204,6 +264,7 @@ def result(success, *, cost="0.1"):
         },
         "change": {
             "paths": [],
+            "pathPolicy": harnessbench.evaluate_path_policy([], task["verification"]),
             "lineChanges": {"added": 0, "deleted": 0},
         },
     }

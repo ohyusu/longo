@@ -16,6 +16,7 @@ import com.alibaba.compileflow.engine.ProcessExecutionOptions;
 import com.alibaba.compileflow.engine.ProcessRef;
 import com.alibaba.compileflow.engine.ProcessResult;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import java.security.MessageDigest;
@@ -42,7 +43,10 @@ import java.util.function.Function;
  * trigger entry. This adapter does not own a continuation or business state.
  */
 public final class ProcessTools {
-    private static final ObjectMapper JSON = JsonMapper.builder().build();
+    // Preserve the model's decimal value at the process boundary, including nested variables.
+    private static final ObjectMapper JSON = JsonMapper.builder()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .build();
     private static final TypeReference<Map<String, Object>> VARIABLES = new TypeReference<>() {
     };
 

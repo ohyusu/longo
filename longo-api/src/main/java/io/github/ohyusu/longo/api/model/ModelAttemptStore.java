@@ -105,13 +105,13 @@ public interface ModelAttemptStore {
         }
 
         /**
-         * Checks a reported charge against this attempt's trusted upper bound.
+         * Checks even a partially reported charge against this attempt's trusted upper bound.
          *
          * @param usage usage of this physical attempt
          * @return whether the reported cost exceeds the reservation under strict accounting
          */
         public boolean exceedsStrictCostBound(ModelUsage usage) {
-            return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && usage.costReported()
+            return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT
                     && usage.cost().compareTo(cost.amount()) > 0;
         }
     }

@@ -13,12 +13,14 @@ export function SettingsUpdateSection({
   appVersion,
   state,
   restartBlocked,
+  restartBlockedMessage,
   onCheck,
   onInstall,
 }: {
   readonly appVersion?: string;
   readonly state: UpdateState;
   readonly restartBlocked: boolean;
+  readonly restartBlockedMessage?: string;
   readonly onCheck: () => Promise<void>;
   readonly onInstall: () => void;
 }) {
@@ -42,7 +44,7 @@ export function SettingsUpdateSection({
         {restartBlocked && state.phase === "available" && (
           <p className="m-0 flex items-start gap-2 text-xs leading-5 text-[var(--warning)]" data-update-restart-blocked>
             <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            {t("settings.updateRestartBlocked")}
+            {restartBlockedMessage ?? t("settings.updateRestartBlocked")}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">

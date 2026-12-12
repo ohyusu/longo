@@ -15,6 +15,11 @@ import { DESKTOP_CHANNELS } from "../bridge/channels.js";
 
 const bridge: PlatformBridge = Object.freeze({
   host: "desktop",
+  sessionJournal(key: string, value?: string): string | null {
+    const result: unknown = ipcRenderer.sendSync(DESKTOP_CHANNELS.sessionJournal, key, value);
+    if (typeof result !== "string" && result !== null) throw new Error("Session recovery storage unavailable");
+    return result;
+  },
   selectWorkspace: () => ipcRenderer.invoke(DESKTOP_CHANNELS.selectWorkspace),
   listRecentWorkspaces: () => ipcRenderer.invoke(DESKTOP_CHANNELS.listRecentWorkspaces),
   openWorkspace: (path: string, sessionId?: string) =>

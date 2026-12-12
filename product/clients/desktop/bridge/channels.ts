@@ -1,4 +1,5 @@
 export const DESKTOP_CHANNELS = Object.freeze({
+  sessionJournal: "longo:platform:session-journal",
   selectWorkspace: "longo:platform:select-workspace",
   listRecentWorkspaces: "longo:platform:list-recent-workspaces",
   openWorkspace: "longo:platform:open-workspace",

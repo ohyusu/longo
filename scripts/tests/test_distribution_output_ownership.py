@@ -113,11 +113,10 @@ class DistributionOutputOwnershipTest(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.project = self.root / "project"
         self.caller = self.root / "caller"
-        self.temporary = self.root / "temporary"
         self.runtime_temporary = self.root / "runtime-temporary"
         self.bin = self.root / "fixture-bin"
         self.java_home = self.root / "fixture-jdk"
-        for path in (self.project, self.caller, self.temporary, self.runtime_temporary,
+        for path in (self.project, self.caller, self.runtime_temporary,
                      self.bin, self.java_home / "bin"):
             path.mkdir(parents=True)
         for relative in (
@@ -183,7 +182,6 @@ class DistributionOutputOwnershipTest(unittest.TestCase):
         self.assertTrue(output.is_symlink(), "Unowned dangling output must not be removed")
         self.assertEqual(str(target), os.readlink(output))
         self.assertFalse(target.exists())
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_output_claimed_during_failed_product_build_is_preserved(self) -> None:
         output = self.caller / "bundle"
@@ -194,7 +192,6 @@ class DistributionOutputOwnershipTest(unittest.TestCase):
         self.assertIn("failed with exit code 23", result.stderr)
         self.assertTrue((output / "sentinel.txt").is_file(), "Build cleanup deleted another owner's output")
         self.assertEqual(b"foreign output\n", (output / "sentinel.txt").read_bytes())
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_version_probe_reports_maven_output_and_exit_code(self) -> None:
         self.write_executable(self.project / "mvnw", """#!/bin/sh
@@ -218,7 +215,6 @@ exit 41
         self.assertIn("failed with exit code 23", result.stderr)
         self.assertFalse(output.exists())
         self.assertEqual(2, self.calls.read_text().count("maven:"))
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_product_failure_after_output_creation_cleans_owned_output(self) -> None:
         output = self.caller / "bundle"
@@ -231,7 +227,6 @@ exit 41
         self.assertIn("ENOENT", result.stderr)
         self.assertFalse(output.exists())
         self.assertEqual(4, self.calls.read_text().count("maven:"))
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_product_build_keeps_a_destination_claimed_during_jar_validation(self) -> None:
         output = self.caller / "bundle"
@@ -252,7 +247,6 @@ exit 33
         self.assertTrue((output / "sentinel.txt").is_file())
         self.assertEqual(b"other build\n", (output / "sentinel.txt").read_bytes())
         self.assertEqual([output], list(self.caller.iterdir()))
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_existing_product_output_is_rejected_before_tools(self) -> None:
         output = self.caller / "bundle"
@@ -277,7 +271,6 @@ exit 33
         self.assertEqual(before, self.snapshot(foreign), "Relative output wrote into the script's later working directory")
         self.assertTrue((self.caller / "relative-bundle/longo").is_file())
         self.assertTrue((self.caller / "relative-bundle/SHA256SUMS").is_file())
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_absolute_smoke_output_still_finishes_with_manifest(self) -> None:
         output = self.caller / "absolute-bundle"
@@ -288,7 +281,6 @@ exit 33
         self.assertTrue((output / "longo").is_file())
         self.assertTrue((output / "SHA256SUMS").is_file())
         self.assertIn("jlink:", self.calls.read_text())
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def test_smoke_keeps_directory_claimed_while_building(self) -> None:
         output = self.caller / "bundle"
@@ -311,7 +303,6 @@ exit 33
         self.assertIn("already exists", result.stderr)
         self.assertEqual(before, self.snapshot(output))
         self.assertFalse(self.calls.exists())
-        self.assertEqual([], list(self.temporary.iterdir()))
 
     def run_cli(self, script: str, output: Path, mode: str) -> subprocess.CompletedProcess[str]:
         command = ([self.bun, "run", str(self.project / script), str(output), "--host-only"]
@@ -336,6 +327,11 @@ exit 33
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=5)
+        # Product builds own TMPDIR work and a sibling staging directory.
+        # Smoke builds stage directly next to their output, even on failure.
+        self.assertEqual([], list(self.runtime_temporary.iterdir()))
+        self.assertEqual([], list(self.caller.glob(".longo-distribution-stage-*")))
+        self.assertEqual([], list(self.caller.glob(".longo-distribution-build.*")))
         return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
     @staticmethod

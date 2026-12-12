@@ -94,7 +94,8 @@ public final class PostgresSessionStore implements SessionStore {
      * agrees with the authoritative rows before using it for limits or cursors.
      */
     private static final String SELECT_SESSION_AGGREGATE =
-            "SELECT count(*) AS entry_count, COALESCE(sum(payload_bytes), 0) AS payload_bytes "
+            "SELECT count(*) AS entry_count, COALESCE(max(sequence), 0) AS last_sequence, "
+                    + "COALESCE(sum(payload_bytes), 0) AS payload_bytes "
                     + "FROM compileflow_agent_session_entry WHERE namespace_key = ? AND session_key = ?";
     private static final String INSERT_HEADER =
             """
@@ -427,6 +428,10 @@ public final class PostgresSessionStore implements SessionStore {
                 long count = rows.getLong("entry_count");
                 if (rows.wasNull()) {
                     throw invalidData("Session entry aggregate count is absent");
+                }
+                // Sequences are positive and unique within a session. Count alone misses a moved row.
+                if (rows.getLong("last_sequence") != count || rows.wasNull()) {
+                    throw invalidData("Session entry sequence is not contiguous");
                 }
                 long payloadBytes = rows.getLong("payload_bytes");
                 if (rows.wasNull()) {

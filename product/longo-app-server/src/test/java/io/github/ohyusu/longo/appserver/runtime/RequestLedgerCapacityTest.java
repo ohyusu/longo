@@ -38,6 +38,23 @@ class RequestLedgerCapacityTest {
     }
 
     @Test
+    void completedReadsRotateWithoutEvictingEffectsOrBlockingControls() {
+        var ledger = new RequestLedger();
+        ledger.lookup("write", "original", "run/start");
+        ledger.remember("write", "original", bytes("receipt"));
+        for (int i = 0; i < 8_192; i++) {
+            String id = "read-" + i;
+            ledger.lookup(id, id, "session/list");
+            ledger.remember(id, id, bytes("reply"));
+        }
+        assertArrayEquals(bytes("receipt"), ledger.lookup("write", "original", "run/start").response());
+        assertThrows(ProtocolJson.ProtocolFailure.class, () -> ledger.lookup("write", "changed", "session/list"));
+        for (var method : java.util.List.of("run/cancel", "runtime/attach", "approval/respond", "runtime/shutdown")) {
+            assertNull(ledger.lookup(method, method, method).response());
+        }
+    }
+
+    @Test
     void aReservedRequestCanStoreItsReceiptAfterCapacityBecomesFull() {
         RequestLedger ledger = almostFull();
         RequestLedger.Lookup reserved = ledger.lookup("last", "last-intent");

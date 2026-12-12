@@ -337,6 +337,22 @@ class PostgresSessionGeneration2IT {
     }
 
     @Test
+    void movingAnEntryWithoutChangingTheChargeBlocksReadsAndBothAppendForms() throws SQLException {
+        SessionId id = SessionId.of("moved-entry");
+        PostgresSessionStore store = new PostgresSessionStore(dataSource, "moved-entry", 4096, 100);
+        store.append(id, 0, List.of(entry(1, "first", "retained"))).toCompletableFuture().join();
+        execute("UPDATE compileflow_agent_session_entry SET sequence=3");
+
+        assertFailure(() -> store.head(id), "session.invalid-data");
+        assertFailure(() -> store.page(SessionCursor.start(id), 10), "session.invalid-data");
+        assertFailure(() -> store.append(id, 1, List.of()), "session.invalid-data");
+        assertFailure(() -> store.append(id, 1, List.of(entry(2, "second", "next"))), "session.invalid-data");
+        assertThat(scalar("SELECT version::text FROM compileflow_agent_session")).isEqualTo("1");
+        assertThat(scalar("SELECT count(*)::text FROM compileflow_agent_session_entry")).isEqualTo("1");
+        assertThat(scalar("SELECT sequence::text FROM compileflow_agent_session_entry")).isEqualTo("3");
+    }
+
+    @Test
     void aLoweredHeaderChargeCannotBypassAppendCapacityChecks() throws SQLException {
         reset();
         SessionId id = SessionId.of("tampered-charge");

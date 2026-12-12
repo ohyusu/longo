@@ -52,6 +52,35 @@ class DeepSeekStreamContractRegressionTest {
             new ModelTool("lookup", "Look up a local fixture", "{\"type\":\"object\",\"properties\":{}}");
 
     @Test
+    void explicitRefusalIsNotAUsableAnswerOrAnExecutableToolCall() throws Exception {
+        var call = Map.of("index", 0, "id", "call", "type", "function",
+                "function", Map.of("name", "lookup", "arguments", "{}"));
+        for (boolean tool : List.of(false, true)) {
+            String stream = chunk(Map.of("refusal", "declined"), null, null)
+                    + chunk(tool ? Map.of("tool_calls", List.of(call)) : Map.of(),
+                            tool ? "tool_calls" : "stop", usage(9, 1)) + DONE;
+            try (var fixture = new Fixture(stream)) {
+                var response = await(fixture.generate(request(), new CopyOnWriteArrayList<>()));
+                assertThat(response.status()).isEqualTo(ModelResponseStatus.REJECTED);
+                assertThat(response.providerResponseId()).contains(RESPONSE_ID);
+                assertThat(response.usage().inputTokens()).isEqualTo(9);
+                assertThat(response.message().toolCalls()).hasSize(tool ? 1 : 0);
+            }
+        }
+    }
+
+    @Test
+    void wireToolSchemaPreservesExactDecimalConstraints() throws Exception {
+        try (var fixture = new Fixture(chunk(Map.of("content", "ok"), "stop", null) + DONE)) {
+            var tool = new ModelTool("lookup", "exact",
+                    "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"number\",\"maximum\":0.99999999999999999}}}");
+            await(fixture.generate(new ModelRequest(request().messages(), List.of(tool), Map.of()),
+                    new CopyOnWriteArrayList<>()));
+            assertThat(fixture.requestBodies.poll(5, TimeUnit.SECONDS)).contains("\"maximum\":0.99999999999999999");
+        }
+    }
+
+    @Test
     void ordinaryAssistantReasoningSurvivesTwoToolEnabledTurnsWithoutPublicExposure() throws Exception {
         String reasoning = "opaque-private-plan: 第一轮\n\"retain exactly\"";
         String firstStream = chunk(Map.of("reasoning_content", reasoning), null, null)

@@ -58,7 +58,7 @@ Run original Child consumer first to produce original.json containing original p
 java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient \
   exercise /absolute/client.json /absolute/new/child-evidence
 java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
-  exercise /absolute/client.json /absolute/child-evidence /absolute/new/branch-evidence
+  exercise /absolute/client.json /absolute/new/child-evidence /absolute/new/branch-evidence
 ```
 
 Branch exercise starts eight same-key requests and requires the same receipt/target; verifies PG target initial head is actual genesis 1; forks again; appends source suffix; confirms original-key replay does not change source; target submits new Turn and completes independent Run. Original controlled peer checks full effective input and prevents source suffix leakage.
@@ -67,8 +67,8 @@ Stop Host orderly, change original children.state.mode to RESTORE, and retain sa
 
 ```sh
 java -cp "$LONGO_BRANCH_CP" example.managedchild.BranchClient \
-  verify /absolute/client-after-restart.json /absolute/child-evidence \
-  /absolute/branch-evidence /absolute/new/restart-result.json
+  verify /absolute/client-after-restart.json /absolute/new/child-evidence \
+  /absolute/new/branch-evidence /absolute/new/restart-result.json
 ```
 
 verify requires original Fork receipt bytes, original parent scope/key lookup, target Run, SUBMIT receipt and original Child adoption Run identities all preserved, with no substitute target. On success stop Host and peer orderly and inspect both result.json outputs. All output directories/result files must be new paths; failures exit nonzero and retain original evidence.

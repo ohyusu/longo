@@ -26,6 +26,8 @@ import io.github.ohyusu.longo.protocol.decode.CommandReadContext;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
 import io.github.ohyusu.longo.protocol.decode.SelectedCommandReader;
 import io.github.ohyusu.longo.protocol.json.RawJsonDocument;
+import io.github.ohyusu.longo.protocol.json.RawJsonValue;
+import io.github.ohyusu.longo.protocol.json.StrictJsonReader;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -295,17 +297,43 @@ final class PostgresSessionCommands {
                 : context instanceof CommandReadContext.Fork f ? f.parentScope() : session(context).scope();
     }
 
-    static Optional<ControlView> controlView(Row command) {
-        return command == null || command.text("application") == null
-                ? Optional.empty()
-                : Optional.of(
-                        new ControlView(ControlView.Application.valueOf(command.text("application")),
-                                command.text("disposition_code"), command.number("disposition_revision"),
-                                Optional.ofNullable(publicBasis(command.text("ack_basis"))),
-                                Optional.ofNullable(command.instant("claim_closed_at")),
-                                Optional
-                                    .ofNullable(command.text("ack_evidence_ref"))
-                                    .map(v -> "sha256:" + v)));
+    static Optional<ControlView> controlView(Connection c, SessionContractSettings settings, Row command)
+            throws SQLException {
+        if (command == null || command.text("application") == null) return Optional.empty();
+        var evidence = Optional.ofNullable(command.text("ack_evidence_ref")).map(v -> "sha256:" + v);
+        var basis = command.text("ack_basis");
+        Instant observed = command.instant("claim_closed_at");
+        if (evidence.isPresent() && "RECOVERY_LIMIT".equals(command.text("claim_close_code"))) {
+            // The claim was closed before a late authority response arrived. Preserve that closure time
+            // for recovery and disclose the projection time from the immutable, digest-verified proof.
+            String schema = switch (basis) {
+                case "CANCEL_CALL_ACK" -> "cfa.control-authority-ack/1";
+                case "PAUSE_AUTHORITY_ACK", "PAUSE_AUTHORITY_PRECLUDED" -> PostgresSessionPauses.SCHEMA;
+                case "INTERACTION_ADOPTED" -> "cfa.interaction-adoption/1";
+                case "INTERACTION_PRECLUDED" -> "cfa.interaction-preclusion/1";
+                default -> throw fail(Reason.INTEGRITY_FAILURE);
+            };
+            observed = evidenceTime(schema, PostgresSessionMaterials.read(c, settings, evidence.orElseThrow(), schema));
+        }
+        return Optional.of(new ControlView(ControlView.Application.valueOf(command.text("application")),
+                command.text("disposition_code"), command.number("disposition_revision"),
+                Optional.ofNullable(publicBasis(basis)), Optional.ofNullable(observed), evidence));
+    }
+
+    static Instant evidenceTime(String schema, byte[] bytes) {
+        var body = StrictJsonReader.read(bytes, 16 * 1024 * 1024).root().members();
+        if (!(body.get("schema") instanceof RawJsonValue.StringValue actual) || !schema.equals(actual.value()))
+            throw fail(Reason.INTEGRITY_FAILURE);
+        RawJsonValue time;
+        if ("cfa.interaction-adoption/1".equals(schema) || "cfa.interaction-preclusion/1".equals(schema)) {
+            time = body.get("projectedAt");
+        } else if (body.get("observedCut") instanceof RawJsonValue.ObjectValue cut) {
+            time = cut.members().get("observedAt");
+        } else {
+            throw fail(Reason.INTEGRITY_FAILURE);
+        }
+        if (!(time instanceof RawJsonValue.StringValue value)) throw fail(Reason.INTEGRITY_FAILURE);
+        return WireScalars.parseMicroInstant(value.value());
     }
 
     static String publicBasis(String basis) {

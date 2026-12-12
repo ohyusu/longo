@@ -91,7 +91,9 @@ A task has `verifiedTaskSuccess=true` only when:
 2. Every independent verification command starts and exits normally with code 0, without timeout (the generic host runner).
 3. Required changes occur and no forbidden or out-of-scope path changes occur.
 4. Trajectory limits, identities, ordering and terminal framing are valid.
-5. The trajectory ends in `run.completed`, not `run.failed`.
+5. The trajectory ends in `run.completed` with no manual intervention or unknown operation.
+
+The generic archive reader checks the retained task contract digest, planned command count, expanded arguments and working directories, process outcomes, applicable input guard checkpoints, path policy and original trajectory. An unsupported success claim remains in the denominator under `successEvidenceUnverified`. PolyBench also requires changes confined to Java production sources under `src/main/java` in a module.
 
 The prompt is passed as exact UTF-8 bytes; trimming only checks whether the prompt is empty. The submitted text digest is also retained.
 

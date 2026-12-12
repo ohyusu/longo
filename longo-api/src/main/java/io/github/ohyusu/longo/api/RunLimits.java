@@ -71,8 +71,10 @@ public final class RunLimits {
         if (maxCost.signum() < 0) {
             throw new IllegalArgumentException("maxCost must be non-negative");
         }
-        if (maxCost.precision() > 38 || maxCost.scale() > 18 || maxCost.scale() < -18) {
-            throw new IllegalArgumentException("maxCost must have at most 38 digits and scale 18");
+        // Both session and durable encodings use plain decimal text, expanding a negative scale.
+        long plainPrecision = (long) maxCost.precision() - Math.min(maxCost.scale(), 0);
+        if (plainPrecision > 38 || maxCost.scale() > 18 || maxCost.scale() < -18) {
+            throw new IllegalArgumentException("maxCost must have at most 38 plain decimal digits and scale within ±18");
         }
     }
 

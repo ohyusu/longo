@@ -535,9 +535,9 @@ export function Workbench({
     };
     const timer = window.setTimeout(() => {
       void actions.saveProductState(productState).then((saved) => {
-        if (!current
-          || loadedGeneration !== loadGeneration.current
-          || sessionId !== projection.selectedSessionId) return;
+        // Cleanup cancels timers, not acknowledgements of writes already sent.
+        if (loadedGeneration !== loadGeneration.current || sessionId !== selectedSessionIdRef.current
+          || (saved !== undefined && saved.sessionId !== sessionId)) return;
         if (saved === undefined) {
           // The App client has already projected the diagnostic. Keep the
           // recoverable draft dirty and retry quietly with bounded backoff;
@@ -557,14 +557,12 @@ export function Workbench({
             draftRecoveryToken.current = undefined;
           }
         }
-        if (editedGeneration === editGeneration.current) {
+        if (current && editedGeneration === editGeneration.current) {
           setProductState(saved);
           setProductStateDirty(false);
         } else {
-          setProductState((current) => ({
-            ...current,
-            revision: saved.revision,
-          }));
+          setProductState((latest) => latest.sessionId === sessionId && latest.revision < saved.revision
+            ? { ...latest, revision: saved.revision } : latest);
         }
       }, scheduleRetry);
     }, 350);
@@ -790,6 +788,21 @@ export function Workbench({
     return false;
   }, [discardPendingWorktree, draftNavigationBlocked, i18n, notices, persistDraftBeforeNavigation, platform]);
 
+  const updateDraft = useCallback((draft: PromptDraft) => {
+    if (!productStateAvailable) return;
+    editGeneration.current++;
+    setProductState((current) => {
+      draftRecoveryToken.current = stageDraftRecovery(
+        window.sessionStorage,
+        current.sessionId,
+        current.revision,
+        draft,
+      );
+      return { ...current, draft };
+    });
+    setProductStateDirty(true);
+  }, [productStateAvailable]);
+
   const createManagedWorktree = useCallback(async (): Promise<boolean> => {
     if (!managedWorktreesSupported || actions.createManagedWorktree === undefined
       || worktreeCreating) return false;
@@ -798,12 +811,17 @@ export function Workbench({
       draftNavigationBlocked();
       return false;
     }
-    pendingComposerFocusSessionId.current = "";
-    pendingNewSessionDraft.current = withProductDraftExecutionEnvironment(
-      createEmptyPromptDraft(),
-      { kind: "worktree" },
-    );
-    actions.newSession();
+    if (selectedSessionIdRef.current === "" && productStateHydrated && productStateAvailable) {
+      // The new-task slot is already mounted. No navigation effect will consume a staged choice.
+      updateDraft(withProductDraftExecutionEnvironment(productState.draft, { kind: "worktree" }));
+    } else {
+      pendingComposerFocusSessionId.current = "";
+      pendingNewSessionDraft.current = withProductDraftExecutionEnvironment(
+        createEmptyPromptDraft(),
+        { kind: "worktree" },
+      );
+      actions.newSession();
+    }
     if (sessionNavigationId() !== undefined) writeSessionNavigation("", "push");
     const nextDraftIdentity = `worktree-choice:${secureRandomUuid()}`;
     setDraftIdentity(nextDraftIdentity);
@@ -815,7 +833,7 @@ export function Workbench({
     });
     return true;
   }, [actions, draftNavigationBlocked, i18n, managedWorktreesSupported, newTaskExecutionEnvironment, notices,
-    persistDraftBeforeNavigation, worktreeCreating]);
+    persistDraftBeforeNavigation, productState.draft, productStateAvailable, productStateHydrated, updateDraft, worktreeCreating]);
 
   const revealCurrentWorkspace = useCallback(async () => {
     try {
@@ -835,20 +853,6 @@ export function Workbench({
     }
   }, [i18n, notices, platform]);
 
-  const updateDraft = useCallback((draft: PromptDraft) => {
-    if (!productStateAvailable) return;
-    editGeneration.current++;
-    setProductState((current) => {
-      draftRecoveryToken.current = stageDraftRecovery(
-        window.sessionStorage,
-        current.sessionId,
-        current.revision,
-        draft,
-      );
-      return { ...current, draft };
-    });
-    setProductStateDirty(true);
-  }, [productStateAvailable]);
   const changeNewTaskExecutionEnvironment = useCallback((environment: "local" | "worktree") => {
     if (projection.selectedSessionId.length > 0
       || environment === newTaskExecutionEnvironment.kind || worktreeCreating) return;
@@ -1879,14 +1883,16 @@ export function Workbench({
     || visibleDraft.attachments.length > 0;
   const applyNewTaskStarter = useCallback((text: string) => {
     if (!productStateReady) return;
-    updateDraft({
-      ...createEmptyPromptDraft(),
+    // A suggested prompt edits content only. Preserve the chosen checkout (including a
+    // reservation), model and collaboration mode, while invalidating prior admission.
+    updateDraft(withProductSubmissionId({
+      ...productState.draft,
       parts: [{ type: "text", text }],
-    });
+    }, ""));
     const nextDraftIdentity = `new-task-starter:${++editGeneration.current}`;
     setDraftIdentity(nextDraftIdentity);
     setComposerFocusIdentity(nextDraftIdentity);
-  }, [productStateReady, registry, updateDraft]);
+  }, [productStateReady, productState.draft, updateDraft]);
   const projectedComposerModelProfileId = selectedSession === undefined
     ? effectiveNewTaskModelProfileId
     : projection.productHost.modelProfiles.find((profile) =>
@@ -2259,7 +2265,9 @@ export function Workbench({
                   {selectedSession?.title ?? i18n.t("review.workspace.label")}
                 </h1>
                 <span className="block truncate text-xs text-[var(--muted-foreground)]">
-                  {i18n.t("review.workspace.files", {
+                  {projection.changes.some((change) => change.lineCountsKnown === false)
+                    ? i18n.t("review.fileCount", { count: projection.changes.length }) + " · " + i18n.t("review.lineCountsUnknown")
+                    : i18n.t("review.workspace.files", {
                     count: projection.changes.length,
                     additions: projection.changes.reduce((total, change) => total + change.additions, 0),
                     deletions: projection.changes.reduce((total, change) => total + change.deletions, 0),

@@ -235,11 +235,7 @@ export function ContextStatusRail({
           />
           {projection.changes.length > 0 && (
             <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">
-              {i18n.t("context.changes", {
-                count: projection.changes.length,
-                additions: sumChanges(projection, "additions"),
-                deletions: sumChanges(projection, "deletions"),
-              })}
+              {formatChanges(projection, i18n.t)}
             </span>
           )}
         </div>
@@ -486,8 +482,11 @@ function sumChanges(projection: ProjectionSnapshot, field: "additions" | "deleti
 
 function formatChanges(
   projection: ProjectionSnapshot,
-  translate: (key: "context.changes", values: Record<string, string | number>) => string,
+  translate: (key: "context.changes" | "review.fileCount" | "review.lineCountsUnknown", values: Record<string, string | number>) => string,
 ) {
+  if (projection.changes.some((change) => change.lineCountsKnown === false)) {
+    return translate("review.fileCount", { count: projection.changes.length }) + " · " + translate("review.lineCountsUnknown", {});
+  }
   return translate("context.changes", {
     count: projection.changes.length,
     additions: sumChanges(projection, "additions"),

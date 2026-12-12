@@ -58,7 +58,7 @@ java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient exe
 停止并重启 Host 后，保持同一数据库、Release、密钥、actor/owner 与 commandPrefix，只更新客户端配置中的服务地址；第二 JVM 只读原命令和原材料：
 
 ```sh
-java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/consumer-evidence /absolute/new/recovery-result.json
+java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/new/consumer-evidence /absolute/new/recovery-result.json
 ```
 
 验证阶段必须零新 Provider 调用；停止原 peer 后其 `result.json` 应记录四阶段全部通过。保留各阶段原 JSON、请求/响应、命令、JAR 哈希、进程身份和原失败，不以重新创建 Session 或重发新 key 修复失败。PG、Host、Provider 的创建与停止只由本次正式验证 owner 管理；源码不启动或停止已有数据库。

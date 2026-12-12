@@ -208,6 +208,14 @@ public final class AgentSession implements AutoCloseable {
             authorization.run();
             CommandEntry previous = previous(CommandKeys.require(key), intent.digest());
             if (previous != null) return previous.original;
+            try {
+                var metadata = request.metadata().orElse(Map.of());
+                if (!ApiValues.immutableStringMap(metadata, "metadata").equals(metadata)) {
+                    throw rejected("PRECONDITION_FAILED");
+                }
+            } catch (IllegalArgumentException unsupported) {
+                throw rejected("PRECONDITION_FAILED");
+            }
             if (request.context().isPresent()){if(contextWork==null)throw rejected("REQUIRED_GUARANTEE_UNSUPPORTED");contextWork.requireSelection(request.context().orElseThrow(),contextAuthorization);}
             if (request.memory().isPresent()){if(memory==null)throw rejected("REQUIRED_GUARANTEE_UNSUPPORTED");memoryAuthorization.run();synchronized(memory.lock){if(!request.memory().get().scope().equals(memory.scope))throw rejected("PRECONDITION_FAILED");try{memory.requireValid(request.memory().get().claims(),now());}catch(SessionCommandRejectedException invalid){throw rejected("PRECONDITION_FAILED");}}}
             if (closed || sealed) throw rejected("SESSION_SEALED");
@@ -625,6 +633,10 @@ public final class AgentSession implements AutoCloseable {
             var old = previous(CommandKeys.require(key), intent.digest());
             if (old != null) return old.original;
             if (closed || sealed) throw rejected("ALREADY_SEALED");
+            if (seal && turns.values().stream().anyMatch(turn -> !turn.status.terminal()
+                    && turn.pauseCauses.values().stream().anyMatch(cause -> cause.release == null))) {
+                throw rejected("PRECONDITION_FAILED");
+            }
             if(seal&&childWork!=null&&turns.values().stream().anyMatch(childWork::unresolved))throw rejected("TURN_BARRIER_PENDING");
             if (!seal && newWorkClosed) throw rejected("ALREADY_NEW_WORK_CLOSED");
             var result = CommandReceipt.SessionBoundaryTargeted.of(publicRef,
@@ -813,7 +825,7 @@ public final class AgentSession implements AutoCloseable {
             synchronized (lock) {
                 while(active!=null&&active!=entry&&!active.status.terminal()&&!closed)lock.wait(100);
                 while (!entry.status.terminal() && ordinaryBlocked(entry)) {
-                    Instant deadline = entry.input.deadline().orElse(Instant.MAX);
+                    Instant deadline = entry.authorizedDeadline;
                     if (!now().isBefore(deadline)) throw new BeforeStartDeadline();
                     awaitBoundary(deadline);
                 }
@@ -837,6 +849,7 @@ public final class AgentSession implements AutoCloseable {
                     input.metadata().orElse(Map.of()), limits);
             final RunLimits appliedLimits = limits;
             AgentRunHandle handle = runner.start(definition, request, new SessionAgentRunner.LocalObserver() {
+                @Override public Instant absoluteDeadline() { return entry.authorizedDeadline; }
                 @Override public RunControlInbox.OrdinaryPermit acquireOrdinary(Instant deadline, BooleanSupplier cancelled) throws InterruptedException {
                     return AgentSession.this.acquireOrdinary(entry, deadline, cancelled);
                 }
@@ -917,13 +930,12 @@ public final class AgentSession implements AutoCloseable {
                 handle.cancel("Session closed");
             }
             AgentResult result = handle.await();
-            TurnStatus status = switch (result.termination()) {
+            TurnStatus status = result.terminalFailure().filter(f -> f.commitOutcomeUnknown()).isPresent()
+                    ? TurnStatus.UNKNOWN : switch (result.termination()) {
                 case COMPLETED -> TurnStatus.SUCCEEDED;
                 case CANCELLED -> TurnStatus.CANCELLED;
                 case MODEL_OUTCOME_UNKNOWN, TOOL_OUTCOME_UNKNOWN -> TurnStatus.UNKNOWN;
-                default -> result.terminalFailure().filter(failure -> failure.commitOutcomeUnknown()).isPresent()
-                        ? TurnStatus.UNKNOWN
-                        : TurnStatus.FAILED;
+                default -> TurnStatus.FAILED;
             };
             outcome = new TurnOutcome(entry.turnRef().turnId(), status, result.text(), Optional.of(result.termination()),
                     result

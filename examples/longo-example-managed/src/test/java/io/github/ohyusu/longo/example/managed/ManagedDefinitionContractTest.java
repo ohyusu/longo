@@ -9,7 +9,12 @@ import io.github.ohyusu.longo.api.tool.ToolInvocation;
 import io.github.ohyusu.longo.api.tool.ToolResult;
 import io.github.ohyusu.longo.durable.material.CredentialRef;
 import io.github.ohyusu.longo.durable.material.ScopeContext;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -58,6 +63,19 @@ class ManagedDefinitionContractTest {
     }
 
     @Test
+    void reopeningTheSameReleaseKeepsModelIdentityWithoutSharingItAcrossPublications() {
+        var endpoint = model("https://example.test/v1");
+        var release = "sha256:" + "1".repeat(64);
+        try (var first = ModelResources.open(endpoint, 30000, release, "fixture-first");
+                var reopened = ModelResources.open(endpoint, 30000, release, "fixture-rotated");
+                var other = ModelResources.open(endpoint, 30000, "sha256:" + "2".repeat(64), "fixture-first")) {
+            var scope = first.model.executionScope().orElseThrow();
+            assertEquals(scope, reopened.model.executionScope().orElseThrow());
+            assertNotEquals(scope, other.model.executionScope().orElseThrow());
+        }
+    }
+
+    @Test
     void ordersDefinitionRetainsExactTargetAndOriginalBusinessNamespaceWithoutSecrets() {
         OrdersReleaseSpec original = new OrdersReleaseSpec("1", "Use exact approval", source(),
                 new ScopeContext("target", "tenant", "application"), "account", "refund",
@@ -68,6 +86,41 @@ class ManagedDefinitionContractTest {
                 utf8(json.replace("\"approvalWindowMillis\":\"120000\"", "\"approvalWindowMillis\":\"86400001\""))));
         assertThrows(IllegalArgumentException.class, () -> OrdersReleaseSpec.read(
                 utf8(json.replace("\"refund\"", "\"refund/other\""))));
+    }
+
+    @Test
+    void ordersRejectMismatchedSourceAndTargetBeforePublication() {
+        for (var target : new ScopeContext[]{new ScopeContext("target", "other", "application"),
+                new ScopeContext("target", "tenant", "other")}) {
+            assertThrows(IllegalArgumentException.class, () -> new OrdersReleaseSpec("1", "Approve", source(),
+                    target, "account", "refund", model("https://example.test/v1"),
+                    new CredentialRef("credentials", "target-broker"), 30000, 5000, 120000));
+        }
+    }
+
+    @Test
+    void connectionAcquisitionConsumesTheReadTimeout() {
+        var spec = new OrdersReleaseSpec("1", "Approve", source(), new ScopeContext("target", "tenant", "application"),
+                "account", "refund", model("https://example.test/v1"),
+                new CredentialRef("credentials", "target-broker"), 30000, 100, 120000);
+        var borrowed = new AtomicInteger();
+        var connection = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("abort") || method.getName().equals("close")) return null;
+                    throw new AssertionError("Expired connection was used: " + method.getName());
+                });
+        var database = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(),
+                new Class<?>[]{DataSource.class}, (proxy, method, args) -> {
+                    assertEquals("getConnection", method.getName());
+                    borrowed.incrementAndGet();
+                    Thread.sleep(130);
+                    return connection;
+                });
+        var invocation = new ToolInvocation(RunId.of("run"), TurnId.of("turn"), ToolCallId.of("call"),
+                OrdersDefinition.READ_TOOL, ToolInput.json("{\"orderId\":\"O1\"}"), Map.of());
+        var result = OrdersDefinition.lookup(spec, database, null, null, invocation, Instant.now().plusSeconds(5));
+        assertEquals(1, borrowed.get());
+        assertEquals("order.deadline", result.errorCode());
     }
 
     @Test

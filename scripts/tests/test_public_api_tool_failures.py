@@ -33,8 +33,6 @@ class PublicApiToolFailureTest(unittest.TestCase):
         jdk = self.root / "fixture JDK 17"
         (jdk / "bin").mkdir(parents=True)
         self.log = self.root / "tool-calls.txt"
-        self.temporary_parent = self.root / "owned-temporary"
-        self.temporary_parent.mkdir()
         self.runtime_temporary = self.root / "runtime-temporary"
         self.runtime_temporary.mkdir()
         signature = self.root / "signatures.txt"
@@ -105,7 +103,7 @@ class PublicApiToolFailureTest(unittest.TestCase):
                 pass
             child.communicate(timeout=3)
             raise
-        self.assertEqual([], list(self.temporary_parent.iterdir()),
+        self.assertEqual([], list(self.runtime_temporary.iterdir()),
                          "The gate must release its own temporary files")
         return child.returncode, stdout + stderr, self.log.read_text(encoding="utf-8").splitlines()
 

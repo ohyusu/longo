@@ -276,7 +276,12 @@ scripts/verify-harnessbench-product-probe-stage.sh
 scripts/verify-harnessbench-trial.sh
 ```
 
-`polybench_offline_envelope.py` 用于付费调用前的任务准备检查。先准备固定工作区和缓存，再在新验证容器中应用不改变业务语义的标记补丁。双方 Maven 缓存及策略匹配、XML 完整保留并逐份核验摘要和重新解析、每个预期测试均有结果、至少一个 F2P 仍失败、全部 P2P 通过、无构建失败且容器清理确认，才允许进入模型试验。它不评估任务成功，始终记录 `modelResults=0`。
+`polybench_offline_envelope.py` 在付费试验前准备固定工作区与 Maven 缓存，在新验证容器内应用非模型标记补丁。准备和验证必须采用同一缓存策略，确认容器清理完成，完整保留 XML 证据并逐份核验摘要和重新解析。准入依据由 `contractEvidenceMode` 区分。
+
+- `baseline-failing-tests` 要求每个预期测试均有结果、至少一个 F2P 仍失败、全部 P2P 通过且无构建失败。
+- `baseline-compile-gap-plus-reference` 要求确认基线因编译失败而没有生成任何 XML 报告，并且参考补丁在同一固定缓存下构建成功，通过全部预期 F2P 和 P2P 测试。
+
+探针始终记录 `modelResults=0`，不评估任务成功。
 
 使用经过审查的 Docker/Podman 引擎独立验证真实候选补丁：
 

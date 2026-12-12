@@ -380,7 +380,13 @@ def db_snapshot(psql, environment):
     sql = """SELECT json_build_object(
       'nativeRuns',(SELECT count(*) FROM cf_durable_run WHERE run_id IN (SELECT run_id FROM cfa_durable_admission WHERE scope_id='package-read-execution')),
       'startedAttempts',(SELECT count(*) FROM cf_durable_effect_attempt WHERE started_at IS NOT NULL AND run_id IN (SELECT run_id FROM cfa_durable_admission WHERE scope_id='package-read-execution')),
-      'snapshotCuts',(SELECT count(DISTINCT(scope_ref,revision,view_ref)) FROM cfa_session_output_snapshot WHERE parent_snapshot_ref IS NULL)+(SELECT count(*) FROM cfa_session_view_snapshot),
+      'snapshotCuts',(SELECT count(DISTINCT(scope_ref,revision,view_ref)) FROM cfa_session_output_snapshot
+          WHERE scope_id='package-read-execution' AND parent_snapshot_ref IS NULL)
+          + (SELECT count(*) FROM cfa_session_view_snapshot WHERE scope_id='package-read-execution'),
+      'liveSnapshotCuts',(SELECT count(DISTINCT(scope_ref,revision,view_ref)) FROM cfa_session_output_snapshot
+          WHERE scope_id='package-read-execution' AND parent_snapshot_ref IS NULL AND expires_at>statement_timestamp())
+          + (SELECT count(*) FROM cfa_session_view_snapshot WHERE scope_id='package-read-execution'
+             AND snapshot_expires_at>statement_timestamp()),
       'sessions',COALESCE((SELECT json_agg(json_build_object('sessionId',session_id,'scope',command_scope_ref,
         'releaseRef',release_ref,'creationPolicyRef',creation_policy_ref,'definitionDigest',definition_digest,'profileRef',profile_ref,'createCommandId',create_command_id)
         ORDER BY session_id) FROM cfa_durable_session_head WHERE scope_id='package-read-execution'),'[]'::json),
@@ -406,6 +412,32 @@ def found(raw):
     return value["commandView"]["receipt"]
 
 
+def verify_public_outputs(outputs, expected_tools, expected_answer):
+    # Public output IDs identify the retained materials; call IDs are checked separately at the provider.
+    require(outputs and outputs[-1][0]["kind"] == "MESSAGE", "ORIGINAL_FINAL_MESSAGE_REQUIRED")
+    seen, tools = set(), []
+    for index, (item, content) in enumerate(outputs):
+        output_id = item["outputId"]
+        require(isinstance(output_id, str) and output_id and output_id not in seen, "OUTPUT_ID_REUSED")
+        seen.add(output_id)
+        if item["kind"] == "TOOL_RESULT":
+            # Both lookup fixtures and the refund handler expose the same JSON as text and structured data.
+            structured = content.get("structuredJson")
+            require(isinstance(structured, str) and content == {
+                "schema": "compileflow-agent.tool-result-payload/v1",
+                "parts": [{"type": "text", "text": structured}], "structuredJson": structured,
+            }, "TOOL_CONTENT_SCHEMA")
+            tools.append(json.loads(structured))
+        else:
+            # A function-only Responses turn can retain one empty assistant text before its tool result.
+            final = index == len(outputs) - 1
+            require(item["kind"] == "MESSAGE" and (final or outputs[index + 1][0]["kind"] == "TOOL_RESULT")
+                    and content == {"schema": "compileflow-agent.message-payload/v1",
+                                    "content": [{"type": "text", "text": expected_answer if final else ""}]},
+                    "ORIGINAL_ASSISTANT_CONTENT_REQUIRED")
+    require(tools == expected_tools, "ORIGINAL_TOOL_RESULTS_REQUIRED")
+
+
 def check_turn(base, token, session, turn, marker, evidence):
     scope, session_id = session["scope"], session["sessionId"]
     path = "/v1/sessions/" + quote(session_id, safe="") + "/turns/" + quote(turn["turnId"], safe="")
@@ -422,7 +454,7 @@ def check_turn(base, token, session, turn, marker, evidence):
         time.sleep(2.0)
     require(current["progress"]["termination"]["reason"] == "COMPLETED", "TURN_NOT_COMPLETED")
     (evidence / (marker + "-turn.json")).write_bytes(raw)
-    result_count, final_seen = 0, False
+    outputs = []
     cursor = current["outputs"]["collectionRef"]
     page_number = 0
     while cursor is not None:
@@ -435,13 +467,12 @@ def check_turn(base, token, session, turn, marker, evidence):
             require(status == 200 and len(material) == int(item["byteLength"])
                     and "sha256:" + hashlib.sha256(material).hexdigest() == item["contentRef"], "OUTPUT_ORIGINAL_BYTES_MISSING")
             (evidence / (item["contentRef"][7:] + ".json")).write_bytes(material)
-            if item["kind"] == "TOOL_RESULT":
-                result_count += 1
-            final_seen |= ("PACKAGED_DOCUMENTS_VERIFIED " + marker).encode() in material
+            outputs.append((item, json.loads(material)))
         cursor = page.get("nextPageRef")
         page_number += 1
         require(page_number <= 10, "OUTPUT_PAGE_BOUND")
-    require(result_count == 2 and final_seen, "TWO_REAL_TOOL_RESULTS_AND_FINAL_REQUIRED")
+    verify_public_outputs(outputs, [dict(documentId=name, **DOCUMENTS[name]) for name in ("shipping", "returns")],
+                          "PACKAGED_DOCUMENTS_VERIFIED " + marker)
     # Existing public projection deliberately claims a partial known-effects boundary, including at terminal.
     require(current["effects"]["coverage"] == "PARTIAL" and int(current["effects"]["knownApplied"]) == 2
             and int(current["effects"]["unknown"]) == 0 and int(current["effects"]["pending"]) == 0
@@ -866,7 +897,8 @@ def main():
                        "managementNoBusinessExecution": True, "businessTokenHasNoManagementAuthority": True,
                        "oldBootstrapPreservesPolicy": True, "newSessionUsesR2OldSessionKeepsR1": True,
                        "exactReleaseDependenciesAgainstSql": True,
-                       "actualProviderRequests": 9, "actualToolResults": 6, "retainedSnapshotCuts": final["snapshotCuts"], "effectsCoverage": "PARTIAL", "publicJavaClient": True,
+                       "actualProviderRequests": 9, "actualToolResults": 6, "retainedSnapshotCuts": final["snapshotCuts"],
+                       "liveSnapshotCuts": final["liveSnapshotCuts"], "effectsCoverage": "PARTIAL", "publicJavaClient": True,
                        "createReplyLostAfterAccepted": True, "sameKeyOriginalReceipt": True,
                        "newJvmOriginalSessionContinued": True, "productionQualification": "NOT_GRANTED",
                        "realModelTaskQuality": "NOT_MEASURED", "inFlightUnknownRecovery": "NOT_TESTED"})

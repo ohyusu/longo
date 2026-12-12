@@ -171,6 +171,45 @@ class ProductDeliveryRecoveryStoreTest {
     }
 
     @Test
+    void admittedTextSurvivesUnicodeAndJsonEscapingAcrossRestarts() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace-utf8"));
+        Path dir = Files.createDirectory(root.resolve("state-utf8"));
+        ownerOnly(dir);
+        SessionId id = SessionId.of("unicode");
+        for (String text : java.util.List.of("中".repeat(1_390_000), "\t".repeat(4_194_304))) {
+            var state = new CodeDeliveryRecoveryState(Map.of("file", CodeDigests.sha256(text)),
+                    Map.of("file", "absent"), Map.of("file", text), "f".repeat(64));
+            new ProductDeliveryRecoveryStore(dir, workspace).write(id, state);
+            assertThat(new ProductDeliveryRecoveryStore(dir, workspace).read(id)).contains(state);
+        }
+    }
+
+    @Test
+    void eachLongPathIsStoredOnceEvenAtFullFileCapacity() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("workspace-long-paths"));
+        Path dir = Files.createDirectory(root.resolve("state-long-paths"));
+        ownerOnly(dir);
+        SessionId id = SessionId.of("long-paths");
+        String prefix = ("a".repeat(254) + "/").repeat(8);
+        var originals = new java.util.LinkedHashMap<String, String>();
+        var expected = new java.util.LinkedHashMap<String, String>();
+        var modes = new java.util.LinkedHashMap<String, String>();
+        for (int i = 0; i < CodeDeliveryRecoveryState.MAX_FILES; i++) {
+            String path = prefix + "file-" + i + ".txt";
+            originals.put(path, "a".repeat(64));
+            expected.put(path, "b".repeat(64));
+            modes.put(path, "rw-------");
+        }
+        var state = new CodeDeliveryRecoveryState(originals, expected, Map.of(), "c".repeat(64), modes, modes);
+        new ProductDeliveryRecoveryStore(dir, workspace).write(id, state);
+        assertThat(new ProductDeliveryRecoveryStore(dir, workspace).read(id)).contains(state);
+        try (var files = Files.walk(dir)) {
+            Path stored = files.filter(file -> file.toString().endsWith(".json")).findFirst().orElseThrow();
+            assertThat(Files.size(stored)).isLessThan(10L * 1024 * 1024);
+        }
+    }
+
+    @Test
     void transfersEvidenceToRecoverySessionIdempotently() throws Exception {
         Path workspace = Files.createDirectory(root.resolve("workspace-transfer"));
         Path stateRoot = Files.createDirectory(root.resolve("state-transfer"));

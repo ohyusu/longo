@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.harness.session;
 
+import io.github.ohyusu.longo.api.message.ProviderContinuation;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.ohyusu.longo.api.Agent;
@@ -58,6 +59,10 @@ class LocalSummaryInputWindowTest {
             public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
                     Consumer<ModelStreamEvent> sink) {
                 if (request.messages().get(0).requireTextOnly().equals("Summarize")) {
+                    String source = request.messages().get(1).requireTextOnly();
+                    assertTrue(source.contains("answer "));
+                    assertFalse(source.contains("PRIVATE_SENTINEL"));
+                    assertFalse(source.contains("providerContinuation"));
                     summaryCalls.incrementAndGet();
                     return CompletableFuture.completedFuture(response("summary-result", "summary facts"));
                 }
@@ -67,7 +72,11 @@ class LocalSummaryInputWindowTest {
                     originEntered.countDown();
                     return originReply;
                 }
-                return CompletableFuture.completedFuture(response("answer-" + number, "answer " + number));
+                return CompletableFuture.completedFuture(ModelResponse.completed(AgentMessage
+                        .builder(MessageId.of("answer-" + number), MessageRole.ASSISTANT).text("answer " + number)
+                        .metadata(Map.of("internal", "PRIVATE_SENTINEL_METADATA"))
+                        .providerContinuation(new ProviderContinuation("summary-input-window", Optional.of("model"),
+                                "opaque", "PRIVATE_SENTINEL_CONTINUATION")).build()));
             }
         };
         var model = new AccountedAgentModel(provider, new InMemoryModelAttemptStore(clock),
@@ -97,6 +106,9 @@ class LocalSummaryInputWindowTest {
                 if (originWindow != 0) updateWindow(handle, originWindow, "bound-origin-input");
                 var origin = submit(handle, SubmitRequest.text("origin"), "origin");
                 assertTrue(originEntered.await(5, TimeUnit.SECONDS));
+                assertTrue(requests.get(originNumber).messages().stream()
+                        .anyMatch(message -> message.providerContinuation().isPresent()),
+                        "Ordinary replay retains the private continuation on the original assistant message");
                 assertEquals(6, requests.get(originNumber).messages().size(),
                         "The real source is SYSTEM, two earlier USER/ASSISTANT pairs, and the origin input");
                 if (originWindow != 0) {

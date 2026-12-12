@@ -737,13 +737,9 @@ public final class SpringAiModel implements AgentModel {
                     if (name == null || name.isBlank()) {
                         throw new IllegalArgumentException("Cannot resolve tool name for response " + callId);
                     }
-                    ToolResultPayload payload = toolMessage.toolResultPayload().orElseThrow();
+                    ToolResultPayload payload = ToolResultFactProjection.forProvider(toolMessage).toolResultPayload().orElseThrow();
                     String text = payload.requireTextOnly();
-                    String admissionExplanation = toolMessage.metadata().get("runtime.result-admission.explanation");
                     String providerBody = payload.structuredJson().orElse(text);
-                    if (admissionExplanation != null && !admissionExplanation.isBlank()) {
-                        providerBody = admissionExplanation + "\n[Tool-owned output follows]\n" + providerBody;
-                    }
                     responses.add(
                             new ToolResponseMessage.ToolResponse(callId, name,
                                     ToolResultFactProjection.text(toolMessage.toolResult().orElseThrow(), providerBody)));

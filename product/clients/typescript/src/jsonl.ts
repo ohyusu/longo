@@ -2,6 +2,18 @@ import { AppProtocolViolation } from "./errors.js";
 
 export const MAX_APP_FRAME_BYTES = 1_048_576;
 
+const requestEncoder = new TextEncoder();
+
+/** Both journal admission and transport use exactly the same JSONL byte accounting. */
+export function encodeAppRequest(id: string, method: string, params: unknown) {
+  const encoded = JSON.stringify({ jsonrpc: "2.0", id, method, params });
+  const bytes = requestEncoder.encode(encoded + "\n");
+  if (bytes.length - 1 > MAX_APP_FRAME_BYTES) {
+    throw new AppProtocolViolation("client.request-too-large", "App request exceeds the version-one frame byte limit");
+  }
+  return { encoded, bytes };
+}
+
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
 /**

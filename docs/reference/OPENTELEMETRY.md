@@ -45,7 +45,7 @@ The observation completion stage completes only after a valid terminal event and
 | Span | Start fact | End fact | Meaning |
 |---|---|---|---|
 | `longo.run` | `run.started` | completed/failed/cancelled | One logical Run |
-| `longo.model` | `model.started` | `model.response-observed` / `model.outcome-unknown` or Run termination | Represents a dispatched Provider call only; observed does not mean response adoption or Session commit |
+| `longo.model` | `model.started` | `model.response-observed` / `model.outcome-unknown` or Run termination | One logical model turn can have zero or multiple Provider attempts. Observation alone does not establish response adoption or Session commit |
 | `longo.tool` | `tool.started` | `tool.succeeded` / `tool.failed` / `tool.result-rejected` / `tool.outcome-unknown` | Do not fabricate duration for a Tool not dispatched at validation/policy stage; succeeded does not mean Session commit |
 
 All ordinary span events use the fixed name `longo.event`, with event code in an attribute. `model.delta`, `model.tool-call-delta` and arbitrary Provider progress events are not exported, avoiding token-level telemetry growth and content leakage. Spans use explicit domain event timestamps rather than replay time.

@@ -24,6 +24,8 @@ import {
   writeRecentWorkspace,
 } from "../main/workspace-state.js";
 
+import { sessionJournal } from "../main/session-journal.js";
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -256,4 +258,17 @@ describe("Desktop recent workspace state", () => {
     assert.equal(resolveRecentWorkspaceLaunch(state, join(root, "missing")), undefined);
     assert.equal(resolveRecentWorkspaceLaunch(state, { path: workspace }), undefined);
   });
+});
+
+test("a new Desktop host reads only its own workspace and authenticated parent journals", () => {
+  const { root, workspace } = fixture();
+  const key = "compileflow.original-session-intents.v1.owner";
+  const retained = JSON.stringify([{ original: { commandKey: "first" } }]);
+  sessionJournal(root, workspace, key, retained);
+  assert.equal(sessionJournal(root, workspace, key), retained);
+  assert.equal(sessionJournal(root, workspace, key + "2"), null);
+  assert.equal(sessionJournal(root, root, key), null);
+  assert.throws(() => sessionJournal(root, workspace, key + "/other", retained));
+  assert.throws(() => sessionJournal(root, workspace, key, "x".repeat(4_194_305)));
+  assert.equal(sessionJournal(root, workspace, key), retained);
 });

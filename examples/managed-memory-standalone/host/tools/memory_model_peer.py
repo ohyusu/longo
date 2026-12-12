@@ -44,7 +44,7 @@ class Peer:
         self.port = config['port']
         if not self.credential or type(self.port) is not int or not 0 <= self.port <= 65535: raise ValueError('CONFIG_VALUES')
         self.lock = threading.Lock(); self.count = 0; self.passed = []; self.failures = []
-        self.independent = None; self.physical = set()
+        self.independent = None; self.original_answer_id = None; self.physical = set()
     def response(self, raw):
         with self.lock:
             self.count += 1; number = self.count
@@ -65,8 +65,13 @@ class Peer:
                 if number == 2:
                     if not any('CLAIM_A:source-P' in t for t in texts): raise ValueError('EXPLICIT_CLAIM_NOT_IN_PROVIDER_INPUT')
                     self.independent=next(m for m,t in zip(messages,texts) if t == INPUTS[1])
-                if number == 3 and not any(m['role']=='ASSISTANT' and t=='MEMORY_A' for m,t in zip(messages,texts)):
-                    raise ValueError('HISTORY_ONLY_A_MISSING')
+                    self.original_answer_id = 'answer_' + value['providerTurnId']
+                if number == 3:
+                    if any('CLAIM_A:source-P' in t for t in texts):
+                        raise ValueError('HISTORY_ONLY_UNEXPECTED_CLAIM')
+                    if not any(m['role']=='ASSISTANT' and m['id']==self.original_answer_id and t=='MEMORY_A'
+                               for m,t in zip(messages,texts)):
+                        raise ValueError('HISTORY_ONLY_A_MISSING')
                 if number == 4:
                     if not any(m == self.independent for m in messages): raise ValueError('INDEPENDENT_ORIGINAL_USER_LOST')
                     if any(forbidden in t for t in texts for forbidden in ('CLAIM_A:source-P','MEMORY_A','MEMORY_B','DERIVED_FROM_B')):

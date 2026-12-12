@@ -165,7 +165,7 @@ printf 'Client exit: %s\n' "$LONGO_CLIENT_STATUS"
 
 `bin/longo prepare orders SPEC NEW_BUNDLE` 使用 `cfa.example.orders-release-spec/v1`，不是将 READ 配置改名即可运行。它要求独立源/目标数据库、真实受限 broker 角色及 `PostgresRefundDeployment.Binding`、原目标请求和当前 H/A/B 权限、目标材料加密，以及外部受信资格 registry 和对应 RuntimeCompatibility。管理员使用安装配置中的 `targetAdmin` 与 `targetDeployment` 显式安装目标表/ACL，运行配置只持 broker 连接；完整 broker 是可信计算边界，当前包不承诺 OS 进程隔离。
 
-订单 spec 还包含 `target`、`accountId`、`operationNamespace`、逻辑 `targetBroker` 凭据引用和 `approvalWindowMillis`；其余模型/源字段与 READ 同型，但没有 documents。服务配置每条 orders Release 需要 `compatibilityRef`，并增加 `orders.target/targetDeployment/targetMaterial/executor/security/qualificationRegistry/qualificationAuthorities`。`executor` 必须为 SERVICE，目标 scope/account/credential 与原 spec 精确相同。准备命令不生成资格、不签发 ALLOWED，也不创建业务退款请求。实际退款 key 只来自原 SUBMIT 的 `metadata.refundRequestId`，不能由模型输入另选。
+订单 spec 还包含 `target`、`accountId`、`operationNamespace`、逻辑 `targetBroker` 凭据引用和 `approvalWindowMillis`；源和目标的 `tenantId` 和 `applicationId` 必须一致。其余模型和源字段与 READ 同型，但没有 documents。服务配置每条 orders Release 需要 `compatibilityRef`，并增加 `orders.target/targetDeployment/targetMaterial/executor/security/qualificationRegistry/qualificationAuthorities`。`executor` 必须为 SERVICE，目标 scope/account/credential 与原 spec 精确相同。准备命令不生成资格、不签发 ALLOWED，也不创建业务退款请求。实际退款 key 只来自原 SUBMIT 的 `metadata.refundRequestId`，不能由模型输入另选。
 
 当前 starter 仍为 PREVIEW；Orders 资格 reader 使用显式集成测试模式，不能将测试资格记录当作生产 LIVE。缺少原资格、原目标授权或原材料时，应先完成这些部署条件，不得编造记录使启动通过。正式生产部署、在线 IAM、远程 Host/KMS 隔离与独立资格签发不是此参考包的承诺。
 

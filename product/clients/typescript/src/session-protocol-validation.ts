@@ -110,7 +110,7 @@ export function validateSessionResult(method: SessionMethod, params: unknown, va
   const result = sessionObject(value);
   if (method === "session/workspaceReadiness") {
     exact(result, ["scope", "sessionId", "state", "preparationFailure"]); same(result.scope, p.scope); same(result.sessionId, p.sessionId);
-    if (!["READY", "NOT_READY", "UNKNOWN"].includes(sessionText(result.state))) throw invalid();
+    if (!["READY", "NOT_READY", "WAITING_FOR_CAPACITY", "UNKNOWN"].includes(sessionText(result.state))) throw invalid();
     if (!Array.isArray(result.preparationFailure) || result.preparationFailure.length > 1
       || result.preparationFailure.length !== 0 && result.state !== "NOT_READY") throw invalid();
     for (const entry of result.preparationFailure) {

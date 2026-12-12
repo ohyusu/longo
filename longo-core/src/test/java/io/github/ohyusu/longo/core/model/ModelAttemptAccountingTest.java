@@ -445,6 +445,40 @@ class ModelAttemptAccountingTest {
     }
 
     @Test
+    void partialChargeAboveBoundStopsBeforeRetryAndSmallerRefinementCannotEraseIt() {
+        var clock = Clock.systemUTC();
+        var store = new InMemoryModelAttemptStore(clock);
+        var calls = new AtomicInteger();
+        var policy = new ModelAttemptPolicy("partial", ModelAttemptPolicy.CostMode.STRICT, false,
+                Duration.ofSeconds(5), 2, Set.of("retry"));
+        var provider = model(context -> {
+            calls.incrementAndGet();
+            return CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "retry", "temporary", null, Optional.of("first"), Optional.empty(),
+                    new ModelUsage(1, 1, new BigDecimal("12"), true, true, false)));
+        });
+        var model = new AccountedAgentModel(provider, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("4"), true), clock);
+        var context = context("run", "turn", "10");
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> model.generate(request("pay"), context, ignored -> {})
+                    .toCompletableFuture().get(5, TimeUnit.SECONDS)).cause()
+                    .isInstanceOfSatisfying(ModelExecutionException.class,
+                            e -> assertThat(e.errorCode()).isEqualTo("MODEL_COST_BOUND_VIOLATED"));
+            assertThat(calls).hasValue(1);
+        }
+        var view = store.usage("run");
+        assertThat(view.observedCost()).isEqualByComparingTo("12");
+        assertThat(view.decisionCost()).isEqualByComparingTo("12");
+        assertThat(view.billingSettled()).isFalse();
+        store.recordUsage(new ModelAttemptStore.Identity("run", "turn", 1), "first",
+                new ModelUsage(1, 1, new BigDecimal("3")));
+        assertThat(store.usage("run").observedCost()).isEqualByComparingTo("12");
+        assertThat(store.usage("run").conflictingCharges()).isTrue();
+        assertThat(store.usage("run").billingSettled()).isFalse();
+    }
+
+    @Test
     void aKnownProviderFailureAboveItsStrictBoundStopsRetryAndReplaysTheChargedFailure() {
         var clock = Clock.systemUTC();
         var store = new InMemoryModelAttemptStore(clock);

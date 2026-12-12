@@ -514,6 +514,8 @@ public final class CommandTool {
         }
         var originalVerification = ProjectBaseline.classifyVerification(workspace.projectBuildSystem(),
                 workspace.root(), cwd, request.command(), request.mode());
+        List<String> checkedPaths = originalVerification.kind().equals("GIT_DIFF_CHECK")
+                ? WorkspaceEvidence.checkedGitPaths(workspace.root(), cwd) : List.of();
         var failsafe = MavenFailsafeEvidence.observe(workspace.paths(), originalVerification, request.command());
         if (context.cancellationToken().isCancellationRequested()) {
             closeArtifact(stdoutArtifact);
@@ -530,7 +532,9 @@ public final class CommandTool {
         try {
             settlement.advance(CommandSettlement.Stage.DISPATCHING);
             workspace.commandDispatchStarted();
-            occurrence = workspace.commandRunner().dispatch(request.command(), cwd, environment);
+            occurrence = workspace.commandRunner().dispatch(request.command(), cwd, environment,
+                    () -> !context.cancellationToken().isCancellationRequested()
+                            && Instant.now().isBefore(context.deadline()));
             process = occurrence.process();
             settlement.dispatched();
         } catch (DispatchOutcomeUnknownException dispatchUnknown) {
@@ -614,6 +618,12 @@ public final class CommandTool {
                         break;
                     }
                 }
+                // A successful wait also consumes both budgets, including its final polling interval.
+                long observedAt = System.nanoTime();
+                timedOut |= elapsed(dispatchedAtNanos, observedAt, commandBudgetNanos)
+                        || elapsed(runtimeWaitStartedAtNanos, observedAt, runtimeBudgetNanos)
+                        || !Instant.now().isBefore(context.deadline());
+                cancelled |= context.cancellationToken().isCancellationRequested();
                 if (!process.isAlive()) {
                     exitCode = process.exitValue();
                 } else {
@@ -681,6 +691,19 @@ public final class CommandTool {
                 verification = new ProjectBaseline.VerificationCandidate(true, false, verification.kind(),
                         "MAVEN_FAILSAFE_TEST_FAILURE", testFailure, verification.scopePaths());
             }
+            if (verification.qualified() && (!verification.equals(originalVerification) || !after.complete()
+                    || !stableVerificationInputs(verification, before, after))) {
+                verification = new ProjectBaseline.VerificationCandidate(true, false, verification.kind(),
+                        "VERIFICATION_INPUT_CHANGED", "Workspace inputs changed during verification. Verify again.",
+                        verification.scopePaths());
+            } else if (verification.qualified() && verification.kind().equals("GIT_DIFF_CHECK")) {
+                boolean checked = !checkedPaths.isEmpty()
+                        && checkedPaths.equals(WorkspaceEvidence.checkedGitPaths(workspace.root(), cwd));
+                verification = new ProjectBaseline.VerificationCandidate(true, checked, verification.kind(),
+                        checked ? verification.reasonCode() : "GIT_DIFF_SCOPE_UNAVAILABLE",
+                        checked ? verification.explanation() : "No stable unstaged paths could be verified",
+                        checked ? checkedPaths : List.of());
+            }
             boolean verificationAccepted = succeeded && verification.qualified();
             result.put("verification", verification.toMap(verificationAccepted));
             record(workspace, invocation, request, cwd, retainedSpec, result, timedOut, cancelled, interruptions.wasInterrupted(),
@@ -718,6 +741,26 @@ public final class CommandTool {
             }
             return ToolResult.successJson(CodeJson.write(result));
         }
+    }
+
+    static boolean stableVerificationInputs(ProjectBaseline.VerificationCandidate candidate,
+            WorkspaceEvidence.TreeSnapshot before, WorkspaceEvidence.TreeSnapshot after) {
+        if (before.digest().equals(after.digest())) {
+            return true;
+        }
+        // Plain javac emits sibling files, even without a build directory. Only its corresponding
+        // newly generated binaries are outputs. Never exempt a changed input, even another .class.
+        if (!candidate.kind().equals("JAVA_COMPILE")
+                || !after.fileDigests().entrySet().containsAll(before.fileDigests().entrySet())
+                || !after.fileMetadata().entrySet().containsAll(before.fileMetadata().entrySet())
+                || after.fileDigests().size() <= before.fileDigests().size()) {
+            return false;
+        }
+        var outputs = candidate.scopePaths().stream().filter(source -> source.endsWith(".java"))
+                .map(source -> source.substring(0, source.length() - 5)).collect(java.util.stream.Collectors.toSet());
+        return after.fileDigests().keySet().stream().filter(path -> !before.fileDigests().containsKey(path))
+                .allMatch(path -> path.endsWith(".class") && outputs.stream().anyMatch(base ->
+                        path.equals(base + ".class") || (path.startsWith(base + "$") && path.lastIndexOf('/') < base.length())));
     }
 
     private static String unknownReason(boolean injectedAfterDispatch, boolean readerFailed, boolean stdinDeliveryFailed,

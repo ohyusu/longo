@@ -23,6 +23,15 @@ class SkillLoaderTest {
     Path temporaryDirectory;
 
     @Test
+    void catalogIsAValidSkillNameDistinctFromTheListing() throws IOException {
+        var root = createSkill("catalog", "---\nname: catalog\ndescription: Show contents.\n---\nRead catalog.");
+        var contributor = SkillCatalog.load(List.of(root)).activate(Set.of("catalog"));
+        var items = contributor.contribute(request()).toCompletableFuture().join();
+        assertThat(items).extracting(ContextItem::id).containsExactly("skills-catalog", "skill-catalog");
+        assertThat(items.get(1).content()).contains("Read catalog.");
+    }
+
+    @Test
     void loadsOpenSkillFormatAndTreatsAllowedToolsAsMetadataOnly() throws IOException {
         Path root = createSkill("order-review",
                 """
@@ -79,12 +88,12 @@ class SkillLoaderTest {
         List<ContextItem> items = contributor.contribute(request()).toCompletableFuture().join();
 
         assertThat(skill.allowedTools()).containsExactlyElementsOf(allowedTools);
-        assertThat(items).extracting(ContextItem::id).containsExactly("skill-catalog", "skill-wide-advisory");
+        assertThat(items).extracting(ContextItem::id).containsExactly("skills-catalog", "skill-wide-advisory");
         assertThat(items.get(1).content()).isEqualTo(skill.instructions());
         assertThat(items.get(1).metadata())
             .containsEntry("skill.package.digest", skill.packageDigest())
             .doesNotContainKey("skill.allowed-tools.advisory");
-        assertThat(contributor.identity().revision()).startsWith("2-");
+        assertThat(contributor.identity().revision()).startsWith("3-");
 
         Files.writeString(root.resolve("SKILL.md"), source.replace(allowedTools.get(0), "other" + "y".repeat(251)));
         AgentSkill changed = new SkillLoader().load(root);
@@ -168,7 +177,7 @@ class SkillLoaderTest {
 
         List<ContextItem> items = source.contribute(request()).toCompletableFuture().join();
 
-        assertThat(items).extracting(ContextItem::id).containsExactly("skill-catalog", "skill-second-skill");
+        assertThat(items).extracting(ContextItem::id).containsExactly("skills-catalog", "skill-second-skill");
         assertThat(items.get(0).content())
             .contains("First skill description")
             .doesNotContain("FIRST SECRET INSTRUCTIONS")

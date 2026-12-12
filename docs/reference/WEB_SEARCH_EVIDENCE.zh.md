@@ -67,8 +67,7 @@ Adapter 编造 `Untitled` 或伪摘要。执行模式描述本次请求是否允
 usage 只保存 Provider 确实报告的 search request/token 维度；价格取决于账号、区域、合同和时间，留给 Product
 计费平面。
 
-核心会复核结果数量、域名、发布时间和正文能力声明。`PARTIAL` 会暴露 `web_open`，但每条结果仍通过
-`contentAvailable` 表达是否真的可读；Adapter 声明完整正文能力却遗漏正文，或返回 filter 外来源，Tool
+核心会复核结果数量、域名、发布时间和正文能力声明。`PARTIAL` 提供 `web_open`。`contentAvailable=true` 表示来源附带正文或存在抓取器。抓取仍可能失败。引用时应核对实际取得的正文、摘要和片段。Adapter 声明完整正文能力却遗漏正文，或返回 filter 外来源，Tool
 以 terminal contract failure 停止；不会静默接受近似结果。
 
 ### `web_open`
@@ -86,7 +85,7 @@ SHA-256、最终 redirect URL、retrievedAt、总字节数和 UTF-8 边界安全
 ### `web_find`
 
 只在已保留正文中做 UTF-8 精确字面量定位，不触发网络。输出 match offset、pattern/content digest 和有界
-切片。正文尚未打开时显式要求先调用 `web_open`。
+切片。来源附带正文时可以直接保留并查找。只有 URL 时须先调用 `web_open`。
 
 ## 4. Authority 与安全边界
 

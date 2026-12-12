@@ -57,6 +57,15 @@ export class TerminalController {
   private runId = "";
   private initializedResult: InitializeResult | undefined;
   private startInFlight = false;
+  private stopping = false;
+  private readonly pendingApprovals = new Set<string>();
+  private cancellingRun = "";
+
+  stopAcceptingInput(): void {
+    this.stopping = true;
+    this.sessionPickerRequest++;
+    this.transcriptRequest++;
+  }
   private terminalObservation: Promise<void> | undefined;
   private sessionId: string;
   private sessionPickerRequest = 0;
@@ -93,10 +102,12 @@ export class TerminalController {
     return () => this.listeners.delete(listener);
   };
 
-  async initialize(): Promise<void> {
+  async initialize(): Promise<boolean> {
     try {
       const initialized = await this.client.initialize();
+      if (this.stopping) return false;
       const authority = await new LongoSessionClient(this.client).authority();
+      if (this.stopping) return false;
       if (authority.available) {
         throw new Error("This runtime requires the Session Web interface; use longo --web with the same configuration.");
       }
@@ -112,8 +123,9 @@ export class TerminalController {
         },
       );
       this.projection.selectedSession(this.sessionId);
-      await this.hydrateSelectedSession(this.sessionId);
+      const loaded = await this.hydrateSelectedSession(this.sessionId);
       this.notify();
+      return loaded !== undefined && !this.stopping;
     } catch (cause) {
       this.fail(cause);
       throw cause;
@@ -123,7 +135,7 @@ export class TerminalController {
   async start(prompt: string, delivery?: "workspace-change"): Promise<boolean> {
     const value = normalizeComposerSubmission(prompt);
     const snapshot = this.projection.snapshot();
-    if (value === undefined || this.startInFlight || snapshot.phase !== "ready") return false;
+    if (this.stopping || value === undefined || this.startInFlight || snapshot.phase !== "ready") return false;
     if (snapshot.sessionPicker !== undefined || snapshot.artifactViewer !== undefined
       || snapshot.approvalGrants !== undefined) {
       this.projection.diagnostic("Close the active evidence or permission panel before starting another task");
@@ -168,7 +180,9 @@ export class TerminalController {
         modelProfileId: "",
         metadata: { client: "longo-terminal", ...(delivery ? { "code.delivery": delivery } : {}) },
       };
+      if (this.stopping) return false;
       const started = await this.client.startRun(params);
+      if (this.stopping) return false;
       this.pendingStartInput = undefined;
       if (started.outcome === "ALREADY_COMMITTED") {
         this.projection.inputAlreadyCommitted();
@@ -208,7 +222,7 @@ export class TerminalController {
     }
   }
 
-  async continueMostRecent(): Promise<boolean> {
+  async continueMostRecent(allowEmpty = false): Promise<boolean> {
     if (!this.canListSessions()) return false;
     const snapshot = this.projection.snapshot();
     const request = ++this.sessionPickerRequest;
@@ -227,10 +241,9 @@ export class TerminalController {
           "No previous session exists in this project; starting a new session",
         );
         this.notify();
-        return false;
+        return allowEmpty;
       }
-      await this.selectSession(recent);
-      return true;
+      return await this.selectSession(recent) && request === this.sessionPickerRequest && !this.stopping;
     } catch (cause) {
       this.fail(cause);
       throw cause;
@@ -586,7 +599,9 @@ export class TerminalController {
     }
 
     if (!this.sameView(snapshot)) return false;
-    const reuseHistory = sourceVersion === -1 && this.projection.committedSessionVersion === result.sourceVersion;
+    // Never carry a completed Run's delivery card, artifacts or final marker into a branch.
+    const reuseHistory = sourceVersion === -1 && !snapshot.runId
+      && this.projection.committedSessionVersion === result.sourceVersion;
     this.sessionId = result.targetSessionId;
     if (!reuseHistory) this.projection.selectedSession(this.sessionId);
     const branch = this.projection.branchedSession(result, sourceVersion, profile);
@@ -798,9 +813,12 @@ export class TerminalController {
   async respondApproval(
     outcome: ApprovalOutcome,
     scope: ApprovalScope = "ONCE",
+    displayedApprovalId?: string,
   ): Promise<void> {
     const pending = this.projection.snapshot().approval;
-    if (pending === undefined || pending.submittedOutcome !== undefined) return;
+    if (this.stopping || pending === undefined || pending.submittedOutcome !== undefined
+      || (displayedApprovalId !== undefined && displayedApprovalId !== pending.approvalId)
+      || this.pendingApprovals.has(pending.approvalId)) return;
     if (scope === "SESSION"
       && (outcome !== "APPROVED" || pending.sessionGrant === undefined)) {
       this.projection.diagnostic(
@@ -817,6 +835,7 @@ export class TerminalController {
       this.notify();
       return;
     }
+    this.pendingApprovals.add(pending.approvalId);
     try {
       const acknowledgement = await this.client.respondApproval({
         approvalId: pending.approvalId,
@@ -832,21 +851,35 @@ export class TerminalController {
           : "Denied in Longo first-party terminal",
       });
       if (!acknowledgement.accepted) {
-        throw new Error(`Runtime rejected approval acknowledgement: ${acknowledgement.reason}`);
+        if (this.projection.snapshot().approval?.approvalId === pending.approvalId) {
+          this.projection.diagnostic("Approval was not accepted: " + acknowledgement.reason);
+          this.notify();
+        }
+        return;
       }
       if (this.projection.snapshot().approval?.approvalId === pending.approvalId) {
         this.projection.approvalSubmitted(outcome);
       }
       this.notify();
     } catch (cause) {
+      if (cause instanceof AppRemoteError) {
+        if (this.projection.snapshot().approval?.approvalId === pending.approvalId) {
+          this.projection.diagnostic("Approval response rejected: " + cause.message);
+          this.notify();
+        }
+        return;
+      }
       this.fail(cause);
       throw cause;
+    } finally {
+      this.pendingApprovals.delete(pending.approvalId);
     }
   }
 
   async cancel(): Promise<void> {
     const runId = this.runId;
-    if (runId.length === 0 || this.projection.snapshot().phase !== "running") return;
+    if (this.stopping || runId.length === 0 || runId === this.cancellingRun || this.projection.snapshot().phase !== "running") return;
+    this.cancellingRun = runId;
     const isCurrent = () => this.runId === runId && this.projection.snapshot().phase === "running";
     try {
       const result = await this.client.cancelRun({
@@ -855,6 +888,7 @@ export class TerminalController {
       });
       // Runtime termination can arrive before its cancellation acknowledgement.
       if (!isCurrent()) return;
+      if (!result.accepted) this.cancellingRun = "";
       this.projection.diagnostic(result.reason);
       this.notify();
     } catch (cause) {
@@ -864,18 +898,25 @@ export class TerminalController {
   }
 
   async close(): Promise<void> {
+    this.stopAcceptingInput();
+    const uncertain = this.startInFlight ? this.pendingStartInput : undefined;
     this.projection.phase("closing");
     this.notify();
     try {
-      if (this.initializedResult !== undefined) {
-        await this.client.shutdown();
-      } else {
-        await this.client.close();
+      const exit = this.initializedResult !== undefined && !this.startInFlight
+        ? (await this.client.shutdown()).exit : await this.client.close();
+      if (uncertain !== undefined) {
+        throw new Error("Task start unconfirmed. Check session " + uncertain.sessionId
+          + " for input " + uncertain.inputId + " before retrying.");
+      }
+      if (exit.code !== 0 || exit.signal !== null) {
+        throw new Error("Runtime shutdown failed (exit " + exit.code + ", signal " + exit.signal + ")");
       }
       this.projection.phase("closed");
     } catch (cause) {
       await this.client.close().catch(() => undefined);
       this.fail(cause);
+      throw cause;
     }
     this.notify();
   }
@@ -1067,12 +1108,13 @@ export class TerminalController {
     }
   }
 
-  private async selectSession(session: SessionSummary): Promise<void> {
+  private async selectSession(session: SessionSummary): Promise<boolean> {
     this.sessionId = session.sessionId;
     this.projection.selectedSession(this.sessionId, session);
     this.notify();
-    await this.hydrateSelectedSession(this.sessionId, session);
+    const loaded = await this.hydrateSelectedSession(this.sessionId, session);
     this.notify();
+    return loaded !== undefined && this.sessionId === session.sessionId;
   }
 
   private async hydrateSelectedSession(sessionId: string, selected?: SessionSummary): Promise<boolean | undefined> {

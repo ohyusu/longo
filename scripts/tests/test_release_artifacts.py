@@ -548,13 +548,47 @@ class Gates(unittest.TestCase):
         with self.assertRaises(TimeoutError):u.upload_and_wait(fake,io.BytesIO(b'x'),{'bundleSha256':'e'*64,'bundleBytes':1,'version':VERSION},out)
         self.assertEqual(fake.calls,1);r=a.read_json(out);self.assertEqual(r['uploadKnowledge'],'UNKNOWN');self.assertIsNone(r['deploymentId'])
 
+        with self.assertRaisesRegex(ValueError, 'reconciliation'):
+            u.upload_and_wait(fake, io.BytesIO(b'x'), {'bundleSha256':'e'*64,'bundleBytes':1,'version':VERSION}, out)
+        self.assertEqual(fake.calls, 1)
+
+    def test_failed_poll_resumes_only_same_acknowledged_upload(self):
+        identifier = '12345678-1234-4234-8234-123456789abc'
+        class Fake:
+            uploads = polls = 0
+            def upload(self, *args):
+                self.uploads += 1
+                return 201, identifier.encode()
+            def status(self, observed):
+                self.polls += 1
+                if self.polls == 1:
+                    raise TimeoutError()
+                return 200, json.dumps(dict(deploymentId=observed, deploymentState='VALIDATED')).encode()
+        portal = Fake()
+        receipt = dict(sourceCommit=COMMIT, sourceTree=TREE, version=VERSION, bundleSha256='e'*64, bundleBytes=1)
+        out = self.root / 'upload.json'
+        with self.assertRaisesRegex(ValueError, 'missing original'):
+            u.upload_and_wait(portal, None, receipt, out, resume_only=True)
+        with self.assertRaises(TimeoutError):
+            u.upload_and_wait(portal, io.BytesIO(b'x'), receipt, out)
+        ack = out.with_suffix('.ack.json').read_bytes()
+        for field in ('sourceCommit', 'version', 'bundleSha256'):
+            with self.assertRaisesRegex(ValueError, 'binding mismatch'):
+                u.upload_and_wait(portal, None, {**receipt, field: 'changed'}, out, resume_only=True)
+        result = u.upload_and_wait(portal, None, receipt, out, resume_only=True)
+        self.assertEqual(identifier, result['deploymentId'])
+        self.assertTrue(result['validated'])
+        self.assertEqual(ack, out.with_suffix('.ack.json').read_bytes())
+        self.assertEqual(result, u.upload_and_wait(portal, None, receipt, out))
+        self.assertEqual((1, 2), (portal.uploads, portal.polls))
+
     def test_remote_failed_or_publish_never_promoted(self):
         identifier='12345678-1234-4234-8234-123456789abc'
         for state in ('FAILED','PUBLISHING','PUBLISHED'):
             class Fake:
                 def upload(self,*args):return 201,identifier.encode()
                 def status(self,*args):return 200,json.dumps({'deploymentId':identifier,'deploymentState':state,'errors':['fixture error']}).encode()
-            out=self.root/'failed.json'
+            out=self.root/(state + '-failed.json')
             with self.assertRaises(ValueError):u.upload_and_wait(Fake(),io.BytesIO(b'x'),{'bundleSha256':'e'*64,'bundleBytes':1,'version':VERSION},out)
             self.assertFalse(a.read_json(out)['validated']);self.assertEqual(a.read_json(out)['lastDeploymentState'],state)
 

@@ -36,6 +36,10 @@ public final class GitResourceWorkerMain {
                 if (!arguments[4].matches("[0-9a-f]{40}")) throw GitResourceFiles.failure("base-identity-invalid");
                 emitSnapshot(inspector().inspect(WorkspaceResourcePlan.absolute(Path.of(arguments[2])), WorkspaceResourcePlan.absolute(Path.of(arguments[3])),
                         Optional.of(arguments[4]), inspectionBudget())); exit = 0;
+            } else if (arguments.length == 4 && arguments[0].equals("READ_ONLY_INSPECT") && arguments[1].equals("DESTINATION")) {
+                emitSnapshot(inspector().inspectDestination(WorkspaceResourcePlan.absolute(Path.of(arguments[2])),
+                        WorkspaceResourcePlan.absolute(Path.of(arguments[3])), inspectionBudget()));
+                exit = 0;
             } else if (arguments.length != 3) throw GitResourceFiles.failure("worker-arguments-invalid");
             else if (arguments[0].equals("READ_ONLY_INSPECT")) {
                 Path source = WorkspaceResourcePlan.absolute(Path.of(arguments[1]));

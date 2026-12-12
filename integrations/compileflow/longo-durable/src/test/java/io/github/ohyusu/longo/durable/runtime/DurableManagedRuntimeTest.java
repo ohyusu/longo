@@ -281,9 +281,11 @@ class DurableManagedRuntimeTest {
             assertThat(rejected.done()).isTrue();
             assertThat(rejected.interaction()).isEmpty();
             assertThat(closed.outcome().termination()).isEqualTo(RunTermination.REJECTED);
-            String code = reason == DurableAgentManagedRuntime.PreparationRejected.Reason.DENIED
-                    ? "tool-preparation.denied"
-                    : "tool-preparation.conflict";
+            String code = switch (reason) {
+                case INVALID_REQUEST -> "tool-preparation.invalid-request";
+                case DENIED -> "tool-preparation.denied";
+                case CONFLICT -> "tool-preparation.conflict";
+            };
             assertThat(closed.outcome().reasonCode()).isEqualTo(code);
             assertThat(closed.interactionCreatedCount()).isZero();
             assertThat(closed.toolApprovalRequest()).isEmpty();

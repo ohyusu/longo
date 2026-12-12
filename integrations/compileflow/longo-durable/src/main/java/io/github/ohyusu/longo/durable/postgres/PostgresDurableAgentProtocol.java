@@ -663,9 +663,13 @@ public final class PostgresDurableAgentProtocol {
     }
 
     private void requireNoQueuedInput(Connection connection, String sessionId) throws SQLException {
-        PostgresDurableSubmissionQueue.expire(connection, scope, sessionId);
+        if (hasSessionAuthority()) {
+            sessionAuthority().expire(connection, sessionId);
+        } else {
+            PostgresDurableSubmissionQueue.expire(connection, scope, sessionId);
+        }
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT 1 FROM cfa_durable_submission WHERE scope_id=? AND session_id=? AND state='PENDING'")) {
+                "SELECT 1 FROM cfa_durable_submission WHERE scope_id=? AND session_id=? AND state IN ('PENDING','QUEUED')")) {
             query.setString(1, scope);
             query.setString(2, sessionId);
             try (ResultSet rows = query.executeQuery()) {

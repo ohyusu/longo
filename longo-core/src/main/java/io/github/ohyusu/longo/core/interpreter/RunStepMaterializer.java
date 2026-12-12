@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.core.interpreter;
 
+import io.github.ohyusu.longo.api.model.projection.ToolResultFactProjection;
 import io.github.ohyusu.longo.api.Agent;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
@@ -57,13 +58,16 @@ public interface RunStepMaterializer {
         Optional<String> exactScope = Objects.requireNonNull(promptCacheScope, "promptCacheScope");
         return (agent, request, runId, turnId, providerTurnNumber, conversation, cumulativeUsage, deadline,
                        cancellation
-               ) -> CompletableFuture.completedFuture(
-                new RunStepBinding(agent, conversation,
-                        new ModelRequest(conversation,
+               ) -> {
+            List<AgentMessage> visible = conversation.stream().map(ToolResultFactProjection::forProvider).toList();
+            return CompletableFuture.completedFuture(
+                new RunStepBinding(agent, visible,
+                        new ModelRequest(visible,
                                 agent
                                     .tools()
                                     .stream()
                                     .map(tool -> ModelTool.from(tool.spec()))
                                     .toList(), agent.modelOptions(), agent.outputSchema()), "kernel-static", exactScope));
+        };
     }
 }

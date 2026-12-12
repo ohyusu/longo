@@ -266,19 +266,27 @@ class RepositoryInstructionsContextContributorTest {
 
             assertThat(scoped)
                 .extracting(item -> item.metadata().get("path"))
-                .containsExactly("target/AGENTS.md");
+                .containsExactly("target/deep/AGENTS.md", "target/AGENTS.md");
             int projectedBytes =
                     scoped
                 .stream()
                 .mapToInt(item -> Integer.parseInt(item.metadata().get("projected.bytes")))
                 .sum();
             assertThat(projectedBytes).isLessThanOrEqualTo(RepositoryInstructionsContextContributor.MAX_PROJECTED_BYTES);
-            assertThat(scoped.get(0).metadata()).containsEntry("projected.truncated", "true");
-            assertThat(scoped)
-                .extracting(ContextItem::content)
-                .allSatisfy(content -> assertThat(content)
-                    .contains("target-marker")
-                    .doesNotContain("sibling-", "deep-marker"));
+            assertThat(scoped.get(1).metadata()).containsEntry("projected.truncated", "true");
+            assertThat(scoped.get(0).content()).contains("deep-marker").doesNotContain("sibling-");
+            assertThat(scoped.get(1).content()).contains("target-marker").doesNotContain("sibling-");
+        }
+    }
+
+    @Test
+    void disclosesMissingScopedInstructionsEvenWhenTheRootConsumesTheBudget() throws Exception {
+        Files.writeString(root.resolve("AGENTS.md"), "x".repeat(32_768));
+        Files.writeString(Files.createDirectory(root.resolve("src")).resolve("AGENTS.md"), "nearest");
+        try (CodeWorkspace workspace = CodeWorkspace.open(root)) {
+            var source = (RepositoryInstructionsContextContributor) workspace.repositoryInstructionsContextSource();
+            assertThat(source.scopedItems(List.of("src/Main.java"))).singleElement()
+                .satisfies(item -> assertThat(item.content()).contains("omitted", "src/AGENTS.md"));
         }
     }
 

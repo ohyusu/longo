@@ -66,6 +66,7 @@ export async function installSmokeLongTaskObserver(window: BrowserWindow): Promi
 export async function resetSmokeLongTasks(window: BrowserWindow): Promise<void> {
   const reset = await window.webContents.executeJavaScript(`(() => {
     if (!Array.isArray(window.__longoSmokeLongTasks)) return false;
+    window.__longoSmokeLongTaskObserver.takeRecords();
     window.__longoSmokeLongTasks.length = 0;
     return true;
   })()`);
@@ -75,7 +76,7 @@ export async function resetSmokeLongTasks(window: BrowserWindow): Promise<void> 
 export async function readSmokeLongTasks(window: BrowserWindow): Promise<readonly number[]> {
   const durations: unknown = await window.webContents.executeJavaScript(`(() =>
     Array.isArray(window.__longoSmokeLongTasks)
-      ? window.__longoSmokeLongTasks.filter((duration) => Number.isFinite(duration))
+      ? window.__longoSmokeLongTasks.concat(window.__longoSmokeLongTaskObserver.takeRecords().map((entry) => entry.duration))
       : null
   )()`);
   if (!Array.isArray(durations) || !durations.every((duration) => typeof duration === "number")) {

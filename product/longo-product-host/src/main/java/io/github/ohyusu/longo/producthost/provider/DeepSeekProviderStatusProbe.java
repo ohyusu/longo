@@ -153,7 +153,8 @@ public final class DeepSeekProviderStatusProbe {
         try {
             JsonNode root = JSON.readTree(bytes);
             if (credentialOnly) {
-                return root != null && root.isObject()
+                return root != null && root.isObject() && !root.has("error")
+                        && "list".equals(root.path("object").asString("")) && root.path("data").isArray()
                         ? AppProtocol.ProviderConnectionStatus.READY
                         : AppProtocol.ProviderConnectionStatus.INVALID_RESPONSE;
             }

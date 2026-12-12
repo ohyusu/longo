@@ -13,7 +13,7 @@ import java.util.Set;
 /**
  * Shared, deterministic delivery-evidence calculations.
  */
-final class CodeDeliveryEvidence {
+public final class CodeDeliveryEvidence {
     private CodeDeliveryEvidence() {
     }
 
@@ -38,7 +38,8 @@ final class CodeDeliveryEvidence {
         return Map.copyOf(merged);
     }
 
-    static boolean validationCoversChanges(String kind, Iterable<String> scopes, Set<String> changedPaths) {
+    /** Whether the verifier covers every path in the proposed delivery. */
+    public static boolean validationCoversChanges(String kind, Iterable<String> scopes, Set<String> changedPaths) {
         List<String> exactScopes = new ArrayList<>();
         scopes.forEach(exactScopes::add);
         if (changedPaths.isEmpty() || exactScopes.isEmpty()) {
@@ -51,13 +52,16 @@ final class CodeDeliveryEvidence {
         if (kind.equals("JAVA_COMPILE")) {
             return exactScopes.containsAll(changedPaths);
         }
-        if (kind.equals("GIT_DIFF_CHECK")
-                && changedPaths.stream().anyMatch(CodeDeliveryEvidence::requiresBuildValidation)) {
+        if (kind.equals("GIT_DIFF_CHECK")) {
+            return exactScopes.containsAll(changedPaths)
+                    && changedPaths.stream().noneMatch(CodeDeliveryEvidence::requiresBuildValidation);
+        }
+        if (kind.equals("NODE_TEST") && changedPaths.stream().anyMatch(path ->
+                !path.toLowerCase(Locale.ROOT).matches(".*\\.(?:[cm]?js|jsx|[cm]?ts|tsx|html|css|json)"))) {
             return false;
         }
         if (!kind.equals("MAVEN") && !kind.equals("MAVEN_COMPILE") && !kind.equals("GRADLE")
-                && !kind.equals("GRADLE_COMPILE") && !kind.equals("PROJECT_VERIFY_SCRIPT") && !kind.equals("NODE_TEST")
-                && !kind.equals("GIT_DIFF_CHECK")) {
+                && !kind.equals("GRADLE_COMPILE") && !kind.equals("PROJECT_VERIFY_SCRIPT") && !kind.equals("NODE_TEST")) {
             return false;
         }
         return changedPaths

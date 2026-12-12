@@ -8,7 +8,7 @@ import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext
 import { File, Folder, LoaderCircle, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode, type ReactPortal } from "react";
 import { createPortal } from "react-dom";
-import { $createTextNode, COMMAND_PRIORITY_CRITICAL } from "lexical";
+import { $createTextNode, COMMAND_PRIORITY_CRITICAL, KEY_ENTER_COMMAND } from "lexical";
 import { $createReferenceNode } from "./reference-node";
 
 export type PromptReferenceTypeaheadKind = "workspace" | "skill";
@@ -72,7 +72,20 @@ function ReferenceTypeahead({
   const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "failed">("idle");
-  const [options, setOptions] = useState<ReferenceOption[]>([]);
+  const [matches, setMatches] = useState<{
+    readonly query: string;
+    readonly config: PromptReferenceTypeaheadConfig;
+    readonly options: ReferenceOption[];
+  }>();
+  const options = matches?.query === query && matches?.config === config ? matches.options : [];
+  // Keep Enter owned by the lookup while its answer is pending. Otherwise
+  // Lexical can fall through to the submit handler when options are empty.
+  useEffect(() => editor.registerCommand(KEY_ENTER_COMMAND, (event) => {
+    if (query === null || query.length === 0 || options.length > 0 || event?.isComposing
+      || editor.isComposing() || status === "failed" || (status === "ready" && matches?.query === query)) return false;
+    event?.preventDefault();
+    return true;
+  }, COMMAND_PRIORITY_CRITICAL), [editor, matches, options.length, query, status]);
   const generation = useRef(0);
   const triggerFn = useBasicTypeaheadTriggerMatch(trigger, {
     minLength: 0,
@@ -125,7 +138,7 @@ function ReferenceTypeahead({
     const current = ++generation.current;
     if (query === null || query.trim().length === 0) {
       setStatus("idle");
-      setOptions([]);
+      setMatches(undefined);
       return;
     }
     setStatus("loading");
@@ -135,11 +148,11 @@ function ReferenceTypeahead({
         const accepted = references.filter((reference) => kind === "skill"
           ? reference.type === "skill"
           : reference.type === "file" || reference.type === "directory");
-        setOptions(accepted.slice(0, 8).map((reference) => new ReferenceOption(reference)));
+        setMatches({ query, config, options: accepted.slice(0, 8).map((reference) => new ReferenceOption(reference)) });
         setStatus("ready");
       }).catch(() => {
         if (current !== generation.current) return;
-        setOptions([]);
+        setMatches(undefined);
         setStatus("failed");
       });
     }, 120);
@@ -166,7 +179,7 @@ function ReferenceTypeahead({
       options={options}
       onSelectOption={(option, node, closeMenu) => {
         editor.update(() => {
-          if (node === null) return;
+          if (node === null || !options.includes(option) || node.getTextContent() !== trigger + query) return;
           const reference = $createReferenceNode(option.reference);
           const trailingSpace = $createTextNode(" ");
           node.replace(reference);

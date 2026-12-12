@@ -276,6 +276,65 @@ class AgentClientContractTest {
     }
 
     @Test
+    void closedParentRejectsBothCreationRoutesWhileSealedSessionDoesNotExplainCreate() throws Exception {
+        var code = new AtomicReference<>("SESSION_NEW_WORK_CLOSED");
+        HttpServer server = server(exchange -> respond(exchange, 409,
+                bytes(error(code.get(), "ADMIT", "NOT_ACCEPTED_THIS_ATTEMPT"))));
+        try (var client = client(server, () -> "credential")) {
+            var parent = ParentScopeRef.of("creation-scope");
+            var request = CreateSessionRequest.defaults();
+            var createKey = CommandKey.of("create");
+            var forkKey = CommandKey.of("fork");
+            var fork = new ForkSessionRequest(SESSION, new ForkSessionRequest.Prefix(7), request);
+            var created = await(client.createSession(parent, request, createKey));
+            var forked = await(client.forkSession(parent, fork, forkKey));
+            assertThat(created).isInstanceOf(CommandReply.Rejected.class);
+            assertThat(created.lookupRef()).isEqualTo(client.creationLookup(parent, createKey));
+            assertThat(forked).isInstanceOf(CommandReply.Rejected.class);
+            assertThat(forked.lookupRef()).isEqualTo(client.creationLookup(parent, forkKey));
+            code.set("SESSION_SEALED");
+            var unknown = await(client.createSession(parent, request, createKey));
+            assertThat(unknown).isInstanceOf(CommandReply.AcceptanceUnconfirmed.class);
+            assertThat(unknown.lookupRef()).isEqualTo(created.lookupRef());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void rejectionForAnotherOperationPreservesTheLookupAndRemainsUnconfirmed() throws Exception {
+        AtomicReference<String> code = new AtomicReference<>();
+        HttpServer server = server(exchange -> respond(exchange, 409,
+                bytes(error(code.get(), "ADMIT", "NOT_ACCEPTED_THIS_ATTEMPT"))));
+        try (var client = client(server, () -> "credential")) {
+            var session = client.session(SESSION);
+            for (String unrelated : List.of("INTERACTION_ALREADY_DECIDED", "INTERACTION_REVISION_CONFLICT",
+                    "INTERACTION_PREPARED_CALL_MISMATCH", "ALREADY_RELEASED", "ALREADY_NEW_WORK_CLOSED",
+                    "ALREADY_SEALED", "TARGET_TERMINAL", "TARGET_NOT_ACTIONABLE")) {
+                code.set(unrelated);
+                var key = CommandKey.of("original-" + unrelated);
+                var reply = await(session.submit(SubmitRequest.text("hello"), key));
+                assertThat(reply).isInstanceOf(CommandReply.AcceptanceUnconfirmed.class);
+                var unknown = (CommandReply.AcceptanceUnconfirmed<?>) reply;
+                assertThat(unknown.lookupRef()).isEqualTo(CommandLookupRef.of(SESSION.scope(), key));
+                assertThat(unknown.reason()).isEqualTo(CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY);
+                assertThat(unknown.errorDeclaration().orElseThrow().code()).isEqualTo(unrelated);
+            }
+            code.set("INTERACTION_PREPARED_CALL_MISMATCH");
+            var interaction = InteractionRef.of(TURN, "interaction-1");
+            assertThat(await(session.respond(interaction, RespondRequest.reject(1, "denied"), CommandKey.of("decline"))))
+                    .isInstanceOf(CommandReply.AcceptanceUnconfirmed.class);
+            code.set("SESSION_SEALED");
+            assertThat(await(session.submit(SubmitRequest.text("hello"), CommandKey.of("sealed"))))
+                    .isInstanceOf(CommandReply.Rejected.class);
+            code.set("ALREADY_SEALED");
+            assertThat(await(session.sealCommands(CommandKey.of("seal")))).isInstanceOf(CommandReply.Rejected.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void interactionRejectionsStayDefinitiveAndRetainTheOriginalLookup() throws Exception {
         AtomicInteger status = new AtomicInteger(409);
         AtomicReference<String> response = new AtomicReference<>();

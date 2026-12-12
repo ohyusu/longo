@@ -146,7 +146,7 @@ class PostgresManagedModelBudgetTest {
             case "prepareStatement"->statement((String)a[0]);case "commit"->{events.add("commit");yield null;}
             case "rollback","close"->null;default->throw new AssertionError(m.getName());});}
         PreparedStatement statement(String sql){var params=new HashMap<Integer,Object>();return proxy(PreparedStatement.class,(p,m,a)->switch(m.getName()){
-            case "setQueryTimeout","close"->null;case "setString","setBytes","setTimestamp","setLong","setInt"->{params.put((int)a[0],a[1]);yield null;}
+            case "setQueryTimeout","close"->null;case "setFetchSize"->{assertEquals(128,a[0]);yield null;}case "setString","setBytes","setTimestamp","setLong","setInt"->{params.put((int)a[0],a[1]);yield null;}
             case "execute"->{if(sql.contains("advisory")){assertEquals("6:tenant:run",params.get(1));events.add("lock");}yield false;}
             case "executeUpdate"->{
                 if(physical&&sql.startsWith("INSERT INTO cfa_model_logical_result")){writes++;inserted=Map.copyOf(params.entrySet().stream().filter(e->e.getValue()!=null).collect(Collectors.toMap(Map.Entry::getKey,Map.Entry::getValue)));selected=true;yield 1;}
@@ -157,7 +157,11 @@ class PostgresManagedModelBudgetTest {
                 assertEquals("tenant",params.get(1));assertEquals("run",params.get(2));
                 if(physical&&sql.startsWith("SELECT reservation"))yield rows(Collections.singletonList(physicalRow()));
                 if(physical&&sql.startsWith("SELECT attempt_no,charge_id,usage")){byte[] usage=JSON.writeValueAsBytes(AgentObservationCodec.encodeUsage(response().usage()));yield rows(Collections.singletonList(new Object[]{1,"response",usage}));}
-                if(physical&&sql.startsWith("SELECT DISTINCT call_id"))yield rows(Collections.singletonList(new Object[]{"call"}));
+                if(physical&&sql.startsWith("SELECT call_id,attempt_no,reservation,outcome"))
+                    yield rows(Collections.singletonList(new Object[]{"call",1,physicalRow()[0],"KNOWN_RESPONSE"}));
+                if(physical&&sql.startsWith("SELECT call_id,attempt_no,charge_id,usage"))
+                    yield rows(Collections.singletonList(new Object[]{"call",1,"response",
+                            JSON.writeValueAsBytes(AgentObservationCodec.encodeUsage(response().usage()))}));
                 if(physical&&sql.startsWith("SELECT call_id,output_characters"))yield rows(List.of());
                 if(sql.startsWith("SELECT admission_ref")){events.add("budget");yield rows(missing?List.of():Collections.singletonList(budget));}
                 if(sql.startsWith("SELECT request_binding")&&sql.endsWith("AND response IS NOT NULL")) {

@@ -6,8 +6,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from orders_prepared_stage import borrow_prepared_content, load_prepared_stage, require_unstarted_facts
+from verify_managed_orders_package import save_service_checkpoint
+from orders_prepared_stage import save_stage_sources, borrow_prepared_content, load_prepared_stage, require_unstarted_facts
 
 
 def data(value): return json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
@@ -25,7 +27,7 @@ class PreparedStageTest(unittest.TestCase):
         self.prior = self.root / 'prior'; self.runtime = self.root / 'runtime'
         self.work = self.prior / 'consumer'; self.state = self.work / 'state'; self.bundle = self.work / 'release'
         self.spec = {'source': {'authorityId': 'orders-package-source', 'tenantId': 'orders-package-tenant', 'applicationId': 'orders-app'},
-                     'target': {'authorityId': 'orders-package-target', 'tenantId': 'orders-package-tenant', 'applicationId': 'orders-store'},
+                     'target': {'authorityId': 'orders-package-target', 'tenantId': 'orders-package-tenant', 'applicationId': 'orders-app'},
                      'accountId': 'orders-account', 'operationNamespace': 'refund',
                      'model': {'endpointUri': 'http://127.0.0.1:45678/v1'}}
         spec_bytes = data(self.spec); spec_ref = digest(spec_bytes)
@@ -44,10 +46,7 @@ class PreparedStageTest(unittest.TestCase):
             'runtimeAndReleaseUnchanged': True, 'secretLeakInEvidence': False, 'qualification': 'INTEGRATION_TEST_ONLY',
             'productionQualification': 'NOT_GRANTED', 'runtimeManifestSha256': digest(data(runtime_manifest))})
         write(self.prior / 'evidence/provider-oracle.json', {'requests': [], 'errors': []})
-        source = {}
-        for name in ['scripts/verify_managed_package.py', 'scripts/verify_managed_orders_package.py', 'scripts/fixtures/OrdersPackageFixture.java']:
-            p = self.prior / 'input' / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(name.encode()); source[name] = digest(name.encode())
-        write(self.prior / 'input/source-files.json', source)
+        save_stage_sources(self.prior, Path(__file__).resolve().parents[2])
         content = self.state / 'content'; content.mkdir(parents=True)
         distribution = b'complete test bytes'; distribution_ref = 'sha256:' + digest(distribution)
         (content / distribution_ref[7:]).write_bytes(distribution)
@@ -84,6 +83,17 @@ class PreparedStageTest(unittest.TestCase):
         self.assertEqual(len(links), 3)
         self.assertEqual(before, {p: p.read_bytes() for p in before})
         for link in links: self.assertEqual(Path(link['path']).stat().st_ino, Path(link['original']).stat().st_ino)
+
+    def test_service_space_refusal_preserves_the_original_preparation(self):
+        path = self.work / 'serve.json'
+        original = json.loads(path.read_bytes())
+        path.unlink()
+        with patch("verify_managed_orders_package.shutil.disk_usage") as usage:
+            usage.return_value.free = 0
+            with self.assertRaisesRegex(RuntimeError, "INSUFFICIENT_SPACE_FOR_SERVICE_RETENTION"):
+                save_service_checkpoint(self.work, original, self.state, 1)
+        self.assertEqual(self.load()["config"], original)
+        self.assertFalse(list((self.prior / 'evidence').glob('service-*.log')))
 
     def test_current_registry_revocation_rejects_old_successful_preparation(self):
         self.registry['records'][0]['status'] = 'REVOKED'; write(self.state / 'qualification-registry.json', self.registry)

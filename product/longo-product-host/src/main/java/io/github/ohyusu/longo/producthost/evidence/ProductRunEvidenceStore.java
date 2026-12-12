@@ -227,6 +227,25 @@ public final class ProductRunEvidenceStore {
         SessionId exact = Objects.requireNonNull(sessionId, "sessionId");
         withLock(() -> {
             String prefix = sha256(exact.value()) + "-";
+            // Delete sidecars first. Until the last unlink the original record remains the durable
+            // retry inventory. Writers and other Session removals use this same workspace lock.
+            var exclusive = new java.util.HashSet<String>();
+            try (var owned = Files.newDirectoryStream(records, prefix + "*.json")) {
+                for (Path path : owned) exclusive.addAll(artifactClaims(readRecord(path)).keySet());
+            }
+            if (!exclusive.isEmpty()) {
+                try (var others = Files.newDirectoryStream(records, "*.json")) {
+                    for (Path path : others) {
+                        if (!path.getFileName().toString().startsWith(prefix)) {
+                            exclusive.removeAll(artifactClaims(readRecord(path)).keySet());
+                            if (exclusive.isEmpty()) break;
+                        }
+                    }
+                }
+                for (String uri : exclusive) Files.deleteIfExists(artifactFile(uri));
+                forceDirectory(artifacts);
+            }
+            deleteMatching(trustedVerifiers, prefix + "*.json", "Trusted verifier");
             deleteMatching(records, prefix + "*.json", "Run evidence");
             deleteMatching(approvalReceipts, prefix + "*.json", "Approval receipt");
             return null;
@@ -246,7 +265,7 @@ public final class ProductRunEvidenceStore {
     }
 
     public void write(CodeSessionRunEvidence evidence, ArtifactSource artifactSource) {
-        CodeSessionRunEvidence exact = Objects.requireNonNull(evidence, "evidence");
+        CodeSessionRunEvidence exact = fitArtifacts(Objects.requireNonNull(evidence, "evidence"));
         if (exact.terminalType() != terminalType(exact.data())) {
             throw failure("Run evidence terminal type disagrees with Runtime termination", null);
         }
@@ -637,6 +656,27 @@ public final class ProductRunEvidenceStore {
                 // An unpublished private temporary record has no authority.
             }
         }
+    }
+
+    private CodeSessionRunEvidence fitArtifacts(CodeSessionRunEvidence evidence) {
+        var claims = artifactClaims(evidence);
+        long bytes = claims.values().stream().mapToLong(ArtifactClaim::sizeBytes).sum();
+        if (claims.size() <= MAX_ARTIFACTS_PER_RUN && bytes <= MAX_ARTIFACT_BYTES_PER_RUN) return evidence;
+        var retained = new java.util.HashSet<String>();
+        long used = 0;
+        for (var claim : claims.values()) {
+            if (retained.size() == MAX_ARTIFACTS_PER_RUN) break;
+            if (used + claim.sizeBytes() <= MAX_ARTIFACT_BYTES_PER_RUN) {
+                retained.add(claim.uri());
+                used += claim.sizeBytes();
+            }
+        }
+        var diffs = evidence.diffEntries().stream().map(diff -> !diff.patchAvailable()
+                || retained.contains(diff.patchUri()) ? diff : new CodeWorkspaceDiffEntry(diff.path(),
+                diff.baselineDigest(), diff.currentDigest(), -1, -1, "", "", 0, false,
+                CodeWorkspaceDiffEntry.ARTIFACT_RETENTION_FAILED, "Run patch retention budget exhausted")).toList();
+        return new CodeSessionRunEvidence(evidence.sessionId(), evidence.sessionVersion(), evidence.runId(),
+                evidence.occurredAt(), evidence.terminalType(), evidence.data(), diffs);
     }
 
     private void retainArtifacts(CodeSessionRunEvidence evidence, ArtifactSource source) {

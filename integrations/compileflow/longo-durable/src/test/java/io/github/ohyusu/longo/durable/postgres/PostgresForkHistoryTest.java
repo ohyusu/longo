@@ -19,6 +19,19 @@ final class PostgresForkHistoryTest {
     record Fixture(List<PostgresForkHistory.Fact> facts,Map<String,byte[]> bytes) {
         List<AgentMessage> read() throws Exception {return PostgresForkHistory.reconstruct(facts,f->bytes.get(f.ref()));}
     }
+    @Test void onlyCreatingAForkConsumesAnotherLevelOfDepth() throws Exception {
+        var fixture = fixture(List.of());
+        var messages = fixture.read();
+        var penultimate = new PostgresForkHistory.Prefix(15, fixture.facts(), messages, 100);
+        var last = penultimate.fork();
+        assertEquals(16, last.depth());
+        var current = new PostgresForkHistory.Prefix(last.depth(), last.facts(), last.messages(), last.bytes());
+        assertEquals(messages, current.messages());
+        assertEquals(fixture.facts(), current.facts());
+        var rejected = assertThrows(SessionAuthorityException.class, current::fork);
+        assertEquals(SessionAuthorityException.Reason.CAPACITY_EXCEEDED, rejected.reason());
+    }
+
     @Test void completeRunKeepsExactIdentitiesAndUnknownOutcome() throws Exception {
         var call=AgentMessage.assistant(MessageId.of("call"),"",List.of(CALL));
         var unknown=ToolResult.unknown("writer.status-unknown","May have written");

@@ -67,8 +67,10 @@ public final class ProjectBaseline {
                     "The workspace-root verify.sh completed without arguments", List.of("."));
         }
         if (workspaceRootNodeTest(root, cwd, command, executable)) {
+            String script = workspacePath(root, cwd, command.get(1));
             return VerificationCandidate.accepted("NODE_TEST",
-                    "Node executed the conventional workspace-root test script without arguments", List.of("."));
+                    "Node executed a workspace-root test script without arguments",
+                    ROOT_NODE_TEST_FILES.contains(script) ? List.of(".") : List.of(script));
         }
         if ((executable.equals("node") || executable.equals("node.exe")) && command.size() == 3
                 && command.get(1).equals("--check")) {

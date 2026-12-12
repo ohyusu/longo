@@ -26,12 +26,14 @@ def now():
 
 def frozen(root, manifest):
     facts = json.loads(manifest.read_text())
-    expected = {x['path']: x for x in facts if x['path'].startswith('lib/')}
+    # runtime-before.json is emitted from the ordered service classpath before the original run.
+    ordered = [x for x in facts if x['path'].startswith('lib/')]
     names = (root / 'managed.classpath').read_text().splitlines()
-    require(len(names) == 41 and len(set(names)) == 41 and (set(names) == set(expected)), 'EXACT_FROZEN_SERVICE41')
+    require(len(names) == 41 and len(set(names)) == 41
+            and names == [x['path'] for x in ordered], 'EXACT_FROZEN_SERVICE41')
     paths = [(root / n).resolve(strict=True) for n in names]
-    for n, p in zip(names, paths):
-        require(sha(p) == expected[n]['sha256'] and p.stat().st_size == expected[n]['bytes'], 'FROZEN_JAR_CHANGED:' + n)
+    for fact, p in zip(ordered, paths):
+        require(sha(p) == fact['sha256'] and p.stat().st_size == fact['bytes'], 'FROZEN_JAR_CHANGED:' + fact['path'])
     return paths
 
 def resources(paths):
@@ -203,7 +205,8 @@ def main():
     write(evidence / 'sources-before.json', base_sources)
     A = frozen(args.runtime_a, args.manifest_a)
     B = frozen(args.runtime_b, args.manifest_b)
-    all_paths = list(dict.fromkeys(A + B))
+    all_paths = list(dict.fromkeys(A + B + [args.manifest_a, args.manifest_b,
+                                             args.runtime_a / 'managed.classpath', args.runtime_b / 'managed.classpath']))
     before = {str(x): sha(x) for x in all_paths}
     write(evidence / 'runtime-before.json', before)
     require(resources(A) == resources(B), 'PROFILE_OR_DDL_DIFF')

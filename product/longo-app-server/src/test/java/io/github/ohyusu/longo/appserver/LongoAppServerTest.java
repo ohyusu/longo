@@ -1932,7 +1932,7 @@ class LongoAppServerTest {
 
     @Test
     @Timeout(30)
-    void rejectsAnUnpageableFirstScreenWithoutAnEmptyContinuation() throws Exception {
+    void opensLargeInboxesWithBoundedPreviewsAndNoEmptyTranscriptContinuation() throws Exception {
         List<CodeSessionTranscriptItem> source =
                 List.of(structuredTranscriptItem(1, "界".repeat(512), 256));
         InMemorySessionInputInbox inbox = new InMemorySessionInputInbox();
@@ -1949,10 +1949,17 @@ class LongoAppServerTest {
                     "{\"sessionId\":\"budget-session\",\"maxTranscriptItems\":1,\"maxEvidenceItems\":1}"));
             JsonNode response = connection.next();
             assertThat(response.get("id").stringValue()).isEqualTo("too-large");
-            assertThat(response.get("error").get("data").get("reasonCode").stringValue())
-                    .isEqualTo(AppProtocol.AppErrorReason.REQUEST_CAPACITY.code());
-            assertThat(response.has("result")).isFalse();
+            assertThat(response.has("error")).isFalse();
             assertThat(connection.lastFrameBytes).isLessThanOrEqualTo(AppProtocolLimits.MAX_FRAME_BYTES);
+            JsonNode result = response.get("result");
+            assertThat(result.get("transcript").get("items").size()).isEqualTo(1);
+            assertThat(result.get("transcript").get("hasMore").booleanValue()).isFalse();
+            JsonNode inputs = result.get("inputs").get("items");
+            assertThat(inputs.size()).isEqualTo(1_024);
+            for (JsonNode input : inputs) {
+                assertThat(input.get("previewTruncated").booleanValue()).isTrue();
+                assertThat(input.get("preview").stringValue()).isNotEmpty().hasSizeLessThanOrEqualTo(64);
+            }
             connection.send(request("single", "session/transcript",
                     "{\"sessionId\":\"budget-session\",\"snapshotVersion\":-1,\"beforeSequence\":0,\"maxItems\":1}"));
             JsonNode page = connection.response("single").get("result");
@@ -2885,7 +2892,8 @@ class LongoAppServerTest {
             if (nextCursor >= 0) {
                 connection.send(
                         request("diff-2", "workspace/diff",
-                                "{\"runId\":\"" + runId + "\",\"cursor\":" + nextCursor + ",\"maxEntries\":256}"));
+                                "{\"runId\":\"" + runId + "\",\"cursor\":" + nextCursor + ",\"maxEntries\":256,\"snapshotId\":\""
+                                        + firstDiff.get("snapshotId").stringValue() + "\"}"));
                 assertThat(connection.response("diff-2").get("result").get("entries").size()).isGreaterThan(0);
             }
 
@@ -3246,11 +3254,20 @@ class LongoAppServerTest {
             Files.writeString(later, "final class ZLiveReview { int value() { return 3; } }\n");
             connection.send(
                     request("live-diff-next", "workspace/diff",
-                            "{\"runId\":\"" + runId + "\",\"cursor\":1,\"maxEntries\":1}"));
+                            "{\"runId\":\"" + runId + "\",\"cursor\":1,\"maxEntries\":1,\"snapshotId\":\""
+                                    + liveDiff.get("snapshotId").stringValue() + "\"}"));
             JsonNode laterEntry = connection.response("live-diff-next").get("result").get("entries").get(0);
             assertThat(laterEntry.get("path").stringValue()).isEqualTo("ZLiveReview.java");
             assertThat(laterEntry.get("digest").stringValue()).isEqualTo(laterSnapshotDigest);
             assertThat(laterEntry.get("digest").stringValue()).isNotEqualTo(sha256(Files.readAllBytes(later)));
+            connection.send(request("refresh", "workspace/diff",
+                    "{\"runId\":\"" + runId + "\",\"cursor\":0,\"maxEntries\":1}"));
+            var refreshed = connection.response("refresh").get("result");
+            assertThat(refreshed.get("snapshotId")).isNotEqualTo(liveDiff.get("snapshotId"));
+            connection.send(request("stale-page", "workspace/diff",
+                    "{\"runId\":\"" + runId + "\",\"cursor\":1,\"maxEntries\":1,\"snapshotId\":\""
+                            + liveDiff.get("snapshotId").stringValue() + "\"}"));
+            assertThat(connection.response("stale-page").has("error")).isTrue();
 
             connection.send(
                     request("cancel", "run/cancel", "{\"runId\":\"" + runId + "\",\"reason\":\"Test complete\"}"));

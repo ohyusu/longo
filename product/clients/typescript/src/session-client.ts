@@ -1,3 +1,4 @@
+import { encodeAppRequest } from "./jsonl.js";
 import type { LongoAppClient } from "./client.js";
 import type {
   AppProtocolMethodMap, AppResult, SessionAuthorityInfo, SessionCommandResult, SessionReadResult,
@@ -10,6 +11,11 @@ export type OriginalSessionCommand = {
 }[SessionCommandMethod];
 export type { SessionDocument } from "./session-protocol-validation.js";
 export { sessionObject, sessionText, sessionOpaque } from "./session-protocol-validation.js";
+
+/** All original command methods use a req_ UUID. No request is queued here. */
+export function assertSessionOfferFits(original: OriginalSessionCommand, retryOriginal = false): void {
+  encodeAppRequest("req_00000000-0000-4000-8000-000000000000", original.method, { ...original.params, retryOriginal });
+}
 
 /** The host remains the original S1 consumer. This facade shares one initialized connection and never opens a runner. */
 export class LongoSessionClient {

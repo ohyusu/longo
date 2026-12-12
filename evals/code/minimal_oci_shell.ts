@@ -81,8 +81,8 @@ export class MinimalOciShell {
       throw new Error("Minimal OCI shell requires one complete container command configuration");
     }
     const [runtimeInput, image, platform, containerWorkspace, artifactInput] = configured as [string, string, string, string, string];
-    if (!isAbsolute(runtimeInput) || !["docker", "docker.exe", "podman", "podman.exe"].includes(basename(runtimeInput))) {
-      throw new Error("Minimal OCI runtime must be an absolute docker or podman executable");
+    if (!isAbsolute(runtimeInput) || !["docker", "docker.exe", "podman", "podman.exe", "podman-remote", "podman-remote.exe"].includes(basename(runtimeInput))) {
+      throw new Error("Minimal OCI runtime must be an absolute docker, podman or podman-remote executable");
     }
     const runtime = await realpath(runtimeInput);
     await access(runtime, constants.X_OK);

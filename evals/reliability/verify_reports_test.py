@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from verify_reports import verify_reports
+from verify_reports import verify_reports, verify_evidence
 
 
 class ReliabilityReportEvidenceTest(unittest.TestCase):
@@ -43,6 +43,20 @@ class ReliabilityReportEvidenceTest(unittest.TestCase):
         self.manifest["scenarios"][0]["evidence"].append(
             {"module": "sample-module", "test": "ExactTest", "methods": ["complete"]})
         self.assertEqual((2, 1), self.verify())
+
+    def test_binds_exact_methods_and_xml_digest_to_the_execution(self):
+        import hashlib
+        path = self.report()
+        entries = self.manifest["scenarios"][0]["evidence"]
+        suite = ET.parse(path)
+        ET.SubElement(ET.SubElement(suite.getroot(), "properties"), "property",
+                      name="longo.reliability.execution", value="fixture")
+        suite.write(path)
+        with self.assertRaisesRegex(ValueError, "different execution"):
+            verify_evidence(self.root, entries, 10.0, execution_id="other")
+        observed, = verify_evidence(self.root, entries, 10.0, execution_id="fixture")
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), observed["xmlSha256"])
+        self.assertEqual(["complete", "parameterized"], observed["methods"])
 
     def test_finds_nested_compileflow_module_without_walking_build_outputs(self):
         self.report(module_root="integrations/compileflow")

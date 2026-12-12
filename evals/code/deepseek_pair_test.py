@@ -122,7 +122,9 @@ class DeepSeekPairTest(unittest.TestCase):
         self.assertEqual("public-temporal-dogfood", observed["evidenceClass"])
         self.assertEqual(2, observed["summary"]["distinctPublicTemporalTasks"])
         self.assertEqual(0, observed["summary"]["privateHeldOutTasks"])
-        self.assertEqual(9, observed["summary"]["realModelRuns"])
+        self.assertEqual(9, observed["summary"]["declaredModelRuns"])
+        self.assertEqual(9, observed["summary"]["identifiedAttempts"])
+        self.assertEqual(0, observed["summary"]["realModelRuns"])
         self.assertEqual(1, observed["summary"]["verifiedTaskSuccesses"])
         self.assertEqual(
             ["deepseek-v4-flash", "deepseek-v4-pro"],
@@ -130,10 +132,24 @@ class DeepSeekPairTest(unittest.TestCase):
         )
         self.assertFalse(observed["summary"]["rawArtifactsRetainedInRepository"])
         self.assertFalse(observed["summary"]["recomputableFromRepository"])
-        self.assertTrue(observed["admission"]["realDogfoodObserved"])
+        self.assertFalse(observed["admission"]["realDogfoodObserved"])
         self.assertFalse(observed["admission"]["privateHeldOutRequirementMet"])
         self.assertFalse(observed["admission"]["defaultHarnessPromotionAllowed"])
         self.assertFalse(observed["admission"]["modelRankingAllowed"])
+
+    def test_temporal_ledger_checks_raw_attempt_count_and_unique_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = write_temporal_evidence(Path(directory))
+            original = pair.load_json(paths[0])
+            original["execution"]["realModelRuns"] = 100
+            paths[0].write_bytes(pair.canonical(original))
+            with self.assertRaisesRegex(pair.PairError, "attempt count"):
+                pair.temporal_held_out_ledger(paths)
+            original["execution"]["realModelRuns"] = 2
+            original["attempts"][1]["trajectorySha256"] = original["attempts"][0]["trajectorySha256"]
+            paths[0].write_bytes(pair.canonical(original))
+            with self.assertRaisesRegex(pair.PairError, "duplicate trajectory"):
+                pair.temporal_held_out_ledger(paths)
 
     def test_temporal_ledger_rejects_duplicate_tasks_and_false_success_aggregates(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1124,6 +1140,21 @@ class DeepSeekPairTest(unittest.TestCase):
         with self.assertRaisesRegex(pair.PairError, "comparison digest"):
             pair.pair_quality(result, "development")
 
+    def test_disjoint_tasks_require_separate_identified_runs(self):
+        dev = self.result("development", ["dev-1", "dev-2"])
+        held = self.result("held-out", ["held-1", "held-2"])
+        for status in ("DISJOINT", "OVERLAP", "UNVERIFIED"):
+            row = held["comparison"]["pairs"][0]
+            if status == "OVERLAP":
+                row["baselineTrialSha256"] = dev["comparison"]["pairs"][1]["candidateTrialSha256"]
+            elif status == "UNVERIFIED":
+                del row["baselineTrialSha256"]
+            quality = {"passed": True, "observedQualityPassed": True}
+            pair.check_held_out_independence(dev, held, quality)
+            self.assertEqual(status, quality["independence"])
+            self.assertEqual(status == "DISJOINT", quality["observedQualityPassed"])
+            self.assertEqual(status == "DISJOINT", quality["passed"])
+
     def test_admission_requires_same_profile_and_both_purposes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1356,9 +1387,11 @@ class DeepSeekPairTest(unittest.TestCase):
                 self.assertEqual(1, pair.adjudicate_ablation(arguments))
             verdict = pair.load_json(output)
             self.assertFalse(verdict["admitted"])
-            for purpose in ("development", "heldOut"):
-                self.assertTrue(verdict[purpose]["observedQualityPassed"])
-                self.assertFalse(verdict[purpose]["passed"])
+            self.assertTrue(verdict["development"]["observedQualityPassed"])
+            self.assertFalse(verdict["heldOut"]["observedQualityPassed"])
+            self.assertEqual("OVERLAP", verdict["heldOut"]["independence"])
+            self.assertFalse(verdict["development"]["passed"])
+            self.assertFalse(verdict["heldOut"]["passed"])
             self.assertFalse(verdict["development"]["costKnown"])
             self.assertFalse(verdict["heldOut"]["costKnown"])
             self.assertNotIn("lowers Provider-boundary prompt tokens and cost", verdict["rule"])
@@ -1646,7 +1679,7 @@ class DeepSeekPairTest(unittest.TestCase):
                         "model": "deepseek-v4-flash",
                         "reasoningEffort": "high",
                     },
-                }) + "\n", encoding="utf-8")
+                }) + '\n{"type":"run.completed"}\n', encoding="utf-8")
                 trial = self.polybench_trial(plan, arm, trial_root)
                 trial_path = trial_root / "trial.json"
                 trial_path.write_bytes(pair.canonical(trial) + b"\n")
@@ -1871,7 +1904,7 @@ class DeepSeekPairTest(unittest.TestCase):
                         "model": "deepseek-v4-flash",
                         "reasoningEffort": "high",
                     },
-                }) + "\n", encoding="utf-8")
+                }) + '\n{"type":"run.completed"}\n', encoding="utf-8")
                 trial = self.polybench_trial(plan, arm, trial_root)
                 trial_path = trial_root / "trial.json"
                 trial_path.write_bytes(pair.canonical(trial) + b"\n")
@@ -2530,7 +2563,9 @@ class DeepSeekPairTest(unittest.TestCase):
                     "completionP95Ms": 700,
                 },
             },
-            "candidate": {"paths": ["src/Main.java"]},
+            "candidate": {"paths": ["src/main/java/Main.java"], "pathPolicyPassed": True, "hiddenTestOverlap": []},
+            "verification": {"resolved": arm == "candidate"},
+            "adapter": {"exitCode": 0, "startError": None, "timedOut": False},
         }
 
     @staticmethod
@@ -2663,6 +2698,8 @@ class DeepSeekPairTest(unittest.TestCase):
             "candidate": aggregate(candidate_success),
             "pairs": [{
                 "comparisonFingerprint": str(index).zfill(64),
+                "baselineTrialSha256": pair.sha256_json(["baseline", task]),
+                "candidateTrialSha256": pair.sha256_json(["candidate", task]),
                 "taskId": task,
                 "baselineHarness": {
                     "id": "minimal-shell", "revision": "minimal-shell-v1",

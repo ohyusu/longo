@@ -49,6 +49,11 @@ public sealed interface ToolInput permits ToolInput.Json, ToolInput.FreeForm {
         public Json {
             raw = ApiValues.requireContent(raw, "raw", 1_048_576);
         }
+
+        @Override
+        public final String toString() {
+            return "Json[characters=" + raw.length() + "]";
+        }
     }
 
     /**
@@ -64,6 +69,11 @@ public sealed interface ToolInput permits ToolInput.Json, ToolInput.FreeForm {
          */
         public FreeForm {
             raw = ApiValues.requireContent(raw, "raw", 1_048_576);
+        }
+
+        @Override
+        public final String toString() {
+            return "FreeForm[characters=" + raw.length() + "]";
         }
     }
 }

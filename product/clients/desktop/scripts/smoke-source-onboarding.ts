@@ -241,7 +241,7 @@ function runElectron(environment: NodeJS.ProcessEnv, userData: string): Promise<
     child.stdout.on("data", append);
     child.stderr.on("data", append);
     child.once("error", finish);
-    child.once("exit", (code, signal) => finish(undefined, code, signal));
+    child.once("close", (code, signal) => finish(undefined, code, signal));
   });
 }
 

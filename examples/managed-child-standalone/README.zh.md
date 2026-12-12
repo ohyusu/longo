@@ -52,8 +52,8 @@ python3 host/tools/child_model_peer.py /absolute/peer.json
 ```sh
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control prepare-children /absolute/parent.json /absolute/new/parent-bundle
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control prepare /absolute/target.json /absolute/new/target-bundle
-java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control inspect /absolute/parent-bundle
-java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control open-check /absolute/parent-bundle /absolute/private/model-token
+java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control inspect /absolute/new/parent-bundle
+java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control open-check /absolute/new/parent-bundle /absolute/private/model-token
 ```
 
 `open-check` 只校验原 bundle、当前 application JAR 和公开 factory 的资源打开/关闭；不访问数据库，也不调用模型。正式服务使用声明的凭据身份 `{"authorityId":"child-peer","logicalId":"model"}`。本示例 control 文件只协调受控 peer，不授予 Child 权限。
@@ -98,7 +98,7 @@ java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient exerci
 停止并重启同一 Host 后，仅更新客户端配置中的服务地址。第二 JVM 用 READ/命令查询核原事实；不创建 Session、不提交新 key，也不补发 Provider 请求：
 
 ```sh
-java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/consumer-evidence /absolute/new/recovery-result.json
+java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/new/consumer-evidence /absolute/new/recovery-result.json
 ```
 
 peer 退出时，`peer-evidence/result.json` 应记录 5 个阶段全部通过。消费者结果是协议层观察；数据库事务计数、保护材料证明与停止恢复资格仍需独立 oracle。发生 UNKNOWN 或失败时保留原事实，不能换新 key/Run 或刷新预算来把旧失败改成成功。

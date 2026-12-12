@@ -34,6 +34,13 @@ describe("Session run-evidence window", () => {
     });
   });
 
+  test("keeps the earlier evidence notice when the client page budget is spent", async () => {
+    const client = { readSessionRunEvidence: async (params: SessionRunEvidenceParams) => page(params, [4], true, 4) };
+    const next = await prependSessionRunEvidenceWindow(client, { sessionId: "s", snapshotVersion: 10,
+      nextBeforeVersion: 5, hasMore: true, items: evidence([5]), pagesLoaded: 19 }, 1);
+    expect(next).toMatchObject({ hasMore: false, hasEarlierEvidence: true, pagesLoaded: 20 });
+  });
+
   test("prepends exactly one older page against the frozen snapshot", async () => {
     const requests: SessionRunEvidenceParams[] = [];
     const client = {
