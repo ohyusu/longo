@@ -32,7 +32,7 @@ class PackageSourceMembershipTest(unittest.TestCase):
         self.generated.mkdir(parents=True)
         self.source.write_text("export const original = 1;\n")
         (self.generated / "protocol.ts").write_text("export const protocol = 1;\n")
-        for name in ("package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md"):
+        for name in ("package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md", "README.zh.md"):
             (self.client / name).write_text("{}\n")
         script = self.repository / "scripts/verify-typescript-package.py"
         script.parent.mkdir()
@@ -46,6 +46,7 @@ class PackageSourceMembershipTest(unittest.TestCase):
         spec.loader.exec_module(self.verifier)
         self.tool_calls = []
         self.mutation = lambda: None
+        self.mutate_installed = lambda path: None
         self.addCleanup(os.umask, os.umask(0o077))
 
     def tool(self, command, **kwargs):
@@ -67,6 +68,9 @@ class PackageSourceMembershipTest(unittest.TestCase):
             package = {"exports": {name: {"types": "./dist/entry.d.ts", "import": "./dist/entry.js"}
                                    for name in EXPORTS}, "dependencies": {"@types/node": "26.2.0"}}
             (installed / "package.json").write_text(json.dumps(package))
+            for name in ("README.md", "README.zh.md"):
+                shutil.copyfile(self.client / name, installed / name)
+            self.mutate_installed(installed)
         elif command[:2] == ["npm", "ls"]:
             stdout = "{}"
         elif command == ["node", "--version"]:
@@ -132,6 +136,18 @@ class PackageSourceMembershipTest(unittest.TestCase):
         source = self.client / "tsconfig.build.json"
         self.mutation = source.unlink
         self.assert_drift([source.relative_to(self.repository).as_posix()])
+
+    def test_localized_readme_is_a_fingerprinted_input(self):
+        translated = self.client / "README.zh.md"
+        self.mutation = lambda: translated.write_text("# Changed\n")
+        self.assert_drift([translated.relative_to(self.repository).as_posix()])
+
+    def test_missing_localized_readme_in_package_is_rejected(self):
+        self.mutate_installed = lambda installed: (installed / "README.zh.md").unlink()
+        failure, report = self.invoke()
+        self.assertFalse(report["passed"])
+        self.assertIsInstance(failure, RuntimeError)
+        self.assertIn("Installed SDK README differs from source: README.zh.md", str(failure))
 
     def test_existing_content_change_still_rejects_success(self):
         self.mutation = lambda: self.source.write_text("export const original = 2;\n")

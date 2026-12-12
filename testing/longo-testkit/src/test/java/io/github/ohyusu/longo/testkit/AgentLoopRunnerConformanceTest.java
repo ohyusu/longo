@@ -537,14 +537,15 @@ class AgentLoopRunnerConformanceTest {
                 .filteredOn(message -> message.role() == MessageRole.TOOL)
                 .singleElement()
                 .satisfies(message -> {
-                    assertThat(messageStructuredJson(message)).isEmpty();
+                    assertThat(messageStructuredJson(message)).contains("{\"wrong\":true}");
                     ToolResultFact fact = message.toolResult().orElseThrow();
                     assertThat(fact.outcome()).isEqualTo(ToolResult.Outcome.SUCCEEDED);
                     assertThat(fact.admission()).isEqualTo(ToolResult.ResultAdmission.REJECTED);
                     assertThat(fact.disposition()).isEqualTo(ToolResult.Disposition.STOP);
                     assertThat(fact.errorCode()).isEmpty();
                     assertThat(fact.admissionCode()).isEqualTo("TOOL_OUTPUT_INVALID");
-                    assertThat(message.metadata()).isEmpty();
+                    assertThat(message.metadata()).containsOnlyKeys("runtime.result-admission.explanation");
+                    assertThat(message.metadata().get("runtime.result-admission.explanation")).contains("JSON Schema");
                 });
             assertThat(events.events())
                 .filteredOn(event -> event.code().equals(AgentEventCodes.TOOL_RESULT_REJECTED))

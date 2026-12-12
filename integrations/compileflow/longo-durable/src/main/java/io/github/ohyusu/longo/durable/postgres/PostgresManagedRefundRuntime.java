@@ -218,7 +218,8 @@ public final class PostgresManagedRefundRuntime extends PostgresManagedRuntime
         var command = new CommandMaterial(origin.invocation.submitCommandRef(), CommandMaterial.Kind.SUBMIT,
                 CommandIntentCodec.encode(origin.submit).digest(), trust.digest(), session.digest(), request,
                 origin.invocation.acceptedAt(), origin.invocation.sourceVisibilityRevision());
-        String businessKey = MaterialJoins.refundRequestId(command, origin.submit);
+        String businessKey = MaterialJoins.findRefundRequestId(command, origin.submit)
+                .orElseThrow(() -> new PreparationRejected(PreparationRejected.Reason.INVALID_REQUEST));
         RefundParameters parameters = refundParameters(sourceCall);
         ResourceBinding resourceBinding = Objects.requireNonNull(session
                     .resourceBindings()

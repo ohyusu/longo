@@ -4,6 +4,7 @@ import io.github.ohyusu.longo.api.validation.ApiValues;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.LinkedHashMap;
 
 /**
  * Result returned by a tool handler. A successful result may retain separate
@@ -11,6 +12,8 @@ import java.util.Optional;
  * and any declared Tool output schema before transcript commit.
  */
 public final class ToolResult {
+    /** Internal metadata key carrying the bounded result-admission explanation. */
+    private static final String ADMISSION_EXPLANATION_KEY = "runtime.result-admission.explanation";
     private final Outcome outcome;
     private final ResultAdmission admission;
     private final Disposition disposition;
@@ -188,8 +191,20 @@ public final class ToolResult {
         if (result.outcome != Outcome.SUCCEEDED) {
             throw new IllegalArgumentException("Only successful Tool results can be rejected by result admission");
         }
+        String exactExplanation = ApiValues.requireNonBlankContent(explanation, "explanation", 2_048);
+        Map<String, String> metadata = new LinkedHashMap<>(result.metadata);
+        // The explanation is optional diagnostics. Never evict or overwrite a
+        // handler fact, or turn a successful effect into a failed one for lack of space.
+        if (!metadata.containsKey(ADMISSION_EXPLANATION_KEY)) {
+            metadata.put(ADMISSION_EXPLANATION_KEY, exactExplanation);
+            try {
+                ApiValues.immutableStringMap(metadata, "metadata");
+            } catch (IllegalArgumentException full) {
+                metadata = result.metadata;
+            }
+        }
         return new ToolResult(Outcome.SUCCEEDED, ResultAdmission.REJECTED, Disposition.STOP,
-                ToolResultPayload.text(explanation), "", admissionCode, result.metadata);
+                result.payload, "", admissionCode, metadata);
     }
 
     /**

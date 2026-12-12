@@ -3,6 +3,7 @@ import { SyntaxStyle } from "@opentui/core";
 import { MockTreeSitterClient } from "@opentui/core/testing";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
+import { MAX_COMPOSER_CHARACTERS } from "../src/composer.js";
 import { inspectApprovalArguments } from "../src/approval-inspection.js";
 import {
   parseArtifactCommand,
@@ -69,6 +70,14 @@ describe("TerminalApp", () => {
       .toBeUndefined();
     expect(parseForkCommand("/fork --at 9007199254740992")).toBeUndefined();
     expect(parseForkCommand("/fork --unknown")).toBeUndefined();
+  });
+
+  test("shows the complete task refusal in an 80-column terminal", async () => {
+    const diagnostic = "Task not started. Native Windows has no command sandbox. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox.";
+    const rendered = await renderDeliverySnapshot({ ...terminalSnapshot(), diagnostic }, { width: 80, height: 24 });
+    const frame = await rendered.waitForFrame((candidate) => candidate.includes("READY"), { maxPasses: 30 });
+    expect(frame.replace(/\s+/gu, " ")).toContain(diagnostic);
+    expect(frame).toContain("/new");
   });
 
   test("renders the protocol-owned identities and authoritative-final distinction", async () => {
@@ -295,6 +304,7 @@ describe("TerminalApp", () => {
         },
       },
     };
+    let cancelled = 0;
     const decisions: Array<readonly [string, string]> = [];
     const controller: TerminalAppController = {
       subscribe: () => () => undefined,
@@ -305,7 +315,7 @@ describe("TerminalApp", () => {
       respondApproval: async (outcome, scope = "ONCE") => {
         decisions.push([outcome, scope]);
       },
-      cancel: async () => undefined,
+      cancel: async () => { cancelled++; },
       openSessionPicker: async () => undefined,
       openSessionLineage: async () => undefined,
       searchSessions: () => undefined,
@@ -353,9 +363,12 @@ describe("TerminalApp", () => {
     expect(frame).toContain("[s] Runtime Session");
     expect(frame).toContain("[p] this workspace always");
     await act(async () => {
+      rendered.mockInput.pressKey("a", { ctrl: true });
+      rendered.mockInput.pressKey("c", { ctrl: true });
       rendered.mockInput.pressKey("p");
       await Promise.resolve();
     });
+    expect(cancelled).toBe(1);
     expect(decisions).toEqual([["APPROVED", "PROJECT"]]);
   });
 
@@ -441,6 +454,89 @@ describe("TerminalApp", () => {
       await Promise.resolve();
     });
     expect(revocations).toBe(1);
+  });
+
+  test.each([
+    ["wide Chinese character", "商", 2],
+    ["combining character", "e\u0301", 1],
+  ] as const)("preserves unselected text when replacing a %s at the paste limit", async (_, selected, endColumn) => {
+    const rendered = await renderDeliverySnapshot(terminalSnapshot());
+    const editor = rendered.renderer.currentFocusedEditor!;
+    await act(async () => {
+      editor.setText(selected + "Z");
+      editor.setSelection(0, endColumn);
+      expect(editor.getSelectedText()).toBe(selected);
+      await rendered.mockInput.pasteBracketedText("x".repeat(MAX_COMPOSER_CHARACTERS));
+    });
+    expect(editor.plainText.endsWith("Z")).toBeTrue();
+    expect(editor.plainText.length).toBe(MAX_COMPOSER_CHARACTERS);
+  });
+
+  test.each(["steer", "followUp"] as const)("keeps the next draft when a %s receipt arrives after completion", async (kind) => {
+    let snapshot: TerminalSnapshot = { ...terminalSnapshot(), phase: "running", authoritativeFinal: "" };
+    let notify!: () => void;
+    let acknowledge!: (accepted: boolean) => void;
+    const starts: string[] = [];
+    const rendered = await renderDeliverySnapshot(snapshot, { width: 100, height: 35 }, {
+      subscribe: (listener) => { notify = listener; return () => undefined; },
+      getSnapshot: () => snapshot,
+      [kind]: () => new Promise<boolean>((resolve) => { acknowledge = resolve; }),
+      start: async (prompt) => { starts.push(prompt); return true; },
+    });
+    const editor = rendered.renderer.currentFocusedEditor!;
+    await act(async () => {
+      await rendered.mockInput.typeText("Check this change");
+      rendered.mockInput.pressEnter({ meta: kind === "followUp" });
+      await rendered.flush();
+    });
+    expect(acknowledge).toBeFunction();
+
+    await act(async () => {
+      snapshot = { ...snapshot, revision: snapshot.revision + 1, phase: "ready" };
+      notify();
+      await rendered.flush();
+    });
+    await act(async () => {
+      await rendered.mockMouse.click(editor.x + 20, editor.y);
+      await rendered.mockInput.typeText(" again");
+      rendered.mockInput.pressEnter();
+      await rendered.flush();
+    });
+    expect(editor.plainText).toBe("Check this change again");
+    expect(starts).toEqual([]);
+
+    await act(async () => { acknowledge(true); await rendered.flush(); });
+    expect(rendered.renderer.currentFocusedEditor?.plainText).toBe("Check this change again");
+    await act(async () => { rendered.mockInput.pressEnter(); await rendered.flush(); });
+    expect(starts).toEqual(["Check this change again"]);
+  });
+
+  test("keeps instructions typed while the recovery branch is being prepared", async () => {
+    let release!: (draft: string) => void;
+    const starts: string[] = [];
+    const rendered = await renderDeliverySnapshot(terminalSnapshot(), { width: 100, height: 35 }, {
+      recoverSession: () => new Promise<string>(resolve => { release = resolve; }),
+      start: async prompt => { starts.push(prompt); return true; },
+    });
+    await rendered.waitForFrame(frame => frame.includes("Describe the coding task"));
+    await act(async () => {
+      await rendered.mockInput.typeText("/recover");
+      rendered.mockInput.pressEnter();
+      await rendered.flush();
+    });
+    expect(release).toBeFunction();
+    await rendered.renderOnce();
+    const editor = rendered.renderer.root.findDescendantById("longo-composer-editor")!;
+    await act(async () => {
+      await rendered.mockMouse.click(editor.x + 2, editor.y);
+      await rendered.mockInput.typeText("Inspect the last test first");
+      await rendered.flush();
+    });
+    expect(rendered.renderer.currentFocusedEditor?.plainText).toBe("Inspect the last test first");
+    await act(async () => { release("Suggested recovery draft"); await rendered.flush(); });
+    expect(rendered.renderer.currentFocusedEditor?.plainText).toBe("Inspect the last test first");
+    await act(async () => { rendered.mockInput.pressEnter(); await rendered.flush(); });
+    expect(starts).toEqual(["Inspect the last test first"]);
   });
 
   test("preserves multiline steering and sanitized paste before exact submission", async () => {
@@ -928,7 +1024,11 @@ function completedDeliverySnapshot(): TerminalSnapshot {
   };
 }
 
-async function renderDeliverySnapshot(snapshot: TerminalSnapshot) {
+async function renderDeliverySnapshot(
+  snapshot: TerminalSnapshot,
+  size = { width: 110, height: 48 },
+  overrides: Partial<TerminalAppController> = {},
+) {
   const controller: TerminalAppController = {
     subscribe: () => () => undefined,
     getSnapshot: () => snapshot,
@@ -958,6 +1058,7 @@ async function renderDeliverySnapshot(snapshot: TerminalSnapshot) {
     moveApprovalGrantSelection: () => undefined,
     revokeSelectedApprovalGrant: async () => false,
     closeApprovalGrants: () => undefined,
+    ...overrides,
   };
   style = SyntaxStyle.fromTheme([]);
   treeSitter = new MockTreeSitterClient();
@@ -968,7 +1069,7 @@ async function renderDeliverySnapshot(snapshot: TerminalSnapshot) {
       treeSitterClient={treeSitter}
       onExit={() => undefined}
     />,
-    { width: 110, height: 48 },
+    size,
   );
   destroy = () => rendered.renderer.destroy();
   await act(async () => {

@@ -11,6 +11,7 @@ import io.github.ohyusu.longo.api.model.ModelStreamEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionStage;
@@ -52,6 +53,11 @@ public final class ProductProviderTelemetryModel implements AgentModel {
     @Override
     public String id() {
         return delegate.id();
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return delegate.executionScope();
     }
 
     @Override

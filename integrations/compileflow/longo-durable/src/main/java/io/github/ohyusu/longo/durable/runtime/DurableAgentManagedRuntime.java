@@ -29,33 +29,36 @@ public interface DurableAgentManagedRuntime {
             contextController() { return Optional.empty(); }
 
     /**
-     * A current target authority definitively refused this preparation. This says nothing about
+     * The verified request is invalid or the current target definitively refused preparation. This says nothing about
      * earlier occurrences of the same business operation. Only the prepare boundary may reduce it
      * to the existing terminal admission rejection; uncertainty and missing evidence must not use it.
      */
     final class PreparationRejected extends RuntimeException {
         private static final long serialVersionUID = 1L;
-        /** Definitive refusal reported by the current target authority. */
+        /** Definitive preparation refusal before dispatch. */
         public enum Reason {
+            /** The verified original request lacks a valid operation identity. */
+            INVALID_REQUEST,
             /** The target authority denied this preparation. */
             DENIED,
             /** This preparation conflicts with the original target request. */
             CONFLICT
         }
         /**
-         * The exact target refusal classification.
+         * The exact preparation refusal classification.
          *
          * @serial definitive refusal reason retained by this exception
          */
         private final Reason reason;
 
         /**
-         * Creates a rejection from a definitive target refusal.
+         * Creates a rejection from a definitive preparation refusal.
          *
-         * @param reason the current target authority's refusal classification
+         * @param reason the definitive refusal classification
          */
         public PreparationRejected(Reason reason) {
             super(switch (Objects.requireNonNull(reason, "reason")) {
+                case INVALID_REQUEST -> "Original request lacks a valid business key";
                 case DENIED -> "Target authority denied this preparation";
                 case CONFLICT -> "This preparation conflicts with the original target request";
             });
@@ -63,7 +66,7 @@ public interface DurableAgentManagedRuntime {
         }
 
         /**
-         * Returns the classified target refusal.
+         * Returns the classified preparation refusal.
          *
          * @return the original refusal reason
          */
@@ -71,10 +74,11 @@ public interface DurableAgentManagedRuntime {
         /**
          * Returns the machine-readable code for this refusal.
          *
-         * @return the denial or request-conflict diagnostic code
+         * @return the preparation refusal diagnostic code
          */
         public String reasonCode() {
             return switch (reason) {
+                case INVALID_REQUEST -> "tool-preparation.invalid-request";
                 case DENIED -> "tool-preparation.denied";
                 case CONFLICT -> "tool-preparation.conflict";
             };
@@ -207,7 +211,7 @@ public interface DurableAgentManagedRuntime {
      * Validates and durably freezes exact PreparedCall bytes before the Wait is created.
      * The frame already contains the approval deadline and reserved interaction ordinal.
      * An implementation supporting a strong binding must fail if preparation is unavailable.
-     * Only a definitive target refusal may throw {@link PreparationRejected}; ordinary failures
+     * Only an invalid verified request or a definitive target refusal may throw {@link PreparationRejected}; ordinary failures
      * retain their uncertainty and never become a known rejection.
      *
      * @param pending the frame with its reserved approval interaction and deadline
@@ -215,7 +219,7 @@ public interface DurableAgentManagedRuntime {
      * @param sourceCall the original Tool call being prepared
      * @param preparation the current preparation Effect context
      * @return the frozen PreparedCall reference, or empty when preparation is unsupported
-     * @throws PreparationRejected when the current target authority definitively refuses this preparation
+     * @throws PreparationRejected if a verified request is invalid or the target definitively refuses preparation
      */
     default Optional<String> prepare(DurableAgentFrame pending, DurableToolBinding binding, ToolCall sourceCall,
             DurableEffectContext preparation) {

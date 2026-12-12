@@ -14,7 +14,10 @@ import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import io.github.ohyusu.longo.code.workspace.CodeWorkspace;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
+import io.github.ohyusu.longo.producthost.evidence.ProductDeliveryRecoveryStore;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
+import io.github.ohyusu.longo.producthost.session.ProductSessionStore;
+import io.github.ohyusu.longo.producthost.session.WorkspaceRunLeases;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -31,6 +34,26 @@ final class ProductInterruptedRunEvidence {
     private ProductInterruptedRunEvidence() {
     }
 
+    static void reconcile(ProductHostConfiguration configuration, ProductSessionStore sessions,
+            ProductDeliveryRecoveryStore recoveries, ProductRunEvidenceStore evidence, SessionId sessionId,
+            Path executionWorkspace) {
+        var stopped = WorkspaceRunLeases.tryAcquireRunLease(executionWorkspace);
+        if (stopped.isEmpty()) return;
+        try (var lease = stopped.orElseThrow()) {
+            var recovery = recoveries.read(sessionId);
+            if (recovery.isEmpty()) return;
+            var transcript = sessions.transcript(sessionId, -1, 0, 1);
+            if (transcript.isEmpty() || transcript.orElseThrow().items().isEmpty()) return;
+            var page = transcript.orElseThrow();
+            var tail = page.items().get(page.items().size() - 1);
+            if (evidence.exactRun(sessionId, tail.runId()).isPresent()) return;
+            var input = sessions.committedRunInput(sessionId, tail.runId())
+                    .orElseThrow(() -> new IllegalStateException("Interrupted Run is missing its exact committed USER input"));
+            publish(configuration, evidence, sessionId, executionWorkspace, page.snapshotVersion(), tail.runId(),
+                    tail.createdAt(), recovery.orElseThrow(), ProductCodeTask.taskBriefRevision(input.message().metadata()));
+        }
+    }
+
     static void publish(ProductHostConfiguration configuration, ProductRunEvidenceStore evidence, SessionId sessionId,
             Path executionWorkspace, long sessionVersion, RunId runId, Instant occurredAt,
             CodeDeliveryRecoveryState recovery, long taskBriefRevision) {
@@ -38,7 +61,11 @@ final class ProductInterruptedRunEvidence {
                 CodeWorkspace.builder(executionWorkspace).maximumCommandDuration(configuration.commandTimeout());
         configuration.artifactDirectory().ifPresent(builder::artifactDirectory);
         try (CodeWorkspace workspace = builder.build()) {
-            CodeAgentService.requireDeliveryRecoveryWorkspace(workspace, recovery);
+            if (!CodeAgentService.matchesDeliveryRecoveryWorkspace(workspace, recovery)) {
+                // Keep the interrupted session and its checkpoint. Its diff cannot be reconstructed
+                // from a different tree, but unrelated catalog entries are still readable.
+                return;
+            }
             CodeRunOutcome.ChangeSet changes = new CodeRunOutcome.ChangeSet(recovery.expectedFiles(), false);
             List<CodeWorkspaceDiffEntry> diff =
                     workspace.workspaceDiff(changes, recovery.originalFiles(), runId.value());

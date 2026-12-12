@@ -20,6 +20,7 @@ import {
 } from "@ohyusu/longo-app-client/platform";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { accessSync, constants } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,7 +37,8 @@ import {
   shell,
 } from "electron";
 import type { OpenDialogOptions } from "electron";
-import updater from "electron-updater";
+import type { AppUpdater } from "electron-updater";
+import { sessionJournal } from "./session-journal.js";
 import { DESKTOP_CHANNELS } from "../bridge/channels.js";
 import { bundledProductHostArguments } from "./product-execution-mode.js";
 import { runBoundedCommand } from "./bounded-command.js";
@@ -62,13 +64,25 @@ import {
 import { planHostRestart } from "./host-restart-policy.js";
 import { runHostConfigurationTransition, stopHostOwner } from "./host-configuration-transition.js";
 import { requestIdleHostShutdown } from "./idle-host-shutdown.js";
-import { observeSmokeComposerInput, readSmokeComposerInput } from "./smoke-composer-input.js";
+import { enterSmokeComposerText, readSmokeComposerInput, sendSmokeComposerEnter } from "./smoke-composer-input.js";
 import { RendererReadinessDeadline } from "./renderer-readiness-deadline.js";
-import { smokeSessionSelectionExpression } from "./smoke-session-selection.js";
+import { WINDOWS_REFUSAL_MODE } from "./smoke-native-windows.js";
+import { createTaskRecoverySmoke } from "./smoke-task-recovery.js";
+import { smokeProjectTaskRestorationExpression } from "./smoke-session-selection.js";
+import {
+  installSmokeLongTaskObserver,
+  measureSmokeSessionSelection,
+  readSmokeLongTasks,
+  recordSmokeMemory,
+  resetSmokeLongTasks,
+} from "./smoke-renderer-performance.js";
 import {
   boundedDiagnostic,
   reportNativeDiagnostic,
+  smokeReadinessExpression,
   smokeRenderedTextExpression,
+  smokeStartupNavigationMetrics,
+  smokeStartupObservationExpression,
 } from "./smoke-diagnostics.js";
 import { javaHostPidAlive, runWindowsTreeKill } from "./host-process-tree.js";
 import {
@@ -186,6 +200,7 @@ const DESKTOP_SMOKE = DESKTOP_SMOKE_MODE === "1"
   || DESKTOP_SMOKE_MODE === "provider-unknown-recovery"
   || DESKTOP_SMOKE_MODE === "renderer-crash"
   || DESKTOP_SMOKE_MODE === "active-run-crash"
+  || DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE
   || DESKTOP_SMOKE_MODE === "project-task-switch"
   || DESKTOP_SMOKE_MODE === "owner-exit"
   || DESKTOP_SMOKE_MODE === "window-geometry"
@@ -232,6 +247,13 @@ const smokeRendererReadyIdentities = new Set<string>();
 let activeRendererOrigin: string | undefined;
 const runCredentialMutation = createCredentialMutationQueue();
 const rendererAutoRecovery = new RendererAutoRecoveryPolicy();
+const taskRecoverySmoke = createTaskRecoverySmoke({
+  platform: process.platform, packaged: app.isPackaged, environment: process.env,
+  evaluate: (script) => mainWindow?.webContents.executeJavaScript(script) ?? Promise.resolve(false),
+  wait: waitForSmokeRenderer, click: clickSmokeButton, enterPrompt: enterSmokePrompt,
+  waitCopy: waitForSmokeCopy, waitText: waitForSmokeText, trace: smokeTrace,
+  quit: () => { setImmediate(() => app.quit()); },
+});
 
 function desktopCopy(key: NativeCopyKey): string {
   return nativeCopy(nativeProductLocale, key);
@@ -242,6 +264,7 @@ function configureApplicationMenu(): void {
     nativeProductLocale,
     process.platform,
     sendMenuCommand,
+    process.env.LONGO_EXECUTION_MODE === "managed",
   )));
 }
 
@@ -255,7 +278,8 @@ function sendWorkspaceTransition(transition: WorkspaceTransitionEvent): void {
   mainWindow.webContents.send(DESKTOP_CHANNELS.workspaceTransition, transition);
 }
 
-const { autoUpdater } = updater;
+const loadDesktopModule = createRequire(import.meta.url);
+let configuredUpdater: AppUpdater | undefined;
 protocol.registerSchemesAsPrivileged([{
   scheme: ONBOARDING_SCHEME,
   privileges: {
@@ -296,7 +320,17 @@ async function startDesktop(): Promise<void> {
   configureApplicationMenu();
   activeRendererOrigin = developmentRenderer?.origin;
   registerDesktopBridge();
-  configureUpdater();
+  // Only the one owned top-level frame may access its workspace. A pre-dispatch
+  // write must complete before Java can see the command, including on renderer exit.
+  ipcMain.on(DESKTOP_CHANNELS.sessionJournal, (event, key: unknown, value: unknown) => {
+    try {
+      if (!trustedSender(event) || developmentRenderer !== undefined || activeWorkspace === undefined) {
+        event.returnValue = false;
+        return;
+      }
+      event.returnValue = sessionJournal(app.getPath("userData"), activeWorkspace, key, value);
+    } catch { event.returnValue = false; }
+  });
   app.on("second-instance", () => {
     if (mainWindow === undefined) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -336,7 +370,9 @@ async function startDesktop(): Promise<void> {
     }
     const workspace = workspaceSelection.path;
     activeWorkspace = workspace;
-    if (await productOnboardingRequired()) {
+    const product = await prepareProductStartup();
+    smokeMetric("startup-configuration-ready-ms", performance.now() - smokeProcessStartedAt);
+    if (product.onboardingRequired) {
       const onboardingAccepted = await showOnboarding();
       if (DESKTOP_SMOKE_MODE === "onboarding") {
         app.quit();
@@ -375,7 +411,9 @@ async function startDesktop(): Promise<void> {
       smokeTrace("startup-surface-loaded");
       smokeMetric("startup-surface-ready-ms", performance.now() - smokeProcessStartedAt);
       const host = await launchWithCredentialRecovery(
-        () => launchJavaHost(workspace), recoverDesktopCredential,
+        () => launchJavaHost(workspace, product.configuration),
+        recoverDesktopCredential,
+        () => launchJavaHost(workspace),
       );
       if (host === undefined) {
         app.quit();
@@ -700,8 +738,9 @@ interface JavaHostInstance {
 async function spawnJavaHost(
   launch: JavaHostLaunch,
   workspace: string,
+  configuration?: ProductConfigurationView,
 ): Promise<ChildProcessWithoutNullStreams> {
-  const environment = await javaHostProcessEnvironment(workspace);
+  const environment = await javaHostProcessEnvironment(workspace, configuration);
   return spawn(launch.executable, launch.arguments, {
     cwd: workspace,
     // Give the POSIX Product Host tree its own group so Electron can reap Java
@@ -725,8 +764,11 @@ function withHostCleanupFailure(cause: unknown, cleanupFailure: unknown): Aggreg
   );
 }
 
-async function launchJavaHost(workspace: string): Promise<JavaHostInstance> {
-  const child = await spawnJavaHost(resolveJavaHostLaunch(), workspace);
+async function launchJavaHost(
+  workspace: string,
+  configuration?: ProductConfigurationView,
+): Promise<JavaHostInstance> {
+  const child = await spawnJavaHost(resolveJavaHostLaunch(), workspace, configuration);
   javaHost = child;
   smokeTrace("product-launched");
   const diagnostics = new JavaHostDiagnostics();
@@ -897,9 +939,13 @@ async function showOnboarding(): Promise<boolean> {
     }
   }
   if (DESKTOP_SMOKE_MODE === "onboarding") {
+    const expectedIntro = process.platform === "win32" ? "introWindows" : "intro";
     const ready = await window.webContents.executeJavaScript(`Boolean(
       window.longoOnboarding
       && document.querySelector('#setup-form')
+      && document.querySelector('#setup-intro')?.dataset.i18n === ${JSON.stringify(expectedIntro)}
+      && document.querySelector('#api-key')?.getAttribute('aria-describedby')?.split(' ').includes('setup-intro')
+        === ${process.platform === "win32"}
       && document.querySelector('input[value="deepseek-flash"]')
       && document.querySelector('input[value="deepseek-v4-flash"]')
       && document.querySelector('input[value="deepseek-v4-pro"]')
@@ -982,22 +1028,31 @@ async function showOnboarding(): Promise<boolean> {
   return accepted;
 }
 
-async function productOnboardingRequired(): Promise<boolean> {
+interface ProductStartup {
+  readonly onboardingRequired: boolean;
+  readonly configuration?: ProductConfigurationView;
+}
+
+async function prepareProductStartup(): Promise<ProductStartup> {
   // Provider smoke owns a deterministic hydration barrier and deliberately
   // performs its configuration read from the Onboarding Renderer.
-  if (isProviderOnboardingSmoke()) return true;
-  if (productEnvironmentConfiguration() !== undefined) return false;
+  if (isProviderOnboardingSmoke()) return { onboardingRequired: true };
+  if (productEnvironmentConfiguration() !== undefined) return { onboardingRequired: false };
   // The direct Java Host development fallback cannot persist Product
   // configuration. Keep that explicit environment-driven path usable.
-  if (resolveConfigurationLaunch("show", []) === undefined) return false;
+  if (resolveConfigurationLaunch("show", []) === undefined) return { onboardingRequired: false };
   const configuration = await getProductConfiguration();
   if (configuration.supported && configuration.value !== null
-    && configuration.value.credentialConfigured) return false;
+    && configuration.value.credentialConfigured) {
+    // Java has already selected this launch's Provider and model. Read the key
+    // at spawn time, but avoid a second configuration JVM before the Host starts.
+    return { onboardingRequired: false, configuration: configuration.value };
+  }
   // Reuse the startup decision as the first Renderer hydration result. This
   // avoids launching a second short-lived Java configuration process while
   // keeping the Onboarding Renderer free of Product authority.
   initialOnboardingConfiguration = configuration;
-  return true;
+  return { onboardingRequired: true };
 }
 
 function onboardingUrl(): string {
@@ -1089,7 +1144,9 @@ async function switchWorkspace(workspace: string, initialSessionId?: string): Pr
     if (ownedHost !== undefined) {
       const endpoint = javaHostEndpoints.get(ownedHost);
       if (endpoint === undefined || mainWindow === undefined) throw new Error(desktopCopy("workspaceSwitchUnavailable"));
-      const permit = await requestIdleHostShutdown(endpoint, mainWindow.webContents.session.fetch.bind(mainWindow.webContents.session));
+      const permit = await requestIdleHostShutdown(endpoint, mainWindow.webContents.session.fetch.bind(mainWindow.webContents.session), async () => {
+        if (javaHost === ownedHost) await terminateOwnedJavaHost(ownedHost);
+      });
       if (!permit.supported) throw new Error(desktopCopy(permit.reason === "desktop.productRestartBusy"
         ? "workspaceSwitchBusy" : "workspaceSwitchUnavailable"));
       if (javaHost !== ownedHost) throw new Error(desktopCopy("workspaceSwitchUnavailable"));
@@ -1145,7 +1202,9 @@ async function restartProduct(
         if (ownedHost !== undefined) {
           const endpoint = javaHostEndpoints.get(ownedHost);
           if (endpoint === undefined) return unsupported("desktop.productRestartUnavailable");
-          const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session));
+          const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session), async () => {
+            if (javaHost === ownedHost) await terminateOwnedJavaHost(ownedHost);
+          });
           if (!permit.supported) return permit;
           if (javaHost !== ownedHost) return unsupported("desktop.productRestartBusy");
         }
@@ -1159,14 +1218,15 @@ async function restartProduct(
       },
       change: changeConfiguration ?? (async () => supported(undefined)),
       restart: async () => {
-        if (changeConfiguration !== undefined && await productOnboardingRequired()) {
+        const product = changeConfiguration === undefined ? undefined : await prepareProductStartup();
+        if (product?.onboardingRequired) {
           mainWindow?.hide();
           if (!await showOnboarding()) {
             app.quit();
             return supported(undefined);
           }
         }
-        const host = await launchJavaHost(workspace);
+        const host = await launchJavaHost(workspace, product?.configuration);
         if (mainWindow !== undefined) await loadJavaRenderer(mainWindow, host, navigation?.sessionId);
         if (changeConfiguration !== undefined) mainWindow?.show();
         return supported(undefined);
@@ -1213,6 +1273,7 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
   };
   try {
     // Let the updater validate its cached candidate for the selected release.
+    const autoUpdater = getDesktopUpdater();
     await autoUpdater.downloadUpdate();
     // A task or another lifecycle operation may have started during download.
     // Only Java can atomically test idleness and close subsequent admission.
@@ -1227,7 +1288,9 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
     hostTransitioning = true;
     ownsTransition = true;
     cancelHostRestart();
-    const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session));
+    const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session), async () => {
+      if (javaHost === ownedHost) await terminateOwnedJavaHost(ownedHost);
+    });
     if (!permit.supported) return permit;
     if (javaHost !== ownedHost) return unsupported("desktop.productRestartBusy");
     await terminateOwnedJavaHost(ownedHost);
@@ -1242,7 +1305,7 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
     return unsupported("desktop.updateInstallFailed");
   } finally {
     if (!handedOff) {
-      autoUpdater.removeListener("error", installationFailed);
+      configuredUpdater?.removeListener("error", installationFailed);
       release();
     }
   }
@@ -1323,8 +1386,7 @@ async function getProductConfiguration(): Promise<PlatformResult<ProductConfigur
       model: decoded.model as ProductConfigurationView["model"],
       reasoningEffort,
       baseUrl,
-      credentialConfigured: environmentCredentialConfigured(provider, baseUrl)
-        || await desktopCredentialStore(provider, baseUrl).has(provider),
+      credentialConfigured: await hasProductCredential(provider, baseUrl),
     });
   } catch {
     return unsupported("desktop.productConfigSecureReadFailed");
@@ -1381,6 +1443,11 @@ async function productProviderCredential(provider: ProductProvider, baseUrl?: st
 
 function environmentCredentialConfigured(provider: ProductProvider, baseUrl?: string): boolean {
   return environmentCredential(process.env, provider, baseUrl) !== undefined;
+}
+
+async function hasProductCredential(provider: ProductProvider, baseUrl?: string): Promise<boolean> {
+  return environmentCredentialConfigured(provider, baseUrl)
+    || await desktopCredentialStore(provider, baseUrl).has(provider);
 }
 
 async function configuredCredentialEndpoint(provider: ProductProvider): Promise<string | undefined> {
@@ -1471,10 +1538,8 @@ async function checkProductConfiguration(
   if (!isProductConfigurationInput(input)) return unsupported("desktop.productConfigInvalid");
   try {
     const baseUrl = input.provider === "openai-compatible" ? input.baseUrl : undefined;
-    const credentialConfigured = input.apiKey.length > 0
-      || environmentCredentialConfigured(input.provider, baseUrl)
-      || await desktopCredentialStore(input.provider, baseUrl).has(input.provider);
-    if (!credentialConfigured) return unsupported("desktop.credentialMissing");
+    const credential = input.apiKey || await productProviderCredential(input.provider, baseUrl);
+    if (credential === undefined) return unsupported("desktop.credentialMissing");
     const candidate: ProductConfigurationView = {
       provider: input.provider,
       model: input.model,
@@ -1482,14 +1547,10 @@ async function checkProductConfiguration(
       baseUrl: input.provider === "openai-compatible" ? input.baseUrl : "",
       credentialConfigured: true,
     };
-    const environmentName = credentialEnvironmentName(input.provider);
-    const credentialEnvironment = input.apiKey.length > 0
-      ? { [environmentName]: input.apiKey }
-      : await javaHostCredentialEnvironment(candidate);
     const environment = productHostEnvironment(
       process.env,
       candidate,
-      credentialEnvironment,
+      { [credentialEnvironmentName(input.provider)]: credential },
       app.getPath("userData"),
       activeWorkspace ?? process.cwd(),
       BUNDLED_PRODUCT_PROVIDERS,
@@ -1541,37 +1602,33 @@ function desktopCredentialStore(provider: ProductProvider, baseUrl?: string): De
 }
 
 async function javaHostCredentialEnvironment(
-  configuration?: ProductConfigurationView,
+  configuration: ProductConfigurationView,
 ): Promise<Record<string, string>> {
-  const configured = configuration === undefined ? await getProductConfiguration() : supported(configuration);
-  if (!configured.supported || configured.value === null) return {};
-
   const credentialEnvironment: Record<string, string> = {};
   for (const provider of PRODUCT_PROVIDERS) {
     // A compatible Provider also needs its endpoint metadata. That metadata is
     // intentionally scoped to the active configuration, so an inactive custom
     // key alone cannot publish a usable model profile.
-    if (provider === "openai-compatible" && configured.value.provider !== provider) continue;
+    if (provider === "openai-compatible" && configuration.provider !== provider) continue;
     try {
-      const credential = await productProviderCredential(provider, configured.value.baseUrl);
+      const credential = await productProviderCredential(provider, configuration.baseUrl);
       if (credential !== undefined) {
         credentialEnvironment[credentialEnvironmentName(provider)] = credential;
       }
     } catch (cause) {
       // A damaged inactive credential must not prevent the configured Provider
       // from starting. Its connection remains absent until the user replaces it.
-      if (provider === configured.value.provider) throw cause;
+      if (provider === configuration.provider) throw cause;
     }
-  }
-  const activeEnvironmentName = credentialEnvironmentName(configured.value.provider);
-  if (configured.value.credentialConfigured && credentialEnvironment[activeEnvironmentName] === undefined) {
-    throw new Error(`The configured ${configured.value.provider} credential is unavailable`);
   }
   return credentialEnvironment;
 }
 
-async function javaHostProcessEnvironment(workspace: string): Promise<NodeJS.ProcessEnv> {
-  let configuration = productEnvironmentConfiguration();
+async function javaHostProcessEnvironment(
+  workspace: string,
+  selected?: ProductConfigurationView,
+): Promise<NodeJS.ProcessEnv> {
+  let configuration = productEnvironmentConfiguration() ?? selected;
   if (configuration === undefined) {
     const configured = await getProductConfiguration();
     if (!configured.supported) throw new Error(configured.reason);
@@ -1586,7 +1643,8 @@ async function javaHostProcessEnvironment(workspace: string): Promise<NodeJS.Pro
   const credentials = await javaHostCredentialEnvironment(configuration);
   return productHostEnvironment(
     process.env,
-    configuration,
+    // A login or logout can finish after onboarding inspected the secure store.
+    { ...configuration, credentialConfigured: credentials[credentialEnvironmentName(configuration.provider)] !== undefined },
     credentials,
     app.getPath("userData"),
     workspace,
@@ -2028,7 +2086,7 @@ function registerDesktopBridge(): void {
     notification.show();
     return supported(undefined);
   });
-  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, (event, title: unknown) => {
+  ipcMain.handle(DESKTOP_CHANNELS.setWindowTitle, async (event, title: unknown) => {
     if (!trustedSender(event)) return unsupported("desktop.invalidIpcSource");
     if (!isBoundedText(title, 256)) return unsupported("desktop.invalidWindowTitle");
     mainWindow?.setTitle(title);
@@ -2038,10 +2096,43 @@ function registerDesktopBridge(): void {
         : `${new URL(event.senderFrame.url).origin}#${String(smokeRendererGeneration)}`;
       if (smokeRendererReadyIdentities.has(senderIdentity)) return supported(undefined);
       smokeRendererReadyIdentities.add(senderIdentity);
+      const rendererOrigin = activeRendererOrigin;
+      const rendererGeneration = smokeRendererGeneration;
+      const currentRenderer = () => mainWindow?.isDestroyed() === false
+        && !event.sender.isDestroyed()
+        && mainWindow.webContents === event.sender
+        && activeRendererOrigin === rendererOrigin
+        && smokeRendererGeneration === rendererGeneration;
+      let startupNavigation: Record<string, unknown> | undefined;
+      try {
+        await waitForSmokeRenderer(
+          async () => {
+            if (!currentRenderer()) return true;
+            const observation: unknown = await event.sender.executeJavaScript(smokeStartupObservationExpression);
+            if (!isRecord(observation)) return false;
+            startupNavigation = observation;
+            return true;
+          },
+          "visible product startup",
+        );
+      } catch (cause) {
+        if (!currentRenderer()) return supported(undefined);
+        smokeTrace(`renderer-startup-failed:${boundedDiagnostic(
+          cause instanceof Error ? cause.message : String(cause),
+        )}`);
+        process.exitCode = 1;
+        app.quit();
+        return supported(undefined);
+      }
+      if (!currentRenderer()) return supported(undefined);
       clearSmokeRendererDeadline();
       smokeTrace("renderer-ready");
       if (smokeRendererReadyCount === 0) {
         smokeMetric("cold-start-ms", performance.now() - smokeProcessStartedAt);
+        for (const metric of smokeStartupNavigationMetrics) {
+          const value = startupNavigation?.[metric];
+          if (typeof value === "number" && Number.isFinite(value) && value > 0) smokeMetric(metric, value);
+        }
       }
       smokeRendererReadyCount += 1;
       if (DESKTOP_SMOKE_MODE === "host-restart") {
@@ -2094,6 +2185,14 @@ function registerDesktopBridge(): void {
         } else {
           finishRendererCrashSmokeWhenReady();
         }
+      } else if (DESKTOP_SMOKE_MODE === WINDOWS_REFUSAL_MODE) {
+        void driveWindowsSandboxRefusalSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
+          smokeTrace(`windows-sandbox-refusal-failed:${boundedDiagnostic(
+            cause instanceof Error ? cause.message : String(cause),
+          )}`);
+          process.exitCode = 1;
+          app.quit();
+        });
       } else if (DESKTOP_SMOKE_MODE === "active-run-crash") {
         void driveActiveRunRendererCrashSmoke(smokeRendererReadyCount).catch((cause: unknown) => {
           smokeTrace(`active-run-failed:${boundedDiagnostic(
@@ -2182,7 +2281,7 @@ function registerDesktopBridge(): void {
     if (updateOperationInFlight) return unsupported("desktop.productRestartBusy");
     updateOperationInFlight = true;
     try {
-      const result = await autoUpdater.checkForUpdates();
+      const result = await getDesktopUpdater().checkForUpdates();
       const version = result?.isUpdateAvailable === true ? result.updateInfo.version : app.getVersion();
       if (!isVersion(version)) return unsupported("desktop.updateVersionInvalid");
       updateAvailable = result?.isUpdateAvailable === true;
@@ -2323,7 +2422,10 @@ function registerDesktopBridge(): void {
   });
 }
 
-function configureUpdater(): void {
+function getDesktopUpdater(): AppUpdater {
+  if (configuredUpdater !== undefined) return configuredUpdater;
+  // Update checks are user initiated. Load the native platform updater on first use.
+  const { autoUpdater } = loadDesktopModule("electron-updater") as typeof import("electron-updater");
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
@@ -2335,9 +2437,11 @@ function configureUpdater(): void {
   autoUpdater.on("update-not-available", () => {
     updateAvailable = false;
   });
+  configuredUpdater = autoUpdater;
+  return autoUpdater;
 }
 
-function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
+function trustedSender(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
   const window = mainWindow;
   const senderFrame = event.senderFrame;
   if (window === undefined || senderFrame === null) return false;
@@ -2626,7 +2730,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   smokeTrace("daily-task-complete");
   await updateDailyTaskBrief();
   smokeTrace("daily-task-brief-saved");
-  await recordSmokeMemory(window, "before-review");
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric, "before-review");
 
   await clickSmokeSelector("[data-run-usage]", "model usage summary");
   await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
@@ -2686,7 +2790,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
     /^(Back to review|Back to task|返回审查总览|返回任务)$/u,
     "deep review close",
   );
-  await recordSmokeMemory(window, "after-review");
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric, "after-review");
   await ensureDailyReviewOpen();
   await clickSmokeButton(/^(Commit changes|提交变更)$/u, "delivery open");
   await clickSmokeButton(/^(Commit|确认提交)$/u, "delivery commit");
@@ -2763,9 +2867,6 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   await waitForSmokeText("The current javac verification posture remains unchanged.", 20_000);
   smokeTrace("daily-second-task-question-complete");
 
-  process.stdout.write("[desktop-probe] reset-long-tasks:start\n");
-  await resetSmokeLongTasks(window);
-  process.stdout.write("[desktop-probe] reset-long-tasks:complete\n");
   // Establish both completed projections and let the first revisit settle
   // before measuring. Rapidly revisiting the first task can otherwise overlap
   // the preceding authoritative navigation receipt and measure that one-time
@@ -2774,6 +2875,9 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   await settleSmokeSessionSelection(secondSessionId, "materialize second task before warm switching");
   await settleSmokeSessionSelection(deliveredSessionId, "settle second task persistence before warm switching");
   await settleSmokeSessionSelection(secondSessionId, "settle delivered task persistence before warm switching");
+  process.stdout.write("[desktop-probe] reset-long-tasks:start\n");
+  await resetSmokeLongTasks(window);
+  process.stdout.write("[desktop-probe] reset-long-tasks:complete\n");
   const switchDurations: number[] = [];
   const switchDriverDurations: number[] = [];
   // A nearest-rank p95 needs at least twenty samples; with nine samples p95
@@ -2796,6 +2900,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
     switchDurations.push(rendererDuration);
     switchDriverDurations.push(performance.now() - switchStartedAt);
   }
+  const longTasks = await readSmokeLongTasks(window);
   await waitForSmokeCopy(/Task delivered|任务已交付/u, "returned task delivery after repeated switching", 15_000);
   await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
     `document.querySelectorAll('[data-session-id]').length === 2`,
@@ -2864,10 +2969,9 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   })()`), "complete Review overview after deep Diff return", 10_000);
   for (const duration of switchDurations) smokeMetric("task-switch-ms", duration);
   for (const duration of switchDriverDurations) smokeMetric("task-switch-driver-ms", duration);
-  const longTasks = await readSmokeLongTasks(window);
   smokeMetric("task-switch-long-task-count", longTasks.length);
   smokeMetric("task-switch-long-task-max-ms", Math.max(0, ...longTasks));
-  await recordSmokeMemory(window);
+  await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric);
   smokeTrace(`daily-navigation:${selectedNavigation}`);
   smokeTrace("daily-task-switch-complete");
   await clickSmokeButton(/^(Back to task|返回任务)$/u, "return to task before unsent draft");
@@ -3334,18 +3438,14 @@ async function clickSmokeButton(label: RegExp, action: string): Promise<void> {
 async function enterSmokePrompt(text: string, action: string): Promise<void> {
   const window = mainWindow;
   if (window === undefined || window.isDestroyed()) throw new Error(`${action} has no active Renderer`);
+  // DOM focus alone can succeed inside a hidden BrowserWindow without routing native text to the editor.
+  window.show();
+  window.focus();
   window.webContents.focus();
-  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector('[data-composer-input="true"]');
-    if (!(editor instanceof HTMLElement)) return false;
-    editor.focus();
-    return document.activeElement === editor;
-  })()`), `${action} Composer focus`);
-  await window.webContents.insertText(text);
-  await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-    const editor = document.querySelector('[data-composer-input="true"]');
-    return editor instanceof HTMLElement && editor.innerText.includes(${JSON.stringify(text)});
-  })()`), `${action} Composer input`);
+  await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
+    "document.visibilityState === 'visible' && document.hasFocus()",
+  ), `${action} native input foreground`, 5_000);
+  await enterSmokeComposerText(window.webContents, text, action);
 }
 
 async function clickSmokeSelector(selector: string, action: string): Promise<void> {
@@ -3380,203 +3480,62 @@ async function selectedSmokeSessionId(action: string): Promise<string> {
 }
 
 async function settleSmokeSessionSelection(targetSessionId: string, action: string): Promise<number> {
-  // Foreground interaction latency cannot be measured in an occluded page.
-  // Establish visibility before starting the clock, never substitute a timer
-  // for a frame or change the shipping app's background scheduling policy.
-  const window = mainWindow;
-  if (window === undefined) throw new Error(`${action} has no active Renderer`);
-  window.show();
-  window.focus();
-  window.webContents.focus();
-  await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
-    "document.visibilityState === 'visible' && document.hasFocus()",
-  ), `${action} requires a visible Desktop window`, 5_000);
-  process.stdout.write(`[desktop-probe] selection:start:${action}\n`);
-  if (mainWindow !== undefined) {
-    process.stdout.write(`[desktop-probe] window:${JSON.stringify({
-      visible: mainWindow.isVisible(), minimized: mainWindow.isMinimized(),
-      focused: mainWindow.isFocused(),
-      throttling: mainWindow.webContents.backgroundThrottling,
-    })}\n`);
-  }
-  const execution = mainWindow?.webContents.executeJavaScript(
-    smokeSessionSelectionExpression(targetSessionId, action),
-  );
-  if (execution === undefined) throw new Error(`${action} has no active Renderer`);
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const measured: unknown = await Promise.race([
-    execution,
-    new Promise<never>((_, reject) => {
-      watchdog = setTimeout(() => reject(new Error(`${action} Renderer selection watchdog expired`)), 20_000);
-    }),
-  ]).finally(() => {
-    if (watchdog !== undefined) clearTimeout(watchdog);
-  });
-  if (typeof measured !== "number" || !Number.isFinite(measured) || measured < 0) {
-    throw new Error(`${action} returned invalid Renderer timing evidence`);
-  }
-  process.stdout.write(`[desktop-probe] selection:complete:${action}\n`);
-  return measured;
+  return measureSmokeSessionSelection(targetSessionId, action, () => mainWindow, waitForSmokeRenderer);
 }
 
-async function installSmokeLongTaskObserver(window: BrowserWindow): Promise<void> {
-  const installed = await window.webContents.executeJavaScript(`(() => {
-    if (!('PerformanceObserver' in window)) return false;
-    window.__longoSmokeLongTasks = [];
-    const supported = PerformanceObserver.supportedEntryTypes?.includes('longtask') === true;
-    if (!supported) return false;
-    window.__longoSmokeLongTaskObserver?.disconnect();
-    window.__longoSmokeLongTaskObserver = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) window.__longoSmokeLongTasks.push(entry.duration);
-    });
-    window.__longoSmokeLongTaskObserver.observe({ type: 'longtask', buffered: true });
-    return true;
-  })()`);
-  if (installed !== true) throw new Error("Chromium Long Tasks API is unavailable in the Desktop Renderer");
-}
-
-async function resetSmokeLongTasks(window: BrowserWindow): Promise<void> {
-  const reset = await window.webContents.executeJavaScript(`(() => {
-    if (!Array.isArray(window.__longoSmokeLongTasks)) return false;
-    window.__longoSmokeLongTasks.length = 0;
-    return true;
-  })()`);
-  if (reset !== true) throw new Error("Desktop Renderer Long Task evidence was not initialized");
-}
-
-async function readSmokeLongTasks(window: BrowserWindow): Promise<readonly number[]> {
-  const durations: unknown = await window.webContents.executeJavaScript(`(() =>
-    Array.isArray(window.__longoSmokeLongTasks)
-      ? window.__longoSmokeLongTasks.filter((duration) => Number.isFinite(duration))
-      : null
-  )()`);
-  if (!Array.isArray(durations) || !durations.every((duration) => typeof duration === "number")) {
-    throw new Error("Desktop Renderer Long Task evidence is invalid");
-  }
-  return durations;
-}
-
-async function recordSmokeMemory(window: BrowserWindow, phase = ""): Promise<void> {
-  const metrics = app.getAppMetrics();
-  const rendererPid = window.webContents.getOSProcessId();
-  const renderer = metrics.find((metric) => metric.pid === rendererPid);
-  if (renderer === undefined) throw new Error("Desktop Renderer memory evidence is unavailable");
-  const rendererHeap: unknown = await window.webContents.executeJavaScript(`(() => {
-    const memory = performance.memory;
-    return memory && Number.isFinite(memory.usedJSHeapSize) && Number.isFinite(memory.totalJSHeapSize)
-      ? {
-          used: memory.usedJSHeapSize,
-          total: memory.totalJSHeapSize,
-          domNodes: document.getElementsByTagName('*').length,
-        }
-      : null;
-  })()`);
-  if (rendererHeap === null || typeof rendererHeap !== "object"
-      || !("used" in rendererHeap) || typeof rendererHeap.used !== "number"
-      || !("total" in rendererHeap) || typeof rendererHeap.total !== "number"
-      || !("domNodes" in rendererHeap) || typeof rendererHeap.domNodes !== "number") {
-    throw new Error("Desktop Renderer heap evidence is unavailable");
-  }
-  let totalWorkingSetKilobytes = 0;
-  for (const metric of metrics) {
-    totalWorkingSetKilobytes += metric.memory.workingSetSize;
-  }
-  const prefix = phase.length === 0 ? "" : `memory-${phase}-`;
-  smokeMetric(`${prefix}app-working-set-mb`, totalWorkingSetKilobytes / 1_024);
-  smokeMetric(`${prefix}renderer-working-set-mb`, renderer.memory.workingSetSize / 1_024);
-  smokeMetric(`${prefix}renderer-used-js-heap-mb`, rendererHeap.used / (1_024 * 1_024));
-  smokeMetric(`${prefix}renderer-total-js-heap-mb`, rendererHeap.total / (1_024 * 1_024));
-  smokeMetric(`${prefix}renderer-dom-nodes`, rendererHeap.domNodes);
+async function driveWindowsSandboxRefusalSmoke(generation: number): Promise<void> {
+  if (mainWindow === undefined || mainWindow.isDestroyed()) throw new Error("Windows refusal smoke has no Renderer");
+  await taskRecoverySmoke.verifyDefaultRefusal(generation);
 }
 
 async function driveActiveRunRendererCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-run-crash" || window === undefined || window.isDestroyed()) return;
-  if (generation === 1) {
-    await enterSmokePrompt("Prove active Electron Renderer recovery with one bounded command.", "active task submission");
-    await clickSmokeButton(/^(Send|发送)$/u, "active task submission");
-    smokeTrace("active-task-sent");
-    await waitForSmokeText("Streaming checkpoint before renderer recovery.");
-    smokeTrace("active-stream-visible");
-    smokeTrace("active-stream-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 2) {
-    await waitForSmokeText("Streaming checkpoint before renderer recovery.");
-    smokeTrace("active-streaming-recovered");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "approval after streaming recovery");
-    smokeTrace("active-approval-visible");
-    smokeTrace("active-approval-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 3) {
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "approval recovery");
-    smokeTrace("active-approval-recovered");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const dock = document.querySelector('[data-approval-dock]');
-      const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
-        .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
-      if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
-      allow.click();
-      return true;
-    })()`), "approval decision");
-    smokeTrace("active-approval-allowed");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') === null`,
-    ), "approval settlement");
-    smokeTrace("active-tool-crash-injected");
-    void crashRendererForSmoke(window);
-    return;
-  }
-  if (generation === 4) {
-    await waitForSmokeText("Active Run recovered through streaming, approval, and tool execution.", 20_000);
-    smokeTrace("active-tool-recovered");
-    smokeTrace("active-run-complete");
-    setImmediate(() => app.quit());
-    return;
-  }
-  throw new Error(`unexpected active Renderer generation ${String(generation)}`);
+  await taskRecoverySmoke.recoverActiveRenderer(generation, () => { void crashRendererForSmoke(window); });
 }
 
 async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
   const window = mainWindow;
   if (DESKTOP_SMOKE_MODE !== "active-host-crash" || window === undefined || window.isDestroyed()) return;
   if (generation === 1) {
+    await taskRecoverySmoke.selectFullAccess();
     await enterSmokePrompt("Prove safe recovery after the Java Host stops during an active task.", "active Host task submission");
     await clickSmokeButton(/^(Send|发送)$/u, "active Host task submission");
     smokeTrace("active-host-task-sent");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') !== null`,
-    ), "interrupted workspace patch approval", 20_000);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const dock = document.querySelector('[data-approval-dock]');
-      const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
-        .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
-      if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
-      allow.click();
-      return true;
-    })()`), "interrupted workspace patch decision");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
-      `document.querySelector('[data-approval-dock]') === null`,
-    ), "interrupted workspace patch settlement");
-    smokeTrace("active-host-patch-approved");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const activity = document.querySelector('[data-context-status="running"]');
-      const liveCommentary = document.querySelector('[data-timeline-commentary]');
-      // A running status rail may be hidden while the streamed candidate owns
-      // the active surface. Both are Java-authoritative evidence that the
-      // approved ToolResult crossed the Step boundary into the next turn.
-      return (activity instanceof HTMLElement
-        && activity.dataset.modelActivityPhase === 'reasoning')
-        || liveCommentary !== null
-        || document.body.textContent?.includes('Streaming checkpoint before Java Host recovery.') === true;
-    })()`), "active Provider turn after approved workspace patch");
+    if (taskRecoverySmoke.nativeWindows) {
+      await waitForSmokeText("Streaming checkpoint before Java Host recovery.", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "native Windows explicit Full access patch settlement");
+      smokeTrace("active-host-patch-full-access-settled");
+    } else {
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') !== null`,
+      ), "interrupted workspace patch approval", 20_000);
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+        const dock = document.querySelector('[data-approval-dock]');
+        const allow = dock === null ? undefined : [...dock.querySelectorAll('button')]
+          .find((button) => /^(Allow once|仅允许本次)$/u.test(button.textContent?.trim() ?? ''));
+        if (!(allow instanceof HTMLButtonElement) || allow.disabled) return false;
+        allow.click();
+        return true;
+      })()`), "interrupted workspace patch decision");
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+        `document.querySelector('[data-approval-dock]') === null`,
+      ), "interrupted workspace patch settlement");
+      smokeTrace("active-host-patch-approved");
+      await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
+        const activity = document.querySelector('[data-context-status="running"]');
+        const liveCommentary = document.querySelector('[data-timeline-commentary]');
+        // A running status rail may be hidden while the streamed candidate owns
+        // the active surface. Both are Java-authoritative evidence that the
+        // approved ToolResult crossed the Step boundary into the next turn.
+        return (activity instanceof HTMLElement
+          && activity.dataset.modelActivityPhase === 'reasoning')
+          || liveCommentary !== null
+          || document.body.textContent?.includes('Streaming checkpoint before Java Host recovery.') === true;
+      })()`), "active Provider turn after approved workspace patch");
+    }
     // Terminal Changes remain withheld until the interrupted Run settles, but
     // provisional model text is intentionally visible while the turn streams.
     smokeTrace("active-host-change-preserved");
@@ -3678,6 +3637,10 @@ async function driveActiveHostCrashSmoke(generation: number): Promise<void> {
       }
       return true;
     })()`), "published recovery branch", 20_000);
+    if (taskRecoverySmoke.nativeWindows) {
+      await taskRecoverySmoke.verifyRecoveryRefusal();
+      return;
+    }
     await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
       if (document.querySelector('[data-context-status="running"]') !== null) return true;
       const back = [...document.querySelectorAll('button')].find((button) =>
@@ -3758,29 +3721,13 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     if (sourceWorkspace === undefined || targetWorkspace === sourceWorkspace) {
       throw new Error("project task switch smoke requires two distinct canonical workspaces");
     }
-    // Electron requires the containing native window to be focused before
-    // sendInputEvent; webContents.focus alone is insufficient for a hidden smoke.
-    window.show();
-    window.focus();
-    window.webContents.focus();
-    await waitForSmokeRenderer(async () => window.isFocused() && await window.webContents.executeJavaScript(
-      "document.visibilityState === 'visible' && document.hasFocus()",
-    ), "cross-project native input foreground", 5_000);
-    await window.webContents.executeJavaScript(observeSmokeComposerInput);
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector('[contenteditable="true"][role="textbox"]');
-      if (!(editor instanceof HTMLElement)) return false;
-      editor.focus();
-      return document.activeElement === editor && editor.getAttribute('data-composer-input') === 'true';
-    })()`), "cross-project task Composer focus");
-    await window.webContents.insertText("Verify exact task resume across local projects.");
-    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(`(() => {
-      const editor = document.querySelector('[data-composer-input="true"]');
-      return editor instanceof HTMLElement && editor.innerText.includes('Verify exact task resume across local projects.');
-    })()`), "cross-project task entry");
-    // Submit on a separate native input event, after the editor update.
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "ENTER" });
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "ENTER" });
+    await taskRecoverySmoke.selectFullAccess();
+    await enterSmokePrompt("Verify exact task resume across local projects.", "cross-project task");
+    // A separate key press submits the draft after its trusted text input was observed.
+    await sendSmokeComposerEnter(window.webContents);
+    await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
+      "window.__longoComposerInput.some((event) => event.type === 'keydown' && event.key === 'Enter' && event.trusted && event.inComposer)",
+    ), "cross-project Composer Enter");
     smokeTrace("project-switch-task-sent");
     try {
       await waitForSmokeText("Cross-project task resume is verified.", 20_000);
@@ -3834,12 +3781,16 @@ async function driveProjectTaskSwitchSmoke(generation: number): Promise<void> {
     return;
   }
   if (generation === 3) {
-    await waitForSmokeText("Cross-project task resume is verified.", 20_000);
-    const selected = await window.webContents.executeJavaScript(`(() => {
-      const row = document.querySelector('[data-session-selected="true"]');
-      return row instanceof HTMLElement ? row.dataset.sessionId ?? '' : '';
-    })()`);
-    if (selected !== smokeProjectSessionId) throw new Error("replacement Host selected another task");
+    const expression = smokeProjectTaskRestorationExpression(smokeProjectSessionId, "Cross-project task resume is verified.");
+    let observation = "Renderer unavailable";
+    await waitForSmokeRenderer(async () => {
+      if (activeWorkspace !== smokeProjectSourceWorkspace) {
+        observation = "source workspace inactive";
+        return false;
+      }
+      observation = await window.webContents.executeJavaScript(expression);
+      return observation === "restored";
+    }, () => `exact cross-project task restoration (${observation})`, 20_000);
     smokeTrace("project-switch-task-restored");
     setImmediate(() => app.quit());
     return;
@@ -3872,7 +3823,7 @@ async function waitForSmokeCopy(copy: RegExp, label: string, timeoutMs = 15_000)
 
 async function waitForSmokeRenderer(
   probe: () => Promise<unknown>,
-  label: string,
+  label: string | (() => string),
   timeoutMs = 15_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -3890,18 +3841,7 @@ async function waitForSmokeRenderer(
   try {
     const rendered = await mainWindow?.webContents.executeJavaScript(smokeRenderedTextExpression());
     if (typeof rendered === "string") visibleText = boundedDiagnostic(rendered);
-    const diagnostics = await mainWindow?.webContents.executeJavaScript(`(() => ({
-      completion: [...document.querySelectorAll('[data-task-completion]')].map((element) => ({
-        outcome: element.getAttribute('data-task-completion'),
-        readiness: element.getAttribute('data-completion-readiness'),
-        presentation: element.getAttribute('data-completion-presentation'),
-      })),
-      recoveryButtons: [...document.querySelectorAll('button')]
-        .filter((button) => /^(Continue task|继续任务)$/u.test(button.textContent?.trim() ?? ''))
-        .map((button) => ({ visible: button instanceof HTMLElement && button.offsetParent !== null, disabled: button instanceof HTMLButtonElement && button.disabled })),
-      timelineRecoveryActions: document.querySelectorAll('[data-timeline-recovery-action]').length,
-      reviewSurface: document.querySelector('[data-review-surface]') !== null,
-    }))()`);
+    const diagnostics = await mainWindow?.webContents.executeJavaScript(smokeReadinessExpression);
     if (diagnostics !== undefined) readinessDiagnostic = `; readiness: ${JSON.stringify(diagnostics)}`;
   } catch {
     // A mechanical Shadow DOM renderer can invalidate the richer diagnostic
@@ -3917,7 +3857,7 @@ async function waitForSmokeRenderer(
     }
   }
   throw new Error(
-    `${label} did not become ready within ${String(timeoutMs)}ms`
+    `${typeof label === "string" ? label : label()} did not become ready within ${String(timeoutMs)}ms`
       + readinessDiagnostic
       + (visibleText.length === 0 ? "" : `; visible product text: ${visibleText}`),
   );

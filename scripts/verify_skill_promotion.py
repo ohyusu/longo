@@ -352,9 +352,11 @@ def invoke(command, cwd, environment, evidence, label, timeout=180):
     return raw
 
 
-def file_facts(root):
+def file_facts(root, *, skip_build=False):
     result = []
     for path in sorted(root.rglob("*")):
+        if skip_build and path.relative_to(root).parts[0] == "target":
+            continue
         require(not path.is_symlink(), "NO_SYMLINK_INPUT")
         if path.is_file():
             result.append({"path": str(path.relative_to(root)), "sha256": managed.sha(path), "bytes": path.stat().st_size})
@@ -362,9 +364,7 @@ def file_facts(root):
 
 
 def unchanged(root, facts):
-    return all((root / row["path"]).is_file() and not (root / row["path"]).is_symlink()
-               and (root / row["path"]).stat().st_size == row["bytes"]
-               and managed.sha(root / row["path"]) == row["sha256"] for row in facts)
+    return file_facts(root) == facts
 
 
 def source_snapshot(psql, environment):
@@ -447,7 +447,7 @@ def main():
     state = evidence / "client-state"; state.mkdir()
     source = output / "consumer-source"
     shutil.copytree(application, source, ignore=shutil.ignore_patterns("target", ".idea", "*.class"))
-    source_facts = file_facts(source); write_json(evidence / "source-before.json", source_facts)
+    source_facts = file_facts(source, skip_build=True); write_json(evidence / "source-before.json", source_facts)
     runtime = output / "runtime"; (runtime / "lib").mkdir(parents=True)
     environment = managed.clean_environment()
     provider = service = proxy = None
@@ -622,10 +622,14 @@ def main():
             stop_service(); provider.assert_final()
         else:
             require(provider.steps == {name: 2 for name in NORMAL} and not provider.failures, "EXACT_SMOKE_PROTOCOL")
-        require(unchanged(assets, frozen_assets), "ORIGINAL_REVIEW_AND_RELEASE_BYTES_CHANGED")
-        require(unchanged(runtime, runtime_facts) and unchanged(source, source_facts), "FROZEN_SOURCE_OR_RUNTIME_CHANGED")
-        write_json(evidence / "runtime-after.json", runtime_facts); write_json(evidence / "source-after.json", source_facts)
-        write_json(evidence / "prepared-assets-after.json", frozen_assets)
+        assets_after = file_facts(assets)
+        runtime_after = file_facts(runtime)
+        source_after = file_facts(source, skip_build=True)
+        write_json(evidence / "prepared-assets-after.json", assets_after)
+        write_json(evidence / "runtime-after.json", runtime_after)
+        write_json(evidence / "source-after.json", source_after)
+        require(assets_after == frozen_assets, "ORIGINAL_REVIEW_AND_RELEASE_BYTES_CHANGED")
+        require(runtime_after == runtime_facts and source_after == source_facts, "FROZEN_SOURCE_OR_RUNTIME_CHANGED")
         result.update(passed=True, providerCalls=8 if args.smoke_only else 10, actualReadHandlerEntries=4,
                       sessions=3 if args.smoke_only else 5, turns=4 if args.smoke_only else 7,
                       clientRuntimeDependencies=4, qualification="CONTROLLED_INTEGRATION_ONLY",

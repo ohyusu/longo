@@ -95,7 +95,10 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
      * Versioned protocol for opaque DeepSeek reasoning continuation.
      */
     public static final String CONTINUATION_PROTOCOL = "deepseek.reasoning-content/1";
-    private static final String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
+    /** Provider explicitly omitted reasoning in a complete tool round. */
+    public static final String OMITTED_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-omitted/1";
+    /** Host deliberately withheld private state while projecting portable history. */
+    public static final String WITHHELD_CONTINUATION_PROTOCOL = "deepseek.reasoning-content-withheld/1";
     private static final String OMITTED_CONTINUATION_PAYLOAD = "provider-omitted";
     private static final int MAX_TOOLS = 128;
     private static final int MAX_TOOL_CALLS = 4_096;
@@ -121,6 +124,8 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             JsonMapper.builder(JSON_FACTORY).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     private final HttpClient client;
     private final URI endpoint;
+    private final String routeFingerprint;
+    private final String executionScope;
     private final String apiKey;
     private final String model;
     private final int maxOutputTokens;
@@ -179,7 +184,8 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     DeepSeekChatCompletionsModel(URI baseUrl, String apiKey, String model, int maxOutputTokens,
             boolean automaticOutputBudget, DeepSeekReasoningEffort effort, Duration modelTimeout,
             Duration streamIdleTimeout) {
-        this.endpoint = endpoint(Objects.requireNonNull(baseUrl, "baseUrl"));
+        this.endpoint = DeepSeekRoute.endpoint(Objects.requireNonNull(baseUrl, "baseUrl"));
+        this.routeFingerprint = ExactTextDigests.sha256(endpoint.toString());
         this.apiKey = singleLine(apiKey, "apiKey", 16_384);
         this.model = singleLine(model, "model", 256);
         if (maxOutputTokens < 1 || maxOutputTokens > 1_000_000) {
@@ -190,6 +196,9 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         this.effort = Objects.requireNonNull(effort, "effort");
         this.modelTimeout = positive(modelTimeout, "modelTimeout");
         this.streamIdleTimeout = positive(streamIdleTimeout, "streamIdleTimeout");
+        this.executionScope = ExactTextDigests.sha256("deepseek-execution-v1:" + routeFingerprint + ":"
+                + this.model.length() + ":" + this.model + ":" + effort.configurationValue() + ":"
+                + maxOutputTokens + ":" + automaticOutputBudget + ":" + this.modelTimeout + ":" + this.streamIdleTimeout);
         this.id = PROVIDER_ID + ':' + model + ":thinking-" + effort.configurationValue();
         this.parserExecutor = callExecutor("sse");
         this.deliveryExecutor = callExecutor("delivery");
@@ -222,6 +231,11 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     @Override
     public String id() {
         return id;
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return Optional.of(executionScope);
     }
 
     @Override
@@ -272,7 +286,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
 
         CompletableFuture<ModelResponse> result = new CompletableFuture<>();
         DeepSeekStreamAccumulator accumulator =
-                new DeepSeekStreamAccumulator(context, eventSink, model, effort.configurationValue());
+                new DeepSeekStreamAccumulator(context, eventSink, model, effort.configurationValue(), routeFingerprint);
         ActiveCall call;
         synchronized (callsFinished) {
             if (closed.get()) {
@@ -512,30 +526,14 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         return selected.isZero() ? Duration.ofMillis(1) : selected;
     }
 
-    private static URI endpoint(URI baseUrl) {
-        String scheme = baseUrl.getScheme();
-        String host = baseUrl.getHost();
-        boolean secureTransport =
-                "https".equalsIgnoreCase(scheme) || ("http".equalsIgnoreCase(scheme) && loopback(host));
-        if (!baseUrl.isAbsolute() || baseUrl.isOpaque() || host == null || !secureTransport
-                || baseUrl.getRawQuery() != null || baseUrl.getRawFragment() != null || baseUrl.getUserInfo() != null) {
-            throw new IllegalArgumentException(
-                    "DeepSeek base URL requires HTTPS; HTTP is allowed only for literal loopback tests");
-        }
-        String value = baseUrl.toString();
-        while (value.endsWith("/")) {
-            value = value.substring(0, value.length() - 1);
-        }
-        if (!value.endsWith("/chat/completions")) {
-            value += "/chat/completions";
-        }
-        return URI.create(value);
-    }
-
-    private static boolean loopback(String host) {
-        return host != null
-                && (host.equalsIgnoreCase("localhost") || host.equals("127.0.0.1") || host.equals("[::1]")
-                || host.equals("::1") || host.equals("[0:0:0:0:0:0:0:1]") || host.equals("0:0:0:0:0:0:0:1"));
+    /**
+     * Identifies the request endpoint associated with a DeepSeek continuation.
+     *
+     * @param baseUrl configured DeepSeek base URL or chat completions endpoint
+     * @return SHA-256 digest of the normalized chat completions endpoint URI
+     */
+    public static String continuationRouteFingerprint(URI baseUrl) {
+        return ExactTextDigests.sha256(DeepSeekRoute.endpoint(baseUrl).toString());
     }
 
     private static String singleLine(String value, String name, int maximum) {
@@ -553,19 +551,6 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             throw new IllegalArgumentException(name + " must be positive");
         }
         return result;
-    }
-
-    private static void closeBody(InputStream body, Throwable primaryFailure) {
-        if (body == null) {
-            return;
-        }
-        try {
-            body.close();
-        } catch (IOException closeFailure) {
-            if (primaryFailure != null && closeFailure != primaryFailure) {
-                primaryFailure.addSuppressed(closeFailure);
-            }
-        }
     }
 
     @Override
@@ -678,11 +663,11 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             case CONTEXT -> Map.of("role", "user", "content", contextText(message));
             case ASSISTANT -> assistant(message);
             case TOOL -> {
-                ToolResultPayload payload = message.toolResultPayload().orElseThrow();
+                ToolResultPayload payload = ToolResultFactProjection.forProvider(message).toolResultPayload().orElseThrow();
                 String text = payload.requireTextOnly();
-                yield Map.of("role", "tool", "tool_call_id", message.inResponseTo().orElseThrow().value(), "content",
-                        ToolResultFactProjection.text(message.toolResult().orElseThrow(),
-                                payload.structuredJson().orElse(text)));
+                    String providerBody = payload.structuredJson().orElse(text);
+                    yield Map.of("role", "tool", "tool_call_id", message.inResponseTo().orElseThrow().value(), "content",
+                            ToolResultFactProjection.text(message.toolResult().orElseThrow(), providerBody));
             }
         };
     }
@@ -708,7 +693,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         message.providerContinuation().ifPresent(continuation -> {
             validateContinuation(continuation);
             value.put("reasoning_content",
-                    OMITTED_CONTINUATION_PROTOCOL.equals(continuation.protocol()) ? "" : continuation.payload());
+                    CONTINUATION_PROTOCOL.equals(continuation.protocol()) ? continuation.payload() : "");
         });
         return value;
     }
@@ -716,9 +701,11 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
     private void validateContinuation(ProviderContinuation continuation) {
         boolean recognizedProtocol = CONTINUATION_PROTOCOL.equals(continuation.protocol())
                 || OMITTED_CONTINUATION_PROTOCOL.equals(continuation.protocol())
-                && OMITTED_CONTINUATION_PAYLOAD.equals(continuation.payload());
+                && OMITTED_CONTINUATION_PAYLOAD.equals(continuation.payload())
+                || WITHHELD_CONTINUATION_PROTOCOL.equals(continuation.protocol()) && continuation.payload().isEmpty();
         if (!PROVIDER_ID.equals(continuation.providerId()) || !recognizedProtocol
-                || continuation.modelId().filter(value -> !model.equals(value)).isPresent()) {
+                || continuation.modelId().filter(model::equals).isEmpty()
+                || continuation.routeFingerprint().filter(routeFingerprint::equals).isEmpty()) {
             throw new IllegalArgumentException("DeepSeek continuation does not match this model binding");
         }
     }
@@ -740,7 +727,8 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             throw new IllegalArgumentException("DeepSeek supports JSON-schema Tools only: " + tool.name());
         }
         try {
-            decoded = JSON.readValue(input.schema(), Object.class);
+            decoded = JSON.readerFor(Object.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readValue(input.schema());
         } catch (Exception invalid) {
             throw new IllegalArgumentException("Tool input schema is not valid JSON: " + tool.name(), invalid);
         }
@@ -888,6 +876,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         private final ModelCallContext context;
         private final Consumer<ModelStreamEvent> events;
         private final String configuredModel;
+        private final String routeFingerprint;
         private final String reasoningEffort;
         private final StringBuilder text = new StringBuilder();
         private final StringBuilder reasoning = new StringBuilder();
@@ -899,14 +888,16 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         private volatile String responseId;
         private String responseModel;
         private String finishReason;
+        private boolean refused;
         private volatile ModelUsage usage = ModelUsage.unreported();
 
         private DeepSeekStreamAccumulator(ModelCallContext context, Consumer<ModelStreamEvent> events,
-                String configuredModel, String reasoningEffort) {
+                String configuredModel, String reasoningEffort, String routeFingerprint) {
             this.context = context;
             this.events = events;
             this.configuredModel = configuredModel;
             this.reasoningEffort = reasoningEffort;
+            this.routeFingerprint = routeFingerprint;
         }
 
         private void accept(JsonNode chunk) {
@@ -952,7 +943,10 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 appendReasoning(reasoningFragment);
             }
             optionalString(delta, "content").ifPresent(this::appendText);
-            optionalString(delta, "refusal").ifPresent(this::appendText);
+            optionalString(delta, "refusal").filter(fragment -> !fragment.isEmpty()).ifPresent(fragment -> {
+                refused = true;
+                appendText(fragment);
+            });
             if (toolCalls != null && !toolCalls.isNull()) {
                 if (!toolCalls.isArray()) {
                     throw new InvalidStreamResponse("DeepSeek tool_calls must be an array");
@@ -1147,7 +1141,7 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
                 throw terminalKnownFailure("DEEPSEEK_INSUFFICIENT_SYSTEM_RESOURCE",
                         "DeepSeek interrupted generation because inference resources were unavailable");
             }
-            ModelResponseStatus status = switch (finishReason) {
+            ModelResponseStatus status = refused ? ModelResponseStatus.REJECTED : switch (finishReason) {
                 case "stop", "tool_calls" -> ModelResponseStatus.COMPLETE;
                 case "length" -> ModelResponseStatus.INCOMPLETE;
                 case "content_filter" -> ModelResponseStatus.REJECTED;
@@ -1189,14 +1183,14 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
             if (!reasoning.isEmpty()) {
                 message = AgentMessage.assistantWithContinuation(messageId, text.toString(), completed,
                         new ProviderContinuation(PROVIDER_ID, Optional.of(configuredModel), CONTINUATION_PROTOCOL,
-                                reasoning.toString()));
+                                reasoning.toString(), Optional.of(routeFingerprint)));
             } else if (completed.isEmpty()) {
                 message = AgentMessage.assistant(messageId, text.toString(), completed);
             } else {
                 metadata.put("deepseek.reasoning.omitted", "true");
                 message = AgentMessage.assistantWithContinuation(messageId, text.toString(), completed,
                         new ProviderContinuation(PROVIDER_ID, Optional.of(configuredModel),
-                                OMITTED_CONTINUATION_PROTOCOL, OMITTED_CONTINUATION_PAYLOAD));
+                                OMITTED_CONTINUATION_PROTOCOL, OMITTED_CONTINUATION_PAYLOAD, Optional.of(routeFingerprint)));
             }
             return new ModelResponse(message, responseId(), status, finishReason, usage, metadata);
         }
@@ -1360,7 +1354,14 @@ public final class DeepSeekChatCompletionsModel implements AgentModel, AutoClose
         }
 
         private void closeResponseBody() {
-            closeBody(body.getAndSet(null), null);
+            InputStream responseBody = body.getAndSet(null);
+            if (responseBody != null) {
+                try {
+                    responseBody.close();
+                } catch (IOException ignored) {
+                    // Closing the response body must preserve the call's existing outcome.
+                }
+            }
         }
 
         private void setDeadline(ScheduledFuture<?> task) {

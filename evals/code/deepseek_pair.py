@@ -22,6 +22,9 @@ from typing import Any
 from efficiency_metrics import decimal_sum, efficiency_metrics
 from harnessbench import (
     BenchError,
+    autonomous,
+    process_passed,
+    unknown_operations,
     aggregate_content_free_phase_attribution,
     aggregate_content_free_timing,
     aggregate_provider_performance,
@@ -35,7 +38,7 @@ from polybench_hydration_artifact import (
     load_hydrated_maven_cache,
 )
 from polybench_offline_admission import run as admit_offline_envelopes
-from polybench_trial import agent_resource_receipt
+from polybench_trial import agent_resource_receipt, production_only
 from pinned_product_host_manifest import require_literal_classpath_path
 from provider_meter import MeterError, Pricing, ProviderMeter, ProviderRequestBudget
 
@@ -159,6 +162,20 @@ def temporal_exploration_records(evidence: dict[str, Any], task_id: str) -> list
     return records
 
 
+def temporal_attempts(value: Any):
+    """Only attempt rows carry an outcome. Container model labels are not runs."""
+    if isinstance(value, dict):
+        if value.get("model") in MODELS and "verifiedTaskSuccess" in value:
+            if type(value["verifiedTaskSuccess"]) is not bool:
+                raise PairError("temporal attempt lacks a boolean outcome")
+            yield value
+        for item in value.values():
+            yield from temporal_attempts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from temporal_attempts(item)
+
+
 def temporal_held_out_ledger(paths: list[Path]) -> dict[str, Any]:
     """Aggregate retained public-temporal dogfood without upgrading its authority."""
     if not paths:
@@ -166,9 +183,9 @@ def temporal_held_out_ledger(paths: list[Path]) -> dict[str, Any]:
     tasks: list[dict[str, Any]] = []
     task_ids: set[str] = set()
     models: set[str] = set()
-    real_model_runs = 0
+    declared_runs = 0
+    cohort_ids: set[str] = set()
     verified_task_successes = 0
-    raw_artifacts_retained = True
     explorations: list[dict[str, Any]] = []
     for path in paths:
         evidence = load_json(path)
@@ -205,30 +222,47 @@ def temporal_held_out_ledger(paths: list[Path]) -> dict[str, Any]:
         if type(runs) is not int or runs < 1 or type(successes) is not int or not 0 <= successes <= runs:
             raise PairError("temporal held-out execution totals are malformed")
         cohort = {key: value for key, value in evidence.items() if key != "deliveryBudgetAblation"}
-        observed_successes = nested_model_fact_count(cohort, "verifiedTaskSuccess", True)
+        attempts = list(temporal_attempts(cohort))
+        observed_successes = sum(row["verifiedTaskSuccess"] for row in attempts)
+        if len(attempts) != runs:
+            raise PairError("temporal attempt count contradicts declared aggregate")
+        identified = 0
+        for row in attempts:
+            identity = row.get("trajectorySha256")
+            if identity is None:
+                continue
+            if (not isinstance(identity, str) or not re.fullmatch("[a-f0-9]{64}", identity)
+                    or identity in cohort_ids):
+                raise PairError("temporal attempt has invalid or duplicate trajectory")
+            cohort_ids.add(identity)
+            identified += 1
         explorations.extend(temporal_exploration_records(evidence, task_id))
         if successes != observed_successes:
             raise PairError("temporal held-out verified-success aggregate contradicts its model facts")
-        observed_models = nested_model_values(evidence)
+        observed_models = {row["model"] for row in attempts}
         if not observed_models:
             raise PairError("temporal held-out evidence contains no reviewed DeepSeek model")
         models.update(observed_models)
-        real_model_runs += runs
+        declared_runs += runs
         verified_task_successes += successes
         retention = execution.get("sourceEvidenceRetention")
         retained = retention == "repository-self-contained"
-        raw_artifacts_retained = raw_artifacts_retained and retained
         tasks.append({
             "taskId": task_id,
             "evidenceSha256": sha256_file(path),
             "classification": "public-temporal",
-            "realModelRuns": runs,
+            "declaredModelRuns": runs,
+            "identifiedAttempts": identified,
+            "realModelRuns": 0,
+            "attemptIdentityComplete": identified == runs,
             "verifiedTaskSuccesses": successes,
             "models": sorted(observed_models),
-            "rawArtifactsRetained": retained,
+            "rawArtifactsRetentionClaimed": retained,
+            "rawArtifactsRetained": False,
         })
     tasks.sort(key=lambda item: item["taskId"])
-    if len({record["trajectorySha256"] for record in explorations}) != len(explorations):
+    exploration_ids = {record["trajectorySha256"] for record in explorations}
+    if len(exploration_ids) != len(explorations) or exploration_ids.intersection(cohort_ids):
         raise PairError("temporal exploration trajectory is repeated across tasks")
     return {
         "schemaVersion": 1,
@@ -242,18 +276,21 @@ def temporal_held_out_ledger(paths: list[Path]) -> dict[str, Any]:
         "summary": {
             "distinctPublicTemporalTasks": len(tasks),
             "privateHeldOutTasks": 0,
-            "realModelRuns": real_model_runs,
+            "declaredModelRuns": declared_runs,
+            "identifiedAttempts": len(cohort_ids),
+            "realModelRuns": 0,
+            "executionProvenance": "UNVERIFIED",
             "additionalExplorationRecords": len(explorations),
             "allProjectRunsKnown": False,
             "completeCostKnown": False,
             "totalCost": None,
             "verifiedTaskSuccesses": verified_task_successes,
             "models": sorted(models),
-            "rawArtifactsRetainedInRepository": raw_artifacts_retained,
-            "recomputableFromRepository": raw_artifacts_retained,
+            "rawArtifactsRetainedInRepository": False,
+            "recomputableFromRepository": False,
         },
         "admission": {
-            "realDogfoodObserved": True,
+            "realDogfoodObserved": False,
             "privateHeldOutRequirementMet": False,
             "defaultHarnessPromotionAllowed": False,
             "modelRankingAllowed": False,
@@ -261,33 +298,6 @@ def temporal_held_out_ledger(paths: list[Path]) -> dict[str, Any]:
             "durableChangeAllowed": False,
         },
     }
-
-
-def nested_model_values(value: Any) -> set[str]:
-    models: set[str] = set()
-    if isinstance(value, dict):
-        model = value.get("model")
-        if model in MODELS:
-            models.add(model)
-        for child in value.values():
-            models.update(nested_model_values(child))
-    elif isinstance(value, list):
-        for child in value:
-            models.update(nested_model_values(child))
-    return models
-
-
-def nested_model_fact_count(value: Any, key: str, expected: Any) -> int:
-    count = 0
-    if isinstance(value, dict):
-        if value.get("model") in MODELS and value.get(key) is expected:
-            count += 1
-        for child in value.values():
-            count += nested_model_fact_count(child, key, expected)
-    elif isinstance(value, list):
-        for child in value:
-            count += nested_model_fact_count(child, key, expected)
-    return count
 
 
 def bounded_identifier(value: str, name: str) -> str:
@@ -999,6 +1009,10 @@ def offline_admission_plan_facts(
     except OSError as error:
         raise PairError("paid PolyBench runtime is unavailable") from error
     runtime_digest = sha256_file(runtime)
+    execution = plan.get("execution")
+    planned_resources = execution.get("resources") if isinstance(execution, dict) else None
+    if not isinstance(planned_resources, dict):
+        raise PairError("PolyBench plan is missing its OCI resource limits")
     task_evidence: list[dict[str, Any]] = []
     for item in tasks:
         item_runtime = item.get("runtime")
@@ -1016,8 +1030,11 @@ def offline_admission_plan_facts(
                 or not isinstance(item_runtime, dict)
                 or item_runtime.get("clientSha256") != runtime_digest):
             raise PairError("offline admission is not ready for the selected runtime")
+        if canonical(item.get("resourceLimits")) != canonical(planned_resources):
+            raise PairError(f"offline verification resource limits differ from the plan for {item['taskId']}")
         task_evidence.append({
             "taskId": item["taskId"],
+            "resourceLimits": item["resourceLimits"],
             "offlineEnvelopeSha256": item.get("offlineEnvelopeSha256"),
             "preparationSha256": item.get("preparationSha256"),
             "verificationSha256": item.get("verificationSha256"),
@@ -1790,6 +1807,11 @@ def retained_run_limits_receipt(
     observed_claim = metrics.get("runLimitsEvidence") if isinstance(metrics, dict) else None
     has_limits = any(isinstance(event, dict) and ("runLimits" in event or event.get("type") == "run.limits")
                      for event in raw_events)
+    if result.get("verifiedTaskSuccess") is True and (
+            not raw_events or not all(isinstance(event, dict) for event in raw_events)
+            or raw_events[-1].get("type") != "run.completed" or unknown_operations(raw_events)
+            or any(event.get("type") == "manual.intervention" for event in raw_events)):
+        raise PairError("Success conflicts with retained trajectory")
     if receipt is None and observed_claim is None and not has_limits:
         return None  # Historical evidence remains unverified; do not invent a default.
     if not isinstance(result.get("runId"), str) or not 1 <= len(result["runId"]) <= 160:
@@ -1972,6 +1994,15 @@ def validate_polybench_trial(
             or not isinstance(result["candidate"].get("paths"), list)
             or any(not isinstance(item, str) for item in result["candidate"]["paths"])):
         raise PairError(f"{arm}/{task} lacks complete nonzero input/output usage")
+    if result["verifiedTaskSuccess"]:
+        candidate = result["candidate"]
+        verification = result.get("verification")
+        if not (result["productCompleted"] and result["behaviorResolved"] and autonomous(metrics)
+                and process_passed(result.get("adapter"))
+                and isinstance(verification, dict) and verification.get("resolved") is True
+                and candidate.get("pathPolicyPassed") is True and production_only(candidate["paths"])
+                and candidate.get("hiddenTestOverlap") == []):
+            raise PairError(f"{arm}/{task} success conflicts with retained Product or verification evidence")
     if model_results == 0 and (
         result["verifiedTaskSuccess"]
         or result["productCompleted"]
@@ -3981,6 +4012,35 @@ def product_ablation_quality(result: dict[str, Any], expected_purpose: str) -> d
     return ablation_quality(result, expected_purpose)
 
 
+def check_held_out_independence(development, held_out, quality):
+    def identities(report):
+        rows = report["comparison"]["pairs"]
+        tasks = {row["taskId"] for row in rows}
+        ids: set[str] = set()
+        complete = True
+        for row in rows:
+            for arm in ("baseline", "candidate"):
+                observed = {identity for identity in (row.get(arm + "TrialSha256"), row.get(arm + "TrajectorySha256"))
+                            if isinstance(identity, str) and re.fullmatch("[0-9a-f]{64}", identity)}
+                if not observed or ids.intersection(observed):
+                    complete = False
+                ids.update(observed)
+        return tasks, ids, complete
+
+    dev_tasks, dev_ids, dev_complete = identities(development)
+    held_tasks, held_ids, held_complete = identities(held_out)
+    if dev_tasks & held_tasks or dev_ids & held_ids:
+        status = "OVERLAP"
+    elif not dev_complete or not held_complete:
+        status = "UNVERIFIED"
+    else:
+        status = "DISJOINT"
+    quality["independence"] = status
+    if status != "DISJOINT":
+        quality["observedQualityPassed"] = False
+        quality["passed"] = False
+
+
 def adjudicate_ablation(arguments: argparse.Namespace) -> int:
     development = load_json(Path(arguments.development).resolve())
     held_out = load_json(Path(arguments.held_out).resolve())
@@ -3996,6 +4056,7 @@ def adjudicate_ablation(arguments: argparse.Namespace) -> int:
         raise PairError("development and held-out experiment arms differ")
     development_quality = product_ablation_quality(development, "development")
     held_out_quality = product_ablation_quality(held_out, "held-out")
+    check_held_out_independence(development, held_out, held_out_quality)
     admitted = (
         development_quality["runs"] >= arguments.minimum_development_tasks
         and held_out_quality["runs"] >= arguments.minimum_held_out_tasks
@@ -4049,6 +4110,7 @@ def adjudicate(arguments: argparse.Namespace) -> int:
         raise PairError("development and held-out frozen candidates differ")
     development_quality = pair_quality(development, "development")
     held_out_quality = pair_quality(held_out, "held-out")
+    check_held_out_independence(development, held_out, held_out_quality)
     admitted = (
         development_quality["runs"] >= arguments.minimum_development_tasks
         and held_out_quality["runs"] >= arguments.minimum_held_out_tasks

@@ -358,10 +358,12 @@ public final class PostgresDurableSubmissionQueue {
                     + ") FROM cfa_durable_submission s WHERE s.scope_id=? AND s.state IN('PENDING','QUEUED') "
                     + "AND s." + discoveryColumn() + "<=? "
                     + (protocol.hasSessionAuthority()
-                    ? "AND " + executionRouting.sessionPredicate("s.scope_id", "s.session_id") + " "
-                    : "") + "AND NOT EXISTS (SELECT 1 FROM cfa_durable_admission a WHERE a.scope_id=s.scope_id "
+                    // Expiry is independent of promotion. candidate() rechecks both under the Session lock.
+                    ? "AND " + executionRouting.sessionPredicate("s.scope_id", "s.session_id")
+                        + " AND (s.expires_at <= CURRENT_TIMESTAMP OR "
+                    : "AND (") + "NOT EXISTS (SELECT 1 FROM cfa_durable_admission a WHERE a.scope_id=s.scope_id "
                     + "AND a.session_id=s.session_id AND " + (protocol.hasSessionAuthority()
-                    ? "a.publication_released_at" : "a.released_at") + " IS NULL) GROUP BY s.session_id "
+                    ? "a.publication_released_at" : "a.released_at") + " IS NULL)) GROUP BY s.session_id "
                     + "HAVING min(s." + discoveryColumn() + ")>? ORDER BY min(s." + discoveryColumn() + ") LIMIT ?")) {
                 query.setString(1, protocol.scope());
                 query.setLong(2, throughSequence);
@@ -453,7 +455,7 @@ public final class PostgresDurableSubmissionQueue {
     private static void expire(Connection connection, String scope, String sessionId, Instant now) throws SQLException {
         try (PreparedStatement update = connection.prepareStatement(
                 "UPDATE cfa_durable_submission SET state='EXPIRED',decided_at=?,rejection_reason='deadline elapsed' "
-                + "WHERE scope_id=? AND session_id=? AND state IN('PENDING','QUEUED') AND (expires_at<=? OR execution_deadline<=?)")) {
+                + "WHERE scope_id=? AND session_id=? AND state='PENDING' AND (expires_at<=? OR execution_deadline<=?)")) {
             update.setTimestamp(1, Timestamp.from(now));
             update.setString(2, scope);
             update.setString(3, sessionId);

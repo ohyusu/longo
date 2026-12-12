@@ -44,7 +44,7 @@ public final class SkillContextContributor implements ContextContributor {
 
     @Override
     public ContributionIdentity identity() {
-        return new ContributionIdentity("agent-skills", "2-" + digest.substring(0, 16), Optional.of(digest));
+        return new ContributionIdentity("agent-skills", "3-" + digest.substring(0, 16), Optional.of(digest));
     }
 
     @Override
@@ -57,7 +57,7 @@ public final class SkillContextContributor implements ContextContributor {
         }
         if (!catalog.skills().isEmpty()) {
             items.add(ContextItem
-                .builder("skill-catalog", metadata.toString(), Instant.EPOCH)
+                .builder("skills-catalog", metadata.toString(), Instant.EPOCH)
                 .metadata(Map.of("skill.catalog.digest", catalog.digest(), "skill.catalog.count",
                         Integer.toString(catalog.skills().size())))
                 .build());

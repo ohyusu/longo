@@ -45,6 +45,11 @@ public sealed interface MessageContent permits MessageContent.Text, MessageConte
         public Text {
             value = ApiValues.requireContent(value, "value", 4_194_304);
         }
+
+        @Override
+        public final String toString() {
+            return "Text[characters=" + value.length() + "]";
+        }
     }
 
     /**

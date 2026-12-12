@@ -53,10 +53,16 @@ public final class ProductCollaborationModeProjection implements ContextProjecto
         AgentMessage current = messages.get(target);
         String text = current.requireTextOnly();
         String block = mode == CodeCollaborationMode.PLAN ? PLAN : DEFAULT;
+        var metadata = new java.util.LinkedHashMap<>(current.metadata());
+        String prior = metadata.put("product.collaboration-projection", mode.name());
+        String previousBlock = CodeCollaborationMode.PLAN.name().equals(prior) ? PLAN : DEFAULT;
+        if (prior != null && text.startsWith(previousBlock + "\n\n")) {
+            text = text.substring(previousBlock.length() + 2);
+        }
         AgentMessage.Builder builder = AgentMessage
             .builder(current.id(), MessageRole.USER)
-            .text(block + "\n\n" + withoutLeadingModeBlock(text))
-            .metadata(current.metadata());
+            .text(block + "\n\n" + text)
+            .metadata(metadata);
         current.inResponseTo().ifPresent(builder::inResponseTo);
         ArrayList<AgentMessage> projected = new ArrayList<>(messages);
         projected.set(target, builder.build());
@@ -70,14 +76,5 @@ public final class ProductCollaborationModeProjection implements ContextProjecto
             }
         }
         return -1;
-    }
-
-    private static String withoutLeadingModeBlock(String text) {
-        String stripped = text.stripLeading();
-        if (!stripped.startsWith(OPEN)) {
-            return text;
-        }
-        int close = stripped.indexOf(CLOSE);
-        return close < 0 ? text : stripped.substring(close + CLOSE.length()).stripLeading();
     }
 }

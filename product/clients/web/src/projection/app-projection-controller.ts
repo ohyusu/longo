@@ -692,6 +692,10 @@ export class AppProjectionController {
         .filter((item) => item.role === "USER")
         .map((item) => item.messageId),
     );
+    // The same message has different live and transcript row ids. Only the
+    // exact committed input or final answer is superseded, never a new Turn.
+    const restoredAnswers = new Set(items.filter((item) =>
+      item.role === "ASSISTANT" && item.toolCalls.length === 0).map((item) => item.runId));
     const previousTranscriptRowIds = this.restoredTranscriptRowIds;
     this.restoredTranscriptRowIds = new Set(rows.map((row) => row.id));
     this.store.applyAuthoritative((current) =>
@@ -703,7 +707,10 @@ export class AppProjectionController {
               ? [
                   ...rows,
                   ...current.committedRows.filter(
-                    (row) => !previousTranscriptRowIds.has(row.id),
+                    (row) => !previousTranscriptRowIds.has(row.id)
+                      && !(row.kind === "user-prompt" && row.id.startsWith("prompt:")
+                        && committedInputIds.has(row.id.slice("prompt:".length)))
+                      && !(row.kind === "assistant" && row.phase === "final" && restoredAnswers.has(row.runId)),
                   ),
                 ]
               : rows,
@@ -1017,6 +1024,14 @@ export class AppProjectionController {
 
   hasQueuedUserPrompt(): boolean {
     return this.pendingPrompt.length > 0;
+  }
+
+  /** The authority still owns this Run, but no approval or input is reconstructable. */
+  unavailableRunningHistory(runId: string): void {
+    this.currentRunId = runId;
+    this.store.applyAuthoritative((current) => ({
+      ...current, phase: "running", pendingApprovals: [], pendingQuestions: [],
+    }));
   }
 
   activeRunId(): string {
@@ -1344,8 +1359,11 @@ export class AppProjectionController {
     }
     this.store.applyAuthoritative((current) => {
       const previousUsage = current.usage.runId === event.runId ? current.usage : emptyUsage();
+      // ATTEMPT is the pre-admission notification. Cancellation can still
+      // prevent dispatch. Only settled usage proves the started retry count.
       if (phase === "ATTEMPT"
-        && previousUsage.providerRetryAttempts >= previousUsage.providerRetryScheduledAttempts) {
+        && (previousUsage.providerRetryAttempts >= previousUsage.providerRetryScheduledAttempts
+          || current.modelActivity?.retryPhase === "attempt")) {
         throw new Error("Provider retry attempt has no admitted wait");
       }
       const usage = phase === "BACKOFF"
@@ -1361,7 +1379,7 @@ export class AppProjectionController {
         : {
             ...previousUsage,
             runId: event.runId,
-            providerRetryAttempts: previousUsage.providerRetryAttempts + 1,
+            providerRetryAttempts: previousUsage.providerRetryAttempts,
           };
       if (current.modelActivity?.runId !== event.runId) return { ...current, usage };
       return {
@@ -2794,7 +2812,8 @@ export class AppProjectionController {
             ),
         pendingApprovals: [],
         pendingQuestions: [],
-        pendingInputs: current.pendingInputs.filter(
+        // Historical settlement predates the authoritative session/open inbox.
+        pendingInputs: preserveSessionDisposition ? current.pendingInputs : current.pendingInputs.filter(
           (input) => input.runId !== event.runId,
         ),
         committedRows,

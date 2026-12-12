@@ -11,6 +11,7 @@ import {
   productBuildProfile,
   productExecutionManifest,
   productExecutionMode,
+  productRuntimeCdsDirectory,
   productRuntimeModules,
   productRuntimeClasses,
   productSbomComponents,
@@ -94,7 +95,7 @@ for (const executable of [java, jar, jlink]) await access(executable);
 requireProductJavaVersion(executionMode, await capture(java, ["-version"], projectRoot, true));
 const maven = mavenExecutable();
 const projectVersion = (await capture(maven,
-  ["-q", "-DforceStdout", "-Dstyle.color=never", "help:evaluate", "-Dexpression=project.version"],
+  ["-q", "-DforceStdout", "-Dstyle.color=never", "org.apache.maven.plugins:maven-help-plugin:evaluate", "-Dexpression=project.version"],
   projectRoot)).trim();
 if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/u.test(projectVersion)) {
   throw new Error(`Maven returned an invalid project version: ${projectVersion}`);
@@ -182,7 +183,7 @@ try {
   // Every shipped launcher bounds the heap at 4 GiB, so HotSpot always uses
   // compressed object pointers on the supported x64/arm64 targets. Retain the
   // archive it actually maps and do not ship the unreachable no-oops variant.
-  const cdsRoot = join(output, "runtime/jre/lib/server");
+  const cdsRoot = join(output, "runtime/jre", productRuntimeCdsDirectory(process.platform));
   await access(join(cdsRoot, "classes.jsa"));
   await rm(join(cdsRoot, "classes_nocoops.jsa"), { force: true });
   if (process.platform !== "win32") {
@@ -333,7 +334,7 @@ async function verifyJavaSbom(path: string): Promise<void> {
 }
 
 async function writeChecksums(root: string): Promise<void> {
-  const files = (await regularFiles(root)).filter((path) => basename(path) !== "SHA256SUMS")
+  const files = (await regularFiles(root)).filter((path) => path !== join(root, "SHA256SUMS"))
     .sort((left, right) => portable(relative(root, left)).localeCompare(portable(relative(root, right)), "en"));
   const lines: string[] = [];
   for (const file of files) {
@@ -387,7 +388,10 @@ async function capture(executable: string, arguments_: readonly string[], cwd = 
     stderr: "pipe", ...(command.windowsVerbatimArguments === undefined ? {} : { windowsVerbatimArguments: command.windowsVerbatimArguments }) });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(),
     new Response(child.stderr).text(), child.exited]);
-  if (exitCode !== 0) throw new Error(`${executable} failed: ${stderr.trim()}`);
+  if (exitCode !== 0) {
+    const details = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
+    throw new Error(`${executable} failed with exit code ${String(exitCode)}${details ? "\n" + details : ""}`);
+  }
   return includeStderr ? `${stdout}${stderr}` : stdout;
 }
 

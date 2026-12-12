@@ -1,6 +1,8 @@
 package io.github.ohyusu.longo.springai;
 
 import org.springframework.ai.chat.model.ChatModel;
+import io.github.ohyusu.longo.api.content.MessageContent;
+import io.github.ohyusu.longo.api.content.ResourceDescriptor;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
@@ -91,6 +93,53 @@ class RecordedProviderConformanceTest {
                 .contains("same provider-visible prompt")
                 .doesNotContain("local-message-a", "local-message-b", "private-marker-a", "private-marker-b",
                         "compileflow.message.id", "compileflow.local.marker");
+        }
+    }
+
+    @Test
+    void openAiWirePreservesTextImageTextPartOrder() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(jsonResponse("""
+                    {"id":"chatcmpl_order","object":"chat.completion","created":1,"model":"gpt-5-mini",
+                    "choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}
+                    """));
+            var options = OpenAiChatOptions.builder().baseUrl(server.url("/v1").toString())
+                    .apiKey("recorded-test-key").model("gpt-5-mini").maxRetries(0).build();
+            var model = blocking(OpenAiChatModel.builder().options(options).build());
+            AgentMessage input = AgentMessage.user(MessageId.of("user"), List.of(
+                    MessageContent.text("before-image"),
+                    MessageContent.resource(ResourceDescriptor.embedded("image/png", new byte[] {1, 2, 3})),
+                    MessageContent.text("after-image")));
+            model.generate(new ModelRequest(List.of(input), List.of(), Map.of()), context(), ignored -> {})
+                    .toCompletableFuture().join();
+            String body = server.takeRequest().getBody().readUtf8();
+            assertThat(body).contains("before-image", "data:image/png;base64,AQID", "after-image");
+            assertThat(body.indexOf("before-image")).isLessThan(body.indexOf("data:image/png;base64,AQID"));
+            assertThat(body.indexOf("data:image/png;base64,AQID")).isLessThan(body.indexOf("after-image"));
+        }
+    }
+
+    @Test
+    void openAiWireDoesNotInterpretLocalAssistantMetadataAsProviderReasoning() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(jsonResponse("""
+                    {"id":"chatcmpl_metadata","object":"chat.completion","created":1,"model":"gpt-5-mini",
+                    "choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}
+                    """));
+            var options = OpenAiChatOptions.builder().baseUrl(server.url("/v1").toString())
+                    .apiKey("recorded-test-key").model("gpt-5-mini").maxRetries(0).build();
+            var model = blocking(OpenAiChatModel.builder().options(options).build());
+            AgentMessage local = AgentMessage.builder(MessageId.of("local_assistant"), MessageRole.ASSISTANT)
+                    .text("previous visible answer")
+                    .metadata(Map.of("reasoningContent", "private-local-metadata-canary"))
+                    .build();
+            var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("user_1"), "first"),
+                    local, AgentMessage.user(MessageId.of("user_2"), "next")), List.of(), Map.of());
+            model.generate(request, context(), ignored -> {}).toCompletableFuture().join();
+            assertThat(server.takeRequest().getBody().readUtf8()).contains("previous visible answer")
+                    .doesNotContain("private-local-metadata-canary", "reasoning_content");
         }
     }
 
@@ -254,7 +303,7 @@ class RecordedProviderConformanceTest {
                       ],
                       "stop_reason": "tool_use",
                       "stop_sequence": null,
-                      "usage": {"input_tokens": 23, "output_tokens": 9}
+                      "usage": {"input_tokens": 23, "output_tokens": 9, "cache_read_input_tokens": 50, "cache_creation_input_tokens": 20}
                     }
                     """));
             AnthropicChatOptions options = AnthropicChatOptions
@@ -273,7 +322,9 @@ class RecordedProviderConformanceTest {
                 .toCompletableFuture()
                 .join();
 
-            assertToolResponse(response, "msg_recorded_anthropic", "toolu_anthropic_1", "tool_use", 23, 9);
+            assertToolResponse(response, "msg_recorded_anthropic", "toolu_anthropic_1", "tool_use", 93, 9);
+            assertThat(response.metadata()).containsEntry("spring-ai.cache_read_input_tokens", "50")
+                .containsEntry("spring-ai.cache_write_input_tokens", "20");
             assertThat(response.message().requireTextOnly()).isEqualTo("I will check.").doesNotContain(
                     "private reasoning");
             RecordedRequest recorded = server.takeRequest();
@@ -509,7 +560,7 @@ class RecordedProviderConformanceTest {
                     eventStreamResponse(
                             """
                     event: message_start
-                    data: {"type":"message_start","message":{"id":"msg_stream_anthropic","type":"message","role":"assistant","model":"claude-haiku-4-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":13,"output_tokens":0}}}
+                    data: {"type":"message_start","message":{"id":"msg_stream_anthropic","type":"message","role":"assistant","model":"claude-haiku-4-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":13,"output_tokens":0,"cache_read_input_tokens":50,"cache_creation_input_tokens":20}}}
 
                     event: content_block_start
                     data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
@@ -559,7 +610,10 @@ class RecordedProviderConformanceTest {
             assertThat(response.message().requireTextOnly()).isEqualTo("sunny");
             assertThat(response.providerResponseId()).contains("msg_stream_anthropic");
             assertThat(response.finishReason()).isEqualTo("end_turn");
-            assertThat(response.usage().inputTokens()).isEqualTo(13);
+            assertThat(response.usage().inputTokens()).isEqualTo(83);
+            assertThat(response.usage().outputTokens()).isEqualTo(4);
+            assertThat(response.metadata()).containsEntry("spring-ai.cache_read_input_tokens", "50")
+                .containsEntry("spring-ai.cache_write_input_tokens", "20");
             assertThat(events)
                 .filteredOn(ModelStreamEvent.OutputTextDelta.class::isInstance)
                 .extracting(event -> ((ModelStreamEvent.OutputTextDelta) event).text())

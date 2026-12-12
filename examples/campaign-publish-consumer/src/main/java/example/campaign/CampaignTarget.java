@@ -11,6 +11,7 @@ import io.github.ohyusu.longo.durable.material.TargetResource;
 import io.github.ohyusu.longo.durable.effect.DurableEffectContext;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
@@ -139,17 +140,20 @@ public final class CampaignTarget implements BusinessToolBindings.BusinessTarget
         long revision;
         String state;
         String digest;
+        String content;
         try (var query = connection.prepareStatement(
-                "SELECT revision,state,content_digest FROM campaign_draft WHERE scope=? AND campaign_id=? FOR UPDATE")) {
+                "SELECT revision,state,content_digest,content_text FROM campaign_draft WHERE scope=? AND campaign_id=? FOR UPDATE")) {
             query.setQueryTimeout(5); query.setString(1, scope); query.setString(2, campaignId);
             try (var rows = query.executeQuery()) {
                 if (!rows.next()) return rejected("CAMPAIGN_NOT_FOUND", input, null);
                 revision = rows.getLong(1); state = rows.getString(2); digest = rows.getString(3);
+                content = rows.getString(4);
             }
         }
         if (revision != input.expectedRevision()) return rejected("STALE_REVISION", input, revision);
         if (!state.equals("DRAFT")) return rejected("ALREADY_PUBLISHED", input, revision);
-        if (!digest.equals(input.contentDigest())) return rejected("CONTENT_DIGEST_CONFLICT", input, revision);
+        if (!digest.equals(input.contentDigest()) || !digest.equals(CampaignConsumer.sha(content.getBytes(StandardCharsets.UTF_8))))
+            return rejected("CONTENT_DIGEST_CONFLICT", input, revision);
         try (var update = connection.prepareStatement(
                 "UPDATE campaign_draft SET state='PUBLISHED',revision=revision+1 "
                         + "WHERE scope=? AND campaign_id=? AND state='DRAFT' AND revision=? AND content_digest=?")) {

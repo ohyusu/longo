@@ -34,6 +34,7 @@ import {
   isBoundedTaskBriefText,
   isSha256,
   isOptionalSha256,
+  isCanonicalText,
   isCanonicalUuid,
 } from "./protocol-value-validation.js";
 
@@ -42,7 +43,7 @@ import {
 export function assertGitDeliveryPreviewParams(params: GitDeliveryPreviewParams): void {
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "runId"])
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)) {
     throw violation(
       "client.params-invalid",
@@ -54,7 +55,7 @@ export function assertGitDeliveryPreviewParams(params: GitDeliveryPreviewParams)
 export function assertWorkspaceRevertPreviewParams(params: WorkspaceRevertPreviewParams): void {
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "runId"])
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)) {
     throw violation("client.params-invalid",
       "workspace/revert/preview requires one exact bounded Session run");
@@ -181,7 +182,7 @@ export function assertGitDeliveryCommitParams(params: GitDeliveryCommitParams): 
       "message",
     ])
     || !isCanonicalUuid(params.operationId)
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)
     || !isGitOid(params.expectedHeadOid)
     || !isGitOid(params.expectedTreeOid)
@@ -307,7 +308,9 @@ export function assertGitDeliveryCommitResult(
     || !Array.isArray(value.receipt)
     || value.receipt.length > 1
     || !value.receipt.every((receipt) => isGitCommitReceipt(receipt, params)
-      && (value.outcome !== "COMMITTED" || receipt.operationId === params.operationId))
+      && (value.outcome !== "COMMITTED" || (receipt.operationId === params.operationId
+        && receipt.parentOid === params.expectedHeadOid && receipt.treeOid === params.expectedTreeOid
+        && receipt.message === params.message)))
     || !isBoundedDisplayText(value.reasonCode, 128, true)
     || !isBoundedDisplayText(value.explanation, 1_024, true)) {
     throw violation(
@@ -331,7 +334,7 @@ export function assertGitDeliveryCommitResult(
 export function assertGitPushPreviewParams(params: GitPushPreviewParams): void {
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "runId"])
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)) {
     throw violation("client.params-invalid", "Git Push preview requires one exact bounded Session run");
   }
@@ -408,7 +411,7 @@ export function assertGitPushParams(params: GitPushParams): void {
     || !hasExactKeys(params, ["operationId", "sessionId", "runId", "remote", "remoteLocation", "branch", "remoteRef",
       "expectedLocalOid", "expectedRemoteOid", "previewDigest"])
     || !isCanonicalUuid(params.operationId)
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)
     || !isBoundedDisplayText(params.remote, 256, false)
     || !isBoundedDisplayText(params.remoteLocation, 2_048, false)
@@ -497,7 +500,11 @@ export function assertGitPushResult(
     || !isOptionalGitOid(value.currentRemoteOid)
     || !Array.isArray(value.receipt)
     || value.receipt.length > 1
-    || !value.receipt.every((receipt) => isGitPushReceipt(receipt, params.sessionId, params.runId))
+    || !value.receipt.every((receipt) => isGitPushReceipt(receipt, params.sessionId, params.runId)
+      && receipt.remote === params.remote && receipt.remoteLocation === params.remoteLocation
+      && receipt.branch === params.branch && receipt.remoteRef === params.remoteRef
+      && receipt.commitOid === params.expectedLocalOid
+      && (value.outcome !== "PUSHED" || receipt.previousRemoteOid === params.expectedRemoteOid))
     || !isBoundedDisplayText(value.reasonCode, 128, true)
     || !isBoundedDisplayText(value.explanation, 1_024, true)) {
     throw violation("client.result-invalid", "Git Push returned invalid or mismatched settlement facts");
@@ -514,7 +521,7 @@ export function assertGitPushResult(
 export function assertGitPullRequestPreviewParams(params: GitPullRequestPreviewParams): void {
   if (!isRecord(params)
     || !hasExactKeys(params, ["sessionId", "runId"])
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)) {
     throw violation("client.params-invalid", "Pull-request preview requires one exact bounded Session run");
   }
@@ -526,7 +533,7 @@ export function assertGitPullRequestParams(params: GitPullRequestParams): void {
       "headBranch", "expectedCommitOid", "expectedPreviousRequestNumber", "title", "body", "draft",
       "previewDigest"])
     || !isCanonicalUuid(params.operationId)
-    || !isBoundedText(params.sessionId, 160)
+    || !isCanonicalText(params.sessionId, 160)
     || !isBoundedText(params.runId, 160)
     || !isBoundedDisplayText(params.host, 253, false)
     || !isBoundedDisplayText(params.repository, 512, false)
@@ -628,7 +635,11 @@ export function assertGitPullRequestResult(
     || value.runId !== params.runId
     || !Array.isArray(value.receipt)
     || value.receipt.length > 1
-    || !value.receipt.every((receipt) => isGitPullRequestReceipt(receipt, params))
+    || !value.receipt.every((receipt) => isGitPullRequestReceipt(receipt, params)
+      && receipt.host === params.host && receipt.repository === params.repository
+      && receipt.baseBranch === params.baseBranch && receipt.headBranch === params.headBranch
+      && receipt.commitOid === params.expectedCommitOid
+      && (value.outcome !== "CREATED" || (receipt.title === params.title && receipt.draft === params.draft)))
     || !isBoundedDisplayText(value.reasonCode, 128, true)
     || !isBoundedDisplayText(value.explanation, 1_024, true)) {
     throw violation("client.result-invalid", "Pull-request creation returned invalid or mismatched settlement facts");

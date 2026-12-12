@@ -10,7 +10,7 @@ import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 
 describe("WorkspaceRevertDialog", () => {
-  test("uses product file status labels in the confirmation preview", async () => {
+  test("names each inverse operation beside its exact path in the confirmation preview", async () => {
     render(<WorkspaceRevertDialog
       sessionId="session-1"
       runId="run-1"
@@ -35,9 +35,9 @@ describe("WorkspaceRevertDialog", () => {
       onDone={vi.fn()}
     />);
 
-    expect(await screen.findByText("新增")).toBeTruthy();
-    expect(screen.getByText("修改")).toBeTruthy();
-    expect(screen.getByText("删除")).toBeTruthy();
+    expect((await screen.findByText("src/New.java")).closest("li")?.textContent).toContain("将删除新增文件");
+    expect(screen.getByText("src/Order.java").closest("li")?.textContent).toContain("将还原文件内容");
+    expect(screen.getByText("src/Old.java").closest("li")?.textContent).toContain("将重建已删文件");
     expect(screen.queryByText(/^A$/u)).toBeNull();
     expect(screen.queryByText(/^M$/u)).toBeNull();
     expect(screen.queryByText(/^D$/u)).toBeNull();

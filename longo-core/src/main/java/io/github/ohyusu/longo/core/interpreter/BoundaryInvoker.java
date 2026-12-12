@@ -6,6 +6,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -19,7 +20,11 @@ final class BoundaryInvoker {
     }
 
     <T> Invocation<T> invoke(Supplier<? extends CompletionStage<T>> operation) {
-        Invocation<T> invocation = new Invocation<>(operation);
+        return invoke(operation, () -> true);
+    }
+
+    <T> Invocation<T> invoke(Supplier<? extends CompletionStage<T>> operation, BooleanSupplier admitCompletion) {
+        Invocation<T> invocation = new Invocation<>(operation, admitCompletion);
         try {
             executor.execute(invocation.task);
         } catch (RuntimeException | Error dispatchFailure) {
@@ -41,7 +46,7 @@ final class BoundaryInvoker {
         private final CompletableFuture<T> result = new CompletableFuture<>();
         private final FutureTask<Void> task;
 
-        private Invocation(Supplier<? extends CompletionStage<T>> operation) {
+        private Invocation(Supplier<? extends CompletionStage<T>> operation, BooleanSupplier admitCompletion) {
             Objects.requireNonNull(operation, "operation");
             this.task = new FutureTask<>(() -> {
                 // This is the dispatch permission, not an observation of thread progress.
@@ -69,7 +74,18 @@ final class BoundaryInvoker {
                 }
                 future.whenComplete((value, failure) -> {
                     if (failure == null) {
-                        result.complete(value);
+                        // Check decision time here, not when a waiting worker gets scheduled again.
+                        try {
+                            if (admitCompletion.getAsBoolean()) {
+                                result.complete(value);
+                            } else {
+                                result.completeExceptionally(new RunStop(
+                                        io.github.ohyusu.longo.api.runtime.RunTermination.HOST_FAILURE,
+                                        "finalization.timeout", "Finalization gate exceeded the run deadline"));
+                            }
+                        } catch (Throwable rejected) {
+                            result.completeExceptionally(rejected);
+                        }
                     } else {
                         result.completeExceptionally(failure);
                     }

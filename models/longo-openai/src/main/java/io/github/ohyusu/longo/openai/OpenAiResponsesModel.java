@@ -1,8 +1,11 @@
 package io.github.ohyusu.longo.openai;
 
+import io.github.ohyusu.longo.api.identity.ExactTextDigests;
 import io.github.ohyusu.longo.api.model.AgentModel;
 import io.github.ohyusu.longo.api.model.ModelCallContext;
 import io.github.ohyusu.longo.api.model.ModelCapabilities;
+import io.github.ohyusu.longo.api.model.ModelExecutionException;
+import io.github.ohyusu.longo.api.model.ModelFailureKind;
 import io.github.ohyusu.longo.api.model.ModelRequest;
 import io.github.ohyusu.longo.api.model.ModelResponse;
 import io.github.ohyusu.longo.api.model.ModelStreamEvent;
@@ -23,6 +26,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -48,6 +52,9 @@ public final class OpenAiResponsesModel implements AgentModel {
     private final Clock clock;
     private final boolean streaming;
     private final boolean promptCacheKeyEnabled;
+    private final boolean singlePhysicalAttemptGuaranteed;
+    private final String routeFingerprint;
+    private final String executionScope;
 
     private OpenAiResponsesModel(Builder builder) {
         // The SDK creates a service view with new options over the original borrowed transport.
@@ -58,6 +65,12 @@ public final class OpenAiResponsesModel implements AgentModel {
         clock = builder.clock;
         streaming = builder.streaming;
         promptCacheKeyEnabled = builder.promptCacheKeyEnabled;
+        singlePhysicalAttemptGuaranteed = builder.singlePhysicalAttemptGuaranteed;
+        routeFingerprint = ExactTextDigests.sha256(builder.routeIdentity == null
+                ? "borrowed-client-instance:" + UUID.randomUUID() : builder.routeIdentity);
+        executionScope = ExactTextDigests.sha256("openai-execution-v1:" + routeFingerprint + ":"
+                + model.length() + ":" + model + ":" + streaming + ":" + promptCacheKeyEnabled
+                + ":" + singlePhysicalAttemptGuaranteed);
     }
 
     /**
@@ -79,6 +92,11 @@ public final class OpenAiResponsesModel implements AgentModel {
     }
 
     @Override
+    public Optional<String> executionScope() {
+        return Optional.of(executionScope);
+    }
+
+    @Override
     public ModelCapabilities capabilities() {
         return ModelCapabilities.toolCallingAndStructuredOutputModel();
     }
@@ -94,11 +112,21 @@ public final class OpenAiResponsesModel implements AgentModel {
                     new AgentCancellationException("OpenAI call was cancelled before dispatch"));
         }
 
+        if (!clock.instant().isBefore(context.deadline())) {
+            return CompletableFuture.failedFuture(
+                    new AgentCancellationException("OpenAI call deadline expired before dispatch"));
+        }
+        if (context.singlePhysicalAttempt() && !singlePhysicalAttemptGuaranteed) {
+            return CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "OPENAI_SINGLE_ATTEMPT_UNVERIFIED",
+                    "Accounted dispatch requires a verified single-attempt SDK transport", null, Optional.empty()));
+        }
+
         ResponseCreateParams parameters;
         RequestOptions requestOptions;
         try {
             ResponseCreateParams.Builder parametersBuilder =
-                    OpenAiRequestMapper.map(request, model, Instant.now(clock)).toBuilder();
+                    OpenAiRequestMapper.map(request, model, Instant.now(clock), routeFingerprint).toBuilder();
             if (promptCacheKeyEnabled) {
                 parametersBuilder.promptCacheKey(
                         promptCacheKey(model, context.promptCacheScope().orElse(context.runId().value())));
@@ -133,7 +161,7 @@ public final class OpenAiResponsesModel implements AgentModel {
                 return;
             }
             try {
-                result.complete(OpenAiResponseMapper.map(response, context));
+                result.complete(OpenAiResponseMapper.map(response, context, parameters.model().orElseThrow().asString(), routeFingerprint));
             } catch (RuntimeException invalid) {
                 result.completeExceptionally(OpenAiFailures.invalidResponse(response, invalid));
             }
@@ -165,6 +193,9 @@ public final class OpenAiResponsesModel implements AgentModel {
                             : event.isIncomplete()
                             ? event.asIncomplete().response()
                             : event.isFailed() ? event.asFailed().response() : null;
+                    if (terminalResponse[0] != null && terminal == null) {
+                        throw new IllegalArgumentException("OpenAI emitted an event after terminal provider evidence");
+                    }
                     Response observed = terminal != null
                             ? terminal
                             : event.isCreated()
@@ -191,6 +222,9 @@ public final class OpenAiResponsesModel implements AgentModel {
                         }
                         if (terminalResponse[0] != null && !terminalResponse[0].equals(terminal)) {
                             throw new IllegalArgumentException("OpenAI stream returned conflicting terminal snapshots");
+                        }
+                        if (event.isCompleted()) {
+                            projector.verifyTerminal(terminal);
                         }
                         terminalResponse[0] = terminal;
                     }
@@ -230,7 +264,7 @@ public final class OpenAiResponsesModel implements AgentModel {
                     return;
                 }
                 try {
-                    result.complete(OpenAiResponseMapper.map(response, context));
+                    result.complete(OpenAiResponseMapper.map(response, context, parameters.model().orElseThrow().asString(), routeFingerprint));
                 } catch (RuntimeException invalid) {
                     result.completeExceptionally(OpenAiFailures.invalidResponse(response, invalid));
                 }
@@ -299,6 +333,8 @@ public final class OpenAiResponsesModel implements AgentModel {
         private Clock clock = Clock.systemUTC();
         private boolean streaming;
         private boolean promptCacheKeyEnabled = true;
+        private boolean singlePhysicalAttemptGuaranteed;
+        private String routeIdentity;
 
         private Builder(OpenAIClientAsync client, String model) {
             this.client = Objects.requireNonNull(client, "client");
@@ -349,6 +385,33 @@ public final class OpenAiResponsesModel implements AgentModel {
          */
         public Builder promptCacheKeyEnabled(boolean value) {
             promptCacheKeyEnabled = value;
+            return this;
+        }
+
+        /**
+         * Admits accounted physical attempts only when the host has verified
+         * the borrowed client's complete transport contract, including disabling
+         * redirects and transparent request replays. Disabling SDK retries alone
+         * is not sufficient; the adapter cannot inspect arbitrary transports.
+         *
+         * @return this builder
+         */
+        public Builder singlePhysicalAttemptGuaranteed() {
+            singlePhysicalAttemptGuaranteed = true;
+            return this;
+        }
+
+        /**
+         * Enables replay across adapter reconstruction on the same host-qualified route.
+         * The route identity must be non-secret and include the actual endpoint and any
+         * account/tenant boundary owned by the host. Without it, private replay is
+         * confined to this adapter instance; a borrowed SDK does not expose its route.
+         *
+         * @param value non-secret exact route identity
+         * @return this builder
+         */
+        public Builder continuationScope(String value) {
+            routeIdentity = requireText(value, "routeIdentity", 4_096);
             return this;
         }
 

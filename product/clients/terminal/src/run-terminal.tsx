@@ -28,7 +28,12 @@ export async function runTerminal(
   let root: ReturnType<typeof createRoot> | undefined;
   let exit!: () => void;
   const exited = new Promise<void>((resolve) => { exit = resolve; });
-  const signalExit = (): void => exit();
+  let stopping = false;
+  const signalExit = (): void => {
+    stopping = true;
+    controller?.stopAcceptingInput();
+    exit();
+  };
 
   try {
     client = new LongoAppClient(transport, {
@@ -44,6 +49,8 @@ export async function runTerminal(
       actor: args.actor,
       sessionId: resolveTerminalSessionId(args.sessionId),
     });
+    process.once("SIGTERM", signalExit);
+    process.once("SIGHUP", signalExit);
     renderer = await createCliRenderer({ exitOnCtrlC: false });
     syntaxStyle = SyntaxStyle.fromStyles({
       keyword: { fg: "#c792ea", bold: true },
@@ -54,16 +61,20 @@ export async function runTerminal(
     });
     root = createRoot(renderer);
     root.render(
-      <TerminalApp controller={controller} syntaxStyle={syntaxStyle} onExit={exit} />,
+      <TerminalApp controller={controller} syntaxStyle={syntaxStyle} onExit={signalExit} />,
     );
-    process.once("SIGTERM", signalExit);
-    process.once("SIGHUP", signalExit);
-    await controller.initialize();
-    if (args.continueSession) await controller.continueMostRecent();
-    if (args.resumeSession) await controller.openSessionPicker();
-    if (args.prompt.length > 0) {
-      void controller.start(args.prompt).catch(() => undefined);
-    }
+    const active = controller;
+    const startup = async () => {
+      if (stopping) return;
+      const ready = await active.initialize();
+      if (stopping || !ready) return;
+      if (args.continueSession && !await active.continueMostRecent(true)) return;
+      if (stopping) return;
+      if (args.resumeSession) { await active.openSessionPicker(); return; }
+      if (args.prompt.length > 0) await active.start(args.prompt);
+    };
+    // Exit must not wait for an unanswered initialize, discovery or start RPC.
+    await Promise.race([startup(), exited]);
     await exited;
   } finally {
     process.removeListener("SIGTERM", signalExit);

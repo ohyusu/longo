@@ -101,6 +101,15 @@ class CodeAgentServiceTest {
     }
 
     @Test
+    void verificationRequiresACompatibleVerifierAndActualPaths() {
+        assertThat(CodeDeliveryEvidence.validationCoversChanges("NODE_TEST", List.of("."), Set.of("Main.java"))).isFalse();
+        assertThat(CodeDeliveryEvidence.validationCoversChanges("GIT_DIFF_CHECK", List.of("."), Set.of("new.md"))).isFalse();
+        assertThat(CodeDeliveryEvidence.validationCoversChanges("GIT_DIFF_CHECK", List.of("a.md"), Set.of("a.md"))).isTrue();
+        assertThat(CodeDeliveryEvidence.validationCoversChanges("GIT_DIFF_CHECK", List.of("a.md"),
+                Set.of("a.md", "b.md"))).isFalse();
+    }
+
+    @Test
     void conventionalNodeTestCoversTheWorkspaceButArbitraryNodeExecutionDoesNot() {
         assertThat(CodeDeliveryEvidence.validationCoversChanges("NODE_TEST", List.of("."),
                 Set.of("engine.js", "index.html", "style.css")))

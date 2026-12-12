@@ -1,5 +1,7 @@
 # 持久审计运行契约
 
+[English](PERSISTENT_AUDIT.md) | 简体中文
+
 `FileStepAttestor` 在每次 Provider 调用前，将 Harness 生成的 `HarnessStepSnapshot` 写入审计文件。恢复时使用同一份快照校验提交记录。
 
 ## 使用方式
@@ -62,7 +64,7 @@ Oracle 的 [`FileChannel.force`](https://docs.oracle.com/en/java/javase/17/docs/
 唯一 Harness step digest、
 创建时间、有界 canonical metadata、前序 digest 和本记录 digest。
 
-原始 prompt、message text、Tool arguments、Tool results 与 structured output 不写入
+原始 prompt、message text、工具参数、工具结果与结构化输出不写入
 审计文件；它们只参与 snapshot digest。Run/Turn ID 是可逆 base64url 编码的运维标识，
 不是匿名化或加密。业务如果把个人数据放进 ID，仍会被持久化，因此 ID 必须使用不含
 业务秘密的随机/代理标识。
@@ -72,7 +74,7 @@ Oracle 的 [`FileChannel.force`](https://docs.oracle.com/en/java/javase/17/docs/
 
 ## 格式、轮转与恢复
 
-首行是 `longo-audit<TAB>3`。后续每行是一条 canonical、LF 结尾、
+首行是 `compileflow-agent-audit<TAB>3`。后续每行是一条 canonical、LF 结尾、
 tab-separated 的 v3 record。文本字段逐个保存原始 Java UTF-16 code unit：每个 code unit
 按 big-endian 顺序写入两个字节，再编码为无 padding 的 canonical base64url。重开时
 拒绝奇数字节长度、不合法字符、padding 或非 canonical 编码；不做 charset replacement
@@ -90,9 +92,7 @@ tab-separated 的 v3 record。文本字段逐个保存原始 Java UTF-16 code un
 3. 使用一个不存在的新路径启动新 runner；
 4. 在外部资产清单中记录旧文件末尾 digest 与新文件的关联。
 
-禁止在 writer 运行时 rename、truncate、覆盖或删除文件。v3 文件内部的 hash chain
-能发现内容篡改和截断记录，但没有跨文件签名，因此归档系统应保存候选发布 provenance、
-末尾 digest 或额外签名。
+禁止在 writer 运行时 rename、truncate、覆盖或删除文件。v3 文件内部的哈希链可发现破坏原链的内容变更及不完整尾部记录，但没有独立保留的摘要或签名时，无法发现所有完整记录边界上的截断或攻击者重算整条链的行为。它没有跨文件签名，因此归档系统应独立保存发布来源、末尾摘要或额外签名。
 
 磁盘故障门禁必须显式运行，默认构建不会写满任何文件系统：
 
@@ -111,7 +111,7 @@ tmpfs，并保存 JSON 与归档样本，不使用 `--privileged` container。
 - 它不是外部 Effect journal，不证明 WRITE exactly-once；
 - 它不能恢复未完成的 Provider stream、审批或 Tool 执行；
 - 它不是多节点共识日志，也不支持并发 writer；
-- 它不替代生产 Session store 或 OpenTelemetry 观察 adapter。
+- 它不替代生产会话存储或 OpenTelemetry 观察 adapter。
 
 这些边界避免把可审计性、对话状态、分布式恢复和业务副作用错误合并为一套状态。
 

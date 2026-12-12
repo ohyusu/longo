@@ -17,7 +17,7 @@ import java.util.function.Supplier;
  * receipts, history, Turn execution and interactions remain owned by the original SessionAccess. @hidden
  */
 public final class ProductSessionService implements AutoCloseable {
-    public enum WorkspaceReadinessState { READY, NOT_READY, UNKNOWN }
+    public enum WorkspaceReadinessState { READY, NOT_READY, WAITING_FOR_CAPACITY, UNKNOWN }
 
     public enum WorkspacePreparationFailureReason { VOLUME_SPACE_BUDGET_EXCEEDED, PREPARATION_FAILED }
 
@@ -121,8 +121,13 @@ public final class ProductSessionService implements AutoCloseable {
                         if (!creation.receiptDigest().equals(projection.receiptDigest()))
                             throw new IllegalStateException("product.original-receipt-mismatch");
                         var preparation = catalog.workspacePreparation(ref);
-                        if (preparation.isEmpty())
+                        if (preparation.isEmpty()) {
+                            if (WorkspacePreparationQueue.waiting(assembly.catalog(), ref, creation.receiptDigest())) {
+                                assembly.resources().requireQueueRead(ref);
+                                return new WorkspaceReadiness(ref, WorkspaceReadinessState.WAITING_FOR_CAPACITY);
+                            }
                             return new WorkspaceReadiness(ref, WorkspaceReadinessState.NOT_READY);
+                        }
                         var committed = assembly.catalog().readCommittedResourcePlan(ProductSessionIdentity.alias(ref), creation);
                         // This callback may recover the original plan, so it must remain outside resource control.
                         assembly.resources().requireSubmit(ref);

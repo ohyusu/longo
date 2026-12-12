@@ -59,11 +59,13 @@ export interface WorkbenchActions {
   readonly maxActiveRuns?: number;
   readonly planRuns?: boolean;
   readonly selectSession: (sessionId: string) => Promise<boolean>;
+  readonly cancelPendingSessionSelection?: () => void;
   readonly prefetchSession?: (sessionId: string) => void;
   readonly ensureSessionDiff?: () => Promise<boolean>;
   readonly releaseSessionDiff?: (sessionId: string) => void;
   readonly newSession: () => void;
-  readonly forkSession?: (sourceSessionId: string, sourceVersion?: number) => Promise<boolean>;
+  readonly sessionHistoricalFork?: boolean;
+  readonly forkSession?: (sourceSessionId: string, sourceVersion?: number) => Promise<string | undefined>;
   readonly loadMoreSessions: (archived: boolean) => Promise<boolean>;
   readonly searchProjectTasks: (query: string, archived: boolean) => Promise<ProjectTaskSearchPageView>;
   readonly loadEarlierSessionHistory?: () => Promise<{ readonly hasMore: boolean }>;

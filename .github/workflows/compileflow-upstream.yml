@@ -155,7 +155,7 @@ jobs:
       - name: Install the reviewed Process and Durable upstream
         working-directory: .compileflow-upstream
         run: >-
-          ./mvnw -B -ntp
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-paired-maven.sh" -B -ntp
           -Dmaven.repo.local="$PAIRED_M2"
           -pl :compileflow-bom,:compileflow-tbbpm,:compileflow-bpmn,:compileflow-durable-runtime,:compileflow-durable-postgresql -am
           -DskipTests clean install
@@ -176,6 +176,25 @@ jobs:
             -Dlongo.test.postgres.password=postgres \
             -Dlongo.test.postgres.database=compileflow_agent_session \
             -Dlongo.test.postgres.allowClean=true clean verify
+      - name: Qualify managed checkout permissions under ordinary and private creation masks
+        run: |
+          # Hosted images install Git LFS system filters. Give the worker its admitted plain-Git environment.
+          empty=$(mktemp "$RUNNER_TEMP/checkout-git-config.XXXXXXXX")
+          trap 'rm -f "$empty"' EXIT
+          sudo unshare --mount --propagation private sh -eu -c '
+            for file in /etc/gitconfig /etc/gitattributes; do
+              if [ -e "$file" ]; then mount --bind "$1" "$file"; fi
+            done
+            for dir in /usr/local/etc /opt/homebrew/etc; do
+              if [ -d "$dir" ]; then mount -t tmpfs -o mode=755 tmpfs "$dir"; fi
+            done
+            user=$2
+            shift 2
+            exec runuser -u "$user" -- "$@"
+          ' sh "$empty" "$(id -un)" env JAVA_HOME="$JAVA_HOME" PATH="$PATH" HOME="$HOME" \
+            python3 scripts/verify-managed-checkout-permissions.py \
+              --worker-jdk "$JAVA_HOME_17_X64" --maven-repo "$PAIRED_M2" \
+              --output "$RUNNER_TEMP/managed-checkout-permissions"
       - name: Run explicitly requested live Provider boundaries
         if: inputs.live_providers == true
         env:
@@ -190,6 +209,7 @@ jobs:
           -pl :longo-openai,:longo-spring-ai,:longo-product-host -am
           -Pmanaged-product,live-providers verify
       - name: Require fresh complete evidence from the captured sources
+        id: verified_evidence
         run: |
           reports_not_before=$(python3 -c 'import json,os; print(json.load(open(os.environ["PAIRED_MANIFEST"]))["reportsNotBefore"])')
           python3 scripts/verify-durable-conformance.py \
@@ -198,6 +218,11 @@ jobs:
           python3 scripts/verify-paired-sources.py verify --manifest "$PAIRED_MANIFEST" \
             --evidence target/durable-conformance-evidence.json \
             --output target/paired-source-evidence.json
+          {
+            echo 'reports<<EOF'
+            jq -er '.evidence[].reports[].path' target/paired-source-evidence.json
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
       - name: Export only this run's verified upstream Maven inputs
         env:
           COMPILEFLOW_UPSTREAM_REF: ${{ steps.upstream.outputs.ref }}
@@ -221,7 +246,12 @@ jobs:
           path: |
             target/durable-conformance-evidence.json
             target/paired-source-evidence.json
+            ${{ steps.verified_evidence.outputs.reports }}
             ${{ runner.temp }}/paired-sources.json
+            longo-api/target/surefire-reports/TEST-*.xml
+            longo-core/target/surefire-reports/TEST-*.xml
+            longo-harness/target/surefire-reports/TEST-*.xml
+            services/longo-service/target/surefire-reports/TEST-*.xml
             integrations/compileflow/longo-process/target/surefire-reports/
             sessions/longo-session-postgres/target/failsafe-reports/
             integrations/compileflow/longo-durable/target/surefire-reports/
@@ -230,5 +260,7 @@ jobs:
             models/longo-openai/target/failsafe-reports/
             models/longo-spring-ai/target/failsafe-reports/
             product/longo-product-host/target/failsafe-reports/
+            ${{ runner.temp }}/managed-checkout-permissions/*/TEST-*.xml
+            ${{ runner.temp }}/managed-checkout-permissions/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7

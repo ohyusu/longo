@@ -76,7 +76,32 @@ esac
 project_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 python3 "$project_root/scripts/verify-client-license-materials.py" "$canonical_bundle" --bun-runtime
 
-(cd "$canonical_bundle" && shasum -a 256 -c SHA256SUMS >/dev/null)
+verify_bundle_manifest() {
+    python3 - "$1" <<'PYMANIFEST'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+actual = set()
+for path in root.rglob("*"):
+    if path.is_symlink() or not (path.is_dir() or path.is_file()):
+        sys.exit(f"Unsupported terminal package entry: {path}")
+    if path.is_file() and path != root / "SHA256SUMS":
+        actual.add(path.relative_to(root).as_posix())
+expected = set()
+for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+    match = re.fullmatch(r"[0-9a-f]{64}  (?:\./)?(.+)", line)
+    if not match or match[1] not in actual or match[1] in expected:
+        sys.exit(f"Invalid or duplicate terminal manifest entry: {line}")
+    expected.add(match[1])
+if actual != expected:
+    sys.exit(f"Unlisted terminal package files: {sorted(actual - expected)}")
+PYMANIFEST
+    (cd "$1" && shasum -a 256 -c SHA256SUMS >/dev/null)
+}
+
+verify_bundle_manifest "$canonical_bundle"
 
 package_root=$(mktemp -d "${TMPDIR:-/tmp}/longo-product-package.XXXXXX")
 temporary_archive=$package_root/product.tar.gz
@@ -115,7 +140,8 @@ if [ -n "$metadata_entry" ]; then
     echo "Archive contains non-portable macOS metadata: $metadata_entry" >&2
     exit 1
 fi
-(cd "$extracted_bundle" && shasum -a 256 -c SHA256SUMS >/dev/null)
+cmp "$canonical_bundle/SHA256SUMS" "$extracted_bundle/SHA256SUMS"
+verify_bundle_manifest "$extracted_bundle"
 env -i TERM=xterm-256color PATH=/usr/bin:/bin \
     "$extracted_bundle/longo" --help >/dev/null
 

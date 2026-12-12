@@ -15,6 +15,7 @@ import io.github.ohyusu.longo.producthost.workspace.ProductExecutionEnvironment;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
+import io.github.ohyusu.longo.deepseek.DeepSeekChatCompletionsModel;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.harness.session.SessionCommit;
@@ -73,6 +74,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -101,6 +103,7 @@ public final class ProductSessionStore implements SessionStore {
     private final ProductExecutionEnvironment defaultExecutionEnvironment;
     private final ProductModelProfile defaultModelProfile;
     private final Optional<ProductArtifactIngressStore> artifactIngress;
+    private final BiPredicate<SessionId, SessionEntry> requiresRecovery;
 
     public ProductSessionStore(Path directory, Path workspace, ProductModelProfile defaultModelProfile) {
         this(directory, workspace, defaultModelProfile, Optional.empty());
@@ -108,6 +111,12 @@ public final class ProductSessionStore implements SessionStore {
 
     public ProductSessionStore(Path directory, Path workspace, ProductModelProfile defaultModelProfile,
             Optional<ProductArtifactIngressStore> artifactIngress) {
+        this(directory, workspace, defaultModelProfile, artifactIngress, (id, tail) -> false);
+    }
+
+    public ProductSessionStore(Path directory, Path workspace, ProductModelProfile defaultModelProfile,
+            Optional<ProductArtifactIngressStore> artifactIngress, BiPredicate<SessionId, SessionEntry> requiresRecovery) {
+        this.requiresRecovery = Objects.requireNonNull(requiresRecovery, "requiresRecovery");
         this.artifactIngress = Objects.requireNonNull(artifactIngress, "artifactIngress");
         Objects.requireNonNull(directory, "directory");
         Objects.requireNonNull(workspace, "workspace");
@@ -194,12 +203,9 @@ public final class ProductSessionStore implements SessionStore {
         }
         requireActive(path);
         CatalogMetadata current = validateBinding(sessionId, readMetadata(path));
+        requireRunAdmission(sessionId, current, CodeRunIntent.NORMAL);
         if (current.modelProfile().equals(selectedProfile)) {
             return current.modelProfile();
-        }
-        SessionPage page = join(store(sessionId).page(SessionCursor.start(sessionId), 1));
-        if (page.head().version() > 0 && completion(sessionId, page) != CodeSessionCompletion.COMPLETED) {
-            throw new IllegalStateException("An incomplete Session cannot change its model profile");
         }
         // The checkpoint is a derived, Provider/model-specific cache. Clear it
         // before publishing a new profile so a failed metadata write can only
@@ -219,7 +225,8 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
+            // Archival fences new run admission, not an already admitted run's
+            // journal or derived context checkpoint settlement.
             return readToolExchangeCheckpoint(path);
         });
     }
@@ -234,7 +241,6 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
             long currentRevision =
                     readToolExchangeCheckpoint(path).map(ProductToolExchangeCheckpointState::revision).orElse(0L);
             if (currentRevision != expectedRevision) {
@@ -250,7 +256,6 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
             return readConversationCompaction(path);
         });
     }
@@ -265,7 +270,6 @@ public final class ProductSessionStore implements SessionStore {
         return withPackageLock(lockPath(sessionId), () -> {
             bindExisting(sessionId);
             Path path = packagePath(sessionId);
-            requireActive(path);
             long currentRevision =
                     readConversationCompaction(path).map(ProductConversationCompactionState::revision).orElse(0L);
             if (currentRevision != expectedRevision) {
@@ -339,7 +343,7 @@ public final class ProductSessionStore implements SessionStore {
             }
             return;
         }
-        CodeSessionCompletion state = completion(sessionId, page);
+        CodeSessionCompletion state = completion(sessionId, metadata, page, true);
         if (state == CodeSessionCompletion.COMPLETED) {
             if (intent == CodeRunIntent.RECOVERY) {
                 throw new IllegalStateException("A completed Session must use normal admission");
@@ -473,17 +477,33 @@ public final class ProductSessionStore implements SessionStore {
                 throw failure("session.fork-version-unavailable", "Requested historical source version does not exist");
             }
             List<SessionEntry> selectedEntries =
-                    List.copyOf(snapshot.entries().subList(0, Math.toIntExact(sourceVersion)));
+                    journalEntries(snapshot.entries().subList(0, Math.toIntExact(sourceVersion)));
             SessionEntry selectedTail = selectedEntries.get(selectedEntries.size() - 1);
+            boolean completed = completedBoundary(sourceSessionId, source, selectedTail, true);
             if (purpose == SessionPurpose.RECOVERY) {
-                if (isCompletedTurnBoundary(selectedTail)) {
+                if (completed) {
                     throw new IllegalStateException("Recovery requires an incomplete committed Session tip");
                 }
-            } else if (requestedSourceVersion == -1 && !isCompletedTurnBoundary(selectedTail)) {
+                // A recovery consumes the sole delivery checkpoint of this exact tip. Retries for
+                // the same target returned above. Enforce ownership under the catalog lock.
+                List<Candidate> catalog;
+                try {
+                    catalog = candidates();
+                } catch (IOException failed) {
+                    throw failure("session.recovery-catalog-unavailable", "Cannot verify recovery ownership", failed);
+                }
+                if (catalog.stream().map(Candidate::metadata)
+                        .anyMatch(branch -> branch.sessionPurpose() == SessionPurpose.RECOVERY
+                                && branch.forkedFromSessionId().equals(source.sessionId())
+                                && branch.forkedFromVersion() == sourceVersion)) {
+                    throw new IllegalStateException("This Session tip already has a recovery target");
+                }
+            } else if (requestedSourceVersion == -1 && !completed) {
                 throw new IllegalStateException(
                         "An incomplete latest Session tip cannot be forked normally; use session/recover");
-            } else {
-                requireCompletedTurnBoundary(selectedTail);
+            } else if (!completed) {
+                throw failure("session.fork-version-not-turn-boundary",
+                        "Historical forks require a completed visible assistant version");
             }
             Instant createdAt = Instant.now();
             CatalogMetadata target = new CatalogMetadata(FORMAT_VERSION, targetSessionId.value(), workspace,
@@ -497,6 +517,12 @@ public final class ProductSessionStore implements SessionStore {
             Path staged = createStagingPackage(targetSessionId);
             try {
                 writeMetadata(staged, target);
+                if (purpose == SessionPurpose.RECOVERY) {
+                    var title = readTitle(packagePath(sourceSessionId));
+                    if (title.isPresent()) {
+                        writeTitle(staged, title.orElseThrow());
+                    }
+                }
                 SessionCommit commit = join(new FileSessionStore(staged).append(targetSessionId, 0, selectedEntries));
                 if (commit.head().version() != sourceVersion) {
                     throw new IllegalStateException("Fork snapshot version changed while staging");
@@ -695,12 +721,12 @@ public final class ProductSessionStore implements SessionStore {
                 if (page.head().version() < 1) {
                     continue;
                 }
-                String title = sessionTitle(id, page.entries());
+                String title = taskTitle(metadata).map(TitleMetadata::title).orElseGet(() -> firstUserTitle(page.entries()));
                 if (title.isBlank()) {
                     throw failure("session.catalog-title-missing", "Committed session has no initial user title");
                 }
                 BasicFileAttributes data = regularAttributes(dataPath(id), "Session data path");
-                CodeSessionCompletion completion = completion(id, page);
+                CodeSessionCompletion completion = completion(id, metadata, page, false);
                 summaries.add(
                         new CodeSessionSummary(id, title, data.lastModifiedTime().toInstant(), page.head().version(),
                                 metadata.modelProfile().providerId(), metadata.modelProfile().model(),
@@ -884,7 +910,7 @@ public final class ProductSessionStore implements SessionStore {
 
     private String searchableTitle(Candidate candidate) {
         SessionId sessionId = SessionId.of(candidate.metadata().sessionId());
-        Optional<TitleMetadata> retained = readTitle(packagePath(sessionId));
+        Optional<TitleMetadata> retained = taskTitle(candidate.metadata());
         if (retained.isPresent()) {
             return retained.orElseThrow().title();
         }
@@ -954,10 +980,10 @@ public final class ProductSessionStore implements SessionStore {
         Objects.requireNonNull(sessionId, "sessionId");
         return withPackageLock(lockPath(sessionId), () -> {
             Path path = packagePath(sessionId);
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || readTitle(path).isPresent()) {
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+                    || taskTitle(validateBinding(sessionId, readMetadata(path))).isPresent()) {
                 return Optional.empty();
             }
-            validateBinding(sessionId, readMetadata(path));
             SessionPage page = join(store(sessionId).page(SessionCursor.start(sessionId), TITLE_INPUT_SCAN_ENTRIES));
             for (SessionEntry entry : page.entries()) {
                 AgentMessage message = entry.message();
@@ -999,10 +1025,10 @@ public final class ProductSessionStore implements SessionStore {
         String accepted = ProductSessionTitle.generated(generatedTitle);
         return withPackageLock(lockPath(sessionId), () -> {
             Path path = packagePath(sessionId);
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || readTitle(path).isPresent()) {
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+                    || taskTitle(validateBinding(sessionId, readMetadata(path))).isPresent()) {
                 return false;
             }
-            validateBinding(sessionId, readMetadata(path));
             SessionPage page = join(store(sessionId).page(SessionCursor.start(sessionId), TITLE_INPUT_SCAN_ENTRIES));
             String current = firstUserTitle(page.entries());
             if (!current.isEmpty() && !current.equals(expected)) {
@@ -1257,11 +1283,24 @@ public final class ProductSessionStore implements SessionStore {
     }
 
     private List<RetiredTask> retiredTasks() {
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(stagingDirectory, "delete-*")) {
+        try (DirectoryStream<Path> purging = Files.newDirectoryStream(stagingDirectory, "purge-*");
+                DirectoryStream<Path> entries = Files.newDirectoryStream(stagingDirectory, "delete-*")) {
+            for (Path path : purging) {
+                if (path.getFileName().toString().matches("purge-[a-f0-9-]{36}")
+                        && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                    removePurgedPackage(path);
+                }
+            }
             List<RetiredTask> retired = new ArrayList<>();
             for (Path path : entries) {
                 if (Files.isSymbolicLink(path) || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
                     throw failure("session.delete-cleanup-invalid", "A task cleanup tombstone is not a real directory");
+                }
+                // Older versions removed files in place. An incomplete package no longer
+                // identifies its workspace. Keep the storage-key fence, but do not let it
+                // prevent unrelated sessions from completing cleanup.
+                if (Files.notExists(path.resolve(METADATA_FILE), LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
                 }
                 CatalogMetadata rawMetadata = readMetadata(path);
                 if (!rawMetadata.workspace().equals(workspace)) {
@@ -1284,6 +1323,17 @@ public final class ProductSessionStore implements SessionStore {
         if (!retired.normalize().startsWith(stagingDirectory) || Files.isSymbolicLink(retired)) {
             throw failure("session.delete-cleanup-invalid", "Task cleanup tombstone escaped its private directory");
         }
+        Path purging = stagingDirectory.resolve("purge-" + UUID.randomUUID());
+        try {
+            Files.move(retired, purging, StandardCopyOption.ATOMIC_MOVE);
+            forcePublishedDirectory(stagingDirectory, "Task sidecar cleanup completion");
+            removePurgedPackage(purging);
+        } catch (IOException cause) {
+            throw failure("session.delete-cleanup-failed", "Could not retire completed cleanup", cause);
+        }
+    }
+
+    private void removePurgedPackage(Path retired) {
         try (Stream<Path> paths = Files.walk(retired)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(path);
@@ -1355,6 +1405,7 @@ public final class ProductSessionStore implements SessionStore {
             }
 
             List<Candidate> ordered = parentBeforeChild(root, children, admitted);
+            Map<String, Optional<TitleMetadata>> titles = new LinkedHashMap<>();
             long admittedBytes = 0;
             List<CodeSessionSummary> summaries = new ArrayList<>(ordered.size());
             for (Candidate candidate : ordered) {
@@ -1362,7 +1413,13 @@ public final class ProductSessionStore implements SessionStore {
                 if (admittedBytes > MAX_LIST_DATA_BYTES) {
                     throw failure("session.lineage-byte-limit", "Session family exceeds the bounded lineage-read budget");
                 }
-                summaries.add(summary(candidate));
+                CatalogMetadata metadata = candidate.metadata();
+                Optional<TitleMetadata> title = readTitle(packagePath(SessionId.of(metadata.sessionId())));
+                if (title.isEmpty() && metadata.sessionPurpose() == SessionPurpose.RECOVERY) {
+                    title = titles.get(metadata.forkedFromSessionId());
+                }
+                titles.put(metadata.sessionId(), title);
+                summaries.add(summary(candidate, title));
             }
             return Optional.of(
                     new CodeSessionLineage(selectedSessionId, SessionId.of(root.metadata().sessionId()), family.size(),
@@ -1493,18 +1550,22 @@ public final class ProductSessionStore implements SessionStore {
     }
 
     private CodeSessionSummary summary(Candidate candidate) throws IOException {
+        return summary(candidate, taskTitle(candidate.metadata()));
+    }
+
+    private CodeSessionSummary summary(Candidate candidate, Optional<TitleMetadata> retainedTitle) throws IOException {
         CatalogMetadata metadata = candidate.metadata();
         SessionId id = SessionId.of(metadata.sessionId());
         SessionPage page = join(store(id).page(SessionCursor.start(id), 1));
         if (page.head().version() < 1) {
             throw failure("session.catalog-empty-package", "Published Session package has no committed history");
         }
-        String title = sessionTitle(id, page.entries());
+        String title = retainedTitle.map(TitleMetadata::title).orElseGet(() -> firstUserTitle(page.entries()));
         if (title.isBlank()) {
             throw failure("session.catalog-title-missing", "Committed Session has no initial user title");
         }
         BasicFileAttributes data = regularAttributes(dataPath(id), "Session data path");
-        CodeSessionCompletion completion = completion(id, page);
+        CodeSessionCompletion completion = completion(id, metadata, page, false);
         return new CodeSessionSummary(id, title, data.lastModifiedTime().toInstant(), page.head().version(),
                 metadata.modelProfile().providerId(), metadata.modelProfile().model(),
                 metadata.modelProfile().reasoningEffort(), metadata.modelProfile().maxOutputTokens(), completion,
@@ -1525,7 +1586,7 @@ public final class ProductSessionStore implements SessionStore {
         return CodeSessionContinuation.RECOVERY_REQUIRED;
     }
 
-    private CodeSessionCompletion completion(SessionId sessionId, SessionPage firstPage) {
+    private CodeSessionCompletion completion(SessionId sessionId, CatalogMetadata metadata, SessionPage firstPage, boolean forAdmission) {
         long version = firstPage.head().version();
         SessionEntry tail;
         if (version == 1) {
@@ -1539,7 +1600,7 @@ public final class ProductSessionStore implements SessionStore {
             }
             tail = tailPage.entries().get(0);
         }
-        return isCompletedTurnBoundary(tail)
+        return completedBoundary(sessionId, metadata, tail, forAdmission)
                 ? CodeSessionCompletion.COMPLETED
                 : CodeSessionCompletion.INCOMPLETE;
     }
@@ -1571,10 +1632,29 @@ public final class ProductSessionStore implements SessionStore {
         Objects.requireNonNull(entries, "entries");
         try {
             prepare(sessionId);
-            return store(sessionId).append(sessionId, expectedVersion, entries);
+            return store(sessionId).append(sessionId, expectedVersion, journalEntries(entries));
         } catch (RuntimeException failure) {
             return CompletableFuture.failedFuture(failure);
         }
+    }
+
+    private static List<SessionEntry> journalEntries(List<SessionEntry> entries) {
+        // One excess entry preserves FileSessionStore's bounded capacity rejection.
+        return entries.stream().limit(SessionStore.MAX_PAGE_ENTRIES + 1L).map(entry -> {
+            AgentMessage message = entry.message();
+            if (!message.toolCalls().isEmpty() || message.providerContinuation()
+                    .filter(value -> DeepSeekChatCompletionsModel.PROVIDER_ID.equals(value.providerId())
+                            && DeepSeekChatCompletionsModel.CONTINUATION_PROTOCOL.equals(value.protocol()))
+                    .isEmpty()) {
+                return entry;
+            }
+            // DeepSeek final reasoning is private. Tool-round reasoning remains available for exact replay.
+            AgentMessage visible = AgentMessage.builder(message.id(), message.role())
+                .content(message.content())
+                .metadata(message.metadata())
+                .build();
+            return new SessionEntry(entry.sequence(), entry.runId(), visible, entry.createdAt(), entry.metadata());
+        }).toList();
     }
 
     private List<Candidate> candidates() throws IOException {
@@ -1631,9 +1711,13 @@ public final class ProductSessionStore implements SessionStore {
         Map<String, Candidate> byId = candidates
             .stream()
             .collect(Collectors.toUnmodifiableMap(candidate -> candidate.metadata().sessionId(), candidate -> candidate));
+        Set<String> recoveryParents = candidates.stream().map(Candidate::metadata)
+            .filter(metadata -> metadata.sessionPurpose() == SessionPurpose.RECOVERY)
+            .map(CatalogMetadata::forkedFromSessionId)
+            .collect(Collectors.toSet());
         Map<String, Candidate> newestByTask = new LinkedHashMap<>();
         Comparator<Candidate> newer = Comparator
-            .comparing((Candidate value) -> value.metadata().sessionPurpose() == SessionPurpose.RECOVERY)
+            .comparing((Candidate value) -> !recoveryParents.contains(value.metadata().sessionId()))
             .thenComparing(Candidate::updatedAt)
             .thenComparing(candidate -> candidate.metadata().sessionId());
         for (Candidate candidate : candidates) {
@@ -1804,9 +1888,11 @@ public final class ProductSessionStore implements SessionStore {
                 throw failure("session.fork-target-incomplete", "Published fork does not contain its declared snapshot");
             }
             if (purpose == SessionPurpose.RECOVERY && targetPrefix.head().version() != copiedEntries) {
-                throw new IllegalStateException("Recovery target was already consumed; choose a fresh target Session");
+                throw new IllegalStateException("Recovery target was already consumed; continue from that Session");
             }
-            if (!sourcePrefix.entries().equals(targetPrefix.entries())) {
+            // Existing forks may retain the original prefix. New forks of legacy history omit final reasoning.
+            if (!sourcePrefix.entries().equals(targetPrefix.entries())
+                    && !journalEntries(sourcePrefix.entries()).equals(targetPrefix.entries())) {
                 throw failure("session.fork-target-diverged", "Published fork does not match its declared source prefix");
             }
             return Optional.of(
@@ -1818,11 +1904,13 @@ public final class ProductSessionStore implements SessionStore {
         return Optional.empty();
     }
 
-    private static void requireCompletedTurnBoundary(SessionEntry entry) {
-        if (!isCompletedTurnBoundary(entry)) {
-            throw failure("session.fork-version-not-turn-boundary",
-                    "Historical forks require a completed visible assistant version");
+    private boolean completedBoundary(SessionId sessionId, CatalogMetadata metadata, SessionEntry tail, boolean forAdmission) {
+        // A recovery branch inherits its source prefix, not the source's terminal evidence record.
+        if (metadata.sessionPurpose() == SessionPurpose.RECOVERY && metadata.forkedFromVersion() == tail.sequence()) {
+            return false;
         }
+        // Catalog callers batch the authority reads. An admission must check the exact cut while holding its package lock.
+        return isCompletedTurnBoundary(tail) && (!forAdmission || !requiresRecovery.test(sessionId, tail));
     }
 
     private static boolean isCompletedTurnBoundary(SessionEntry entry) {
@@ -1943,10 +2031,26 @@ public final class ProductSessionStore implements SessionStore {
         return packagePath(sessionId).resolve(storageKey(sessionId) + ".jsonl");
     }
 
-    private String sessionTitle(SessionId sessionId, List<SessionEntry> entries) {
-        return readTitle(packagePath(sessionId))
-            .map(TitleMetadata::title)
-            .orElseGet(() -> firstUserTitle(entries));
+    private Optional<TitleMetadata> taskTitle(CatalogMetadata metadata) {
+        Set<String> visited = new HashSet<>();
+        CatalogMetadata current = metadata;
+        while (visited.size() < MAX_CATALOG_PACKAGES && visited.add(current.sessionId())) {
+            Optional<TitleMetadata> title = readTitle(packagePath(SessionId.of(current.sessionId())));
+            if (title.isPresent() || current.sessionPurpose() != SessionPurpose.RECOVERY) {
+                return title;
+            }
+            // Recovery packages written without a title can still use their logical task's retained title.
+            String parent = current.forkedFromSessionId();
+            Path parentPath = packagePath(SessionId.of(parent));
+            if (!Files.exists(parentPath, LinkOption.NOFOLLOW_LINKS)) {
+                break;
+            }
+            current = readMetadata(parentPath);
+            if (!current.sessionId().equals(parent) || !current.workspace().equals(metadata.workspace())) {
+                break;
+            }
+        }
+        return Optional.empty();
     }
 
     private static String firstUserTitle(List<SessionEntry> entries) {

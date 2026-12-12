@@ -1,3 +1,5 @@
+import { smokeRenderedTextExpression } from "./smoke-diagnostics.js";
+
 /** Renderer-side sampling only: a selected DOM row is not evidence of a paint. */
 export function smokeSessionSelectionExpression(targetSessionId: string, action: string): string {
   return `(() => new Promise((resolve, reject) => {
@@ -51,4 +53,22 @@ export function smokeSessionSelectionExpression(targetSessionId: string, action:
       finish(error);
     }
   }))()`;
+}
+
+/** Samples the route, deferred Session Rail, and rendered transcript in a single Renderer turn. */
+export function smokeProjectTaskRestorationExpression(sessionId: string, answer: string): string {
+  const timeline = smokeRenderedTextExpression('[role="log"][data-timeline-scroll]');
+  return `(() => {
+    const expected = ${JSON.stringify(sessionId)};
+    const route = new URL(location.href).searchParams.get('session');
+    if (route !== expected) return route === null ? 'route missing' : 'different route';
+    const rows = document.querySelectorAll('[data-session-selected="true"]');
+    if (rows.length === 0) return 'selected row missing';
+    if (rows.length > 1) return 'multiple selected rows';
+    const row = rows[0];
+    if (!(row instanceof HTMLElement) || !row.dataset.sessionId) return 'selected row identity missing';
+    if (row.dataset.sessionId !== expected) return 'different selected row';
+    if (row.dataset.sessionSwitching !== 'false') return 'selection unsettled';
+    return ${timeline}.includes(${JSON.stringify(answer)}) ? 'restored' : 'transcript answer missing';
+  })()`;
 }

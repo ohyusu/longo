@@ -66,39 +66,45 @@ final class LocalSandboxCommandRunner implements CommandRunner.Dispatcher {
 
     static LocalSandboxCommandRunner create(Path workspace, Path executionHome, Path executionTemporaryDirectory,
             Path executionControlDirectory) throws IOException {
-        String operatingSystem = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (operatingSystem.contains("mac")) {
-            return create(Backend.MACOS_SEATBELT, MACOS_SANDBOX_EXEC, workspace, executionHome,
-                    executionTemporaryDirectory, executionControlDirectory);
+        Launcher installed = installedLauncher();
+        Path canonicalWorkspace = canonicalDirectory(workspace, "workspace");
+        if (installed.backend() == Backend.LINUX_BUBBLEWRAP) {
+            requireLinuxProtectedMetadataMountable(canonicalWorkspace);
         }
-        if (operatingSystem.contains("linux")) {
-            Path launcher = LINUX_BWRAP_PATHS
-                .stream()
+        return new LocalSandboxCommandRunner(installed.backend(), installed.path().toRealPath(), canonicalWorkspace,
+                canonicalDirectory(executionHome, "execution home"),
+                canonicalDirectory(executionTemporaryDirectory, "execution temporary directory"),
+                canonicalDirectory(executionControlDirectory, "execution control directory"));
+    }
+
+    private record Launcher(Backend backend, Path path) {}
+
+    static Launcher installedLauncher() throws IOException {
+        Backend backend = platformBackend();
+        Path launcher = switch (backend) {
+            case MACOS_SEATBELT -> MACOS_SANDBOX_EXEC;
+            case LINUX_BUBBLEWRAP -> LINUX_BWRAP_PATHS.stream()
                 .filter(LocalSandboxCommandRunner::trustedExecutable)
                 .findFirst()
                 .orElseThrow(() -> new IOException(
                         "Local command sandbox is unavailable: install bubblewrap or configure the OCI boundary"));
-            return create(Backend.LINUX_BUBBLEWRAP, launcher, workspace, executionHome, executionTemporaryDirectory,
-                    executionControlDirectory);
+        };
+        if (!trustedExecutable(launcher)) {
+            throw new IOException("Trusted local sandbox launcher is unavailable: " + launcher);
+        }
+        return new Launcher(backend, launcher);
+    }
+
+    private static Backend platformBackend() throws IOException {
+        String operatingSystem = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (operatingSystem.contains("mac")) return Backend.MACOS_SEATBELT;
+        if (operatingSystem.contains("linux")) return Backend.LINUX_BUBBLEWRAP;
+        if (operatingSystem.startsWith("windows")) {
+            throw new WindowsLocalSandboxUnavailableException();
         }
         throw new IOException(
                 "Local command sandbox is unsupported on " + System.getProperty("os.name", "unknown")
                 + "; configure the OCI boundary or explicitly use complete access");
-    }
-
-    private static LocalSandboxCommandRunner create(Backend backend, Path launcher, Path workspace, Path executionHome,
-            Path executionTemporaryDirectory, Path executionControlDirectory) throws IOException {
-        if (!trustedExecutable(launcher)) {
-            throw new IOException("Trusted local sandbox launcher is unavailable: " + launcher);
-        }
-        Path canonicalWorkspace = canonicalDirectory(workspace, "workspace");
-        if (backend == Backend.LINUX_BUBBLEWRAP) {
-            requireLinuxProtectedMetadataMountable(canonicalWorkspace);
-        }
-        return new LocalSandboxCommandRunner(backend, launcher.toRealPath(), canonicalWorkspace,
-                canonicalDirectory(executionHome, "execution home"),
-                canonicalDirectory(executionTemporaryDirectory, "execution temporary directory"),
-                canonicalDirectory(executionControlDirectory, "execution control directory"));
     }
 
     private LocalSandboxCommandRunner(Backend backend, Path launcher, Path workspace, Path executionHome,

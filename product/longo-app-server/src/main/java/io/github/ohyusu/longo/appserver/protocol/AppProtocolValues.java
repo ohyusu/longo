@@ -27,6 +27,17 @@ public final class AppProtocolValues {
     private AppProtocolValues() {
     }
 
+    /** A cursor must advance within the same bounded result or end exactly at its total. */
+    static void validatePage(int cursor, int size, int nextCursor, int total, int maximum) {
+        if (cursor < 0 || cursor > total || size < 0 || size > maximum || size > total - cursor) {
+            throw new IllegalArgumentException("Invalid snapshot page bounds");
+        }
+        int end = cursor + size;
+        if (end == total ? nextCursor != -1 : size == 0 || nextCursor != end) {
+            throw new IllegalArgumentException("Snapshot cursor does not advance by the returned count");
+        }
+    }
+
     /**
      * Validates an already normalized, bounded human approval reason without changing it.
      * Newlines and tabs remain part of the audit text; other unsafe display characters

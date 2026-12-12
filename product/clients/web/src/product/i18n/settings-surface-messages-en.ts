@@ -1,7 +1,13 @@
 import type { settingsSurfaceMessagesZh } from "./settings-surface-messages-zh";
 
 export const settingsSurfaceMessagesEn = {
-  "settings.description.desktop": "Appearance and layout stay on this device. API keys stay only in the system credential store.",
+  "settings.savedPermissionUnverified": "Configuration saved. Reconnecting. The provider returned 403. Verify access with a real task.",
+  "settings.validationModelUnavailable": "The selected model is unavailable. Check access or choose a different model. The configuration was not saved.",
+  "settings.validationInvalidResponse": "Unexpected response format. Check the endpoint and API protocol. The configuration was not saved.",
+  "settings.validationRejected": "Connection validation failed, so the configuration was not saved. Check the key or selected model.",
+  "settings.validationRejectedNewKey": "The provider rejected the new key, so it was not saved and the current connection still uses the previous key. Copy the correct API key and save again.",
+  "settings.validationNotReady": "The connection is not ready, so neither the configuration nor key was changed. Check the network or try again later.",
+  "settings.description.desktop": "Appearance and layout stay on this device. Installed releases use the system credential store. Local directory builds use a private user file. Environment keys are managed outside the app.",
   "settings.description.browser": "Appearance and layout stay on this device. The browser never reads or stores API keys.",
   "settings.appearance": "Appearance",
   "settings.theme": "Theme",
@@ -50,7 +56,7 @@ export const settingsSurfaceMessagesEn = {
   "settings.connection.unauthenticated": "API key rejected",
   "settings.connection.unauthenticatedDetail": "Enter a new API key, then save and reconnect.",
   "settings.connection.permissionDenied": "The key was not rejected, but the check lacks permission",
-  "settings.connection.permissionDeniedDetail": "OpenAI returned 403. Project, model, or model-directory access may be restricted; you can still save and verify with a real task.",
+  "settings.connection.permissionDeniedDetail": "The provider returned 403. Access may be restricted. After saving, verify with a real task.",
   "settings.connection.modelUnavailable": "Current model unavailable",
   "settings.connection.modelUnavailableDetail": "This key cannot currently use the selected model. Choose another model, then save and reconnect.",
   "settings.connection.providerUnavailable": "The model provider is temporarily unavailable",

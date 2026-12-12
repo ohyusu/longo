@@ -1,8 +1,10 @@
 # Longo Kernel Contract
 
+English | [简体中文](KERNEL_CONTRACT.zh.md)
+
 > Status: Normative
 > Engineering law: [Architecture & Engineering Principles](ARCHITECTURE_PRINCIPLES.md)
-> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
+> Architecture source: [Longo architecture](LONGO_ARCHITECTURE.md)
 
 ## Mission
 
@@ -107,24 +109,18 @@ decision algebras:
 1. a Tool-admission gate after exact binding, schema/closure validation, and
    Kernel limit reservation, but before intent commit and before any executable
    handler dispatch; it returns `ACCEPT` or `REJECT`;
-2. a finalization gate after local candidate/schema validation, but before final
-   commit; it returns `ACCEPT`, `CONTINUE`, or `REJECT`.
+2. a finalization gate for a final model candidate after local candidate/schema validation, but before final commit; it returns `ACCEPT`, `CONTINUE`, or `REJECT`. A tool that explicitly completes a Run follows the separate tool-result admission path.
 
 `CONTINUE` does not rewrite the candidate. The runtime atomically commits that
 candidate with bounded runtime-owned feedback and starts a newly materialized
 Step under the existing Run limits.
 
-In a Durable host, the validated candidate is frozen before gate invocation.
-Gate invocation is a manual-recovery Effect; its closed decision is persisted
-before a replayable reducer applies it. The gate object itself is never
-persisted. Failure, timeout, or cancellation leaves the candidate undecided
-and requires ordinary Effect recovery; reduction performs no ambient I/O.
+In a Durable host, freeze the validated candidate before invoking a gate. The current implementation persists the observation under the original Effect identity before applying its decision. Recovery reads the retained result or reconciles the original observation; it does not invoke the gate again. If neither exists, the outcome remains unknown. The gate object itself is never persisted. A timeout, failure or cancellation cannot fabricate a decision. Reduction performs no new external I/O. See [Durable conformance](../reference/DURABLE_CONFORMANCE.md).
 
 Each position accepts at most one Host-composed gate. Neither gate can rewrite
 facts, invoke a Tool, replace a binding, or become a middleware chain. Their
 contracts contain no policy, approval, risk, guardrail, or Extension
-vocabulary. A null, exception, timeout, or cancellation fails closed as a Host
-boundary failure.
+vocabulary. A null, unclassified gate exception or gate timeout fails closed as a Host boundary failure; an accepted cancellation retains its cancellation semantics. Neither permits dispatch or final adoption.
 
 ## Failure law
 

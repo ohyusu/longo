@@ -37,6 +37,11 @@ final class GitResourceWorkerLauncher implements WorkspaceResourceExecution.Fixe
         var reader=new GitResourceWorkerLauncher(jdkHome,classpath,userHome,limits);
         return snapshot(reader.invoke(List.of("READ_ONLY_INSPECT",sourceRoot.toString(),workspace.toString()),true));
     }
+    static GitResourceSourceInspector.Snapshot inspectDestination(Path jdkHome, List<Path> classpath, Path userHome,
+            Path sourceRoot, Path workspace, WorkspaceResourcePlan.MaterializationBudget limits) throws IOException {
+        var reader = new GitResourceWorkerLauncher(jdkHome, classpath, userHome, limits);
+        return snapshot(reader.invoke(List.of("READ_ONLY_INSPECT", "DESTINATION", sourceRoot.toString(), workspace.toString()), true));
+    }
     GitResourceObjects.ClosureReceipt inspectClosure(Path repositoryRoot, Path executionWorkspace, String commitOid) {
         WorkspaceResourcePlan.absolute(repositoryRoot); WorkspaceResourcePlan.absolute(executionWorkspace);
         if (!commitOid.matches("[0-9a-f]{40}") || !executionWorkspace.startsWith(repositoryRoot))

@@ -82,6 +82,21 @@ test("canceling credential setup leaves the retained encrypted file unchanged", 
   assert.deepEqual(readFileSync(f.file), f.original);
 });
 
+test("a settings change launches with fresh configuration after the initial credential failure", async () => {
+  const f = await fixture();
+  f.backend.failDecryption = true;
+  let initialLaunches = 0;
+  let freshLaunches = 0;
+  const result = await launchWithCredentialRecovery(
+    () => { initialLaunches += 1; return f.store.read("deepseek"); },
+    async () => true,
+    async () => { freshLaunches += 1; return "replacement provider"; },
+  );
+  assert.equal(result, "replacement provider");
+  assert.equal(initialLaunches, 1);
+  assert.equal(freshLaunches, 1);
+});
+
 test("a second credential failure closes the attempt without another settings loop or deletion", async () => {
   const f = await fixture();
   f.backend.failDecryption = true;

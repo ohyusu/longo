@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.api.model;
 
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 
@@ -20,12 +21,30 @@ public interface AgentModel {
     String id();
 
     /**
+     * Non-secret, stable SHA-256 identity of the actual execution binding
+     * beyond the logical model ID. Adapters that know the route supply it;
+     * an empty value leaves binding qualification to the Host's model ID.
+     * Decorators must preserve the scope. Never derive it from credentials.
+     *
+     * @return optional lowercase hexadecimal SHA-256 execution scope
+     */
+    default Optional<String> executionScope() {
+        return Optional.empty();
+    }
+
+    /**
      * {@return capabilities used to reject unsupported agent definitions}
      */
     ModelCapabilities capabilities();
 
     /**
      * Starts exactly one provider turn.
+     *
+     * <p>If the context reserves a single physical attempt, implementations
+     * must not silently replay a dispatched model request or follow redirects
+     * to another request. If that contract cannot be established, reject
+     * before dispatch. A completed failure or cancellation is not proof that
+     * the remote Provider did not accept a request.</p>
      *
      * <p>The sink accepts concurrent progress while this call is open. The runtime
      * closes it before adopting the response or leaving the call, completing any

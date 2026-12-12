@@ -34,7 +34,7 @@ import java.util.function.Supplier;
  * stays inside {@link LongoAppServer}.
  */
 final class AppWebSocketGateway implements AutoCloseable {
-    private static final int MAX_REPLAY_FRAMES = 2_048;
+    private static final int MAX_REPLAY_FRAMES = WebSocketEnvelopeCodec.MAX_REPLAY_FRAMES;
     private static final long MAX_REPLAY_BYTES = 8L * 1_024 * 1_024;
     private static final int MAX_VOLATILE_BATCH_FRAMES = 32;
     private static final long MAX_VOLATILE_BATCH_BYTES = 64L * 1_024;
@@ -61,6 +61,7 @@ final class AppWebSocketGateway implements AutoCloseable {
     private boolean volatileFlushScheduled;
     private boolean closed;
     private boolean protocolEnded;
+    private boolean protocolCompletedNormally;
     private boolean protocolStopping;
     private Connection active;
     private AppProtocolPump pump;
@@ -183,11 +184,24 @@ final class AppWebSocketGateway implements AutoCloseable {
             if (!connection.tryAuthenticate()) {
                 return;
             }
-            replaced = active;
-            active = connection;
-            connection.send(WebSocketEnvelopeCodec.serverHello(epoch, connection.id(), sequence + 1));
+            if (!connection.send(WebSocketEnvelopeCodec.serverHello(epoch, connection.id(), sequence + 1))) {
+                return;
+            }
             for (ReplayFrame frame : missed) {
-                connection.send(frame.message());
+                // Reserve one hello slot for a disconnected client's bounded replay.
+                // Handover candidates must still fit alongside the live controller.
+                if (!connection.send(frame.message(), active == null ? MAX_REPLAY_FRAMES + 1 : MAX_REPLAY_FRAMES)) {
+                    return;
+                }
+            }
+            // A peer close can retire the queue before detach acquires the gateway lock.
+            // Commit the handover only while the admitted hello and replay still belong to a live connection.
+            synchronized (connection) {
+                if (connection.connectionClosed) {
+                    return;
+                }
+                replaced = active;
+                active = connection;
             }
         }
         if (replaced != null && replaced != connection) {
@@ -313,6 +327,7 @@ final class AppWebSocketGateway implements AutoCloseable {
             }
             owned = pump;
             if (owned == null) {
+                protocolStopping = true;
                 protocolCompleted();
                 return true;
             }
@@ -334,6 +349,19 @@ final class AppWebSocketGateway implements AutoCloseable {
         }
     }
 
+    /** Observation only. A failed protocol cannot prove a clean idle shutdown. */
+    int idleShutdownStatus() {
+        synchronized (lock) {
+            if (closed || !protocolStopping) {
+                return 409;
+            }
+            if (!protocolEnded) {
+                return 202;
+            }
+            return protocolCompletedNormally ? 204 : 503;
+        }
+    }
+
     private void protocolCompleted() {
         synchronized (lock) {
             if (closed) {
@@ -342,6 +370,7 @@ final class AppWebSocketGateway implements AutoCloseable {
             // Completion is terminal for this Host, not a cursor reset. A new
             // renderer must not silently create a second protocol authority.
             protocolEnded = true;
+            protocolCompletedNormally = true;
             flushVolatileLocked();
             for (Connection connection : connections.values()) {
                 connection.closeAfterDrain(1_000, "App Protocol ended");
@@ -399,7 +428,7 @@ final class AppWebSocketGateway implements AutoCloseable {
     private record ReplayFrame(long sequence, String message, long bytes) {}
 
     private final class Connection {
-        private static final int MAX_PENDING_FRAMES = 2_048;
+        private static final int MAX_PENDING_FRAMES = MAX_REPLAY_FRAMES;
         private static final long MAX_PENDING_BYTES = 12L * 1_024 * 1_024;
         private final String id;
         private final Session session;
@@ -433,10 +462,14 @@ final class AppWebSocketGateway implements AutoCloseable {
         }
 
         boolean send(String message) {
+            return send(message, MAX_PENDING_FRAMES);
+        }
+
+        private boolean send(String message, int frameLimit) {
             boolean start;
             int bytes = message.getBytes(StandardCharsets.UTF_8).length;
             synchronized (this) {
-                if (connectionClosed || outbound.size() >= MAX_PENDING_FRAMES
+                if (connectionClosed || outbound.size() >= frameLimit
                         || outboundBytes + bytes > MAX_PENDING_BYTES) {
                     close(1_013, "WebSocket output queue is saturated");
                     return false;

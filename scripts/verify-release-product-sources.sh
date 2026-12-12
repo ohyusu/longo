@@ -107,6 +107,8 @@ testing/fixtures/release-protocol-consumer/jpms/module-info.java
 testing/fixtures/release-http-consumer/pom.xml
 testing/fixtures/release-http-consumer/src/main/java/example/httpconsumer/HttpConsumer.java
 testing/fixtures/release-http-consumer/jpms/module-info.java
+testing/fixtures/release-openai-consumer/pom.xml
+testing/fixtures/release-openai-consumer/OpenAiConsumer.java
 testing/fixtures/release-harness-tests-consumer/pom.xml
 testing/fixtures/release-harness-tests-consumer/src/test/java/example/harnesstests/HarnessTestsLink.java
 scripts/windows-batch-command.ts

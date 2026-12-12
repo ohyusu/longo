@@ -19,6 +19,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import io.github.ohyusu.longo.appserver.task.CodeCollaborationMode;
 import io.github.ohyusu.longo.appserver.task.CodeApprovalPolicy;
 import io.github.ohyusu.longo.appserver.task.CodeQuestionProvider;
 import io.github.ohyusu.longo.appserver.task.CodeRunIntent;
@@ -47,6 +48,32 @@ class LongoCodeProductHostExecutionRecoveryTest {
     Path workspace;
     @TempDir
     Path runtimeRoot;
+
+    @Test
+    void planCannotIgnoreOrSkipCleanupOfAnExistingContainerExecution() throws Exception {
+        Path runtime = runtimeWithRecoverableFirstProbe();
+        ScriptedModel model = new ScriptedModel("plan-registered-domain");
+        failInitialProbe(configuration(runtime, workspace, true), model);
+        ProductHostConfiguration local = configuration(runtime, workspace, false);
+        CodeTaskRequest plan = new CodeTaskRequest(approval -> CompletableFuture.completedFuture(
+                new ApprovalDecision(ApprovalDecision.Outcome.REJECTED, "test", "No model effects", Instant.now())),
+                CodeQuestionProvider.unavailable(), Optional.empty(), CodeRunIntent.NORMAL,
+                CodeApprovalPolicy.REQUEST_APPROVAL,
+                CodeCollaborationMode.PLAN);
+        assertThatThrownBy(() -> new LongoCodeProductHost(local, model).open(plan))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Prior OCI workspace execution could not be reconciled");
+        assertThat(runtime.resolveSibling("docker." + firstId() + ".removed")).doesNotExist();
+        assertThat(model.requests()).isEmpty();
+
+        Files.createFile(runtime.resolveSibling("docker.allow-cleanup"));
+        try (CodeTask task = new LongoCodeProductHost(local, model).open(plan)) {
+            assertThat(runtime.resolveSibling("docker." + firstId() + ".removed")).exists();
+            assertThat(Files.readString(runtime.resolveSibling("docker.count")).trim()).isEqualTo("1");
+            assertThat(model.requests()).isEmpty();
+            task.closeAsync().toCompletableFuture().join();
+        }
+    }
 
     @Test
     void unresolvedContainerExecutionBlocksLocalAndOverlappingWorkspaceAdmission() throws Exception {

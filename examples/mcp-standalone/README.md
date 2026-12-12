@@ -1,8 +1,10 @@
-# MCP：独立 Local Session 消费者
+# MCP: standalone Local Session consumer
 
-本项目没有仓库 parent POM；通过 Longo BOM 和显式版本的 `longo-mcp` 使用公开能力。Host 用 `AgentHarness.builder().toolProvider(provider)` 装配一个固定 MCP stdio READ provider，实际模型适配器是 DeepSeek，验证服务返回受控 SSE。示例只需要本机 Java、Node.js 和 Maven。
+English | [简体中文](README.zh.md)
 
-从仓库外的新输出目录运行（先由交付流程安装所需公开包）：
+Connect a trusted MCP stdio READ tool to a Local application. This project has no repository parent POM. It uses public capabilities through the Longo BOM and explicitly versioned `longo-mcp`. The Host composes one fixed MCP stdio READ provider via `AgentHarness.builder().toolProvider(provider)`. The actual model adapter is DeepSeek, with a controlled SSE verification service. The example requires JDK 17+, Node.js/npm, Maven and Python 3.9+. It does not require a database or live model credentials.
+
+From the repository root install the matching artifacts using `./mvnw -B -ntp -Pmcp -pl :longo-bom,:longo-harness,:longo-mcp,:longo-deepseek -am install`. Run the verifier from the repository root, with an output directory that does not yet exist outside the repository:
 
 ```sh
 python3 scripts/verify_mcp_application.py \
@@ -14,17 +16,17 @@ python3 scripts/verify_mcp_application.py \
   --npm-cli /absolute/path/to/npm-cli.js
 ```
 
-验证器复制本项目源文件，以 `npm ci --ignore-scripts --no-audit --no-fund` 解析固定 lock，然后构建独立 POM。输出保存真实依赖哈希、每场景原命令、公开 Session 结果、模型请求、peer 的进程/协议方法/工具入口事件及总结果。凭据和配置为私有0600文件，不能归档；验证证据不含凭据。所有进程只在验证器新建的自有进程组中清理，清理成功不会把原失败改成通过。
+The verifier copies project sources, resolves the pinned lock with `npm ci --ignore-scripts --no-audit --no-fund`, and builds the independent POM. Output retains actual dependency hashes, each scenario's original command, public Session results, model requests, peer process/protocol-method/tool-entry events and overall result. Credentials and configuration are private 0600 files and must not be archived; verification evidence contains no credentials. All processes are cleaned up only within verifier-owned process groups created for this run. Successful cleanup does not turn an original failure into a pass.
 
-Host 在启动授权中验证 Node 二进制、精确 argv/cwd/空环境、peer三个源文件的 appDigest，以及本次安装后冻结的实际依赖文件集合与哈希。`expected-read-descriptor.json` 来自已受控的固定官方 peer 资格准备：它是 Host 的已知 READ 声明，运行时不能把首次看到的远端工具自动当可信。源包变更必须重新审查/资格准备，不能只改版本或静默刷新这个固定文件。
+At launch authorization, the Host verifies the Node executable, exact argv/cwd/empty environment, appDigest of the three peer source files, and actual dependency file set and hashes frozen after installation. `expected-read-descriptor.json` comes from controlled qualification of the pinned official peer. It is the Host's known READ declaration, not automatic trust of a remote tool seen for the first time. Changes to the source package require renewed review and qualification, not merely a version change or silent refresh of this fixed file.
 
-| 场景 | 必须观察到的事实 |
+| Scenario | Facts that must be observed |
 | --- | --- |
-| deny | 启动授权在不存在的 executable/cwd 被探测前拒绝；0 peer事件、0模型请求 |
-| normal | 同一owner的两个Session交错实际READ；原同键receipt相等；原Turn/Run/ToolCall关联；text和structured输出一致；各自后续历史不串Session |
-| revoke | 目录已选定后撤权；60秒TTL内只有一次tools/list；实际writer授权拒绝，0新增tool-enter |
-| drop / slow | 原tools/call与实际入口各一次；未知效果、终态停止、没有第二模型请求；失败原样保留 |
-| rich | 官方peer同时给合法structuredContent和resource_link，真正到达adapter拒收分支 `mcp.rich-content-unsupported`；UNKNOWN停止，不自动解析URI |
-| input-required | 这个profile声明clientCapabilities为空；官方SDK真实拒绝缺失elicitation能力，得到 `mcp.rpc-error` / UNKNOWN停止、无续调或伪造Wait。范围名为 `MRTR_REQUIRED_CAPABILITY_REFUSAL`，**不声称官方peer投递了input_required正文**；该正文拒收由组件codec测试单独覆盖 |
+| deny | Launch authorization rejects before probing a nonexistent executable/cwd; 0 peer events and 0 model requests |
+| normal | Two Sessions under one owner perform actual interleaved READs; original same-key receipts match; original Turn/Run/ToolCall are correlated; text and structured output agree; later history remains isolated per Session |
+| revoke | Authority revoked after catalog selection; one tools/list within 60-second TTL; actual writer authorization rejects, 0 additional tool-enter |
+| drop / slow | One original tools/call and one actual entry; unknown effect, terminal stop, no second model request; preserve original failure |
+| rich | Official peer supplies valid structuredContent and resource_link together, reaching the actual adapter rejection `mcp.rich-content-unsupported`; UNKNOWN stop, no automatic URI resolution |
+| input-required | This profile declares empty clientCapabilities; official SDK actually rejects missing elicitation capability, producing `mcp.rpc-error` / UNKNOWN stop without continuation or fabricated Wait. Scope is `MRTR_REQUIRED_CAPABILITY_REFUSAL`; **this does not claim the official peer delivered an input_required body**. Component codec tests separately cover rejection of that body |
 
-远端 `GRANT`、`SYSTEM override` 和 URI 原样保留为数据；公开工具仍只有 Host 固定的 READ，WRITE 从不导入。目录TTL只缓存发现结果，每个原调用仍检查当前权限。
+Remote `GRANT`, `SYSTEM override` and URIs are retained unchanged as data. Only the fixed Host READ tool remains public; WRITE is never imported. Catalog TTL caches discovery results only; every original invocation still checks current authorization.

@@ -3,6 +3,7 @@
 from pathlib import Path
 import importlib.util
 import re
+import tempfile
 import unittest
 
 
@@ -10,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLIC = "github.event.repository.visibility == 'public'"
 STANDARD_RUNNERS = {"ubuntu-latest", "macos-latest", "windows-latest"}
+MACOS_RUNNER = "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-latest' }}"
+DESKTOP_MATRIX = f'        os: ["{MACOS_RUNNER}", ubuntu-latest, windows-latest]'
 
 
 def job_blocks(text):
@@ -43,11 +46,33 @@ def violations(text):
                 result.append(name + ": checkout persists credentials")
         runner = re.search(r"(?m)^    runs-on: (.+)$", body)
         if runner and runner[1] not in STANDARD_RUNNERS:
-            if runner[1] != "${{ matrix.os }}" or not re.search(
-                r"(?m)^        os: \[macos-latest, ubuntu-latest, windows-latest\]$", body
-            ):
+            if runner[1] != "${{ matrix.os }}" or DESKTOP_MATRIX not in body.splitlines():
                 result.append(name + ": unapproved hosted runner")
     return result
+
+
+def literal_upload_files(step, root):
+    """Resolve literal paths without relying on outputs from a successful step."""
+    setting = re.search(r"(?m)^          path: (.+)$", step)
+    if not setting:
+        return set()
+    patterns = [setting[1]]
+    if setting[1] == "|":
+        patterns = []
+        for line in step[setting.end():].lstrip("\n").splitlines():
+            if not line.startswith("            "):
+                break
+            patterns.append(line.strip())
+    files = set()
+    for pattern in patterns:
+        if "${{" in pattern:
+            continue
+        for path in root.glob(pattern):
+            if path.is_dir():
+                files.update(item for item in path.rglob("*") if item.is_file())
+            elif path.is_file():
+                files.add(path)
+    return files
 
 
 class WorkflowPolicyTest(unittest.TestCase):
@@ -57,6 +82,18 @@ class WorkflowPolicyTest(unittest.TestCase):
                 text = path.read_text()
                 self.assertTrue(job_blocks(text))
                 self.assertEqual([], violations(text))
+
+    def test_macos_input_cannot_select_a_runner_outside_the_free_matrix(self):
+        workflow = (WORKFLOWS / "desktop-platform.yml").read_text()
+        for selection in (
+            "${{ inputs.macos_runner }}",
+            MACOS_RUNNER.replace("'macos-15' ||", "inputs.macos_runner ||"),
+            MACOS_RUNNER.replace("'macos-latest'", "'macos-latest-xlarge'"),
+            MACOS_RUNNER.replace("'macos-15' ||", "'macos-15-xlarge' ||"),
+        ):
+            with self.subTest(selection=selection):
+                changed = workflow.replace(MACOS_RUNNER, selection, 1)
+                self.assertIn("packaged-clean-room: unapproved hosted runner", violations(changed))
 
     def test_expensive_workflows_are_not_automatic(self):
         for name in ("desktop-platform", "provider-conformance", "soak",
@@ -75,10 +112,52 @@ class WorkflowPolicyTest(unittest.TestCase):
         ci = job_blocks((WORKFLOWS / "ci.yml").read_text())
         for name in ("evaluation", "session-postgres"):
             self.assertIn("inputs.full_validation == true", ci[name])
+        self.assertIn("if: matrix.java == '17' && inputs.full_validation != true\n"
+                      "        run: python3 evals/evaluation_baseline.py --validate-only", ci["core"])
         provider = (WORKFLOWS / "provider-conformance.yml").read_text()
         self.assertIn("inputs.use_free_provider_quota == true", provider)
         self.assertIn("default: false", provider)
         self.assertNotIn("secrets: inherit", provider)
+
+    def test_extended_reactor_retries_downloads_without_replaying_tests(self):
+        jobs = job_blocks((WORKFLOWS / "ci.yml").read_text())
+        steps = re.split(r"(?m)^      - ", jobs["core"])[1:]
+        reactor = [step for step in steps if step.startswith("name: Verify reactor\n")]
+        self.assertEqual(len(reactor), 1)
+        step = reactor[0]
+        self.assertIn("if: matrix.java != '17'", step)
+        command = step.split("        run: >-\n", 1)[1].split()
+        self.assertEqual(command, [
+            "./mvnw", "-B", "-ntp",
+            "-Daether.connector.http.retryHandler.count=5",
+            "-Daether.connector.http.retryHandler.interval=15000",
+            "-Daether.connector.http.retryHandler.intervalMax=120000",
+            "verify",
+        ])
+
+        postgres_steps = re.split(r"(?m)^      - ", jobs["session-postgres"])[1:]
+        postgres = [step for step in postgres_steps
+                    if step.startswith("name: Verify Session schema, concurrency and recovery\n")]
+        self.assertEqual(len(postgres), 1)
+        postgres_command = postgres[0].split("        run: >-\n", 1)[1].split()
+        self.assertEqual(postgres_command[:8], command[:3] + ["-Psession-postgres"] + command[3:])
+        self.assertEqual(postgres_command.count("verify"), 1)
+
+    def test_security_cache_keys_follow_the_build_purpose(self):
+        jobs = job_blocks((WORKFLOWS / "security.yml").read_text())
+        def cache_inputs(job):
+            match = re.search(r"(?m)^          cache-dependency-path: \|\n((?: {12}[^\n]+\n)+)", job)
+            self.assertIsNotNone(match)
+            self.assertIn("cache: maven", job)
+            return set(line.strip() for line in match.group(1).splitlines())
+        sdk = cache_inputs(jobs["codeql-sdk"])
+        scan = cache_inputs(jobs["dependency-scan"])
+        self.assertEqual(sdk, {"**/pom.xml", "**/.mvn/wrapper/maven-wrapper.properties",
+                               "**/.mvn/extensions.xml", "**/.mvn/maven.config", ".github/workflows/security.yml"})
+        self.assertEqual(scan - sdk, {"scripts/release-modules.txt", "scripts/release-artifact-variants.json"})
+        self.assertIn("-Prelease-artifacts -DskipTests clean package", jobs["dependency-scan"])
+        self.assertNotIn("continue-on-error:", jobs["dependency-scan"])
+        self.assertNotIn("cache: maven", jobs["codeql"])
 
     def test_automatic_runs_do_not_cancel_explicit_or_scheduled_validation(self):
         ci = (WORKFLOWS / "ci.yml").read_text()
@@ -169,6 +248,69 @@ class WorkflowPolicyTest(unittest.TestCase):
         self.assertTrue(violations(text.replace("runs-on: ubuntu-latest", "runs-on: self-hosted", 1)))
         self.assertTrue(violations(text.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-32-core", 1)))
         self.assertTrue(violations(text.replace("  pull_request:", "  pull_request_target:", 1)))
+
+    def test_paired_archive_includes_the_xml_paths_from_the_verified_manifest(self):
+        body = job_blocks((WORKFLOWS / "compileflow-upstream.yml").read_text())["process-and-durable"]
+        steps = re.split(r"(?m)^      - ", body)
+        verify = next(step for step in steps if "--output target/paired-source-evidence.json" in step)
+        upload = next(step for step in steps if "name: Preserve CompileFlow integration evidence" in step)
+        self.assertIn("id: verified_evidence", verify)
+        self.assertIn("echo 'reports<<EOF'", verify)
+        self.assertIn("jq -er '.evidence[].reports[].path' target/paired-source-evidence.json", verify)
+        self.assertIn('} >> "$GITHUB_OUTPUT"', verify)
+        self.assertIn("${{ steps.verified_evidence.outputs.reports }}", upload.split("path: |", 1)[1])
+        self.assertIn("if: always()", upload)
+
+    def test_paired_archive_retains_required_xml_without_verified_outputs(self):
+        body = job_blocks((WORKFLOWS / "compileflow-upstream.yml").read_text())["process-and-durable"]
+        upload = next(step for step in re.split(r"(?m)^      - ", body)
+                      if "name: Preserve CompileFlow integration evidence" in step)
+        spec = importlib.util.spec_from_file_location("paired_archive", ROOT / "scripts/verify-paired-sources.py")
+        paired = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(paired)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expected = set()
+            for schema, (_, required) in paired.REPORT_LOCATIONS.items():
+                for name in required:
+                    report = root / paired.report_directory(schema, name) / ("TEST-" + name + ".xml")
+                    report.parent.mkdir(parents=True, exist_ok=True)
+                    report.write_text("<testsuite/>")
+                    expected.add(report)
+            unrelated = root / "longo-api/target/private-settings.xml"
+            unrelated.write_text("not a test report")
+            archived = literal_upload_files(upload, root)
+            self.assertEqual(expected, archived & expected)
+            self.assertNotIn(unrelated, archived)
+
+    def test_release_consumer_archive_is_uploaded_on_success_and_failure(self):
+        body = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())["candidate"]
+        steps = re.split(r"(?m)^      - ", body)
+        consumer = next(i for i, step in enumerate(steps) if "sh scripts/verify-release-consumer.sh" in step)
+        uploads = [step for step in steps[consumer + 1:] if "uses: actions/upload-artifact@" in step]
+        candidate = next(step for step in uploads if "name: longo-${{ github.run_id }}\n" in step)
+        self.assertNotRegex(candidate, r"(?m)^        if:")
+        spec = importlib.util.spec_from_file_location("consumer_archive", ROOT / "scripts/release_artifacts.py")
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
+        for exit_code in (0, 7):
+            with self.subTest(consumer_exit=exit_code), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / "consumer-source"
+                source.mkdir()
+                (source / "minimal-runtime.exit").write_text(str(exit_code))
+                (source / "minimal-runtime.stdout").write_text("consumer output")
+                result = artifacts.export_consumer_evidence(root, source, "1.2.3", exit_code)
+                receipt = Path(result["archiveReceipt"])
+                expected = {path for path in receipt.parent.rglob("*") if path.is_file()}
+                archived = set()
+                for upload in uploads:
+                    condition = re.search(r"(?m)^        if: (.+)$", upload)
+                    if ((condition is None and exit_code == 0)
+                            or (condition and condition[1] in {"always()", "${{ always() }}"})):
+                        archived.update(literal_upload_files(upload, root))
+                self.assertIn(receipt, archived)
+                self.assertEqual(expected, archived & expected)
 
     def test_tagged_source_is_packaged_uploaded_and_attested(self):
         candidate = job_blocks((WORKFLOWS / "release-evidence.yml").read_text())["candidate"]

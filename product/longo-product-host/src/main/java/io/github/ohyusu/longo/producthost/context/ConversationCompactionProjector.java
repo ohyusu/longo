@@ -5,6 +5,7 @@ import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.TurnId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
+import io.github.ohyusu.longo.api.tool.ToolResult;
 import io.github.ohyusu.longo.api.model.AgentModel;
 import io.github.ohyusu.longo.api.model.ModelCallContext;
 import io.github.ohyusu.longo.api.model.ModelExecutionException;
@@ -162,6 +163,7 @@ public final class ConversationCompactionProjector implements ContextProjector, 
                 omitted.add(message.id().value());
             }
         }
+        retainUnknownCalls(omitted, canonical);
         if (omitted.isEmpty()) {
             return CompletableFuture.failedFuture(
                     knownFailure("product.context-compaction-no-boundary",
@@ -365,8 +367,31 @@ public final class ConversationCompactionProjector implements ContextProjector, 
     }
 
     private static List<AgentMessage> apply(ProductConversationCompactionState state, List<AgentMessage> messages) {
-        return apply(new LinkedHashSet<>(state.omittedMessageIds()), state.summary(), state.sourceSha256(),
-                state.revision(), messages);
+        Set<String> omitted = new LinkedHashSet<>(state.omittedMessageIds());
+        // Persisted summaries written before UNKNOWN protection must obey the same rule.
+        retainUnknownCalls(omitted, messages);
+        return apply(omitted, state.summary(), state.sourceSha256(), state.revision(), messages);
+    }
+
+    private static void retainUnknownCalls(Set<String> omitted, List<AgentMessage> messages) {
+        for (int index = 0; index < messages.size(); index++) {
+            AgentMessage assistant = messages.get(index);
+            if (assistant.role() != MessageRole.ASSISTANT || assistant.toolCalls().isEmpty()) {
+                continue;
+            }
+            int first = index;
+            boolean unknown = false;
+            while (index + 1 < messages.size() && messages.get(index + 1).role() == MessageRole.TOOL) {
+                unknown |= messages.get(++index).toolResult()
+                    .map(fact -> fact.outcome() == ToolResult.Outcome.UNKNOWN).orElse(false);
+            }
+            if (unknown) {
+                // Preserve the whole batch so every call still has its matching result.
+                for (int keep = first; keep <= index; keep++) {
+                    omitted.remove(messages.get(keep).id().value());
+                }
+            }
+        }
     }
 
     private static List<AgentMessage> apply(Set<String> omittedIds, String summary, String sourceSha256, long revision,

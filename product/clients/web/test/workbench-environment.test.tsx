@@ -148,6 +148,48 @@ describe("New-task execution environment", () => {
     }
   });
 
+  test("recovering a retained input waits for the saved composer draft to be readable", async () => {
+    window.history.replaceState(null, "", "/?fixture=changes-ready");
+    const runtime = await createAppRuntime({ host: "browser" });
+    const sessionId = runtime.projection.getSnapshot().selectedSessionId;
+    const input = {
+      id: "paused-input", sessionId, runId: "run-1", occurredAt: "2026-10-22T00:00:00Z",
+      placement: "follow-up" as const, status: "paused" as const, revision: 3, preview: "Earlier follow-up",
+      truncated: false, unsafeCharactersReplaced: false,
+    };
+    runtime.projection.applyAuthoritative(current => ({ ...current, pendingInputs: [input] }));
+    const draft = (text: string) => ({ ...createEmptyPromptDraft(), parts: [{ type: "text" as const, text }] });
+    let durable: WorkbenchProductState = { ...createDefaultProductState(sessionId), revision: 7, draft: draft("Unsent original draft") };
+    const readSessionInputDraft = vi.fn(async () => ({ draft: draft(input.preview), structurePreserved: true }));
+    const discardSessionInput = vi.fn(async () => ({ outcome: "APPLIED" as const, sessionId, inputId: input.id, current: [] }));
+    const saveProductState = vi.fn(async (state: WorkbenchProductState) => (durable = { ...state, revision: durable.revision + 1 }));
+    const actions = { ...runtime.actions, readSessionInputDraft, discardSessionInput, saveProductState,
+      loadProductState: vi.fn(async () => durable).mockRejectedValueOnce(new Error("Read interrupted")),
+    };
+    render(<ProjectionProvider store={runtime.projection}>
+      <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
+    </ProjectionProvider>);
+    const retry = await screen.findByRole("button", { name: /重试恢复草稿|Retry draft recovery/u });
+    const restore = await screen.findByRole<HTMLButtonElement>("button", { name: /恢复到输入框|Restore to composer/u });
+    const edit = screen.getByRole<HTMLButtonElement>("button", { name: /编辑待处理输入|Edit retained input/u });
+    expect.soft(edit.disabled).toBe(true);
+    expect.soft(restore.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /重新读取|Refresh inputs/u }).disabled).toBe(false);
+    await act(async () => { fireEvent.click(restore); });
+    expect.soft(readSessionInputDraft).not.toHaveBeenCalled();
+    expect.soft(saveProductState).not.toHaveBeenCalled();
+    expect.soft(discardSessionInput).not.toHaveBeenCalled();
+    expect.soft(durable.draft.parts).toEqual(draft("Unsent original draft").parts);
+    fireEvent.click(retry);
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    expect(edit.disabled).toBe(false);
+    fireEvent.click(restore);
+    await waitFor(() => expect(discardSessionInput).toHaveBeenCalledExactlyOnceWith(sessionId, input.id, input.revision));
+    expect(readSessionInputDraft).toHaveBeenCalledExactlyOnceWith(sessionId, input.id);
+    expect(durable.draft.parts).toEqual([...draft("Unsent original draft").parts,
+      { type: "text", text: "\n\n" }, ...draft(input.preview).parts]);
+  });
+
   test("retained-input interaction state follows its selected Session", async () => {
     window.history.replaceState(null, "", "/?fixture=changes-ready");
     const runtime = await createAppRuntime({ host: "browser" });
@@ -227,7 +269,12 @@ describe("New-task execution environment", () => {
     </ProjectionProvider>;
     try {
       const view = render(tree(false));
-      await waitFor(() => expect(registry?.isEnabled("session.archive")).toBe(true));
+      const selectedId = runtime.projection.getSnapshot().selectedSessionId;
+      await waitFor(() => {
+        // Loading the selected draft updates navigation callbacks before the first activity frame.
+        expect(screen.getByTestId("composer").dataset.identity?.startsWith(`${selectedId}:`)).toBe(true);
+        expect(registry?.isEnabled("session.archive")).toBe(true);
+      });
       const initialRegistrationCount = registration.mock.calls.length;
       act(() => {
         runtime.projection.applyAuthoritative((current) => ({
@@ -374,6 +421,8 @@ describe("New-task execution environment", () => {
     const first = render(tree());
     await waitFor(() => expect(screen.getByTestId("composer").dataset.environment).toBe("local"));
     fireEvent.click(screen.getByText("Choose Worktree"));
+    fireEvent.click(screen.getByText(/开始实施|Build a change/u));
+    expect(screen.getByTestId("composer").dataset.environment).toBe("worktree");
     fireEvent.click(screen.getByText("Edit draft"));
     fireEvent.click(screen.getByText("Submit draft"));
     await waitFor(() => expect(createManagedWorktree).toHaveBeenCalledOnce());

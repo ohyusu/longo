@@ -35,7 +35,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
-import static io.github.ohyusu.longo.producthost.LongoCodeProductHost.TASK_BRIEF_REVISION_METADATA;
 
 /**
  * Owns one Product run's admission, terminal publication and safe resource release.
@@ -67,6 +66,7 @@ final class ProductCodeTask implements ProductTaskLifecycle {
     private final CompletableFuture<Void> cleanup = new CompletableFuture<>();
     private CodeAgentRun active;
     private CodeAgentRun unfinalized;
+    private final CompletableFuture<Boolean> eventCompleteness = new CompletableFuture<>();
     private boolean finalizerEntered;
     private boolean finalizerSuspended;
     private boolean closeRequested;
@@ -122,6 +122,21 @@ final class ProductCodeTask implements ProductTaskLifecycle {
             admittedDetails.put("runLimits", runLimitsEvidence(request.limits()));
             runPresentationDetails = Map.copyOf(admittedDetails);
             unfinalized = started;
+            if (evidenceStore.isPresent()) {
+                started.events().subscribe(new java.util.concurrent.Flow.Subscriber<>() {
+                    private boolean complete;
+                    @Override public void onSubscribe(java.util.concurrent.Flow.Subscription subscription) {
+                        subscription.request(Long.MAX_VALUE);
+                    }
+                    @Override public void onNext(io.github.ohyusu.longo.api.event.AgentEvent event) {
+                        if (event.attributes().containsKey("eventProjectionComplete")) {
+                            complete = Boolean.parseBoolean(event.attributes().get("eventProjectionComplete"));
+                        }
+                    }
+                    @Override public void onError(Throwable failure) { eventCompleteness.complete(false); }
+                    @Override public void onComplete() { eventCompleteness.complete(complete); }
+                });
+            }
             active = started.finalizeOutcome((outcome, failure) -> finalizeProductOutcome(outcome, failure,
                             taskBriefRevision), TASK_LIFECYCLE_EXECUTOR);
             return active;
@@ -186,7 +201,8 @@ final class ProductCodeTask implements ProductTaskLifecycle {
             SessionId exactSession = sessionId.orElseThrow();
             long sessionVersion = sessions.head(exactSession).toCompletableFuture().join().version();
             CodeSessionRunEvidence captured = CodeRunEvidenceProjection.capture(exactSession, sessionVersion, finalized,
-                    service.workspaceDiff(), true, providerUsageEvidence(), runPresentationDetails);
+                    service.workspaceDiff(), eventCompleteness.completeOnTimeout(false, 5,
+                            java.util.concurrent.TimeUnit.SECONDS).join(), providerUsageEvidence(), runPresentationDetails);
             Map<String, Object> data = new LinkedHashMap<>(captured.data());
             data.put("taskBriefRevision", taskBriefRevision);
             workspace.evidence().trustedVerifierSpec(finalized.verification().commandDigest())
@@ -327,7 +343,7 @@ final class ProductCodeTask implements ProductTaskLifecycle {
             // the retained admission survives resource release in either case.
             cleanupResources();
         } else if (closing == active && closing.outcome().toCompletableFuture().isDone()) {
-            cleanupResources();
+            TASK_LIFECYCLE_EXECUTOR.execute(this::cleanupResources);
         } else {
             // Keep Runner executors, workspace and provider resources alive
             // while the admitted operations and Product finalizer settle.
@@ -365,14 +381,32 @@ final class ProductCodeTask implements ProductTaskLifecycle {
                 }
             }
         }
-        if (runLease.isReleased()) {
-            RETAINED_TASK_CLEANUPS.remove(this);
-        }
-        if (failure == null) {
-            cleanup.complete(null);
-        } else {
-            cleanup.completeExceptionally(failure);
-        }
+        Throwable resourceFailure = failure;
+        // Title work is independent of workspace ownership and the coding outcome,
+        // but task closure still owns the handle opened by that background worker.
+        // Release all settled main-task resources before observing its cleanup.
+        titleGeneration.closeAsync().whenComplete((ignored, titleFailure) -> {
+            Throwable combined = resourceFailure;
+            Throwable exactTitleFailure = titleFailure;
+            while (exactTitleFailure instanceof CompletionException completion && completion.getCause() != null) {
+                exactTitleFailure = completion.getCause();
+            }
+            if (exactTitleFailure != null) {
+                if (combined == null) {
+                    combined = exactTitleFailure;
+                } else if (combined != exactTitleFailure) {
+                    combined.addSuppressed(exactTitleFailure);
+                }
+            }
+            if (runLease.isReleased()) {
+                RETAINED_TASK_CLEANUPS.remove(this);
+            }
+            if (combined == null) {
+                cleanup.complete(null);
+            } else {
+                cleanup.completeExceptionally(combined);
+            }
+        });
     }
 
     private void awaitSettlement() {

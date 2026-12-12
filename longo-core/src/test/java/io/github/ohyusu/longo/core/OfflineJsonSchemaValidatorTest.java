@@ -1,5 +1,7 @@
 package io.github.ohyusu.longo.core;
 
+import java.util.Optional;
+import io.github.ohyusu.longo.api.model.JsonOutputSchema;
 import io.github.ohyusu.longo.api.tool.ToolSpec;
 import io.github.ohyusu.longo.api.tool.ToolInput;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,31 @@ class OfflineJsonSchemaValidatorTest {
     private static final ToolSpec OBJECT_TOOL =
             ToolSpec.builder("lookup").description("Look up a value").inputSchema("{\"type\":\"object\"}").build();
     private final OfflineJsonSchemaValidator validator = new OfflineJsonSchemaValidator();
+
+    @Test
+    void schemaAndValueUseExactDecimalsAtAllThreeBoundaries() {
+        decimal("maximum", "100", "100", "100.000000000000001");
+        decimal("minimum", "-100", "-100", "-100.000000000000001");
+        decimal("exclusiveMaximum", "1", "0.99999999999999999", "1");
+        decimal("exclusiveMinimum", "1", "1.00000000000000001", "1");
+        decimal("maximum", "0.99999999999999999", "9.9999999999999999e-1", "1");
+        decimal("minimum", "9007199254740993", "9007199254740993", "9007199254740992.999");
+        decimal("maximum", "9007199254740992", "9007199254740992", "9007199254740992.1");
+    }
+
+    private void decimal(String keyword, String threshold, String allowed, String denied) {
+        String schema = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"number\",\""
+                + keyword + "\":" + threshold + "}}}";
+        var tool = ToolSpec.builder("write").description("Exact amounts").inputSchema(schema).outputSchema(schema).build();
+        var output = new JsonOutputSchema("amount", "", schema);
+        for (String value : new String[]{allowed, denied}) {
+            String json = "{\"n\":" + value + "}";
+            boolean valid = allowed.equals(value);
+            assertThat(validator.validateToolArguments(tool, ToolInput.json(json)).valid()).as(json).isEqualTo(valid);
+            assertThat(validator.validateToolResult(tool, Optional.of(json)).valid()).as(json).isEqualTo(valid);
+            assertThat(validator.validateOutput(output, json).valid()).as(json).isEqualTo(valid);
+        }
+    }
 
     @Test
     void rejectsAmbiguousTrailingAndExcessivelyNestedJson() {

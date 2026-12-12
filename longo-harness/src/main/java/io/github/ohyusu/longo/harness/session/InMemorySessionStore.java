@@ -203,7 +203,8 @@ public final class InMemorySessionStore implements SessionStore {
         if (message.providerContinuation().isPresent()) {
             var continuation = message.providerContinuation().orElseThrow();
             count += continuation.providerId().length() + continuation.protocol().length()
-                    + continuation.payload().length() + continuation.modelId().map(String::length).orElse(0);
+                    + continuation.payload().length() + continuation.modelId().map(String::length).orElse(0)
+                    + continuation.routeFingerprint().map(String::length).orElse(0);
         }
         for (ToolCall call : message.toolCalls()) {
             count += call.id().value().length() + call.toolName().length() + call.input().raw().length();

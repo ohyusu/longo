@@ -8,6 +8,7 @@ import io.github.ohyusu.longo.producthost.provider.ProductProviderConfiguration;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderFactory;
 import io.github.ohyusu.longo.producthost.provider.ProductProviderUsage;
 import io.github.ohyusu.longo.springai.SpringAiModel;
+import io.github.ohyusu.longo.springai.SpringAiReplayProtocol;
 import com.openai.client.OpenAIClientAsync;
 import com.openai.client.okhttp.OpenAIOkHttpClientAsync;
 import java.net.URI;
@@ -54,6 +55,8 @@ public final class ZhipuProductProviderFactory implements ProductProviderFactory
             .baseUrl(options.getBaseUrl())
             .apiKey(configuration.apiKey())
             .maxRetries(0)
+            .followRedirects(false)
+            .addInterceptor(SingleDispatchRequest::intercept)
             .timeout(configuration.modelTimeout())
             .build();
         try {
@@ -64,7 +67,11 @@ public final class ZhipuProductProviderFactory implements ProductProviderFactory
                 .openAiClientAsync(client)
                 .openAiClient(client.sync())
                 .build();
-            AgentModel model = SpringAiModel.builder(provider).id("zhipu:" + configuration.model()).build();
+            AgentModel model = SpringAiModel.builder(provider).id("zhipu:" + configuration.model())
+                    .singlePhysicalAttemptGuaranteed()
+                    .executionSettings("timeout=" + configuration.modelTimeout())
+                    .continuationScope(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "zhipu",
+                            configuration.model(), options.getBaseUrl()).build();
             return ProductModelHandle.owned(model, ZhipuProductProviderFactory::usage,
                     ProductModelCapabilityProfile.unknown(), client::close);
         } catch (RuntimeException | Error failure) {

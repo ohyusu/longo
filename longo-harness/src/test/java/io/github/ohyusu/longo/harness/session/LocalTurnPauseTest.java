@@ -28,6 +28,91 @@ class LocalTurnPauseTest {
     private static final PauseTurnRequest PAUSE = new PauseTurnRequest("retain exact cause");
 
     @Test
+    void sealingCannotStrandPausedQueueOrConsumeTheRejectedKey() throws Exception {
+        var entered = new CountDownLatch(1);
+        var active = new CompletableFuture<ModelResponse>();
+        var providers = new AtomicInteger();
+        try (AgentSession s = session(model((r, c) -> {
+            if (providers.incrementAndGet() == 1) {
+                entered.countDown();
+                return active;
+            }
+            return CompletableFuture.completedFuture(answer());
+        }), null, 3)) {
+            var first = s.submit("first", "first");
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var queued = s.submit("paused", "queued");
+            var later = s.submit("later", "later");
+            var turn = turn(s, queued);
+            var pause = s.pauseTurn(turn, PAUSE, "pause", s.actor, () -> {});
+            s.boundary(false, "close", () -> {});
+            assertThatThrownBy(() -> s.boundary(true, "seal", () -> {}))
+                    .isInstanceOfSatisfying(SessionCommandRejectedException.class,
+                            e -> assertThat(e.code()).isEqualTo("PRECONDITION_FAILED"));
+            s.resumeTurn(turn, new ResumeTurnRequest(cause(pause)), "resume", s.actor, () -> {});
+            s.boundary(true, "seal", () -> {});
+            active.complete(answer());
+            for (var receipt : List.of(first, queued, later)) {
+                assertThat(await(s.completion(receipt.targetTurn().orElseThrow().turnId())).status())
+                        .isEqualTo(TurnStatus.SUCCEEDED);
+            }
+            assertThat(providers).hasValue(3);
+        } finally {
+            active.complete(answer());
+        }
+    }
+
+    @Test
+    void originalDeadlineIncludesTheBorrowedExecutorQueue() throws Exception {
+        for (int delay : List.of(0, 30, 31)) {
+            var now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+            Clock clock = new Clock() {
+                public Instant instant() { return now.get(); }
+                public ZoneId getZone() { return ZoneOffset.UTC; }
+                public Clock withZone(ZoneId zone) { return this; }
+            };
+            var tasks = new ArrayBlockingQueue<Runnable>(1);
+            var providers = new AtomicInteger();
+            var agent = Agent.builder().id("deadline").instructions("reply").model(model((r, c) -> {
+                providers.incrementAndGet();
+                return CompletableFuture.completedFuture(answer());
+            })).build();
+            var options = AgentRunnerOptions.builder().clock(clock).executor(tasks::add).build();
+            try (var session = new AgentSession(agent, AgentHarness.builder().clock(clock).build(), options, 3)) {
+                var input = SubmitRequest.of(List.of(MessageContent.text("ask")), Optional.empty(), Optional.empty(),
+                        OptionalLong.empty(), Optional.of(clock.instant().plusSeconds(30)));
+                var receipt = session.submit(input, "work", session.actor, () -> {});
+                var task = tasks.poll(5, TimeUnit.SECONDS);
+                assertThat(task).isNotNull();
+                now.updateAndGet(t -> t.plusSeconds(delay));
+                task.run();
+                var outcome = await(session.completion(receipt.targetTurn().orElseThrow().turnId()));
+                assertThat(providers).hasValue(delay == 0 ? 1 : 0);
+                assertThat(outcome.status()).isEqualTo(delay == 0 ? TurnStatus.SUCCEEDED : TurnStatus.FAILED);
+            }
+        }
+    }
+
+    @Test
+    void unrepresentableRequestMetadataDoesNotConsumeInputOrReceipt() throws Exception {
+        var large = new HashMap<String, String>();
+        for (int n = 0; n < 16; n++) large.put("key" + n, "x".repeat(4096));
+        try (var s = session(model((r, c) -> CompletableFuture.completedFuture(answer())), null, 2)) {
+            for (var metadata : List.of(Map.of(" ", "value"), Map.of("x", "1", " x", "2"), large)) {
+                var request = SubmitRequest.of(List.of(MessageContent.text("ask")), Optional.of(metadata),
+                        Optional.empty(), OptionalLong.empty(), Optional.empty());
+                assertThatThrownBy(() -> s.submit(request, "same", s.actor, () -> {}))
+                        .isInstanceOfSatisfying(SessionCommandRejectedException.class,
+                                e -> assertThat(e.code()).isEqualTo("PRECONDITION_FAILED"));
+            }
+            assertThat(s.snapshot().turns()).isEmpty();
+            var accepted = s.submit("ok", "same");
+            assertThat(await(s.completion(accepted.targetTurn().orElseThrow().turnId())).status())
+                    .isEqualTo(TurnStatus.SUCCEEDED);
+        }
+    }
+
+    @Test
     void activeProviderSettlesThenTwoCausesBlockTheActualToolAndEachOriginalReceiptRemainsStable() throws Exception {
         AtomicInteger providers = new AtomicInteger(), tools = new AtomicInteger();
         CountDownLatch entered = new CountDownLatch(1);

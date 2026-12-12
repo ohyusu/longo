@@ -681,6 +681,8 @@ class ProviderMeter:
             handler.end_headers()
             if "text/event-stream" in content_type.lower():
                 total = 0
+                usage_at_tail = False
+                done_seen = False
                 while True:
                     line = response.readline(MAX_SSE_LINE_BYTES + 1)
                     if len(line) > MAX_SSE_LINE_BYTES:
@@ -695,12 +697,20 @@ class ProviderMeter:
                     handler.wfile.write(line)
                     handler.wfile.flush()
                     stripped = line.strip()
-                    if stripped == b"data: [DONE]":
-                        final_response = True
                     if stripped.startswith(b"data:"):
-                        observed = usage_sample(stripped[5:].strip())
-                        if observed is not None:
-                            sample = observed
+                        data = stripped[5:].strip()
+                        if done_seen:
+                            final_response = False
+                        elif data == b"[DONE]":
+                            done_seen = True
+                            final_response = usage_at_tail
+                        else:
+                            # A cumulative sample is only a floor until it directly
+                            # precedes DONE. Never revive it after output or invalid usage.
+                            observed = usage_sample(data)
+                            usage_at_tail = observed is not None
+                            if observed is not None:
+                                sample = observed
             else:
                 payload = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(payload) > MAX_RESPONSE_BYTES:

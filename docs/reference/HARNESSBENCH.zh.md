@@ -1,15 +1,14 @@
-# Longo Code HarnessBench v1 契约
+# HarnessBench 评测契约（v1）
 
-> 状态：Developer Preview 评测契约。真实模型表现由候选版本、完整任务集和可复核的原始结果证明。
->
-> 范围：`evals/code` 下的离线、模型中立、严格配对 Coding Harness 评测。
-> 非目标：生产 Runtime、数据库、Session Store、模型路由、OS sandbox 或公开排行榜。
+[English](HARNESSBENCH.md) | 简体中文
+
+HarnessBench 用于在受控条件下比较编码 Agent。它保存适配器实际提交的代码，通过独立测试检查是否解决任务，并统计所有尝试消耗的资源。具体命令、配置及实验方法见[运行指南](../../evals/code/README.zh.md)。
+
+这是仓库内的开发者预览评测工具，不是生产运行时、会话存储、模型路由、沙箱或公开排行榜。
 
 ## 1. 目标
 
-Code Runtime、App Server 与首方 TUI 已形成可用的产品机制，但 RepoMap、JDT、Skills、AGENTS、
-compaction、Reviewer 或 specialist explorer 是否值得进入默认路径，不能由功能清单决定。
-HarnessBench 给每个新增认知能力一个共同零假设：
+新增工具、仓库索引、技能、上下文投影或审查能力时，应检验它是否真的帮助 Agent 解决任务。比较 Harness 时，除拟验证的改动外，其他条件保持一致：
 
 ```text
 same source + same prompt + same model/provider + same seed/budget/environment
@@ -19,15 +18,11 @@ vs
 one isolated candidate change
 ```
 
-只有开发集与 held-out 集都产生稳定净收益，能力才有资格晋升默认 Harness。
+只有开发集及独立留出集都满足准入条件，才将策略设为默认。功能已经实现或演示成功，不等于任务效果得到改善。
 
 ## 2. 边界
 
-HarnessBench 是仓库内独立文件工具，没有数据库和常驻服务。每次 Run 只在调用者指定、此前不存在的
-输出目录中写入 workspace、scratch、bounded logs、trajectory 和 `result.json`；已有目录一律拒绝覆盖。
-它不能修改 Runtime outcome，也不把评测记录写入产品 Session。
-
-adapter 是独立进程：
+评测工具不依赖数据库或常驻服务。每次运行在调用者指定的新输出目录中保存工作区、临时文件、有大小限制的日志、轨迹和 `result.json`，拒绝覆盖已有目录。它不修改产品会话记录，也不重新解释运行结果。
 
 ```text
 frozen task manifest
@@ -40,30 +35,19 @@ frozen task manifest
                                  result.json
 ```
 
+适配器作为独立进程运行。退出后，评测器记录提交内容和轨迹。普通验证使用独立的工作区副本，PolyBench 使用新建的任务容器。独立测试结果及改动路径规则决定提交是否解决问题。
+
 ## 3. 冻结任务
 
-manifest v1 对每个任务固定：
+Manifest v1 记录每个任务的 ID、类型、语言、构建系统、测试材料或源码版本、文件树 SHA-256、精确提示词字节、时间/输出/轨迹限制、验证命令参数、必须/允许/禁止修改的路径，以及来源、训练污染风险和基准资格。
 
-- task id/type/language/build system；
-- fixture/source revision 与 canonical tree SHA-256；
-- prompt 文件的逐字节内容；
-- wall-clock、captured output、trajectory 上限；
-- exact-argv verification commands；
-- required、allowed、forbidden changed paths；
-- synthetic/upstream 来源、训练污染风险与 benchmark eligibility。
+JSON 无效或有重复键、未知字段、路径越界、摘要不符、缺少提示词或预算无效时，执行前拒绝。任务通过行为测试及路径限制来判断成功，不要求与参考实现完全相同。
 
-fixture digest 不一致、重复 JSON key、未知字段、逃逸相对路径、缺失 prompt 或非法预算都会在执行前失败。
-成功依据是行为验证与作用域事实，不是匹配参考 Patch。
-
-真实开发语料另以 `polybench-java-development-v1.lock.json` 固定公开的 SWE-PolyBench Verified Java 子集：
-30 个任务、6 个仓库、17 个 Bug Fix、8 个 Feature、5 个 Refactoring。整体 CSV 的 byte size/SHA-256、
-评测器 commit、每个 base commit 和每个 linux/amd64 image digest 均锁定。materializer 只输出原始问题、
-test patch、F2P/P2P 和 verifier 配置，主动丢弃参考实现 patch。公开任务训练污染风险高，只能用于
-development 和 ablation，不能标成 held-out。
+公开开发语料 `polybench-java-development-v1.lock.json` 固定六个仓库中的 30 个 Java 任务，包括 17 个缺陷修复、8 个功能和 5 个重构。清单固定数据集大小及 SHA-256、评测器版本、各基准提交和 linux/amd64 镜像摘要。物化只保留原问题、验证用测试补丁、F2P/P2P 及评测配置，不保留参考实现补丁。公开任务有训练污染风险，不适合作为独立留出集得分。
 
 ## 4. Adapter 与环境
 
-`run` 不经过 shell。Runner 提供：
+评测器直接执行 argv，不经过 shell，并提供：
 
 ```text
 HARNESSBENCH_RUN_ID
@@ -75,25 +59,15 @@ HARNESSBENCH_MODEL_ID
 HARNESSBENCH_SEED
 ```
 
-默认只继承 PATH、JAVA_HOME、locale 和必要 OS 变量；HOME/TMPDIR 指向本次输出目录。Provider secret 必须
-逐个用 `--allow-env` 授权，结果只记录变量名，不记录值或可逆摘要。调用者还必须显式给出 harness
-revision、execution/network profile 与 toolchain fingerprint，不能用默认“当前环境”掩盖差异。该收缩减少漂移与意外凭证暴露，
-但 Harness adapter 与 verification process 默认仍是 Host 进程，不是 sandbox。产品现已提供
-digest-pinned OCI `run_command` boundary 的实现与 synthetic 控制面测试；它只隔离 Agent 命令，不会自动
-隔离通用 HarnessBench 的 Host verification。公开 PolyBench 任务另有独立 OCI verifier：它不使用 host bind
-mount、不把 Provider 凭据传入容器，并在同一 digest-pinned `/testbed` 中执行测试与解析结果。任务 workspace
-准备器现在从同一 task image 创建无网络、无 host mount 的临时容器，先核对 frozen base，再在可抛弃 overlay
-上 `reset --hard` 消除 image build 遗留的 tracked drift，复核 clean tree 并有界复制真实 Git workspace；同时
-把 `/root/.m2/repository` 导出到 workspace 外、带摘要且拒绝符号链接的 Product Host command HOME。固定 Dockerfile 的静态
-复核显示：23/30 预期在 build 时产生 Maven cache，7/30 没有预热，8/30 会改动 tracked 文件；后两项已进入
-corpus gate。无离线 repository 的任务现在 fail closed，而不是临时开网络。真实恶意仓库仍须在受控的
-原生 Linux 或已有容器引擎环境补 uid/rootfs 与逃逸演练；synthetic argv 证明不能代替这些运行时事实，
-VM 不是产品前置条件。
+默认继承 PATH、JAVA_HOME、locale 及必要系统变量，HOME/TMPDIR 位于本次输出目录。通过 `--allow-env` 逐一允许额外变量，记录变量名而非值。明确记录 Harness 版本、执行与网络策略和工具链标识。
+
+普通适配器及宿主验证命令不会自动受到沙箱隔离。可选 Product OCI 后端隔离 Agent 命令，而不是所有评测进程。PolyBench 准备器从固定镜像创建无网络、无宿主挂载、无模型密钥的临时容器，核对基准提交，在可丢弃层内清除镜像构建遗留的文件修改，再有界复制干净 Git 工作区，并在工作区外准备带摘要的 Maven 缓存。验证在另一个新容器中进行。
+
+固定 Dockerfile 的静态检查预计 30 个任务中 23 个包含 Maven 缓存，7 个需单独准备，8 个有构建时文件改动。这是准备条件，不是试验通过。缺少依赖时使用已验证的[任务专用 Maven 补全制品](../../evals/code/README.zh.md#polybench-开发任务)，不要在离线试验中开启网络。原生 Linux 或已有容器引擎即可；恶意仓库隔离需要实际验证，不能由合成命令参数测试代替。
 
 ## 5. Trajectory v1
 
-trajectory 是 adapter 观察事实，不是产品 Session。每行 strict JSON，`schemaVersion=1`，`sequence` 从 1
-连续递增，`runId` 必须匹配。允许的闭合事件：
+轨迹是适配器观察日志，不是会话记录。每行严格 JSON，包含 `schemaVersion=1`、原 `runId` 及从 1 开始连续递增的 `sequence`。事件类型为：
 
 ```text
 run.started
@@ -105,120 +79,53 @@ operation.unknown
 run.completed / run.failed
 ```
 
-默认上限：4 MiB 文件、256 KiB 单行、10,000 events。首项必须为 `run.started`，末项必须是一个 terminal
-event。Runtime/App Protocol 的原始事件可由 adapter 映射，但 HarnessBench 不重新解释其 Effect 或 UNKNOWN。
-第一方 App adapter 会把同一 Provider turn 的内容无关 Context Manifest 绑定到对应 `model.response`：只保留
-SHA-256、来源身份、消息/Context/投影标记数量与 Tool 声明数，不保留 prompt、代码、Tool output 或 continuation。
+默认上限为每文件 4 MiB、每行 256 KiB、每次 10,000 个事件。首条必须是 `run.started`，末条必须为终态。将产品事件映射到轨迹并不会改变原 Effect 或 UNKNOWN 含义。
 
-发生 Tool Result 投影时，Product Host 按需暴露 `context_inspect`。它既可按 toolCallId 和 UTF-8 字节偏移分页读取
-canonical 原文，也可提供一个有界精确字面 `query`，直接定位该 Tool result 中下一个命中并从命中位置读取；查询不使用
-正则、不跨当前 Session，也不会把原文复制进 Context Manifest。
+项目自带的 App 适配器为对应模型响应附加不含内容正文的 Context Manifest。它保留摘要、来源标识和消息/上下文/投影标记/工具数量，不保存提示词、代码、工具输出或续接正文。需要检查被投影的工具结果时，Product Host 提供 `context_inspect`：按 toolCallId 和 UTF-8 字节偏移分页读取原文，也可在该结果内按有界字面量查询定位。不使用正则、不跨 Session、不把原文放进清单。
 
 ## 6. 成功和指标
 
-`verifiedTaskSuccess=true` 要求同时满足：
+只有同时满足以下条件，任务才记为 `verifiedTaskSuccess=true`：
 
-1. adapter 正常启动、未超时且 exit 0；
-2. 所有独立 verification command 正常启动、未超时且 exit 0；
-3. required change 已发生，且没有 outside/forbidden path；
-4. trajectory 大小、顺序、identity 和 terminal framing 全部有效；
-5. trajectory 终态是 `run.completed`；`run.failed` 即使后续行为校验偶然通过也不能计为任务成功。
+1. 适配器正常启动、未超时且退出码为 0。
+2. 通用宿主验证中，每条独立验证命令均正常启动、未超时且退出码为 0。
+3. 完成要求的修改，未修改禁止或范围外路径。
+4. 轨迹大小、标识、顺序及终态格式均有效。
+5. 轨迹以 `run.completed` 结束，且没有人工介入或结果未知的操作。
 
-App adapter 只用 trim 后视图判断 prompt 是否为空，实际提交给 Runtime 的仍是 manifest 所指文件的完整
-UTF-8 文本，不做 trim 或换行归一化；trajectory 同时保存该实际文本的 SHA-256，便于核对输入边界。
+通用归档读取器复核任务契约摘要、计划命令数量、展开后的参数和工作目录、进程结果、适用的输入检查点、路径策略和原始轨迹。无法复核的成功声明记为 `successEvidenceUnverified`，仍计入分母。PolyBench 还要求只修改模块 `src/main/java` 下的 Java 生产源码。
 
-结果记录：
+提示词按精确 UTF-8 字节传入，仅用去除首尾空白后的视图检查是否为空；另保存实际提交文本摘要。
 
-- verified success；
-- wall-clock、process timeout/exit、bounded stdout/stderr digest；
-- input/cached/output/reasoning token、十进制 cost，以及每一项是否完整上报；
-- 仅在对应事实完整时派生 cache-hit rate、input/output/total token per solved task、cost per solved task；
-- tool calls、known failures、UNKNOWN、人工介入；
-- Context Manifest 覆盖率、不同 digest、来源集合、投影标记消息数和最后一次 manifest；
-- 重启安全 Run evidence 中每个 Provider occurrence 的 run/turn/model、token/cache/reasoning、TTFT、完成耗时、
-  termination、request shape、Context Manifest 与对应 Context projection receipt；默认最多保留最近 128 次，
-  超限时显式记录 omitted 数量，且不保留 prompt/response 正文；
-- changed files、增加/删除行与 tree digest；
-- source/prompt/model/provider/seed/budget/execution/network 的 comparison fingerprint。
+报告记录成功、耗时、退出及超时、有限日志摘要、用量和上报标记、工具调用及失败、UNKNOWN、人工介入、改动及输入指纹。每次模型调用还保留 run/turn/model、token/缓存/推理用量、首次输出延迟、完成耗时、终态、请求形状、不含正文的上下文清单及对应投影回执。默认保留最近最多 128 次调用并报告省略数量。上下文统计包括清单覆盖、不同摘要、来源、投影标记数量及最后清单。指标不保留提示词或响应正文。
 
-`compare` 只接受 fingerprint 完全配对的 baseline/candidate；缺任一侧即失败，避免把模型、任务或环境差异
-伪装成 Harness 增益。
+默认 `same-model` 比较配对任务和试验标识，要求模型、服务及执行条件一致，任一侧缺少结果即失败。显式 `recommended-config` 轨道也允许模型或服务不同，因此只能比较整套系统，不能归因于 Harness 本身。
 
-Tool Interface 实验可在每个 Run 同时声明 `experiment-id`、`experiment-variable` 与 `experiment-arm`。
-variable 只允许 `edit-dialect`、`read-representation`、`search-representation`、`tool-disclosure`、
-`context-projection` 或 `compaction`；paired comparison 要求实验 ID/variable 相同、arm 不同，并继续要求全部
-任务与环境 fingerprint 一致。这不能从代码层证明实现只改了一个变量，但会把实验意图写入结果并拒绝
-混合 arm；review 仍必须核对 Harness revision 的实际 diff。
+工具接口实验声明实验 ID、一个变量及不同实验组。通用变量限定为 edit-dialect、read-representation、search-representation、tool-disclosure、context-projection、compaction。配对检查声明及其他必需输入，还需要检查真实源码差异，确认只改变拟验证的变量。
 
 ## 7. 验证范围与准入条件
 
-`scripts/verify-harnessbench.sh` 当前证明：
+### 报告能说明什么
 
-- strict manifest 与 fixture digest；
-- 两个相同条件的结果可配对；
-- Java 行为 verification 通过；
-- source edit 可被记录；
-- 即使行为测试通过，额外修改 test 仍因 outside/forbidden path 被拒绝；
-- smoke 运行明确报告 `model_results=0`。
+`scripts/verify-harnessbench.sh` 检查清单及测试材料摘要、合成配对试验、Java 行为验证、改动记录，以及即使测试通过仍拒绝越界修改的行为。该冒烟测试报告 `model_results=0`。
 
-真实 App Protocol adapter 优先读取 task-final 的 Runtime 累计 token/cost；当 Runtime 事件投影完整时，累计
-input/output 必须与逐轮事件之和相等，否则 adapter 失败。Java Product Provider 边界会在 Provider 实际提供时
-归一化 cached input 与 reasoning；缺失字段不会伪装成已上报的零。Harness 的 `usageComplete` 只在
-input/cached-input/output/reasoning/cost
-五项均上报时为真；App adapter 另记 `runtimeUsageComplete`，保留 Runtime 只针对 input/output/cost 的较窄
-完整性事实。`compare` 同时输出 token、cost、各字段完整上报的 Run 数，以及严格按完整性门控的缓存命中率和
-每个解决任务的效率指标；没有成功任务或证据不完整时输出 `null`，而不是无意义的零或无穷大。
-通用 HarnessBench 与 DeepSeek PolyBench 聚合复用同一个 `efficiency_metrics.py`，Provider runner 只能提供
-归一化事实，不能复制或改写效率口径。
+App Protocol 适配器读取累计终态用量，事件投影完整时核对各轮次之和。未报告缓存或推理 token 不当作已上报的零。`usageComplete` 要求输入、缓存输入、输出、推理和费用五项完整；`runtimeUsageComplete` 仅覆盖运行时声明的输入/输出/费用。通用比较和 DeepSeek 配对共用 `efficiency_metrics.py`。缺少必需数据或成功数为零时，相应比率为 null；失败尝试也计入分子。
 
-成功率之外，trial 和 comparison 必须保留互不替代的完成事实。`productCompleted` 只来自合法终态
-`run.completed`；PolyBench 的 `behaviorResolved` 只来自 fresh-container 独立 verifier 与路径策略。聚合分别输出
-`productCompletedRuns`、`behaviorResolvedRuns` 和 `resolvedBehaviorWithoutProductCompletionRuns`。最后一项表示补丁行为
-已由 verifier 解决、但产品 Run 没有正常完成；它仍计为任务失败，不能用正确补丁越过 Provider UNKNOWN、失败终态或
-不完整 usage。保留这组正交事实是为了把下一次实验投向正确层级，而不是增加一个可调权重或宽松成功口径。
+产品完成与验证解决问题是两回事。`productCompletedRuns`、`behaviorResolvedRuns` 和 `resolvedBehaviorWithoutProductCompletionRuns` 用于定位失败环节。补丁通过行为验证但产品 Run 失败，仍不算成功任务。
 
-`evals/code/deepseek_pair.py` 提供 DeepSeek 同模型配对入口。Candidate 通过第一方 App Protocol 运行，并在 `initialize` 后核对 Java Product Host 的 provider、model 与 reasoning profile。结果绑定任务集合、模型和执行配置、两侧 Harness 身份及用量。UNKNOWN、人工介入、任务回归、用量不完整或 development / held-out 配置不一致都会阻止准入。
+### 如何进行实际比较
 
-Maven 预构建剥离 Provider 凭据，实际 adapter 只接收明确允许的环境变量。`scripts/verify-deepseek-pair.sh` 使用合成样本验证这些规则，不发起模型调用；它的通过结果属于控制逻辑验证。
-默认 Harness 准入还必须通过 provider-neutral 的每解决任务效率门禁。只要 Minimal Baseline 在该集合中至少
-解决一个任务，Candidate 的 `inputTokensPerSolved`、`totalTokensPerSolved` 和 `toolCallsPerSolved` 都不得回退；
-缺失、非有限或无法复核的指标按未通过处理，不用任意“允许放大倍数”掩盖成本。如果 Baseline 在完整集合中零
-成功，则这些比率没有可定义分母，Candidate 可以凭真实 verified success 继续质量准入，但仍须满足完整 usage、
-零任务回归、零 UNKNOWN、零人工介入以及 development + private held-out 的样本门槛。该规则只控制默认晋升，
-不删除高质量但高成本的显式实验臂。
+DeepSeek 控制器通过项目自带 App 适配器运行 Product，初始化后检查实际模型服务、模型及推理配置。Maven 预构建剥离模型凭据，实际适配器只收到显式允许的凭据。合成控制逻辑测试不发起付费调用。
 
-真实模型结果应保存在调用者指定的输出目录中，并与对应源码和制品版本一起核对。一次运行、单个任务的改进或开发集上的成功，均不足以形成默认策略的发布依据。仓库中的合成样本用于验证拒绝条件和统计口径，不代表模型效果。
-Coding、成本和因果/故障门禁的统一机器入口见 [Evaluation Baseline](EVALUATION_BASELINE.zh.md)。它只编排本文件和
-Reliability manifest 已有的权威 oracle，不建立平行评分逻辑。
+默认策略拒绝任务回归、UNKNOWN、人工介入、必需用量不完整及标识或预算不匹配。只要最小基线至少解决一个任务，候选每解决任务的输入 token、总 token 和工具调用数就不得变差。基线零成功时比率没有分母；候选可以基于真实成功继续准入，但仍要满足其他条件。不适合设为默认的实验结果也应保留。
 
-改变上下文投影、请求形状、并发或最终结果策略时，应分别建立对照实验，固定其余任务、模型、预算和环境条件。保留全部失败与未知结果，并检查实验机制是否实际触发；执行顺序、缓存状态和轨迹差异必须进入结果解释。
-当 PolyBench trial 注入完整 OCI command 配置时，Minimal Baseline 由独立的
-`minimal_oci_shell.ts` 使用与 Product 相同的冻结机械信封：digest image、明确 Linux platform、`/testbed`、
-network none、read-only root、drop-all capabilities、资源上界、三个受控 writable mount、Provider 凭据隔离、
-cidfile 创建证明和显式 `rm --force` 清理证明。它没有复用 Java CodeWorkspace 或 Product Tool 语义，避免把
-Candidate 的 Harness 实现带入 Baseline；同时也避免把 Host 与 OCI 环境差异错算成 Harness 收益。
+公开 PolyBench 只用于开发，`benchmarkEligible=false`。留出集执行要求摘要有效的 `--development-evidence`，至少覆盖五个通过适用开发门禁的任务，模型及双方 Harness 标识一致；还需要仓库外独立的 `--held-out-attestation`。最终裁决再次核对候选标识。见[私有语料封存说明](../../evals/code/README.zh.md#provider-配对控制器)。
 
-`deepseek_pair.py plan-polybench/run-polybench` 现已把这条独立 Baseline 与 `polybench_trial.py` 正式接通。
-每个任务的两侧都从同一个 materialized contract、digest image、`linux/amd64`、`/testbed`、network-none、
-CPU/memory/PID 与 fresh-container verifier 出发；聚合前删除且只删除 harness revision、variant 与 adapter
-program/template digest 五个实验臂字段，其余 comparisonInput 必须产生相同归一化摘要。两侧还必须各自
-`modelResults=1`、模型 profile 精确一致、input/output usage 非零且已上报、trial settled，任一基础设施失败
-都会让整组证据失败。结果为每个 task 保留 baseline/candidate trial SHA-256，而不会把单纯的 Host/OCI 差异
-计成 Harness 收益。
+比较实际累计 Run 预算，而不只比较单次输出上限：模型轮次、输入输出 token、工具调用、输入输出字符和运行时长需要可比。无法证明预算时可保留 `observedQualityPassed`，但 `budgetComparability.status=UNVERIFIED` 且 `passed=false`。自行声明标志不能代替证明。提前固定执行顺序、缓存状态和单一实验变量；保留失败并核实机制真实生效。
 
-公开 PolyBench 仍严格只属于 development；它的 metadata 明确 `benchmarkEligible=false`，不能冒充 held-out。
-私有 held-out 继续通过经过 review 的 HarnessBench manifest 进入最终 `adjudicate`，仓库当前不包含其任务或
-真实模型结果。因此控制面 CI 仍诚实报告 `model-results=0`，直到操作者提供凭据、已物化 development 语料、
-可审核的私有 held-out 与真实 OCI engine 后分别生成并保留原始证据。
+两个 PolyBench 适配器使用相同固定摘要镜像、平台、/testbed、离线策略、CPU/内存/PID 限制及独立新容器验证。最小基线使用独立 OCI shell 实现，不复用 Product 工具。命令根目录只读，使用受控可写挂载、凭据隔离、容器 ID 及删除核验。配对代码只排除六个实验组标识字段：`harness`、`harnessRevision`、`variant`、`adapterCommandTemplateSha256`、`adapterProgramSha256`、`adapterInputsSha256`；同时规范化声明的实验组，以及推理强度实验的服务指纹。其他执行条件必须一致。两次试验都要完成结算、匹配预期模型配置、报告非零输入输出用量且 `modelResults=1`；基础设施失败使整组证据无法通过。保留各任务原试验摘要。
 
-正式 `run --purpose held-out` 现在还必须显式提供 `--development-evidence <pair-result.json>`。控制器会在读取
-Provider credential 之前重验其内嵌摘要，要求至少 5 个 development 任务通过对应的成功率、效率、UNKNOWN 与
-人工介入门槛，并要求 held-out 计划与 development 证据的模型及两侧冻结 Harness 身份完全一致；失败、样本不足
-或候选漂移都会 fail closed。最终 `adjudicate` 再重复候选身份核对。这样 private held-out 只用于确认已经冻结且
-在 development 成立的候选，不再为当前已知失败的方向继续消耗题目保密预算和 Provider token。
-
-默认策略准入还要求证明两侧实际采用的累计 Run 预算可比。单次输出上限相同，不代表模型轮次、累计 token、工具调用、输入字符和输出字符预算相同。累计预算未获证明时，观测质量指标仍保存在 `observedQualityPassed`，但 `budgetComparability.status=UNVERIFIED`、最终 `passed=false`。自填 `VERIFIED` 或使用相同产品名称不能解除该检查。
-正式 development 运行入口为：
+以下为真实开发评测命令，需要自行准备容器引擎和模型凭据：
 
 ```bash
 python3 evals/code/deepseek_pair.py run-polybench \
@@ -236,81 +143,28 @@ python3 evals/code/deepseek_pair.py run-polybench \
   --candidate-revision <longo-product-source-revision>
 ```
 
-CLI 的默认配置为 `deepseek-flash / high / 131072 / polybench-unattended`；示例显式固定这些值，
-每个选中任务还必须提供对应的 `--offline-evidence`，有多个任务时重复该参数。`--max-output-tokens` 是每次模型
-请求的输出上限，不是整组试验的总 token 或费用预算；它进入两臂的模型 profile 与 Provider fingerprint，并通过
-`LONGO_MAX_OUTPUT_TOKENS` 传入实际请求。环境中已设的值若与 CLI 不一致，Runner 会拒绝运行。
-两侧试验应使用相同的单次上限。通过 `--credential-file` 提供凭据时，它必须是当前用户拥有、非符号链接、没有 group/world 权限（例如 `chmod 600`）的普通文件，
-内容为一行 UTF-8 key，可带一个末尾换行。Runner 先完成全部 offline-envelope 重验，再读取密钥；密钥和文件路径
-均不进入 plan/result evidence，只允许显式 Provider 子进程继承。CI 仍可使用 `DEEPSEEK_API_KEY`；Maven Product
-预构建继续使用剥离 Provider 凭据的环境。macOS Keychain 等非交互式秘密来源也可通过
-`--credential-stdin` 匿名 pipe 输入一行 bounded UTF-8 key；它不接受终端交互输入，不创建临时明文文件，且与
-环境变量、`--credential-file` 三者严格互斥。示例：
+这里使用 PolyBench 默认配置（deepseek-flash、high、131072、polybench-unattended）。每个任务都需要独立的 `--offline-evidence`。输出上限针对单次模型请求，不是整个实验；通过 `LONGO_MAX_OUTPUT_TOKENS` 传给适配器，冲突的环境变量被拒绝。凭据可来自当前用户拥有、非符号链接、无组及其他用户权限、只含一行 UTF-8 密钥的普通文件，或 CI 环境。离线验证后也可以使用非交互管道：
 
 ```bash
 security find-generic-password -w -s longo-deepseek |
   python3 evals/code/deepseek_pair.py run-polybench ... --credential-stdin
 ```
 
-`scripts/verify-harnessbench-external-corpus.sh` 进一步从固定 SHA-256 的官方数据源复核并物化 30 个
-真实 Java 任务，证明 selection record、base commit、测试材料、评测器 commit 和 30 个容器 image digest
-没有漂移，且输出不含参考实现。它还从同一冻结 Dockerfile 复核 23 个 cache-expected、7 个需要独立离线
-cache setup、8 个预期存在 build-time tracked drift 的任务事实。该门禁仍不拉取大型镜像、不运行 Agent，
-这些只是静态准备条件，所以继续报告 `model_results=0`。
+`--credential-stdin`、`--credential-file` 与 DEEPSEEK_API_KEY 互斥。密钥及凭据路径不写入证据，不需要交互式终端或明文临时文件。
 
-`evals/code/polybench_evaluator.py` 已独立实现冻结任务的 OCI 成功判定：只接受任务对应的 GHCR
-`image@sha256` 和 `linux/amd64`，拒绝可变 tag；容器无网络、无 host mount、drop-all capabilities、
-no-new-privileges、无 Provider 凭据并有 CPU/memory/PID 上界。它先 check/apply test patch，再 check/apply
-candidate patch，在 `/testbed` 执行固定命令并有界解析 Surefire XML；只有全部 F2P 通过且没有 P2P 失败才
-记为 resolved。候选 patch 不可应用或测试未解是 settled result，engine/verifier 故障才是 infrastructure
-failure。固定上游 scorer 本身不把 test process exit code 纳入 resolved；本地因此保留 exit evidence 但不
-暗改这一条件，同时额外要求 XML 完整/可解析且无明确 build failure，差异须通过真实 cross-run 裁决。任务
-overlay 因构建产物和 image cache 需要而保持可写，但没有 host mount；所有路径必须收到
-`rm --force --volumes` 成功回执，否则不得 settle。
-每个结果同时记录 materialized metadata、selected-record set 与单任务 contract 的 SHA-256；外部语料门禁
-会让 30 个物化 contract 全部通过同一个 strict evaluator parser，并让 30 份真实 test patch 通过 trial 的
-hidden-test path parser，避免生成侧、candidate scope policy 与执行侧独立漂移。
+### PolyBench 如何验证试验
 
-`scripts/verify-harnessbench-evaluator.sh` 用 synthetic Docker surface 证明上述 argv、顺序、exact test-set、
-密钥隔离、普通未解/候选 patch 拒绝分类、可变镜像拒绝、禁止覆盖证据文件和删除证明。它不拉取或运行真实
-image，因此同样明确 `model_results=0`。
+外部语料检查物化 30 个固定任务，核对选择记录、源码版本、镜像摘要、测试材料及 Dockerfile 准备条件。每份契约经过评测器解析，每份测试补丁经过隐藏测试路径解析。不拉取大型镜像、不运行模型。
 
-`evals/code/polybench_workspace.py` 与 `scripts/verify-harnessbench-workspace.sh` 已实现并证明 Agent 输入侧：
-task-specific digest image、`linux/amd64`、无网络/host mount/Provider secret、drop-all capability、
-no-new-privileges 与资源上界。准备容器只为把 build-time drift 重置到 frozen HEAD 而保留可写、可抛弃的
-overlay，不挂宿主目录；随后复核 clean tracked tree、有界复制 workspace，并有界复制/摘要 Maven repository
-到 workspace 外的 command HOME。任一 cache 缺失、越界、含符号链接或容器删除未确认都不得 settle。输出只记录准备
-事实，不判定任务成功，固定 `modelResults=0`。
+`polybench_evaluator.py` 只接受任务指定 GHCR 镜像摘要和 linux/amd64。验证器无网络、无宿主挂载，移除 Linux capabilities，启用 no-new-privileges 并限制资源。先应用测试补丁再应用候选补丁，在 /testbed 执行固定命令。成功要求完整可解析的 Surefire XML、每个 F2P/P2P 均有通过记录、无构建失败；缺失或跳过 P2P 不算通过。固定上游评分器没有直接将进程退出码计入 resolved，本地保留该事实及额外 XML/构建证据。补丁无法应用或测试失败是未解决结果；引擎、控制或清理故障属于基础设施失败。可丢弃根目录层允许构建，结算前要求 `rm --force --volumes` 得到成功确认。这是独立评测容器的清理规则，不是 Product 命令执行的持久恢复契约；后者要求原执行域的退出证据、非强制删除及原容器 ID 的不存在确认。
 
-`evals/code/polybench_trial.py` 把准备、Agent adapter、候选 patch 提取与 fresh-container 独立验证连成一次试验。
-它先逐字节复核 `.git` 元数据未被 Agent 改写，再用 workspace 外、禁用全局/系统配置并显式固定 git-dir/
-work-tree 的受信任 Git 对 frozen HEAD 提取 tracked/untracked patch，拒绝候选触碰 verifier test-patch 路径；
-comparison fingerprint 同时绑定 corpus/task/prompt/image、model/provider/seed、harness revision、模型执行
-声明、允许的环境变量名、adapter/runtime digest、结构化 OCI engine-version identity、准备后的 command HOME
-digest、全部时间/CPU/memory/PID 预算和 Host identity。adapter 失败、
-空 patch、测试未解仍是 settled ordinary result，engine/cleanup failure 才是 infrastructure failure。
-`--model-executed` 只是操作者声明，并须同时存在数量闭合的 adapter request/response 事件及非零、已上报的
-input/output usage；它仍不是 Provider 的密码学回执。任一事实缺失时，即使 synthetic adapter 伪造
-`model.response` 或操作者传入声明，也固定 `modelResults=0`。
+工作区准备器检查基准，在临时层消除构建改动，再复制有上限的干净源码和 Maven 缓存（或已验证补全制品），拒绝无效缓存路径、摘要或未确认删除。试验检查 .git 元数据不变，使用可信宿主 Git 和明确 work-tree/git-dir 提取补丁，不读取全局及系统 Git 配置。修改验证用测试路径视为越界。比较指纹绑定任务、镜像、提示词、模型、适配器、缓存、引擎、资源及宿主事实。`--model-executed` 是操作者声明，不是加密的模型服务回执，还必须有完整模型事件及非零输入输出用量。
 
-`scripts/verify-harnessbench-trial.sh` 已在 CI 证明完整 model-free 闭环：从真实临时 Git base 准备 workspace，
-Product command path 固定为 `/testbed`，Product Host 使用准备器导出的 Maven cache HOME，提取的 Main patch
-可在 fresh checkout 应用，独立 verifier resolved；
-修改 Test.java、篡改 `.git/config`、仅声明模型但无 usage、空 patch、adapter exit 7、非法资源参数分别被
-准确分类；另以 `podman` symlink→`podman-remote` 完成整条试验，证明严格入口保留已审核 client basename，
-同时对真实解析文件做摘要。Provider secret 不进入 OCI 控制或持久证据，最终仍为 0 项模型成绩。
-
-Code/Product Host 的 OCI 命令边界把镜像、平台和资源策略纳入命令摘要，凭据保留在宿主，容器通过宿主控制目录中的 ID 文件确认归属。命令结束后必须确认容器清理完成。实际平台验证应同时检查镜像缓存、Git 工作区、宿主身份和子进程退出，不能仅依据合成 argv 测试判断隔离效果。
+评测器、工作区和试验脚本使用受控模拟引擎或本地测试材料，验证命令参数、缓存、顺序、路径、失败分类、资源回执及清理。试验还覆盖 podman 指向 podman-remote 的符号链接、Git 元数据篡改、测试越界修改、适配器退出码 7 及用量缺失。这些测试不是实际模型得分。还需在目标平台核实实际引擎、原源码不变、资源及清理。
 
 ## 8. 实际评测要求
 
-开展真实评测前，需要：
-
-1. 用当前工具版本重新核验任务、镜像、准备后的工作区和离线依赖，保留所有输入摘要。
-2. 证明基线确实未解决目标行为、参考验证本身有效，并固定测试与候选变更范围。
-3. 固定完整试验集合、两侧配置和执行顺序，保留全部尝试及成本，避免事后选择成功样本。
-4. 在 development 通过后使用独立保留集核验；公开任务不能充当私有 held-out。
-5. 将真实模型效果、控制逻辑测试、容器平台验证和协议一致性分别报告。
+发布模型或 Harness 比较结果前，保留原任务日程、源码和制品版本、输入摘要及所有结果。核实基线确实未解决任务、独立验证有效且修改范围固定。开发通过后才运行独立留出集。真实模型效果、合成运行器测试、真实平台验证和协议一致性分别报告。无模型费用的检查见[统一评测入口](EVALUATION_BASELINE.zh.md)。
 
 ## 9. 复现
 
@@ -325,12 +179,9 @@ scripts/verify-harnessbench-trial.sh
 scripts/verify-deepseek-pair.sh
 ```
 
-其中 offline-envelope gate 在任何模型费用之前，用固定无语义 marker patch 串联 preparation 与 fresh
-verifier。只有两侧 frozen Maven settings digest/policy 一致、XML 完整可解析、预期测试全部被观察、
-每份有界 XML 原文和摘要均被保留且由准入器重新解析、基线至少一个 F2P 仍失败、P2P 全通过且清理 settle，任务才可
-进入模型试验；它不判定任务成功并固定 `modelResults=0`。
+离线检查准备工作区及缓存，并通过固定的非语义标记补丁运行独立验证。要求 Maven 配置与离线策略匹配、XML 完整保留且重新解析、所有预期测试均有结果、至少一个 F2P 仍失败、所有 P2P 通过、无构建失败且清理确认。它只检查准备情况，不判断任务成功，报告 `modelResults=0`。
 
-对已准备好的真实 workspace/cache，显式运行 Product Host OCI probe：
+对已经准备好的工作区和缓存，可运行 Product 命令边界探针：
 
 ```bash
 scripts/run-harnessbench-real-product-probe.sh \
@@ -344,12 +195,9 @@ scripts/run-harnessbench-real-product-probe.sh \
   --output /new/path/product-command.json
 ```
 
-该 runner 不安装、创建或管理 VM。OCI 执行需要调用方提供 Docker/Podman；推荐在原生 Linux 或已有
-容器环境运行。macOS 引擎内部是否采用虚拟化属于引擎实现选择，不是 Longo 的安装依赖。
-runner 会把 workspace/artifacts 复制到一次性目录运行，并在出证前逐文件复核源目录未变。证据包随后可在
-无容器引擎、无 VM 的机器上用 `polybench_offline_admission.py` 完整复核和聚合。
+脚本使用已有引擎，不安装或管理虚拟机。它将工作区及制品复制至可丢弃目录，并检查原文件保持不变。生成的离线证据可用 `polybench_offline_admission.py` 在没有容器引擎的机器上核验及汇总。
 
-底层入口：
+通用评测命令：
 
 ```bash
 python3 evals/code/harnessbench.py validate --manifest <manifest>
@@ -357,7 +205,7 @@ python3 evals/code/harnessbench.py run ... --adapter-argv '["executable","arg"]'
 python3 evals/code/harnessbench.py compare --baseline <dir> --candidate <dir>
 ```
 
-单变量 Tool Interface Run 另传：
+单变量工具接口实验还需要：
 
 ```bash
 --experiment-id <stable-id> \

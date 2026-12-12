@@ -376,6 +376,21 @@ public final class PatchJournal {
             persistUnknown(document, report.reason());
             return Optional.of(report);
         }
+        // Journal publication follows each individual move. Only the very next move may have
+        // reached disk without its marker. Later matches can be independent user edits.
+        boolean unmarked = false;
+        for (FileRecord file : document.files()) {
+            boolean reached = file.newSha256().equals(actual.get(file.path())) && permissionsMatch(file, true)
+                    && (!file.oldSha256().equals(file.newSha256()) || !permissionsMatch(file, false));
+            if (reached && (unmarked || !file.committed() && file.stagedPath()
+                    .filter(staged -> Files.exists(privateTarget(staged), LinkOption.NOFOLLOW_LINKS)).isPresent())) {
+                RecoveryReport report = RecoveryReport.unknown(document.id(), document.lastKnownStep(), affected,
+                        actual, "workspace state lies outside the journaled commit prefix");
+                persistUnknown(document, report.reason());
+                return Optional.of(report.withExpected(expected(document.files())));
+            }
+            unmarked |= !file.committed();
+        }
         boolean allNew = document
                     .files()
                     .stream()
@@ -613,6 +628,19 @@ public final class PatchJournal {
     }
 
     private Path target(String relative, boolean privateLeaf) {
+        Path target = journalTarget(relative, privateLeaf);
+        Path current = paths.root();
+        for (Path component : paths.root().relativize(target)) {
+            current = current.resolve(component);
+            if (Files.isSymbolicLink(current)) {
+                throw new IllegalArgumentException("Journal path crosses a symbolic link");
+            }
+        }
+        return target;
+    }
+
+    /** Validates retained path ownership without treating later workspace changes as journal corruption. */
+    private Path journalTarget(String relative, boolean privateLeaf) {
         Path supplied = Path.of(relative);
         if (supplied.isAbsolute() || !supplied.equals(supplied.normalize()) || supplied.toString().isBlank()) {
             throw new IllegalArgumentException("Invalid journal path");
@@ -622,17 +650,12 @@ public final class PatchJournal {
             throw new IllegalArgumentException("Journal path escapes workspace");
         }
         Path workspaceRelative = paths.root().relativize(target);
-        Path current = paths.root();
         int index = 0;
         for (Path component : workspaceRelative) {
             String name = component.toString();
             boolean last = index++ == workspaceRelative.getNameCount() - 1;
             if (name.equalsIgnoreCase(".git") || (WorkspacePaths.isPrivateComponent(name) && !(privateLeaf && last))) {
                 throw new IllegalArgumentException("Journal path uses a reserved component");
-            }
-            current = current.resolve(component);
-            if (Files.isSymbolicLink(current)) {
-                throw new IllegalArgumentException("Journal path crosses a symbolic link");
             }
         }
         return target;
@@ -831,7 +854,7 @@ public final class PatchJournal {
                 throw new IllegalArgumentException("Patch journal committed directories are not a prefix");
             }
             directoryUncommittedSeen |= !directory.committed();
-            int depth = target(directory.path()).getNameCount();
+            int depth = journalTarget(directory.path(), false).getNameCount();
             if (depth < previousDepth) {
                 throw new IllegalArgumentException("Patch journal directories are not shallow-first");
             }
@@ -859,15 +882,28 @@ public final class PatchJournal {
         }
         String createdAt = CodeJson.requiredText(root, "createdAt", 128);
         Instant.parse(createdAt);
-        return new Document(id, state, CodeJson.requiredText(root, "lastKnownStep", 128), createdAt, List.copyOf(files),
+        Document document = new Document(id, state, CodeJson.requiredText(root, "lastKnownStep", 128), createdAt, List.copyOf(files),
                 List.copyOf(directories),
                 journalReason(root), prepared);
+        // Only unfinished immediate journals can authorize recovery writes. Prepared journals are
+        // observed through guarded current-image reads, and closed history never authorizes replay.
+        if (prepared.isEmpty() && !document.closed()) {
+            for (FileRecord file : files) {
+                target(file.path());
+                file.stagedPath().ifPresent(this::privateTarget);
+            }
+            for (DirectoryRecord directory : directories) {
+                target(directory.path());
+                privateTarget(directory.markerPath());
+            }
+        }
+        return document;
     }
 
     private void validate(FileRecord file, boolean exactPermissions, String journalId, int fileIndex) {
-        Path target = target(file.path());
+        Path target = journalTarget(file.path(), false);
         if (file.stagedPath().isPresent()) {
-            Path staged = privateTarget(file.stagedPath().orElseThrow());
+            Path staged = journalTarget(file.stagedPath().orElseThrow(), true);
             String stagedName = staged.getFileName().toString();
             String preparedName = journalId + "-" + fileIndex + ".tmp";
             boolean ownedName = exactPermissions
@@ -910,8 +946,8 @@ public final class PatchJournal {
     }
 
     private void validate(DirectoryRecord directory) {
-        Path path = target(directory.path());
-        Path marker = privateTarget(directory.markerPath());
+        Path path = journalTarget(directory.path(), false);
+        Path marker = journalTarget(directory.markerPath(), true);
         if (!marker.getParent().equals(path) || !directory.markerSha256().matches("[a-f0-9]{64}")) {
             throw new IllegalArgumentException("Invalid patch directory marker");
         }

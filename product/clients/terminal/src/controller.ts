@@ -6,6 +6,7 @@ import type {
   ProjectTaskSearchResult,
   RunStartParams,
   SessionForkModelProfile,
+  SessionForkResult,
   SessionSummary,
   SessionTranscriptResult,
   WorkspaceDiffResult,
@@ -13,7 +14,9 @@ import type {
 import { LongoAppClient } from "@ohyusu/longo-app-client";
 import { LongoSessionClient } from "@ohyusu/longo-app-client";
 import { secureRandomUuid } from "@ohyusu/longo-app-client";
-import { AppProtocolViolation, AppRemoteError, AppTransportClosed } from "@ohyusu/longo-app-client";
+import {
+  AppProtocolViolation, AppRemoteError, AppTransportClosed, WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE,
+} from "@ohyusu/longo-app-client";
 import {
   INTERRUPTED_RECOVERY_PROMPT,
   plainPromptSubmission,
@@ -54,9 +57,19 @@ export class TerminalController {
   private runId = "";
   private initializedResult: InitializeResult | undefined;
   private startInFlight = false;
+  private stopping = false;
+  private readonly pendingApprovals = new Set<string>();
+  private cancellingRun = "";
+
+  stopAcceptingInput(): void {
+    this.stopping = true;
+    this.sessionPickerRequest++;
+    this.transcriptRequest++;
+  }
   private terminalObservation: Promise<void> | undefined;
   private sessionId: string;
   private sessionPickerRequest = 0;
+  private transcriptRequest = 0;
   private supportsWorkspaceSearch = true;
   private artifactDecodeState: ArtifactDecodeState = INITIAL_ARTIFACT_DECODE_STATE;
   private artifactFrontierOffset = 0;
@@ -89,10 +102,12 @@ export class TerminalController {
     return () => this.listeners.delete(listener);
   };
 
-  async initialize(): Promise<void> {
+  async initialize(): Promise<boolean> {
     try {
       const initialized = await this.client.initialize();
+      if (this.stopping) return false;
       const authority = await new LongoSessionClient(this.client).authority();
+      if (this.stopping) return false;
       if (authority.available) {
         throw new Error("This runtime requires the Session Web interface; use longo --web with the same configuration.");
       }
@@ -108,8 +123,9 @@ export class TerminalController {
         },
       );
       this.projection.selectedSession(this.sessionId);
-      await this.hydrateSelectedSession(this.sessionId);
+      const loaded = await this.hydrateSelectedSession(this.sessionId);
       this.notify();
+      return loaded !== undefined && !this.stopping;
     } catch (cause) {
       this.fail(cause);
       throw cause;
@@ -119,7 +135,7 @@ export class TerminalController {
   async start(prompt: string, delivery?: "workspace-change"): Promise<boolean> {
     const value = normalizeComposerSubmission(prompt);
     const snapshot = this.projection.snapshot();
-    if (value === undefined || this.startInFlight || snapshot.phase !== "ready") return false;
+    if (this.stopping || value === undefined || this.startInFlight || snapshot.phase !== "ready") return false;
     if (snapshot.sessionPicker !== undefined || snapshot.artifactViewer !== undefined
       || snapshot.approvalGrants !== undefined) {
       this.projection.diagnostic("Close the active evidence or permission panel before starting another task");
@@ -164,10 +180,22 @@ export class TerminalController {
         modelProfileId: "",
         metadata: { client: "longo-terminal", ...(delivery ? { "code.delivery": delivery } : {}) },
       };
+      if (this.stopping) return false;
       const started = await this.client.startRun(params);
+      if (this.stopping) return false;
       this.pendingStartInput = undefined;
       if (started.outcome === "ALREADY_COMMITTED") {
-        await this.hydrateSelectedSession(admittedSessionId);
+        this.projection.inputAlreadyCommitted();
+        try {
+          await this.hydrateSelectedSession(admittedSessionId);
+        } catch (cause) {
+          const message = `Input was already committed; history refresh failed: ${cause instanceof Error ? cause.message : String(cause)}`;
+          if (cause instanceof AppProtocolViolation || cause instanceof AppTransportClosed) {
+            this.fail(new Error(message));
+          } else {
+            this.projection.diagnostic(message);
+          }
+        }
         this.notify();
         return true;
       }
@@ -179,7 +207,9 @@ export class TerminalController {
     } catch (cause) {
       if (cause instanceof AppRemoteError
         && cause.reasonCode === "protocol.invalid-state") {
-        this.projection.diagnostic(`Task was not started: ${cause.message}`);
+        this.projection.diagnostic(cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
+          ? "Task not started. Native Windows has no command sandbox. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox."
+          : `Task was not started: ${cause.message}`);
         this.notify();
         return false;
       }
@@ -192,22 +222,28 @@ export class TerminalController {
     }
   }
 
-  async continueMostRecent(): Promise<boolean> {
+  async continueMostRecent(allowEmpty = false): Promise<boolean> {
     if (!this.canListSessions()) return false;
     const snapshot = this.projection.snapshot();
+    const request = ++this.sessionPickerRequest;
     try {
-      const result = await this.client.listSessions({ limit: 1, archived: false, cursor: "" });
-      if (!this.sameView(snapshot)) return false;
+      let result;
+      try {
+        result = await this.client.listSessions({ limit: 1, archived: false, cursor: "" });
+      } catch (cause) {
+        if (!this.currentPickerRequest(request, snapshot)) return false;
+        throw cause;
+      }
+      if (!this.currentPickerRequest(request, snapshot)) return false;
       const recent = result.sessions[0];
       if (recent === undefined) {
         this.projection.diagnostic(
           "No previous session exists in this project; starting a new session",
         );
         this.notify();
-        return false;
+        return allowEmpty;
       }
-      await this.selectSession(recent);
-      return true;
+      return await this.selectSession(recent) && request === this.sessionPickerRequest && !this.stopping;
     } catch (cause) {
       this.fail(cause);
       throw cause;
@@ -229,6 +265,11 @@ export class TerminalController {
       if (query.trim() && searchable) await this.searchSessionCatalog();
     } catch (cause) {
       if (!this.currentPickerRequest(request, snapshot)) return;
+      if (cause instanceof AppRemoteError) {
+        this.projection.diagnostic(`Session directory read failed: ${cause.message}`);
+        this.notify();
+        return;
+      }
       this.fail(cause);
       throw cause;
     }
@@ -349,6 +390,11 @@ export class TerminalController {
       this.notify();
     } catch (cause) {
       if (!this.currentPickerRequest(request, snapshot)) return;
+      if (cause instanceof AppRemoteError) {
+        this.projection.diagnostic(`Session lineage read failed: ${cause.message}`);
+        this.notify();
+        return;
+      }
       this.fail(cause);
       throw cause;
     }
@@ -419,6 +465,7 @@ export class TerminalController {
       this.notify();
       return undefined;
     }
+    if (snapshot.recoveryPrepared && profile === "INHERIT") return INTERRUPTED_RECOVERY_PROMPT;
     const sourceSessionId = this.sessionId;
     if (this.initializedResult?.capabilities.sessionRecovery !== true) {
       this.projection.diagnostic(
@@ -442,19 +489,11 @@ export class TerminalController {
         targetSessionId,
         modelProfile: profile,
       });
+      if (!this.sameView(snapshot) || this.sessionId !== sourceSessionId) return undefined;
       this.sessionId = result.targetSessionId;
-      this.projection.branchedSession(
-        result.targetSessionId,
-        result.sourceSessionId,
-        -1,
-        profile,
-        result.provider,
-        result.model,
-        result.reasoningEffort,
-        result.maxOutputTokens,
-      );
-      await this.hydrateSelectedSession(this.sessionId);
-      this.projection.recoveryPrepared(sourceSessionId, this.sessionId);
+      this.projection.recoveryPrepared(sourceSessionId, result.targetSessionId, result.sourceVersion);
+      await this.hydrateSelectedSession(result.targetSessionId);
+      if (this.sessionId !== result.targetSessionId || !this.projection.snapshot().recoveryPrepared) return undefined;
       this.notify();
       return INTERRUPTED_RECOVERY_PROMPT;
     } catch (cause) {
@@ -547,37 +586,42 @@ export class TerminalController {
     }
     const sourceSessionId = this.sessionId;
     const targetSessionId = resolveTerminalSessionId("");
+    let result: SessionForkResult;
     try {
-      const result = await this.client.forkSession({
-        sourceSessionId,
-        targetSessionId,
-        sourceVersion,
-        modelProfile: profile,
-      });
-      this.sessionId = result.targetSessionId;
-      if (sourceVersion !== -1) {
-        this.projection.selectedSession(this.sessionId);
-        await this.hydrateSelectedSession(this.sessionId);
-      }
-      this.projection.branchedSession(
-        result.targetSessionId,
-        result.sourceSessionId,
-        sourceVersion,
-        profile,
-        result.provider,
-        result.model,
-        result.reasoningEffort,
-        result.maxOutputTokens,
-      );
-      this.notify();
-      return true;
+      result = await this.client.forkSession({ sourceSessionId, targetSessionId, sourceVersion, modelProfile: profile });
     } catch (cause) {
+      if (!this.sameView(snapshot)) return false;
       this.projection.diagnostic(
         `Session fork failed: ${cause instanceof Error ? cause.message : String(cause)}`,
       );
       this.notify();
       return false;
     }
+
+    if (!this.sameView(snapshot)) return false;
+    // Never carry a completed Run's delivery card, artifacts or final marker into a branch.
+    const reuseHistory = sourceVersion === -1 && !snapshot.runId
+      && this.projection.committedSessionVersion === result.sourceVersion;
+    this.sessionId = result.targetSessionId;
+    if (!reuseHistory) this.projection.selectedSession(this.sessionId);
+    const branch = this.projection.branchedSession(result, sourceVersion, profile);
+    if (!reuseHistory) {
+      try {
+        if (await this.hydrateSelectedSession(this.sessionId) === undefined) return false;
+        this.projection.diagnostic(branch.diagnostic);
+      } catch (cause) {
+        if (cause instanceof AppProtocolViolation || cause instanceof AppTransportClosed) {
+          this.fail(cause);
+        } else {
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          this.projection.diagnostic(`Branch ${result.targetSessionId} created; history refresh failed: ${reason}. Retry /history`);
+          this.notify();
+        }
+        return true;
+      }
+    }
+    this.notify();
+    return true;
   }
 
   async refreshSessionTranscript(): Promise<boolean> {
@@ -769,9 +813,12 @@ export class TerminalController {
   async respondApproval(
     outcome: ApprovalOutcome,
     scope: ApprovalScope = "ONCE",
+    displayedApprovalId?: string,
   ): Promise<void> {
     const pending = this.projection.snapshot().approval;
-    if (pending === undefined || pending.submittedOutcome !== undefined) return;
+    if (this.stopping || pending === undefined || pending.submittedOutcome !== undefined
+      || (displayedApprovalId !== undefined && displayedApprovalId !== pending.approvalId)
+      || this.pendingApprovals.has(pending.approvalId)) return;
     if (scope === "SESSION"
       && (outcome !== "APPROVED" || pending.sessionGrant === undefined)) {
       this.projection.diagnostic(
@@ -788,6 +835,7 @@ export class TerminalController {
       this.notify();
       return;
     }
+    this.pendingApprovals.add(pending.approvalId);
     try {
       const acknowledgement = await this.client.respondApproval({
         approvalId: pending.approvalId,
@@ -803,45 +851,72 @@ export class TerminalController {
           : "Denied in Longo first-party terminal",
       });
       if (!acknowledgement.accepted) {
-        throw new Error(`Runtime rejected approval acknowledgement: ${acknowledgement.reason}`);
+        if (this.projection.snapshot().approval?.approvalId === pending.approvalId) {
+          this.projection.diagnostic("Approval was not accepted: " + acknowledgement.reason);
+          this.notify();
+        }
+        return;
       }
       if (this.projection.snapshot().approval?.approvalId === pending.approvalId) {
         this.projection.approvalSubmitted(outcome);
       }
       this.notify();
     } catch (cause) {
+      if (cause instanceof AppRemoteError) {
+        if (this.projection.snapshot().approval?.approvalId === pending.approvalId) {
+          this.projection.diagnostic("Approval response rejected: " + cause.message);
+          this.notify();
+        }
+        return;
+      }
       this.fail(cause);
       throw cause;
+    } finally {
+      this.pendingApprovals.delete(pending.approvalId);
     }
   }
 
   async cancel(): Promise<void> {
-    if (this.runId.length === 0 || this.projection.snapshot().phase !== "running") return;
+    const runId = this.runId;
+    if (this.stopping || runId.length === 0 || runId === this.cancellingRun || this.projection.snapshot().phase !== "running") return;
+    this.cancellingRun = runId;
+    const isCurrent = () => this.runId === runId && this.projection.snapshot().phase === "running";
     try {
       const result = await this.client.cancelRun({
-        runId: this.runId,
+        runId,
         reason: "Cancelled from Longo terminal",
       });
+      // Runtime termination can arrive before its cancellation acknowledgement.
+      if (!isCurrent()) return;
+      if (!result.accepted) this.cancellingRun = "";
       this.projection.diagnostic(result.reason);
       this.notify();
     } catch (cause) {
+      if (!isCurrent()) return;
       this.fail(cause);
     }
   }
 
   async close(): Promise<void> {
+    this.stopAcceptingInput();
+    const uncertain = this.startInFlight ? this.pendingStartInput : undefined;
     this.projection.phase("closing");
     this.notify();
     try {
-      if (this.initializedResult !== undefined) {
-        await this.client.shutdown();
-      } else {
-        await this.client.close();
+      const exit = this.initializedResult !== undefined && !this.startInFlight
+        ? (await this.client.shutdown()).exit : await this.client.close();
+      if (uncertain !== undefined) {
+        throw new Error("Task start unconfirmed. Check session " + uncertain.sessionId
+          + " for input " + uncertain.inputId + " before retrying.");
+      }
+      if (exit.code !== 0 || exit.signal !== null) {
+        throw new Error("Runtime shutdown failed (exit " + exit.code + ", signal " + exit.signal + ")");
       }
       this.projection.phase("closed");
     } catch (cause) {
       await this.client.close().catch(() => undefined);
       this.fail(cause);
+      throw cause;
     }
     this.notify();
   }
@@ -891,18 +966,14 @@ export class TerminalController {
         }
       }
       let transcript: SessionTranscriptResult;
+      let summary: SessionSummary | undefined;
       try {
-        transcript = await this.client.readSessionTranscript({
-          sessionId: terminal.event.sessionId,
-          snapshotVersion: -1,
-          beforeSequence: 0,
-          maxItems: 1,
-        });
+        ({ transcript, summary } = await this.readSessionHistory(terminal.event.sessionId, 1));
       } catch (cause) {
         this.projection.admitAuthoritativeTerminal(terminal, deliveryEvidence);
         throw cause;
       }
-      this.projection.admitAuthoritativeTerminal(terminal, deliveryEvidence, transcript);
+      this.projection.admitAuthoritativeTerminal(terminal, deliveryEvidence, transcript, summary);
       this.runId = "";
       this.pendingControlInput = undefined;
       this.notify();
@@ -958,7 +1029,7 @@ export class TerminalController {
         return false;
       }
       this.pendingControlInput = undefined;
-      this.projection.controlSubmitted(kind, value, acknowledgement.reason);
+      this.projection.controlSubmitted(acknowledgement.placement, value, acknowledgement.reason);
       this.notify();
       return true;
     } catch (cause) {
@@ -1037,33 +1108,64 @@ export class TerminalController {
     }
   }
 
-  private async selectSession(session: SessionSummary): Promise<void> {
+  private async selectSession(session: SessionSummary): Promise<boolean> {
     this.sessionId = session.sessionId;
-    this.projection.selectedSession(this.sessionId, session.completion);
+    this.projection.selectedSession(this.sessionId, session);
     this.notify();
-    await this.hydrateSelectedSession(this.sessionId);
+    const loaded = await this.hydrateSelectedSession(this.sessionId, session);
     this.notify();
+    return loaded !== undefined && this.sessionId === session.sessionId;
   }
 
-  private async hydrateSelectedSession(sessionId: string): Promise<boolean | undefined> {
+  private async hydrateSelectedSession(sessionId: string, selected?: SessionSummary): Promise<boolean | undefined> {
     const snapshot = this.projection.snapshot();
     const capabilities = this.initializedResult?.capabilities;
     if (capabilities?.sessionTranscript !== true) return false;
-    const transcript = await this.client.readSessionTranscript({
-      sessionId,
-      snapshotVersion: -1,
-      beforeSequence: 0,
-      maxItems: capabilities.maxSessionTranscriptItems,
-    });
-    if (this.sessionId !== sessionId || !this.sameView(snapshot)) return undefined;
+    const request = ++this.transcriptRequest;
+    const current = () => request === this.transcriptRequest && this.sessionId === sessionId && this.sameView(snapshot);
+    let history: { transcript: SessionTranscriptResult; summary?: SessionSummary };
+    try {
+      history = await this.readSessionHistory(sessionId, capabilities.maxSessionTranscriptItems, selected);
+    } catch (cause) {
+      if (!current()) return undefined;
+      throw cause;
+    }
+    if (!current()) return undefined;
+    const { transcript, summary } = history;
     if (!transcript.found) return false;
     this.projection.restoredSession(
       sessionId,
       transcript.snapshotVersion,
       transcript.items,
       transcript.hasMore,
+      summary,
     );
     return true;
+  }
+
+  private async readSessionHistory(sessionId: string, maxItems: number, selected?: SessionSummary):
+      Promise<{ transcript: SessionTranscriptResult; summary?: SessionSummary }> {
+    const transcript = await this.client.readSessionTranscript({ sessionId, maxItems, snapshotVersion: -1, beforeSequence: 0 });
+    if (!transcript.found || transcript.snapshotVersion === 0) return { transcript };
+    if (selected?.messageCount === transcript.snapshotVersion) return { transcript, summary: selected };
+    const capabilities = this.initializedResult?.capabilities;
+    if (!capabilities?.sessionLineage) return { transcript };
+    let summary;
+    try {
+      const lineage = await this.client.sessionLineage({ sessionId, limit: capabilities.maxSessionLineageEntries });
+      summary = lineage.sessions.find(session => session.sessionId === sessionId);
+    } catch (cause) {
+      // A family can exceed the host's bounded lineage read while its transcript is still readable.
+      if (cause instanceof AppRemoteError) return { transcript };
+      throw cause;
+    }
+    if (summary === undefined || summary.messageCount < transcript.snapshotVersion) return { transcript };
+    if (summary.messageCount === transcript.snapshotVersion) return { transcript, summary };
+    // The journal advanced between reads. Display the exact cut classified by the host.
+    const pinned = await this.client.readSessionTranscript({
+      sessionId, maxItems, snapshotVersion: summary.messageCount, beforeSequence: summary.messageCount + 1,
+    });
+    return { transcript: pinned, summary };
   }
 
   private sameView(snapshot: TerminalSnapshot): boolean {

@@ -6,6 +6,7 @@ import io.github.ohyusu.longo.api.session.*;
 import io.github.ohyusu.longo.api.wire.CommandIntentCodec;
 import io.github.ohyusu.longo.api.wire.SessionConfigurationCodec;
 import io.github.ohyusu.longo.api.wire.CommandIntentInput;
+import io.github.ohyusu.longo.api.wire.ForkCodec;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
 import io.github.ohyusu.longo.protocol.decode.ChildWorkReader;
 import io.github.ohyusu.longo.protocol.decode.MemoryReader;
@@ -19,8 +20,10 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * Asynchronous typed access to a trusted Session authority. Each command is sent once.
@@ -63,19 +66,9 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
         requireOpen();
         Objects.requireNonNull(request, "request");
         CommandLookupRef lookup = creationLookup(scope, key);
-        var intent = new CommandIntentInput.CreateSession(scope.value(), actor,
-                new CommandIntentInput.CreateRequest(request.releaseRef(),
-                        request
-                            .requiredGuarantees()
-                            .map(values -> values
-                                .stream()
-                                .map(value -> new CommandIntentInput.RequiredGuarantee(value.id(), value.version()))
-                                .toList()),
-                        request
-                            .requestedLimits()
-                            .map(value -> new CommandIntentInput.RequestedLimits(value.maxAcceptedTurns(),
-                                    value.maxQueuedTurns(), value.maxInputBytesPerCommand()))), Optional.empty());
-        return command("/v1/sessions", lookup, intent, CommandReceipt.Kind.CREATE_SESSION, CommandReceipt.SessionCreated.class, receipt -> true);
+        var intent = new CommandIntentInput.CreateSession(scope.value(), actor, ForkCodec.creation(request), Optional.empty());
+        return command("/v1/sessions", lookup, intent, CommandReceipt.Kind.CREATE_SESSION, CommandReceipt.SessionCreated.class,
+                receipt -> CreationReplies.matchesProfile(intent.request(), receipt));
     }
 
     /** Sends exactly once under the original creation scope/key; a lost reply does not allocate a replacement identity. */
@@ -84,7 +77,7 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
         requireOpen();Objects.requireNonNull(request,"request");var lookup=creationLookup(scope,key);
         var input=new CommandIntentInput.ForkSession(scope.value(),actor,request,Optional.empty());
         return command("/v1/session-forks",lookup,input,CommandReceipt.Kind.FORK_SESSION,CommandReceipt.SessionForked.class,
-                receipt->ForkReplies.matches(request,receipt));
+                receipt->CreationReplies.matches(request,receipt));
     }
 
     @Override
@@ -158,6 +151,7 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             ErrorInfo declared = statement.error();
             if (statement.codeSupport() != ErrorEnvelopeReader.CodeSupport.KNOWN
                     || !statusMatches(response.statusCode(), declared.code())
+                    || !matchesCommand(kind, input, declared.code())
                     || declared.commandRef().map(ref -> !lookup.scope().equals(ref.scope())).orElse(false)) {
                 return unconfirmed(lookup, CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY,
                         Optional.of(declared));
@@ -247,6 +241,36 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
                 && response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0]
                     .trim()
                     .equalsIgnoreCase("application/json");
+    }
+
+    // An internally consistent declaration for a different operation is not evidence of non-admission.
+    private static boolean matchesCommand(CommandReceipt.Kind kind, CommandIntentInput input, String code) {
+        return switch (code) {
+            case "INTERACTION_ALREADY_DECIDED", "INTERACTION_REVISION_CONFLICT" -> kind == CommandReceipt.Kind.RESPOND;
+            case "INTERACTION_PREPARED_CALL_MISMATCH" -> input instanceof CommandIntentInput.Respond response
+                    && response.request().decision() instanceof CommandIntentInput.Approve;
+            case "ALREADY_RELEASED" -> kind == CommandReceipt.Kind.RESUME_TURN
+                    || kind == CommandReceipt.Kind.CANCEL_CONTEXT_WORK;
+            case "ALREADY_NEW_WORK_CLOSED" -> kind == CommandReceipt.Kind.CLOSE_NEW_WORK;
+            // Local boundary commands both report ALREADY_SEALED. Managed close reports SESSION_SEALED.
+            case "ALREADY_SEALED" -> kind == CommandReceipt.Kind.SEAL_COMMANDS
+                    || kind == CommandReceipt.Kind.CLOSE_NEW_WORK;
+            case "SESSION_SEALED" -> kind != CommandReceipt.Kind.SEAL_COMMANDS
+                    && kind != CommandReceipt.Kind.CREATE_SESSION;
+            case "SESSION_NEW_WORK_CLOSED" -> switch (kind) {
+                // CREATE and FORK both allocate in a parent scope that can close to new sessions.
+                case CREATE_SESSION, FORK_SESSION, SUBMIT, SUBMIT_CHILD, CONTRIBUTE_MEMORY, PREPARE_CONTEXT -> true;
+                default -> false;
+            };
+            case "TARGET_TERMINAL" -> switch (kind) {
+                case CANCEL_TURN, PAUSE_TURN, RESUME_TURN, RESPOND, SUBMIT_CHILD, SETTLE_CHILD_WORK,
+                        PREPARE_CONTEXT, CANCEL_CONTEXT_WORK -> true;
+                default -> false;
+            };
+            case "TARGET_NOT_ACTIONABLE" -> kind == CommandReceipt.Kind.PREPARE_CONTEXT
+                    || kind == CommandReceipt.Kind.CANCEL_CONTEXT_WORK;
+            default -> true;
+        };
     }
 
     private static boolean statusMatches(int status, String code) {
@@ -627,17 +651,24 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
                 .equals(interaction));
         }
 
+        private <T> CompletionStage<T> observePage(String path, PageReadLimits limits, Function<byte[], T> decode,
+                Consumer<T> requireCursorMatch, ToIntFunction<T> itemCount) {
+            return observe(path, ref.scope(), null, Math.min(limits.maxBytes(), options.maxPageBytes()), decode, value -> {
+                requireCursorMatch.accept(value);
+                if (itemCount.applyAsInt(value) > limits.maxItems()) {
+                    throw ReadFailure.of(ReadFailure.Reason.ITEM_LIMIT);
+                }
+                return true;
+            });
+        }
+
         @Override
         public CompletionStage<OutputPage> outputs(OutputCursor cursor, PageReadLimits page) {
             Objects.requireNonNull(cursor, "cursor");
             target(cursor.turnRef().sessionRef());
             Objects.requireNonNull(page, "page");
-            return observe(turnPath(cursor.turnRef()) + "/outputs?cursor="
-                    + SessionHttpTransport.segment(cursor.token()), ref.scope(), null, Math.min(page.maxBytes(),
-                            options.maxPageBytes()), ObservationReader::outputs, value -> {
-                cursor.requirePage(value);
-                return value.items().size() <= page.maxItems();
-            });
+            return observePage(turnPath(cursor.turnRef()) + "/outputs?cursor=" + SessionHttpTransport.segment(cursor.token()),
+                    page, ObservationReader::outputs, cursor::requirePage, value -> value.items().size());
         }
 
         @Override
@@ -645,12 +676,8 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             Objects.requireNonNull(cursor, "cursor");
             target(cursor.turnRef().sessionRef());
             Objects.requireNonNull(page, "page");
-            return observe(turnPath(cursor.turnRef()) + "/effects?cursor="
-                    + SessionHttpTransport.segment(cursor.token()), ref.scope(), null, Math.min(page.maxBytes(),
-                            options.maxPageBytes()), ObservationReader::effects, value -> {
-                cursor.requirePage(value);
-                return value.items().size() <= page.maxItems();
-            });
+            return observePage(turnPath(cursor.turnRef()) + "/effects?cursor=" + SessionHttpTransport.segment(cursor.token()),
+                    page, ObservationReader::effects, cursor::requirePage, value -> value.items().size());
         }
 
         @Override
@@ -690,11 +717,8 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             Objects.requireNonNull(cursor, "cursor");
             target(cursor.sessionRef());
             Objects.requireNonNull(page, "page");
-            return observe(sessionPath(ref) + "/events?cursor=" + SessionHttpTransport.segment(cursor.token()), ref.scope(), null, Math.min(page.maxBytes(),
-                    options.maxPageBytes()), ObservationReader::events, value -> {
-                cursor.requirePage(value);
-                return value.events().size() <= page.maxItems();
-            });
+            return observePage(sessionPath(ref) + "/events?cursor=" + SessionHttpTransport.segment(cursor.token()),
+                    page, ObservationReader::events, cursor::requirePage, value -> value.events().size());
         }
 
         @Override

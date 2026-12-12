@@ -1,8 +1,8 @@
 # Support
 
-Longo is a Developer Preview. Community support is best effort; the
-project does not currently publish a support SLA or a production-readiness
-commitment.
+English | [简体中文](SUPPORT.zh.md)
+
+Longo is a developer preview. Support is provided through GitHub on a best-effort basis, without a service-level agreement or production-readiness guarantee.
 
 ## Where to ask
 
@@ -10,7 +10,7 @@ commitment.
   [GitHub issue](https://github.com/ohyusu/longo/issues) with the
   information below.
 - **Feature or design proposals:** search existing issues first, then open an
-  issue describing the use case and the correctness boundary involved. Discuss
+  issue describing what you want to accomplish and the behavior you need. Discuss
   substantial public API or architecture work before implementation.
 - **Security vulnerabilities:** do not use a public issue. Follow
   [SECURITY.md](SECURITY.md) and use GitHub private vulnerability reporting when
@@ -29,8 +29,7 @@ A useful report contains:
 - the exact command or minimal reproducer;
 - expected and actual behavior;
 - the smallest relevant log, exception or event sequence;
-- whether a Provider, database, container runtime or optional Maven profile was
-  involved;
+- whether a provider, database, container runtime or optional Maven profile was involved; for Longo Code startup failures, include the selected approval policy and command launcher, without credentials;
 - whether an external Tool may have been dispatched before the failure.
 
 Remove credentials, prompts, model transcripts, Tool arguments, session data
@@ -38,10 +37,10 @@ and other sensitive material before posting. For timeout or cancellation after
 dispatch, do not retry a WRITE solely because the client observed a failure;
 the outcome may be `UNKNOWN`.
 
-## Self-service references
+## Documentation
 
 - [Quickstart and module overview](README.md)
 - [Documentation navigation](docs/README.md)
-- [Operations runbook](docs/reference/OPERATIONS_RUNBOOK.zh.md)
-- [Capabilities and limitations](docs/reference/CAPABILITY_COMPOSITION.zh.md)
+- [Operations runbook](docs/reference/OPERATIONS_RUNBOOK.md)
+- [Capabilities and limitations](docs/reference/CAPABILITY_COMPOSITION.md)
 - [Compatibility policy](docs/COMPATIBILITY_POLICY.md)

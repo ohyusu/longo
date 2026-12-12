@@ -27,7 +27,7 @@ while IFS= read -r line; do
     [ "${#digest}" -eq 64 ] || fail 'Invalid checksum'
     case "$digest" in *[!0-9a-f]*) fail 'Invalid checksum' ;; esac
     case "$relative" in
-        bin/longo|README.md|classpath.list|distribution.json|package.sha256.json|LICENSE|NOTICE) ;;
+        bin/longo|README.md|README.zh.md|classpath.list|distribution.json|package.sha256.json|LICENSE|NOTICE) ;;
         lib/*.jar|sdk/*.tgz)
             name=${relative#*/}
             case "$name" in ''|*[!A-Za-z0-9._+-]*) fail 'Invalid package filename' ;; esac ;;

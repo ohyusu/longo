@@ -39,6 +39,16 @@ describe("Desktop application menu", () => {
     ]);
   });
 
+  test("Managed exposes only commands with Session recipients", () => {
+    const commands: string[] = [];
+    const menu = applicationMenuTemplate("en-US", "darwin", (command) => commands.push(command), true);
+    assert.ok(!menu.some((entry) => entry.label === "Navigate"));
+    for (const entry of menu) {
+      for (const item of submenu(entry)) if (item.click) (item.click as () => void)();
+    }
+    assert.deepEqual(commands, ["new-task", "select-project", "reveal-project", "open-updates"]);
+  });
+
   test("keeps non-mac lifecycle commands inside the File menu", () => {
     const menu = applicationMenuTemplate("en-US", "win32", () => undefined);
     assert.deepEqual(menu.map((item) => item.label), ["File", "Edit", "Navigate", "View", "Window", "Help"]);

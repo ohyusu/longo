@@ -43,9 +43,11 @@ public final class RunModelCallScope {
     private final BoundaryInvoker boundaries;
     private final CancellationToken cancellation;
     private final Map<TurnId, Call> calls = new LinkedHashMap<>();
+    private final CompletableFuture<Void> settled = new CompletableFuture<>();
     private enum Interruption { CANCEL, DEADLINE, HOST }
 
     private boolean admissionClosed;
+    private boolean settlementObserved;
     private boolean revoked;
     private Snapshot frozen;
     private List<CallUsage> frozenCalls;
@@ -109,7 +111,7 @@ public final class RunModelCallScope {
         Objects.requireNonNull(promptCacheScope, "promptCacheScope");
         Objects.requireNonNull(authority, "authority");
         Objects.requireNonNull(sink, "sink");
-        String binding = ModelRequestIdentity.digest(model.id(), "run-model-call-v1", request);
+        String binding = ModelRequestIdentity.digest(model.id(), model.executionScope(), "run-model-call-v1", request);
         Call call;
         // Exact replay performs no new external read and keeps its original result.
         synchronized (this) {
@@ -262,6 +264,7 @@ public final class RunModelCallScope {
             admissionClosed = true;
             if (frozen != null) return frozen;
         }
+        observeSettlement();
         // Read failures become incomplete retained evidence. They cannot strand
         // terminal finalization, and an already frozen result never changes.
         refreshUsage();
@@ -288,7 +291,22 @@ public final class RunModelCallScope {
             revoked = true;
             retained = List.copyOf(calls.values());
         }
+        observeSettlement();
         for (Call call : retained) interrupt(call, reason, Interruption.CANCEL);
+    }
+
+    // Runner ownership lasts until admission closes and every original logical
+    // call completes. This notification does not prove physical Provider exit.
+    CompletionStage<Void> settlement() { return settled.minimalCompletionStage(); }
+
+    private void observeSettlement() {
+        CompletableFuture<?>[] originals;
+        synchronized (this) {
+            if (settlementObserved) return;
+            settlementObserved = true;
+            originals = calls.values().stream().map(call -> call.result).toArray(CompletableFuture<?>[]::new);
+        }
+        CompletableFuture.allOf(originals).whenComplete((ignored, failure) -> settled.complete(null));
     }
 
     private void complete(Call call, ModelResponse response, Throwable failure) {

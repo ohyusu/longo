@@ -93,6 +93,7 @@ export function ReferencePickerDialog({
     setFilePreview(undefined);
     setPreviewStatus("");
     setPreviewEvidence("");
+    setResult(emptyResult);
     setStatus(t("reference.searching"));
     setSearching(true);
     const timer = window.setTimeout(() => {

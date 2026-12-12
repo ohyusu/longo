@@ -1,12 +1,14 @@
 # Longo Harness Contract
 
+English | [简体中文](HARNESS_CONTRACT.zh.md)
+
 > Status: Normative
-> Architecture source: [LONGO_ARCHITECTURE.zh.md](LONGO_ARCHITECTURE.zh.md)
+> Architecture source: [Longo architecture](LONGO_ARCHITECTURE.md)
 
 ## Mission
 
-The Harness is the typed composition and Session plane that turns the closed,
-minimal Kernel into a complete native Agent runtime.
+The Harness composes typed capabilities and manages Sessions around the closed,
+minimal Kernel to form a native Agent runtime.
 
 The canonical backbone is Product -> Harness -> Causal Kernel. Capability
 modules connect to the Harness as an implementation plane. Governance and
@@ -34,8 +36,8 @@ The Harness MUST own:
 
 1. Session identity, canonical conversation, optimistic append, and bounded
    history materialization;
-2. the distinction between unbounded retained Session history and a bounded
-   model request;
+2. the distinction between retained Session history, subject to its store's
+   capacity, and the independently bounded model request;
 3. Context materialization with `CONTEXT`, never implicit `SYSTEM`, authority;
 4. concrete typed capability contracts, their domain-specific composition
    rules, scope, and Step visibility;
@@ -49,10 +51,9 @@ The Harness MUST own:
 10. fail-closed handling of Session append uncertainty and composition
     conflicts.
 
-An interrupted invocation MUST NOT be replayed automatically. Reopen may
-append a synthetic `UNKNOWN` settlement and stop. A known remote operation
-identity may be queried or resubscribed through its protocol adapter; an
-unknown initial send outcome may not be blindly resent.
+`SessionStore.page` reads a fixed snapshot in pages of 1–100,000 entries. `append` compares the expected version and atomically appends contiguous entries; it returns a bounded `SessionCommit` (new head, previous version and appended count), not the full history. Duplicate message IDs in one Session reject the entire append with `session.duplicate-message-id`, even if their contents are identical; the same identity may occur in different Sessions. An empty append still checks the expected version and creates no new facts. Capacity exhaustion rejects an append instead of silently evicting history. The file and PostgreSQL stores each allow at most 64 MiB and 100,000 entries per Session. `InMemorySessionStore` defaults to 1,024 Sessions, 100,000 entries and 67,108,864 approximate payload accounting units across all Sessions. Its accounting includes UTF-16 code units and raw embedded bytes, not measured heap usage or serialized bytes. These are storage limits, not model input budgets.
+
+An interrupted invocation MUST NOT be replayed automatically. On reopen, Harness uses the persisted `ToolDispatchPlan` to repair the unfinished batch. If the first unresolved call is dispatchable, unresolved calls in its group receive `TOOL_OUTCOME_UNKNOWN`; later calls receive `TOOL_NOT_STARTED`. If that call is not dispatchable, all remaining calls receive `TOOL_NOT_STARTED`. Missing or invalid plans are rejected. Reopen stops after repair, without calling the model or tools. A known remote operation identity may be queried or resubscribed through its protocol adapter; an unknown initial send outcome may not be blindly resent.
 
 ## Typed Extension Fabric law
 
@@ -271,9 +272,7 @@ Native Agent execution path `Product -> Harness -> Core`.
 
 ## Profile law
 
-`AgentProfile` is a Product-owned composition manifest. It may select native
-artifacts, protocol sources, provider choices, and configuration references.
-It is not a Kernel/domain object and contains no executable code.
+Product owns its resolved configuration, including native artifacts, protocol sources, model providers and configuration references. This configuration is not a Kernel domain object or an executable plugin, and no public `AgentProfile` type is required.
 
 The 0.1 Host consumes an already-resolved profile. A generic dependency solver,
 bundle patch language, marketplace, automatic package installation, and

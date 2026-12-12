@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
@@ -190,6 +191,14 @@ def run_check(check: dict[str, Any], python: str) -> dict[str, Any]:
     started = time.monotonic_ns()
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    execution_id = uuid.uuid4().hex
+    environment["LONGO_RELIABILITY_EXECUTION"] = execution_id
+    reliability = check["id"] == "adversarial-reliability"
+    if reliability:
+        manifest_bytes = (ROOT / "evals/reliability/scenarios-v1.json").read_bytes()
+        scenarios = json.loads(manifest_bytes)["scenarios"]
+        entries = [entry for scenario in scenarios if scenario["status"] == "AUTOMATED"
+                   for entry in scenario["evidence"]]
     not_before = time.time()
     try:
         require_process_groups()
@@ -215,9 +224,14 @@ def run_check(check: dict[str, Any], python: str) -> dict[str, Any]:
         sys.stderr.buffer.flush()
     passed = exit_code == 0 and not timed_out
     evidence = {}
-    if passed and "surefireEvidence" in check:
+    if passed and (reliability or "surefireEvidence" in check):
         try:
-            evidence["surefireReports"] = verify_evidence(ROOT, check["surefireEvidence"], not_before)
+            if reliability:
+                evidence["executionId"] = execution_id
+                evidence["scenariosSha256"] = sha256_bytes(manifest_bytes)
+                evidence["surefireReports"] = verify_evidence(ROOT, entries, not_before, execution_id=execution_id)
+            else:
+                evidence["surefireReports"] = verify_evidence(ROOT, check["surefireEvidence"], not_before)
         except (OSError, ValueError, ParseError) as error:
             passed = False
             evidence["evidenceError"] = str(error)

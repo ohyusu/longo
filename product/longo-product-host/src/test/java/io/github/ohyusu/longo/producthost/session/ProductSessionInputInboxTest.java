@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
+import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.appserver.session.CodeSessionInputPrompt;
 import io.github.ohyusu.longo.harness.session.InMemorySessionStore;
@@ -30,6 +31,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ProductSessionInputInboxTest {
     private static final Instant NOW = Instant.parse("2026-08-17T00:00:00Z");
@@ -63,6 +65,73 @@ class ProductSessionInputInboxTest {
             .singleElement()
             .extracting(SessionInputItem::status)
             .isEqualTo(SessionInputStatus.CONSUMED);
+    }
+
+    @Test
+    void originalMultipartInputCanBeRetriedAndClaimedExactlyAfterReopen() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace-multipart-input"));
+        Path state = temporary.resolve("state-multipart-input");
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        AgentMessage original = AgentMessage.builder(MessageId.of("multipart-input"), MessageRole.USER)
+            .text("").text("First part. ").text("Second part.").text("")
+            .metadata(Map.of("source", "operator")).build();
+        var inbox = new ProductSessionInputInbox(state, workspace, clock);
+        inbox.offer(SESSION, RUN, SessionInputPlacement.STEERING, original);
+
+        var restarted = new ProductSessionInputInbox(state, workspace, clock);
+        restarted.offer(SESSION, RUN, SessionInputPlacement.STEERING, original);
+        assertThat(restarted.claim(SESSION, RUN, SessionInputPlacement.STEERING)).containsExactly(original);
+        var sessions = new InMemorySessionStore();
+        sessions.append(SESSION, 0, List.of(new SessionEntry(1, RUN, original, NOW, Map.of())))
+            .toCompletableFuture().join();
+        new ProductSessionInputInbox(state, workspace, clock)
+            .reconcileStoppedRun(SESSION, RUN, sessions).toCompletableFuture().join();
+
+        assertThat(new ProductSessionInputInbox(state, workspace, clock).snapshot(SESSION))
+            .singleElement().satisfies(item -> {
+                assertThat(item.message()).isEqualTo(original);
+                assertThat(item.status()).isEqualTo(SessionInputStatus.CONSUMED);
+            });
+    }
+
+    @Test
+    void legacySingleTextSnapshotKeepsItsExactIdentity() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace-legacy-input"));
+        Path state = temporary.resolve("state-legacy-input");
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        AgentMessage original = AgentMessage.user(MessageId.of("legacy-input"), "first second");
+        var inbox = new ProductSessionInputInbox(state, workspace, clock);
+        inbox.offer(SESSION, RUN, SessionInputPlacement.STEERING, original);
+        Path stateFile;
+        try (var files = Files.walk(state)) {
+            stateFile = files.filter(path -> path.getFileName().toString().endsWith(".json"))
+                .findFirst().orElseThrow();
+        }
+        String legacy = Files.readString(stateFile);
+        assertThat(legacy).contains("\"schemaVersion\":2").doesNotContain("textParts");
+
+        var restarted = new ProductSessionInputInbox(state, workspace, clock);
+        restarted.offer(SESSION, RUN, SessionInputPlacement.STEERING, original);
+        AgentMessage differentParts = AgentMessage.builder(original.id(), MessageRole.USER)
+            .text("first ").text("second").build();
+        assertThatThrownBy(() -> restarted.offer(SESSION, RUN, SessionInputPlacement.STEERING, differentParts))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("identity is already bound");
+        assertThat(restarted.claim(SESSION, RUN, SessionInputPlacement.STEERING)).containsExactly(original);
+    }
+
+    @Test
+    void multipartInputRetainsTheExistingTotalTextBound() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace-input-text-bound"));
+        var inbox = new ProductSessionInputInbox(temporary.resolve("state-input-text-bound"), workspace,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        AgentMessage retained = AgentMessage.user(MessageId.of("retained-input"), "original input");
+        inbox.offer(SESSION, RUN, SessionInputPlacement.STEERING, retained);
+        AgentMessage excessive = AgentMessage.builder(MessageId.of("excessive-input"), MessageRole.USER)
+            .text("x".repeat(2_097_152)).text("x".repeat(2_097_152)).text("x").build();
+
+        assertThatThrownBy(() -> inbox.offer(SESSION, RUN, SessionInputPlacement.STEERING, excessive))
+            .isInstanceOf(IllegalArgumentException.class).hasMessage("text exceeds its bounded length");
+        assertThat(inbox.snapshot(SESSION)).extracting(SessionInputItem::message).containsExactly(retained);
     }
 
     @Test
@@ -214,6 +283,30 @@ class ProductSessionInputInboxTest {
         Files.writeString(stateFile, valid);
         assertThat(new ProductSessionInputInbox(state, workspace, clock).snapshot(SESSION))
             .extracting(SessionInputItem::message).containsExactly(first, second);
+    }
+
+    @Test
+    void nullPreparedPromptCollectionIsRejectedClosedAfterRestart() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace-null-prompts"));
+        Path state = temporary.resolve("state-null-prompts");
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var inbox = new ProductSessionInputInbox(state, workspace, clock);
+        inbox.preparePrompt(SESSION, MessageId.of("prepared-null-prompts"),
+                prompt("Review ", "workspace-ref:" + "a".repeat(64), "Order.java"));
+        Path stateFile;
+        try (var files = Files.walk(state)) {
+            stateFile = files.filter(path -> path.getFileName().toString().endsWith(".json"))
+                    .findFirst().orElseThrow();
+        }
+        String corrupted = Files.readString(stateFile).replace("\"prompts\":[", "\"prompts\":null");
+        assertThat(corrupted).contains("\"prompts\":null");
+        Files.writeString(stateFile, corrupted);
+
+        var restarted = new ProductSessionInputInbox(state, workspace, clock);
+        assertThatThrownBy(() -> restarted.snapshot(SESSION))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Could not read Session input state");
+        assertThat(Files.readString(stateFile)).isEqualTo(corrupted);
     }
 
     @Test

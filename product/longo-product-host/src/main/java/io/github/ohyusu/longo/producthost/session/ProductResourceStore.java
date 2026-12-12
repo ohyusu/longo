@@ -265,7 +265,11 @@ public final class ProductResourceStore {
                             return committed;
                         }
                         Path staged = stagingDirectory.resolve(plan.ownerKey() + "-" + plan.resourceOperationId());
-                        requirePreparingCapacity(plan.ownerKey(), staged);
+                        if (!hasPreparationSlot(staged)) {
+                            WorkspacePreparationQueue.record(this, creation.session(), creation.receiptDigest());
+                            throw new WorkspacePreparationQueue.Full();
+                        }
+                        requireOriginalStage(plan.ownerKey(), staged);
                         if (!Files.exists(staged, LinkOption.NOFOLLOW_LINKS)) {
                             Files.createDirectory(staged, ProductStoreLifecycle.privateAttributes(stagingDirectory, true));
                             forceDirectory(stagingDirectory);
@@ -313,15 +317,28 @@ public final class ProductResourceStore {
         }
     }
 
-    private void requirePreparingCapacity(String key, Path exactStage) throws IOException {
-        long packages;
-        try (var paths = Files.list(sessionsDirectory)) { packages = paths.limit(33).count(); }
+    /** Called under product control. A retry of its own stage does not reserve a second slot. */
+    boolean hasPreparationSlot(Path exactStage) throws IOException {
+        // The preparation quota bounds outstanding work. Terminal packages are history.
+        long packages = 0;
+        try (var paths = Files.newDirectoryStream(sessionsDirectory)) {
+            for (Path path : paths) {
+                if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) continue;
+                var root = WorkspaceResourceDocuments.read(ProductStoreLifecycle.read(path.resolve(METADATA_FILE),
+                        WorkspaceResourcePlan.MAX_DOCUMENT_BYTES), WorkspaceResourcePlan.MAX_DOCUMENT_BYTES);
+                if ("PREPARING".equals(root.path("resourceRelation").path("workspacePreparation").asString(""))
+                        && ++packages >= 32) break;
+            }
+        }
         long stages;
         try (var paths = Files.list(stagingDirectory)) {
             stages = paths.filter(path -> !path.getFileName().toString().equals("deletions") && !path.equals(exactStage))
                     .limit(33).count();
         }
-        if (packages + stages >= 32) throw new IllegalStateException("session.resource-capacity-exhausted");
+        return packages + stages < 32;
+    }
+
+    private void requireOriginalStage(String key, Path exactStage) throws IOException {
         try (var paths = Files.newDirectoryStream(stagingDirectory, key + "-*")) {
             for (Path path : paths) if (!path.equals(exactStage)) throw new IllegalStateException("session.resource-operation-conflict");
         }

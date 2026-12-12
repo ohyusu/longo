@@ -319,7 +319,7 @@ describe("Java-authoritative Web projection", () => {
       lastProgressAt: "2026-08-15T08:03:12Z",
     });
     expect(store.getSnapshot().usage).toMatchObject({
-      providerRetryAttempts: 1,
+      providerRetryAttempts: 0,
       providerRetryScheduledAttempts: 1,
       providerRetryBackoffMillis: "500",
     });
@@ -1085,6 +1085,38 @@ describe("Java-authoritative Web projection", () => {
         })],
       }),
     ]);
+  });
+
+  test("merges live and committed input and answer once without losing the next Turn", () => {
+    const store = new ProjectionStore(createEmptyProjectionSnapshot());
+    const controller = new AppProjectionController(store);
+    controller.sessions([session("session_1")]);
+    controller.selectSession("session_1");
+    controller.queueUserPrompt("first");
+    controller.accept(event("run/started", { messageId: "m1", state: "RUNNING" }));
+    controller.accept({ ...event("assistant/final-chunk", { text: "result" }), sequence: 2 });
+    controller.accept({ ...event("assistant/final", {}), sequence: 3 });
+    const terminal = { ...event("run/completed", noChangeCheckTerminalData("PASSED")), sequence: 4 };
+    controller.accept(terminal, parseTerminalDeliveryEvidence(terminal));
+    controller.queueUserPrompt("next");
+    controller.accept({
+      ...event("run/started", { messageId: "m2", state: "RUNNING" }),
+      eventId: "run-2-start", runId: "run_2", sequence: 5,
+    });
+    const base = {
+      runId: "run_1", contentTruncated: false, unsafeCharactersReplaced: false,
+      promptReferences: [], promptAttachments: [], structuredInputTruncated: false,
+      toolCallsTruncated: false, toolCalls: [], inResponseTo: "", toolName: "",
+      toolOutcome: "", toolErrorCode: "", createdAt: terminal.occurredAt,
+    } as const;
+    controller.sessionTranscript("session_1", [
+      { ...base, role: "USER", sequence: 1, messageId: "m1", content: "first" },
+      { ...base, role: "ASSISTANT", sequence: 2, messageId: "a1", content: "result" },
+    ], false, true);
+    const conversation = store.getSnapshot().committedRows
+      .filter((row) => row.kind === "user-prompt" || row.kind === "assistant");
+    expect(conversation.map((row) => row.id)).toEqual(["transcript:m1", "transcript:a1", "prompt:m2"]);
+    expect(controller.activeRunId()).toBe("run_2");
   });
 
   test("prepends an older transcript page without replacing newer live product state", () => {
@@ -4000,6 +4032,21 @@ describe("Java-authoritative Web projection", () => {
         updatedAt: "2026-08-17T00:01:00Z",
       },
     ]);
+
+    controller.sessionTranscript("session_1", [], false);
+    controller.sessionRunEvidence("session_1", [{
+      sessionVersion: 1,
+      runId: "run_stopped",
+      occurredAt: "2026-08-17T00:00:45Z",
+      terminalType: "FAILED",
+      data: {
+        ...noChangeCheckTerminalData("PASSED"),
+        status: "CANCELLED",
+        reasonCode: "run.cancelled",
+        runtimeTermination: "CANCELLED",
+        usage: usageEvidence(),
+      },
+    }], false);
 
     expect(store.getSnapshot().pendingInputs).toEqual([
       expect.objectContaining({

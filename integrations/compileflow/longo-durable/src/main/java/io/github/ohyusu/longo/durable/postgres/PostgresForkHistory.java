@@ -39,16 +39,36 @@ final class PostgresForkHistory {
             v.put("schema",schema);v.put("ref",ref);v.put("bytes",Long.toString(bytes));v.put("publicationSequence",Long.toString(publicationSequence));return v;
         }
     }
-    record Snapshot(int depth, List<Fact> facts, List<AgentMessage> messages, long bytes) {
+    interface History {
+        List<Fact> facts();
+        List<AgentMessage> messages();
+    }
+
+    // An existing prefix may belong to an original Session (depth zero) or the deepest legal fork.
+    record Prefix(int depth, List<Fact> facts, List<AgentMessage> messages, long bytes) implements History {
+        Prefix {
+            facts = List.copyOf(facts);
+            messages = List.copyOf(messages);
+            if (depth < 0 || depth > 16 || facts.size() > MAX_FACTS || messages.size() > MAX_FACTS
+                    || bytes < 0 || bytes > MAX_BYTES) throw capacity();
+        }
+        Snapshot fork() { return new Snapshot(depth + 1, facts, messages, bytes); }
+    }
+    record Snapshot(int depth, List<Fact> facts, List<AgentMessage> messages, long bytes) implements History {
         Snapshot { facts=List.copyOf(facts);messages=List.copyOf(messages);if(depth<1||depth>16||facts.size()>MAX_FACTS||messages.size()>MAX_FACTS||bytes<0||bytes>MAX_BYTES)throw capacity(); }
     }
     private PostgresForkHistory() {}
 
     /** Reads one complete source prefix under its original Session lock; inherited facts retain original coordinates. */
     static Snapshot capture(Connection c,String domain,SessionContractSettings settings,SessionRef source,long head) throws SQLException {
+        return readPrefix(c, domain, settings, source, head).fork();
+    }
+
+    static Prefix readPrefix(Connection c, String domain, SessionContractSettings settings, SessionRef source,
+            long head) throws SQLException {
         if(head<0)throw integrity();
         if(c.getAutoCommit())throw new IllegalArgumentException("Fork source reads require the original transaction");
-        var result=new ArrayList<Fact>();int depth=1;long position=0,total=0;
+        var result=new ArrayList<Fact>();int depth=0;long position=0,total=0;
         try(var statement=c.prepareStatement("SELECT position,origin_kind,schema_id,run_id,emission_seq,digest,payload FROM cfa_durable_session_fact WHERE scope_id=? AND session_id=? AND position<=? ORDER BY position LIMIT ?")) {
             statement.setString(1,domain);statement.setString(2,source.sessionId());statement.setLong(3,head);
             statement.setInt(4,MAX_FACTS+1);statement.setFetchSize(1);
@@ -66,7 +86,7 @@ final class PostgresForkHistory {
                     if("MUTATION".equals(kind)) {
                         if(position!=1||!GENESIS.equals(rows.getString("schema_id")))throw integrity();
                         Snapshot prior=load(c,domain,settings,source,payload,MAX_BYTES,MAX_FACTS);
-                        depth=Math.addExact(prior.depth(),1);if(depth>16)throw capacity();
+                        depth=prior.depth();
                         total=prior.bytes();result.addAll(prior.facts());continue;
                     }
                     String run=rows.getString("run_id");
@@ -82,7 +102,7 @@ final class PostgresForkHistory {
         }
         if(position!=head)throw integrity();
         var messages=reconstruct(result, fact -> original(c,domain,fact));
-        return new Snapshot(depth,result,messages,total);
+        return new Prefix(depth,result,messages,total);
     }
 
     /** Pins exact original payloads and the immutable manifest in the target's existing retention roots. */

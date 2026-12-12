@@ -1,5 +1,7 @@
 # Longo Client
 
+English | [简体中文](README.zh.md)
+
 `AgentClient` provides asynchronous typed access to a configured, trusted HTTP Session authority. Its runtime dependencies are the API, Protocol and Protocol's declared `jackson-core` library. It does not load Core, Harness, CF, JDBC or the service implementation.
 
 ```java
@@ -11,15 +13,17 @@ try (AgentClient client = AgentClient.open(ClientOptions.of(
     ParentScopeRef scope = ParentScopeRef.of(parent.scope());
     CommandKey createKey = CommandKey.of(UUID.randomUUID().toString());
     CommandLookupRef original = client.creationLookup(scope, createKey);
-    // Persist original before sending; reuse it for lookup if the reply is lost.
+    CreateSessionRequest createRequest = CreateSessionRequest.defaults();
+    // Persist authority, actor, original and createRequest before sending.
     CommandReply<CommandReceipt.SessionCreated> reply = client.createSession(
-        scope, CreateSessionRequest.defaults(), createKey).toCompletableFuture().join();
+        scope, createRequest, createKey).toCompletableFuture().join();
     if (reply instanceof CommandReply.Accepted<CommandReceipt.SessionCreated> accepted) {
         try (SessionHandle session = client.session(accepted.result().sessionRef())) {
             CommandKey submitKey = CommandKey.of(UUID.randomUUID().toString());
-            // Retain session.ref() and submitKey before sending this command as well.
-            CommandReply<CommandReceipt.TurnAccepted> submitted = session.submit(
-                SubmitRequest.text("Look up my order"), submitKey).toCompletableFuture().join();
+            SubmitRequest input = SubmitRequest.text("Look up my order");
+            // Persist authority, actor, session.ref(), submitKey and input.
+            CommandReply<CommandReceipt.TurnAccepted> submitted =
+                session.submit(input, submitKey).toCompletableFuture().join();
             // Accepted means a stored receipt, not completed execution or effects.
         }
     }
@@ -28,11 +32,13 @@ try (AgentClient client = AgentClient.open(ClientOptions.of(
 
 `Accepted` is returned after validating the receipt against the original fingerprint, scope, kind and target. `Rejected` requires a known error matrix and matching HTTP status from the configured authority. `AcceptanceUnconfirmed` retains the original lookup identity; it never means retrying with a new key is safe. Public value factories validate structure and cannot authenticate a declaration on their own.
 
-A handle borrows access to a Session. Closing the handle/client or cancelling a returned future detaches the local consumer; it does not cancel business work, close new work or seal commands. Those controls are separate explicit commands. Already issued commands continue. Requests use current supplied credentials, bounded response bodies, no automatic redirects and no automatic command retries.
+Before sending, persist the original authority, authenticated actor, exact request, scope and key. The sample omits application storage. If the CREATE response is lost, use `client.creationCommand(original)`; if the SUBMIT response is lost, use `session.command(submitKey)`. Compare any found receipt with the retained intent. ABSENT_AT_READ means no receipt was found at that read, not that an in-flight request will never be admitted. Any retry uses the same request and key.
+
+A handle borrows access to a Session. Closing the handle/client or cancelling a returned future detaches the local consumer; it does not cancel business work, close new work or seal commands. Those controls are separate explicit commands. Already admitted commands remain in effect. Look up any sent command whose admission is unconfirmed. Requests use current supplied credentials, bounded response bodies, no automatic redirects and no automatic command retries.
 
 Observation methods return strict immutable values. Unknown required states or variants fail the read and do not change an earlier receipt. `SnapshotPageRef.first(snapshot, collection)` retains the manifest's complete fixed cut. `OutputCursor.first(turn)` and `EffectCursor.first(turn)` retain scope/revision/view identity; a later `observedAt` does not change that prefix. Advance cursors only through `next(page)`; opaque tokens are never decoded. `EventCursor.after(snapshot)` starts at the server-issued tail, and later pages retain coverage without assuming event sequence equals revision.
 
-`PageReadLimits` specifies local receive limits. It does not request server-side page truncation: a larger server page fails locally without advancing a cursor. Content requires an explicit `ContentReadOptions` byte bound and a `PublicMaterialRef`; the client checks exact schema, kind, digest and declared length when present. Resource locators are not fetched implicitly.
+`PageReadLimits` specifies local receive limits. It does not request server-side page truncation: a larger server page fails locally without advancing the cursor. A response that exceeds the byte budget yields `BYTE_LIMIT`. A complete page that exceeds the item budget yields `ITEM_LIMIT`. Content requires an explicit `ContentReadOptions` byte bound and a `PublicMaterialRef`; the client checks exact schema, kind, digest and declared length when present. Resource locators are not fetched implicitly.
 
 ### Continuing event reads after a client restart
 

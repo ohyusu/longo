@@ -160,11 +160,13 @@ final class PostgresSessionMemory {
             byte[] original = PostgresSessionMaterials.read(c, settings, descriptor.ref(), descriptor.schema());
             bytes += retain(c, memory, command, descriptor.schema(), original, descriptor.ref());
         }
-        var encoded = CommandReceiptCodec.encode(receipt); var evidence = PostgresMemorySource.encode(resolved);
+        var encoded = CommandReceiptCodec.encode(receipt); var roots = sourceEvidence(resolved);
+        var evidence = roots.get(0);
         bytes += retain(c, memory, command, CommandIntentCodec.INTENT_VERSION, intent.bytes(), intent.digest());
         bytes += retain(c, memory, command, "cfa.command-receipt/1", encoded.bytes(), encoded.digest());
-        bytes += retain(c, memory, command, PostgresMemorySource.SCHEMA, evidence.bytes(), evidence.digest());
-        for (var source : resolved) { var one = PostgresMemorySource.encode(List.of(source)); bytes += retain(c, memory, command, PostgresMemorySource.SCHEMA, one.bytes(), one.digest()); }
+        for (var root : roots) {
+            bytes += retain(c, memory, command, PostgresMemorySource.SCHEMA, root.bytes(), root.digest());
+        }
         if (receipt.result() instanceof CommandReceipt.MemoryClaimCommitted result) {
             var claim = result.claim(); var material = MemoryCodec.claimMaterial(claim.version().claim(), claim.version().revision(), claim.kind(), claim.text(), claim.validFrom(), claim.validUntil(), claim.recordedAt(), claim.contribution(), claim.sources());
             bytes += retain(c, memory, command, "cfa.memory-claim/1", material.bytes(), material.digest());
@@ -306,6 +308,16 @@ final class PostgresSessionMemory {
         if ("SEALED".equals(head.text("lifecycle"))) throw fail(Reason.COMMANDS_SEALED);
         if (!revoke && !"OPEN".equals(head.text("lifecycle"))) throw fail(Reason.NEW_WORK_CLOSED);
     }
+    // The ordered list is the event root. A single-source list is also the source root.
+    static List<CanonicalMaterial> sourceEvidence(List<PostgresMemorySource> sources) {
+        var roots = new ArrayList<CanonicalMaterial>();
+        roots.add(PostgresMemorySource.encode(sources));
+        if (sources.size() > 1) {
+            for (var source : sources) roots.add(PostgresMemorySource.encode(List.of(source)));
+        }
+        return List.copyOf(roots);
+    }
+
     private long retain(Connection c, String scope, String command, String schema, byte[] bytes, String expected) throws SQLException {
         if (!PostgresSessionMaterials.retain(c, settings, scope, "MEMORY_COMMAND", command, schema, bytes).equals(expected)) throw fail(Reason.INTEGRITY_FAILURE); return bytes.length;
     }

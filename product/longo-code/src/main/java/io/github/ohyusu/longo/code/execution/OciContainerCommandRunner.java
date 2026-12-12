@@ -370,6 +370,13 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
     }
 
     private static RuntimeIdentity runtimeIdentity(Path runtimeExecutable) throws IOException {
+        RuntimeExecutable runtime = runtimeExecutable(runtimeExecutable);
+        return new RuntimeIdentity(runtime.path(), runtime.family(), CodeDigests.sha256(runtime.path()));
+    }
+
+    private record RuntimeExecutable(Path path, String family) {}
+
+    static RuntimeExecutable runtimeExecutable(Path runtimeExecutable) throws IOException {
         Objects.requireNonNull(runtimeExecutable, "runtimeExecutable");
         if (File.separatorChar != '/') {
             throw new IOException("The OCI command boundary currently requires a POSIX host filesystem");
@@ -387,7 +394,7 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
         if (!Files.isRegularFile(runtime, LinkOption.NOFOLLOW_LINKS) || !Files.isExecutable(runtime)) {
             throw new IOException("Container runtime is not an executable regular file");
         }
-        return new RuntimeIdentity(runtime, runtimeFamily, CodeDigests.sha256(runtime));
+        return new RuntimeExecutable(runtime, runtimeFamily);
     }
 
     static boolean hasPendingDomains(Path controlDirectory) throws IOException {
@@ -424,6 +431,11 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
     @Override
     public CommandRunner.CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment)
             throws IOException {
+        return dispatch(command, cwd, environment, () -> true);
+    }
+
+    CommandRunner.CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment,
+            java.util.function.BooleanSupplier admitted) throws IOException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(cwd, "cwd");
         Objects.requireNonNull(environment, "environment");
@@ -504,6 +516,15 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
             throw new CommandRunner.DispatchOutcomeUnknownException("Container creation was not durably confirmed; "
                     + "recovery is required", creationFailure);
         }
+        if (!admitted.getAsBoolean()) {
+            try {
+                recoverExecutionDomains();
+            } catch (IOException cleanup) {
+                throw new CommandRunner.DispatchOutcomeUnknownException(
+                        "Command cancelled after container creation. Cleanup requires reconciliation", cleanup);
+            }
+            throw new IOException("Command cancelled or expired before container start");
+        }
         Process delegate;
         try {
             recordResourceReceipt(domain.containerId());
@@ -514,6 +535,7 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
             ProcessBuilder builder = new ProcessBuilder(start).directory(workspace.toFile());
             builder.environment().clear();
             builder.environment().putAll(controlEnvironment);
+            if (!admitted.getAsBoolean()) throw new IOException("Command expired before container start");
             delegate = builder.start();
         } catch (IOException | RuntimeException failure) {
             throw new CommandRunner.DispatchOutcomeUnknownException("Container start was not confirmed; the "
@@ -690,7 +712,8 @@ final class OciContainerCommandRunner implements CommandRunner.Dispatcher {
         translated.put("MAVEN_OPTS", "-Duser.home=/home/longo");
         translated.put("JAVA_TOOL_OPTIONS",
                 "-Duser.home=/home/longo" + " -Djava.util.prefs.userRoot=/home/longo/.java/.userPrefs"
-                + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs");
+                + " -Djava.util.prefs.systemRoot=/home/longo/.java/.systemPrefs"
+                + " -Djava.io.tmpdir=/tmp/compileflow");
         translated.put("XDG_CONFIG_HOME", "/home/longo/.config");
         translated.put("XDG_CACHE_HOME", "/home/longo/.cache");
         translated.put("NO_COLOR", "1");

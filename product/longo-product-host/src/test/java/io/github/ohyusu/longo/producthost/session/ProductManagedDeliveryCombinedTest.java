@@ -12,6 +12,7 @@ import io.github.ohyusu.longo.producthost.delivery.*;
 import io.github.ohyusu.longo.producthost.evidence.ProductRunEvidenceStore;
 import io.github.ohyusu.longo.producthost.workspace.*;
 import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -36,13 +37,22 @@ class ProductManagedDeliveryCombinedTest {
 
     @Test void sameSizeAndMtimeTargetTamperCannotRemainCurrentCleanAfterFailedVerification() throws Exception { scenario("failed-tampered"); }
 
+    @Test void publicConsumerPreservesRestrictedTargetBeforeCheckout() throws Exception { scenario("restricted"); }
+
+    @Test void sourceReceiptDoesNotAuthorizePermissionsChangedAfterReview() throws Exception { scenario("reviewed-drift"); }
+
     private void scenario(String mode) throws Exception {
         var factory = new WorkspaceResourceAdmissionTest(); factory.temporary = temporary;
         try (var original = factory.fixture()) {
             var seed = original.plan(); Path source = seed.sourceRepositoryRoot();
             git(source, "init", "-b", "main"); git(source,"config","user.name","Combined Delivery"); git(source,"config","user.email","delivery@example.invalid");
             String before = "class A { int value=1; }\n", after = "class A { int value=2; }\n";
-            Files.writeString(source.resolve("workspace/A.java"), before); git(source,"add","--all"); git(source,"commit","-m","base");
+            Path sourceFile = source.resolve("workspace/A.java");
+            Path sourceScript = source.resolve("workspace/check.sh");
+            Files.writeString(sourceFile, before);
+            Files.createFile(sourceScript, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxrwxrwx")));
+            Files.writeString(sourceScript, "#!/bin/sh\nexit 0\n");
+            git(source,"add","--all"); git(source,"commit","-m","base");
             // Keep a real free-volume guard for this 32 MiB fixture without reserving 5% of the host disk.
             var budget = new WorkspaceResourcePlan.MaterializationBudget(32L<<20,64L<<20,10000,8L<<20,128L<<20,30,10000,20000,1L<<30,new BigDecimal("0.001"),1);
             var snapshot = GitResourceWorkerLauncher.inspectSource(jdk(),classpath(),userHome(),source,source.resolve("workspace"),budget);
@@ -57,8 +67,19 @@ class ProductManagedDeliveryCombinedTest {
             assertEquals(WorkspaceResourceExecution.Outcome.SNAPSHOT_IMPORTED,imported.outcome(),
                     () -> "Snapshot import failed at " + temporary + ": " + imported);
             assertEquals(WorkspaceResourceExecution.Outcome.READY,preparation.advance(committed).outcome());
+            assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(plan.targetRepositoryRoot()));
+            var regularPermissions = Files.getPosixFilePermissions(sourceFile);
+            var executablePermissions = Files.getPosixFilePermissions(sourceScript);
+            assertEquals(regularPermissions, Files.getPosixFilePermissions(plan.executionWorkspace().resolve("A.java")));
+            assertEquals(executablePermissions, Files.getPosixFilePermissions(plan.executionWorkspace().resolve("check.sh")));
             git(plan.targetRepositoryRoot(),"config","user.name","Combined Delivery"); git(plan.targetRepositoryRoot(),"config","user.email","delivery@example.invalid");
             Files.writeString(plan.executionWorkspace().resolve("A.java"), after);
+            Path privateFile = plan.executionWorkspace().resolve("private.txt");
+            boolean reviewedDrift = mode.equals("reviewed-drift");
+            if (reviewedDrift) {
+                Files.createFile(privateFile, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                Files.writeString(privateFile, "reviewed private content");
+            }
 
             Path bin = Files.createDirectory(temporary.resolve("bin")), output = Files.createDirectory(temporary.resolve("classes"));
             Path count = temporary.resolve("command-entries"), fail = temporary.resolve("fail-target"), evidenceFault = temporary.resolve("evidence-fault-path");
@@ -78,9 +99,13 @@ class ProductManagedDeliveryCombinedTest {
             evidence.writeTrustedVerifierSpec(session,run,spec);
             var verification = Map.<String,Object>of("required",true,"relation","CURRENT","kind","TEST","commandDigest",spec.originalCommandDigest(),
                     "workspaceDigest",expected,"currentWorkspaceDigest",expected,"scopeComplete",true,"evidenceComplete",true,"admitted",true);
+            var changes = new ArrayList<CodeWorkspaceDiffEntry>();
+            changes.add(new CodeWorkspaceDiffEntry("A.java",CodeDigests.sha256(before),CodeDigests.sha256(after),-1,-1,"","",0,false,
+                    CodeWorkspaceDiffEntry.DIFF_UNAVAILABLE,"Fixture retains exact content digests"));
+            if (reviewedDrift) changes.add(new CodeWorkspaceDiffEntry("private.txt","absent",CodeDigests.sha256("reviewed private content"),-1,-1,
+                    "","",0,false,CodeWorkspaceDiffEntry.DIFF_UNAVAILABLE,"Fixture retains exact content digests"));
             evidence.write(new CodeSessionRunEvidence(session,1,run,Instant.now(),CodeSessionRunEvidence.TerminalType.COMPLETED,
-                    Map.of("status","COMPLETED","runtimeTermination","COMPLETED","verification",verification,"artifacts",List.of(),"changeCount",1,"changeEvidenceTruncated",false),
-                    List.of(new CodeWorkspaceDiffEntry("A.java",CodeDigests.sha256(before),CodeDigests.sha256(after),-1,-1,"","",0,false,CodeWorkspaceDiffEntry.DIFF_UNAVAILABLE,"Fixture retains exact content digests"))));
+                    Map.of("status","COMPLETED","runtimeTermination","COMPLETED","verification",verification,"artifacts",List.of(),"changeCount",changes.size(),"changeEvidenceTruncated",false), changes));
             var targetVerifier = new ProductTargetVerifier(evidence,(target,artifacts,trusted)->{
                 assertEquals(source.resolve("workspace"),target);
                 if(mode.equals("unknown")) Files.writeString(evidenceFault,artifacts.getParent().resolve("verification-evidence.json").toString());
@@ -98,11 +123,64 @@ class ProductManagedDeliveryCombinedTest {
             assertEquals(plan.sourceBaseCommit(),git(source,"rev-parse","HEAD"));
             var params = new AppProtocol.GitDeliveryCommitParams(UUID.randomUUID().toString(),session.value(),run.value(),preview.headOid(),preview.treeOid(),preview.previewDigest(),"Apply verified A change");
             if(mode.startsWith("failed")) Files.writeString(fail,"target verifier returns nonzero\n");
+            if (reviewedDrift) {
+                var sourceService = new ProductGitDeliveryService(plan.executionWorkspace(), evidence, Optional.empty(), AppProtocol.GitDeliveryTargetKind.MANAGED);
+                var committedSource = managed.commitSource(environment, params, () -> sourceService.commit(params));
+                assertEquals(1, committedSource.receipt().size(), committedSource.toString());
+                Files.setPosixFilePermissions(privateFile, PosixFilePermissions.fromString("rw-r--r--"));
+                var targetBefore = fingerprint(source);
+                var rejected = router.commit(params);
+                assertEquals(committedSource.receipt(), rejected.receipt());
+                assertEquals(AppProtocol.GitTargetHandoffStatus.NOT_STARTED, rejected.targetHandoff().status(), rejected.toString());
+                assertEquals("git.reviewed-workspace-mismatch", rejected.targetHandoff().reasonCode());
+                assertEquals(AppProtocol.GitTargetVerificationStatus.NOT_STARTED, rejected.targetVerification().status());
+                assertFalse(rejected.deliveryComplete());
+                assertFalse(Files.exists(source.resolve("workspace/private.txt")));
+                assertEquals(targetBefore, fingerprint(source), "Object database, index, refs and worktree must match");
+                try (var controls = Files.walk(original.data())) {
+                    var rejection = controls.filter(path -> path.getFileName().toString().equals("reviewed-workspace-mismatch.json")).findFirst().orElseThrow();
+                    var attempt = WorkspaceResourceAttempt.read(rejection.resolveSibling("attempt.json"));
+                    assertEquals(WorkspaceResourceAttempt.Phase.SETTLED, attempt.phase());
+                    assertTrue(attempt.enteredDomainIdentity().isEmpty());
+                    assertEquals(WorkspaceResourceGroup.Phase.SETTLED_TERMINAL, WorkspaceResourceGroup.read(rejection.resolveSibling("group.json")).phase());
+                }
+                Files.setPosixFilePermissions(privateFile, PosixFilePermissions.fromString("rw-------"));
+                assertEquals(rejected.targetHandoff(), router.reconcile(params).targetHandoff());
+                assertEquals(rejected.targetHandoff(), router.commit(params).targetHandoff(), "Restoring modes cannot redispatch a settled decision");
+                assertEquals(targetBefore, fingerprint(source));
+                assertEquals(1, Files.readAllLines(count).size());
+                return;
+            }
+            if (mode.equals("restricted")) {
+                var privateMode = PosixFilePermissions.fromString("rw-------");
+                if (regularPermissions.equals(privateMode)) privateMode = PosixFilePermissions.fromString("r--------");
+                Files.setPosixFilePermissions(sourceFile, privateMode);
+                byte[] index = Files.readAllBytes(source.resolve(".git/index"));
+                var rejected = router.commit(params);
+                assertFalse(rejected.receipt().isEmpty(), rejected.toString());
+                assertEquals(AppProtocol.GitTargetHandoffStatus.NOT_STARTED, rejected.targetHandoff().status(), rejected.toString());
+                assertEquals("git.target-file-permissions-mismatch", rejected.targetHandoff().reasonCode());
+                assertEquals(AppProtocol.GitTargetVerificationStatus.NOT_STARTED, rejected.targetVerification().status());
+                assertFalse(rejected.deliveryComplete());
+                assertEquals(plan.sourceBaseCommit(), git(source, "rev-parse", "HEAD"));
+                assertEquals(before, Files.readString(sourceFile));
+                assertEquals(privateMode, Files.getPosixFilePermissions(sourceFile));
+                assertArrayEquals(index, Files.readAllBytes(source.resolve(".git/index")));
+                var beforeQuery = fingerprint(source);
+                var recovered = router.reconcile(params);
+                assertEquals(rejected.receipt(), recovered.receipt());
+                assertEquals(rejected.targetHandoff(), recovered.targetHandoff());
+                assertEquals(beforeQuery, fingerprint(source), "Read-only recovery must preserve the target");
+                assertEquals(1, Files.readAllLines(count).size(), "Only the reviewed verifier ran");
+                return;
+            }
             var result = router.commit(params);
             assertFalse(result.receipt().isEmpty(),result.toString()); var receipt = result.receipt().get(0);
             assertEquals(AppProtocol.GitTargetHandoffStatus.CONFIRMED,result.targetHandoff().status(),result.toString());
             assertEquals(receipt.commitOid(),git(source,"rev-parse","HEAD")); assertEquals(receipt.treeOid(),git(source,"rev-parse","HEAD^{tree}"));
             assertEquals(after,Files.readString(source.resolve("workspace/A.java"))); assertEquals("",git(source,"status","--porcelain"));
+            assertEquals(regularPermissions, Files.getPosixFilePermissions(sourceFile));
+            assertEquals(executablePermissions, Files.getPosixFilePermissions(sourceScript));
             git(source,"fsck","--full","--strict"); assertEquals(2,Files.readAllLines(count).size(),"Exactly one reviewed and one target verifier command");
             boolean shouldPass = mode.equals("passed") || mode.equals("tampered");
             var expectedStatus = shouldPass ? AppProtocol.GitTargetVerificationStatus.PASSED

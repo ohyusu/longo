@@ -43,6 +43,8 @@ import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import io.github.ohyusu.longo.producthost.configuration.ProductHostConfiguration;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -649,9 +651,112 @@ class ProductProviderRetryingModelTest {
             .generate(request(), context, ignored -> {})
             .toCompletableFuture();
         assertThat(result.cancel(true)).isTrue();
+        assertThat(context.occurrence().snapshot()).isEqualTo(
+                new ModelCallOccurrence.Snapshot(ModelCallOccurrence.Phase.SETTLED_KNOWN, 1));
         retry.get().run();
         assertThat(calls).hasValue(1);
         assertThat(context.occurrence().snapshot().provesNoActiveAttempt()).isTrue();
+    }
+
+    @Test
+    void cancelledBackoffReleasesTheRequestEvenWhileTheSchedulerRetainsItsTask() throws Exception {
+        var retained = new AtomicReference<Runnable>();
+        var collected = new ReferenceQueue<ModelRequest>();
+        var reference = cancelLongBackoff(retained, collected);
+        assertThat(retained.get()).isNotNull();
+        for (int attempt = 0; attempt < 40 && !reference.refersTo(null); attempt++) {
+            System.gc();
+            collected.remove(25);
+        }
+        assertThat(reference.refersTo(null))
+                .as("a cancelled Run must not retain its original request until the backoff expires").isTrue();
+        retained.get().run();
+    }
+
+    private static WeakReference<ModelRequest> cancelLongBackoff(AtomicReference<Runnable> retained,
+            ReferenceQueue<ModelRequest> collected) {
+        var model = new ProductProviderRetryingModel(new FixtureModel(ignored -> CompletableFuture.failedFuture(
+                new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "DEEPSEEK_HTTP_429", "rate limited",
+                        null, Optional.empty(), Optional.of(Duration.ofHours(1))))),
+                ProductProviderRetryPolicy.forProvider(ProductHostConfiguration.Provider.DEEPSEEK),
+                new ProductProviderTelemetry(), (delay, task) -> {
+                    assertThat(delay).isEqualTo(Duration.ofHours(1));
+                    retained.set(task);
+                });
+        var original = request();
+        var context = new ModelCallContext(RunId.of("retention"), TurnId.of("turn"),
+                Instant.now().plus(Duration.ofHours(2)), () -> false);
+        var result = model.generate(original, context, ignored -> {}).toCompletableFuture();
+        assertThat(result).isNotDone();
+        assertThat(result.cancel(true)).isTrue();
+        return new WeakReference<>(original, collected);
+    }
+
+    @Test
+    void cancellationDuringBackoffObservationDoesNotPublishARetainedRetry() throws Exception {
+        var upstream = new CompletableFuture<ModelResponse>();
+        var calls = new AtomicInteger();
+        var scheduled = new AtomicInteger();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var model = new ProductProviderRetryingModel(new FixtureModel(ignored -> {
+                calls.incrementAndGet();
+                return upstream;
+            }), ProductProviderRetryPolicy.forProvider(ProductHostConfiguration.Provider.DEEPSEEK),
+                    new ProductProviderTelemetry(), (delay, task) -> scheduled.incrementAndGet());
+            var context = context();
+            var result = model.generate(request(), context, event -> {
+                if (event instanceof ModelStreamEvent.ProviderEvent provider
+                        && "BACKOFF".equals(provider.attributes().get("phase"))) {
+                    entered.countDown();
+                    try {
+                        assertThat(release.await(3, TimeUnit.SECONDS)).isTrue();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(interrupted);
+                    }
+                }
+            }).toCompletableFuture();
+            var failing = worker.submit(() -> upstream.completeExceptionally(new ModelExecutionException(
+                    ModelFailureKind.KNOWN_FAILURE, "DEEPSEEK_HTTP_429", "rate limited")));
+            assertThat(entered.await(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(result.cancel(true)).isTrue();
+            assertThat(context.occurrence().snapshot()).isEqualTo(
+                    new ModelCallOccurrence.Snapshot(ModelCallOccurrence.Phase.SETTLED_KNOWN, 1));
+            release.countDown();
+            assertThat(failing.get(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(calls).hasValue(1);
+            assertThat(scheduled).hasValue(0);
+        } finally {
+            release.countDown();
+            worker.shutdownNow();
+            assertThat(worker.awaitTermination(3, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void aScheduledRetryOwnsOnlyOneDispatchEvenIfItsCallbackIsDeliveredTwice() {
+        var calls = new AtomicInteger();
+        var retry = new AtomicReference<Runnable>();
+        var second = new CompletableFuture<ModelResponse>();
+        var model = new ProductProviderRetryingModel(new FixtureModel(ignored -> {
+            if (calls.incrementAndGet() == 1) return CompletableFuture.failedFuture(new ModelExecutionException(
+                    ModelFailureKind.KNOWN_FAILURE, "DEEPSEEK_HTTP_429", "rate limited"));
+            return second;
+        }), ProductProviderRetryPolicy.forProvider(ProductHostConfiguration.Provider.DEEPSEEK),
+                new ProductProviderTelemetry(), (delay, task) -> retry.set(task));
+        var context = context();
+        var result = model.generate(request(), context, ignored -> {}).toCompletableFuture();
+        retry.get().run();
+        retry.get().run();
+        assertThat(calls).hasValue(2);
+        assertThat(result).isNotDone();
+        second.complete(response());
+        assertThat(result.join()).isEqualTo(response());
+        assertThat(context.occurrence().snapshot()).isEqualTo(
+                new ModelCallOccurrence.Snapshot(ModelCallOccurrence.Phase.SETTLED_KNOWN, 2));
     }
 
     @Test

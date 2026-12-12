@@ -154,6 +154,19 @@ class AgentDiagnosticsTest {
         assertThrows(IllegalStateException.class,()->diagnostics.sensitiveReplay(run));
     }
     @Test
+    void ambiguousSealedRecordCanBeDiscardedWithoutBeingExported() {
+        var diagnostics = AgentDiagnostics.recording(new AgentDiagnostics.Limits(1, 4, 36 * 1024, 16384));
+        try (var runner = AgentRunners.create(AgentRunnerOptions.builder().diagnostics(diagnostics).build())) {
+            var first = runner.run(definition(new AtomicInteger()), AgentRequest.text("first"));
+            diagnostics.beginRun(first.runId());
+            assertThrows(IllegalArgumentException.class, () -> diagnostics.share(first.runId()));
+            diagnostics.discard(first.runId());
+            var second = runner.run(definition(new AtomicInteger()), AgentRequest.text("second"));
+            assertDoesNotThrow(() -> diagnostics.share(second.runId()));
+        }
+    }
+
+    @Test
     void completedRecordingsReleaseCaptureOnlyReferencesWithoutLosingReplayMaterial() {
         AgentDiagnostics recording = AgentDiagnostics.recording(
                 new AgentDiagnostics.Limits(2, 4, 36 * 1024, 16384), Map.of("scheme", "test-host-assertion"));

@@ -49,7 +49,9 @@ import io.github.ohyusu.longo.code.CodeAgentRun;
 import io.github.ohyusu.longo.code.evidence.CodeArtifactPage;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import java.io.IOException;
+import io.github.ohyusu.longo.code.execution.WindowsLocalSandboxUnavailableException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -89,7 +91,6 @@ public final class AppServerRuntime {
     private static final String TASK_MODEL_PROFILE_METADATA = "compileflow.product.task.model-profile";
     private static final String TASK_REQUEST_METADATA_DIGEST = "compileflow.product.task.request-metadata-sha256";
     private static final String TASK_ADMISSION_DIGEST = "compileflow.product.task.admission-sha256";
-    private static final String CONTROL_DISPLAY_PREVIEW_METADATA = "compileflow.runtime.control.display-preview";
     private static final Set<String> RESTORED_ARTIFACT_FIELDS =
             Set.of("uri", "stream", "toolCallId", "digest", "sizeBytes", "truncated");
     private final String runtimeVersion;
@@ -406,7 +407,7 @@ public final class AppServerRuntime {
                     "The read_ identity namespace is reserved for terminal cursor reads");
         }
         RequestLedger.Lookup lookup = cursorRead ? new RequestLedger.Lookup(null, false)
-                : ledger.lookup(request.id(), fingerprint);
+                : ledger.lookup(request.id(), fingerprint, request.method());
         if (lookup.response() != null) {
             return new Dispatch(lookup.response(), () -> {});
         }
@@ -568,7 +569,7 @@ public final class AppServerRuntime {
         AppProtocol.RuntimeSnapshotParams params = ProtocolJson.params(request, AppProtocol.RuntimeSnapshotParams.class);
         AppServerRunContext context = requireRun(request, params.runId());
         RunEventProjector current = context.projection();
-        RunEventProjector.SnapshotPage page =
+        RunEventHistory.SnapshotPage page =
                 current.snapshot(params.snapshotSequence(), params.cursor(), params.maxEvents());
         AppProtocol.RuntimeLifecycle state =
                 page.terminal() ? AppProtocol.RuntimeLifecycle.TERMINAL : AppProtocol.RuntimeLifecycle.RUNNING;
@@ -1160,19 +1161,24 @@ public final class AppServerRuntime {
                 AppProtocol.AppErrorReason.CAPABILITY_NOT_NEGOTIATED,
                 "The host does not advertise retained Session inputs"));
         SessionId sessionId = SessionId.of(params.sessionId());
-        List<SessionInputItem> actionable = inbox
-            .snapshot(sessionId)
-            .stream()
-            .filter(item -> item.status().active() || item.status() == SessionInputStatus.NOT_APPLIED)
+        var actionable = host.sessionInputSnapshot(sessionId).stream()
+            .filter(binding -> binding.item().status().active() || binding.item().status() == SessionInputStatus.NOT_APPLIED)
             .toList();
         if (actionable.size() > AppProtocolLimits.MAX_SESSION_INPUT_ITEMS) {
             throw new IllegalStateException("Session input inbox exceeded the protocol bound");
         }
-        List<AppProtocol.SessionInputItem> items =
-                actionable
-            .stream()
-            .map(item -> projectSessionInput(sessionId, item))
-            .toList();
+        // Reserve space for identities, status, timestamps and session/open. Each safe UTF-16
+        // unit consumes at most six bytes in escaped JSON. Full inputs remain available by ID.
+        int perInput = Math.min(4_096, 65_536 / Math.max(1, actionable.size()));
+        var items = actionable.stream().map(binding -> {
+            Optional<CodeSessionInputPrompt> prompt;
+            try {
+                prompt = binding.editablePrompt();
+            } catch (CodeSessionInputPrompt.UnsupportedProjectionException unsupported) {
+                prompt = Optional.empty();
+            }
+            return projectSessionInput(binding.item(), prompt, perInput);
+        }).toList();
         return new AppProtocol.SessionInputListResult(params.sessionId(), items);
     }
 
@@ -1247,11 +1253,16 @@ public final class AppServerRuntime {
         } catch (CodeSessionInputPrompt.UnsupportedProjectionException unsupported) {
             prompt = Optional.empty();
         }
+        return projectSessionInput(item, prompt, 4_096);
+    }
+
+    private static AppProtocol.SessionInputItem projectSessionInput(SessionInputItem item,
+            Optional<CodeSessionInputPrompt> prompt, int maxChars) {
         String displayText = prompt
             .map(CodeSessionInputPrompt::prompt)
-            .map(AppServerRuntime::taskBriefObjective)
+            .map(CodePromptResolution::displayObjective)
             .orElseGet(item.message()::requireTextOnly);
-        InputPreview preview = InputPreview.from(displayText.isEmpty() ? "[No visible text]" : displayText);
+        InputPreview preview = InputPreview.from(displayText.isEmpty() ? "[No visible text]" : displayText, maxChars);
         return new AppProtocol.SessionInputItem(item.message().id().value(), item.targetRunId().value(),
                 AppProtocol.SessionInputPlacement.valueOf(item.placement().name()),
                 AppProtocol.SessionInputStatus.valueOf(item.status().name()), item.revision(), preview.text(),
@@ -1292,12 +1303,14 @@ public final class AppServerRuntime {
                             AppProtocol.RunStartOutcome.ALREADY_COMMITTED)), () -> {});
         }
         requireRunAdmissionCapacity(request, params.sessionId());
+        CodeProductHost.rejectLegacyRunPolicyHooks(host);
+        host.requireRunPolicy(approvalPolicy, collaborationMode);
         CodePromptResolution prompt = Objects.requireNonNull(host.resolvePrompt(params.prompt(), params.sessionId(),
                         intent), "CodeProductHost returned no prompt resolution");
         AgentMessage message = initialUserMessage(prompt, inputId, params);
         session.ifPresent(value -> host.prepareSession(value, intent, params.modelProfileId()));
         session.ifPresent(value -> taskBriefStore.ifPresent(store -> store.ensure(value.value(),
-                taskBriefObjective(params.prompt()))));
+                CodePromptResolution.displayObjective(params.prompt()))));
         evictTerminalRuns();
         ApprovalBroker broker =
                 new ApprovalBroker(negotiated.approvalRequests(), sessionApprovalGrants, params.sessionId());
@@ -1454,46 +1467,7 @@ public final class AppServerRuntime {
             AppProtocol.ProductPromptSubmission prompt) {
         CodePromptResolution resolution = Objects.requireNonNull(host.resolvePrompt(prompt, context.sessionId(),
                 context.intent()), "CodeProductHost returned no prompt resolution");
-        return userMessage(resolution, inputId, prompt);
-    }
-
-    private static AgentMessage userMessage(CodePromptResolution prompt, MessageId messageId,
-            AppProtocol.ProductPromptSubmission submittedPrompt) {
-        Map<String, String> metadata = new LinkedHashMap<>(prompt.messageMetadata());
-        String displayPreview = taskBriefObjective(submittedPrompt);
-        int codePoints = displayPreview.codePointCount(0, displayPreview.length());
-        if (codePoints > 1_024) {
-            displayPreview = displayPreview.substring(0, displayPreview.offsetByCodePoints(0, 1_024));
-        }
-        metadata.put(CONTROL_DISPLAY_PREVIEW_METADATA, displayPreview);
-        return AgentMessage
-            .builder(Objects.requireNonNull(messageId, "messageId"), MessageRole.USER)
-            .text(prompt.text())
-            .metadata(metadata)
-            .build();
-    }
-
-    private static String taskBriefObjective(AppProtocol.ProductPromptSubmission prompt) {
-        StringBuilder objective = new StringBuilder();
-        for (AppProtocol.ProductPromptPart part : prompt.parts()) {
-            if (part.kind() == AppProtocol.ProductPromptPartKind.TEXT) {
-                objective.append(part.text());
-            } else {
-                objective.append('[').append(part.referenceLabel()).append(']');
-            }
-        }
-        for (AppProtocol.ProductPromptAttachment attachment : prompt.attachments()) {
-            objective.append(" [").append(attachment.label()).append(']');
-        }
-        String collapsed = objective.toString().replaceAll("\\s+", " ").trim();
-        if (collapsed.length() <= 8_192) {
-            return collapsed;
-        }
-        int end = 8_191;
-        if (Character.isHighSurrogate(collapsed.charAt(end - 1)) && Character.isLowSurrogate(collapsed.charAt(end))) {
-            end--;
-        }
-        return collapsed.substring(0, end) + "…";
+        return resolution.controlMessage(inputId, prompt);
     }
 
     public static AgentMessage initialUserMessage(CodePromptResolution prompt, MessageId messageId,
@@ -2149,6 +2123,11 @@ public final class AppServerRuntime {
     private static byte[] requestError(ProtocolJson.Request request, Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
         if (failure instanceof ProtocolJson.ProtocolFailure protocolFailure) return error(protocolFailure);
+        if ("run/start".equals(request.method()) && failure instanceof UncheckedIOException io
+                && io.getCause() instanceof WindowsLocalSandboxUnavailableException unavailable) {
+            return ProtocolJson.error(request.id(), AppProtocol.WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE,
+                    AppProtocol.AppErrorReason.INVALID_STATE, unavailable.getMessage());
+        }
         if (SessionAuthorityProtocol.handles(request.method()) && failure instanceof UnsupportedOperationException unsupported) {
             return ProtocolJson.error(request.id(), -32004, AppProtocol.AppErrorReason.CAPABILITY_NOT_NEGOTIATED,
                     boundedMessage(unsupported, "Requested Session capability is unavailable"));

@@ -7,6 +7,7 @@ import io.github.ohyusu.longo.api.identity.*;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.model.*;
 import io.github.ohyusu.longo.core.model.AccountedAgentModel;
+import io.github.ohyusu.longo.durable.evidence.FirstReservationScans;
 import io.github.ohyusu.longo.durable.evidence.PostgresModelAttemptStore;
 import io.github.ohyusu.longo.harness.step.ContributionIdentity;
 import com.alibaba.compileflow.durable.api.effect.EffectRecoveryPlan;
@@ -110,6 +111,7 @@ class ManagedAccountedModelCompletionTest {
 
     private static final class Fixture {
         final CompletableFuture<ModelResponse> provider = new CompletableFuture<>();
+        final FirstReservationScans scans = new FirstReservationScans("tenant", "run");
         final AtomicInteger providerCalls = new AtomicInteger();
         final Phase phase;
         final Throwable failure;
@@ -203,18 +205,32 @@ class ManagedAccountedModelCompletionTest {
                             parameters.put((Integer) args[0], args[1]); yield null;
                         }
                         case "setQueryTimeout", "close" -> null;
+                        case "setFetchSize" -> {
+                            assertFalse(autoCommit);
+                            scans.fetchSize(sql, (int) args[0]);
+                            yield null;
+                        }
                         case "execute" -> {
                             assertFalse(autoCommit);
                             assertTrue(sql.startsWith("SELECT set_config('synchronous_commit'")
                                     || sql.equals("SELECT pg_advisory_xact_lock(hashtextextended(?,0))"), sql);
                             yield false;
                         }
-                        case "executeQuery" -> query(sql);
+                        case "executeQuery" -> {
+                            if (scans.matches(sql, parameters)) {
+                                assertFalse(autoCommit);
+                                assertNull(pendingAttempt);
+                                assertEquals(0, reservations);
+                                yield row(null);
+                            }
+                            yield query(sql);
+                        }
                         case "executeUpdate" -> {
                             assertFalse(autoCommit);
                             if (sql.startsWith("INSERT INTO cfa_model_run_budget(")) {
                                 pendingBudget = new Object[] {parameters.get(3), parameters.get(4), parameters.get(5), parameters.get(6)};
                             } else if (sql.startsWith("INSERT INTO cfa_model_attempt(")) {
+                                scans.assertComplete();
                                 reservations++;
                                 pendingAttempt = new Object[] {parameters.get(5), "OPEN", null, parameters.get(6),
                                         null, null, null, null, null, null};
@@ -248,7 +264,6 @@ class ManagedAccountedModelCompletionTest {
                     if (sql.startsWith("SELECT count(*), COALESCE(sum(decision_cost),0)")) return row(new Object[] {0L, BigDecimal.ZERO, null, null});
                     if (sql.startsWith("SELECT count(*),count(DISTINCT charge_id),")) return row(new Object[] {0L, 0L, 0L, 0L});
                     if (sql.startsWith("SELECT 1 FROM cfa_model_attempt ")
-                            || sql.startsWith("SELECT DISTINCT call_id FROM cfa_model_attempt ")
                             || sql.startsWith("SELECT call_id,output_characters FROM cfa_model_logical_result ")) return row(null);
                     throw new AssertionError("Unexpected query: " + sql);
                 }

@@ -859,6 +859,30 @@ class DurableAgentProcessTest {
     }
 
     @Test
+    void durableBindingDistinguishesSameLogicalModelOnDifferentExecutionScopes() {
+        var first = DurableAgentBindingIdentity.create(deployment(scopedAgent("a".repeat(64)), 1));
+        var reconstructed = DurableAgentBindingIdentity.create(deployment(scopedAgent("a".repeat(64)), 2));
+        var other = DurableAgentBindingIdentity.create(deployment(scopedAgent("b".repeat(64)), 1));
+        assertThat(first.digest()).isEqualTo(reconstructed.digest()).isNotEqualTo(other.digest());
+    }
+
+    private static Agent scopedAgent(String scope) {
+        var model = new io.github.ohyusu.longo.api.model.AgentModel() {
+            public String id() { return "same-model"; }
+            public Optional<String> executionScope() { return Optional.of(scope); }
+            public io.github.ohyusu.longo.api.model.ModelCapabilities capabilities() {
+                return io.github.ohyusu.longo.api.model.ModelCapabilities.toolCallingModel();
+            }
+            public CompletionStage<ModelResponse> generate(io.github.ohyusu.longo.api.model.ModelRequest request,
+                    io.github.ohyusu.longo.api.model.ModelCallContext context,
+                    java.util.function.Consumer<io.github.ohyusu.longo.api.model.ModelStreamEvent> events) {
+                throw new AssertionError("Identity must not dispatch a model");
+            }
+        };
+        return Agent.builder().id("agent").version("1").instructions("Be useful").model(model).build();
+    }
+
+    @Test
     void equivalentRuntimeGenerationCanResumeTheSameSemanticBinding() {
         ScriptedModel model = new ScriptedModel("model")
             .enqueue(ModelResponse.completed(AgentMessage.assistant(MessageId.of("answer"), "done", List.of())));

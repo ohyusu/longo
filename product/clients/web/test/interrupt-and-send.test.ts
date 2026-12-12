@@ -23,7 +23,7 @@ function harness(initial: Readonly<Record<string, InterruptAndSendSession>>) {
       refreshSessions: vi.fn(async () => {
         order.push("refresh");
       }),
-      session: (sessionId: string) => sessions.get(sessionId),
+      session: async (sessionId: string) => sessions.get(sessionId),
       recover: vi.fn(async (sourceSessionId: string, targetSessionId: string) => {
         order.push(`recover:${sourceSessionId}:${targetSessionId}`);
         sessions.set(targetSessionId, {

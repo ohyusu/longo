@@ -124,19 +124,37 @@ public final class GovernanceSnapshotRecorder implements StepAttestor {
         return Optional.ofNullable(steps.get(new StepKey(runId, turnId)));
     }
 
-    synchronized void restoreStep(RunId runId, TurnId turnId, String runIdentity, String attestationKind,
-            String attestationDigest) {
+    GovernanceSnapshotRecorder recoveryBuffer() {
+        return new GovernanceSnapshotRecorder(manifest, maxRuns, maxSteps);
+    }
+
+    synchronized void mergeVerified(GovernanceSnapshotRecorder verified) {
+        // Recheck the current shared state under the same lock as live attestations.
+        var merged = recoveryBuffer();
+        merged.runIdentities.putAll(runIdentities);
+        merged.steps.putAll(steps);
+        verified.steps.forEach((key, value) -> merged.restoreStep(key.runId(), key.turnId(),
+                verified.runIdentities.get(key.runId()), value));
+        runIdentities.putAll(verified.runIdentities);
+        steps.putAll(verified.steps);
+    }
+
+    void restoreStep(RunId runId, TurnId turnId, String runIdentity, StepAttestation restored) {
         RunId exactRun = Objects.requireNonNull(runId, "runId");
         TurnId exactTurn = Objects.requireNonNull(turnId, "turnId");
         CanonicalDigests.requireSha256(runIdentity, "runIdentity");
-        StepAttestation restored = new StepAttestation(attestationKind, attestationDigest, Map.of());
+        String digest = CanonicalDigests.fields(Map.of("runIdentity", runIdentity, "turnId", turnId.value(),
+                "harnessStepDigest", restored.metadata().get("harnessStepDigest")));
+        if (!digest.equals(restored.digest()) || !"compileflow.step-attestation.v1".equals(restored.kind())) {
+            throw new IllegalStateException("Persisted Step attestation does not match its evidence");
+        }
         String previousRun = runIdentities.get(exactRun);
         if (previousRun != null && !previousRun.equals(runIdentity)) {
             throw new IllegalStateException("Persisted Run ID has conflicting semantic identities");
         }
         StepKey stepKey = new StepKey(exactRun, exactTurn);
         StepAttestation previousStep = steps.get(stepKey);
-        if (previousStep != null && !previousStep.digest().equals(attestationDigest)) {
+        if (previousStep != null && !previousStep.equals(restored)) {
             throw new IllegalStateException("Persisted Step identity has conflicting attestations");
         }
         if (previousRun == null && runIdentities.size() >= maxRuns) {

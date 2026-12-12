@@ -49,7 +49,7 @@ class OpenAiToolResourceRequestTest {
                 AgentMessage.assistant(MessageId.of("same-assistant"), "", List.of(call)), tool),
                 List.of(), Map.of());
         JsonNode body = ObjectMappers.jsonMapper()
-            .valueToTree(OpenAiRequestMapper.map(request, "gpt-native", Instant.now())._body());
+            .valueToTree(OpenAiRequestMapper.map(request, "gpt-native", Instant.now(), "a".repeat(64))._body());
         assertThat(tool.toolResultPayload().orElseThrow().requireTextOnly()).isEqualTo("same");
         return body.path("input").get(2);
     }
@@ -76,7 +76,7 @@ class OpenAiToolResourceRequestTest {
 
         JsonNode body = ObjectMappers
             .jsonMapper()
-            .valueToTree(OpenAiRequestMapper.map(request, "gpt-native", Instant.now())._body());
+            .valueToTree(OpenAiRequestMapper.map(request, "gpt-native", Instant.now(), "a".repeat(64))._body());
 
         JsonNode outputItem = body.path("input").get(2);
         assertThat(outputItem.path("type").asText()).isEqualTo(

@@ -9,6 +9,7 @@ export function applicationMenuTemplate(
   locale: PlatformLocale,
   platform: NodeJS.Platform,
   dispatch: (command: PlatformMenuCommand) => void,
+  managed = false,
 ): MenuItemConstructorOptions[] {
   const copy = (key: Parameters<typeof nativeCopy>[1]) => nativeCopy(locale, key);
   const template: MenuItemConstructorOptions[] = [];
@@ -127,5 +128,14 @@ export function applicationMenuTemplate(
       ],
     },
   );
+  if (managed) {
+    // Managed sessions have no local profile editor or task switcher.
+    // Project navigation, task creation and updates are shared.
+    return template.filter((item) => item.label !== copy("menuNavigate")).map((item) => {
+      if (item.label !== "Longo Code" || !Array.isArray(item.submenu)) return item;
+      return { ...item, submenu: item.submenu.filter((entry, index, all) =>
+        entry.label !== copy("menuSettings") && !(entry.type === "separator" && all[index - 1]?.label === copy("menuSettings"))) };
+    });
+  }
   return template;
 }

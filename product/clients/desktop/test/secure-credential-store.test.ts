@@ -118,6 +118,7 @@ describe("Desktop encrypted credential store", () => {
     const { store } = fixture(backend);
 
     assert.equal(await store.has("deepseek"), false);
+    assert.equal(await store.read("deepseek"), undefined);
     assert.equal(availabilityChecks, 0);
     await store.write("deepseek", "fixture-secret");
     assert.equal(availabilityChecks, 1);
@@ -129,6 +130,20 @@ describe("Desktop encrypted credential store", () => {
     assert.equal(decryptions, 1);
     await store.remove("deepseek");
     assert.equal(availabilityChecks, 2);
+  });
+
+  test("reads the current credential after waiting for the operating-system backend", async () => {
+    const backend = new FixtureBackend();
+    const { store } = fixture(backend);
+    await store.write("deepseek", "old-secret");
+    let unlock!: (available: boolean) => void;
+    backend.isAsyncEncryptionAvailable = () => new Promise<boolean>((resolve) => { unlock = resolve; });
+
+    const reading = store.read("deepseek");
+    await store.remove("deepseek");
+    unlock(true);
+
+    assert.equal(await reading, undefined);
   });
 
   test("atomically replaces and removes one provider credential", async () => {

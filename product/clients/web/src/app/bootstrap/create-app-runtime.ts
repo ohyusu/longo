@@ -1,6 +1,9 @@
 import type { SessionControlStore } from "@/product/session/session-control-store";
+import { browserSessionIntentStorage, desktopSessionStorage } from "@/product/session/session-journal-storage";
 import type { ArtifactDecodeState, ArtifactPageReadOptions } from "@ohyusu/longo-app-client/artifact-viewer";
 import {
+  AppRemoteError,
+  WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE,
   AppRequestNotSent,
   LongoAppClient,
   LongoSessionClient,
@@ -101,7 +104,7 @@ import {
 } from "./runtime-bootstrap-helpers";
 import { SessionCatalogWriteFence } from "./session-catalog-write-fence";
 import { startTerminalSessionRefresh } from "./terminal-session-refresh";
-import { writeSessionNavigation } from "../navigation/session-navigation";
+import { sessionNavigationId, writeSessionNavigation } from "../navigation/session-navigation";
 
 import {
   restoredTerminalEvent,
@@ -231,6 +234,16 @@ async function initializeConnectedRuntime(
   const initialization = initialized.result;
   const reattachedRunningSessionIds = new Set<string>();
   for (const snapshot of initialized.snapshots) {
+    if (!snapshot.complete) {
+      const active = client.runningWithoutHistory(snapshot.runId);
+      if (active && snapshot.sessionId.length > 0) {
+        sessionProjections.controllerForSession(snapshot.sessionId).unavailableRunningHistory(snapshot.runId);
+        reattachedRunningSessionIds.add(snapshot.sessionId);
+      }
+      controller.diagnosticCopy(active ? "notification.activeHistoryUnavailable" : "notification.completedHistoryUnavailable",
+        undefined, snapshot.runId);
+      continue;
+    }
     if (snapshot.lifecycle === "RUNNING" && snapshot.sessionId.length > 0) {
       reattachedRunningSessionIds.add(snapshot.sessionId);
     }
@@ -241,7 +254,12 @@ async function initializeConnectedRuntime(
   if (authority.available) {
     const parent = requireSessionObservation(await originalSessions.creationScope());
     const { SessionControlStore } = await import("@/product/session/session-control-store");
-    const sessions = new SessionControlStore(originalSessions, authority, sessionText(parent.scope), window.localStorage, ref => {
+    const parentScope = sessionText(parent.scope);
+    const exchange = authority.mode === "MANAGED" ? window.longoDesktop?.sessionJournal : undefined;
+    const desktop = exchange === undefined ? undefined : desktopSessionStorage(parentScope, exchange);
+    const journals = desktop ?? browserSessionIntentStorage(window.localStorage, navigator.locks);
+    const sessions = new SessionControlStore(originalSessions, authority, parentScope, journals, ref => {
+      desktop?.remember(ref);
       const url = new URL(window.location.href);
       url.searchParams.set("sessionScope", ref.scope); url.searchParams.set("session", ref.sessionId);
       if ("turnId" in ref) url.searchParams.set("turn", ref.turnId); else url.searchParams.delete("turn");
@@ -250,6 +268,10 @@ async function initializeConnectedRuntime(
     const selected = new URLSearchParams(window.location.search);
     const scope = selected.get("sessionScope"), sessionId = selected.get("session"), turnId = selected.get("turn");
     if (scope !== null && sessionId !== null) await sessions.select({ scope, sessionId, ...(turnId === null ? {} : { turnId }) });
+    else {
+      const previous = desktop?.selection();
+      if (previous !== undefined) await sessions.select(previous);
+    }
     return { sessions };
   }
   const capabilities = initialization.capabilities;
@@ -353,6 +375,51 @@ async function initializeConnectedRuntime(
     });
     await Promise.all([activeSessions, refreshProjects(projectWrite)]);
   };
+  const loadSessionDirectoryPage = async (archived: boolean): Promise<boolean> => {
+    const directory = selectedProjection.getSnapshot().sessionDirectory;
+    const cursor = archived ? directory.archivedNextCursor : directory.activeNextCursor;
+    if (cursor.length === 0) return false;
+    const channel = archived ? "archived" : "active";
+    const write = sessionCatalogWrites.capture(channel);
+    const page = await client.listSessions({
+      limit: capabilities.maxSessionListEntries,
+      archived,
+      cursor,
+    });
+    const currentDirectory = selectedProjection.getSnapshot().sessionDirectory;
+    const currentCursor = archived
+      ? currentDirectory.archivedNextCursor
+      : currentDirectory.activeNextCursor;
+    if (!sessionCatalogWrites.permitsAppend(write, cursor, currentCursor)) {
+      return currentCursor.length > 0;
+    }
+    if (archived) {
+      controller.sessions(page.sessions, true, {
+        nextCursor: page.nextCursor,
+        totalSessions: page.totalSessions,
+        append: true,
+      });
+    } else {
+      projectSessions(page.sessions, {
+        nextCursor: page.nextCursor,
+        totalSessions: page.totalSessions,
+        append: true,
+      });
+    }
+    return page.nextCursor.length > 0;
+  };
+  const findActiveSession = async (id: string, current = () => true): Promise<SessionSummary | undefined> => {
+    const visited = new Map<string, number>();
+    while (current() && !knownSessions.has(id)) {
+      const cursor = selectedProjection.getSnapshot().sessionDirectory.activeNextCursor;
+      if (cursor.length === 0) return undefined;
+      const { generation } = sessionCatalogWrites.capture("active");
+      if (visited.get(cursor) === generation) throw new Error("The active task catalog cursor did not advance");
+      visited.set(cursor, generation);
+      await loadSessionDirectoryPage(false);
+    }
+    return current() ? knownSessions.get(id) : undefined;
+  };
   const startupCatalogs = refreshSessions(true);
   const startupProductState = bootstrap.initialSessionId === undefined && capabilities.productState
     ? client.readProductState({ sessionId: "" }).catch((cause) => {
@@ -371,20 +438,23 @@ async function initializeConnectedRuntime(
     startupCatalogs,
     startupProductState,
   ]);
-  if (bootstrap.initialSessionId !== undefined
-    && knownSessions.has(bootstrap.initialSessionId)) {
-    sessionProjections.selectSession(bootstrap.initialSessionId);
+  if (bootstrap.initialSessionId !== undefined) {
+    if (await findActiveSession(bootstrap.initialSessionId)) {
+      sessionProjections.selectSession(bootstrap.initialSessionId);
+    } else {
+      sessionProjections.newTask();
+      if (sessionNavigationId() === bootstrap.initialSessionId) writeSessionNavigation("", "replace");
+      controller.diagnosticCopy("session.switchFailed", "notification.sessionMissing");
+    }
   } else if (startupSessions[0] !== undefined) {
     sessionProjections.selectSession(startupSessions[0].sessionId);
   }
   if (pendingProductState !== undefined) {
     const pendingDraft = promptDraftFromProductState(pendingProductState.draft);
     const pendingSessionId = productSubmissionSessionId(pendingDraft);
-    if (productSubmissionId(pendingDraft).length > 0
-      && knownSessions.has(pendingSessionId)) {
-      // A previous run/start crossed the durable Session boundary without its
-      // response reaching the Renderer. Keep that exact draft in front rather
-      // than auto-selecting the newly discovered interrupted Session.
+    if (pendingSessionId.length > 0 && reusableProductSubmissionId(pendingDraft).length > 0) {
+      // The draft is saved before dispatch. Its target may be on a later page
+      // or may not exist yet if the transport never sent the original request.
       sessionProjections.newTask();
     }
   }
@@ -443,7 +513,11 @@ async function initializeConnectedRuntime(
       client, () => `workspace-search:${secureRandomUuid().replaceAll("-", "")}`,
     );
   };
+  // A newer navigation supersedes the request. The visible task still owns its
+  // Diff and history until a replacement is ready to display.
+  let sessionRequestGeneration = 0;
   let sessionLoadGeneration = 0;
+  let pendingSessionSelection: number | undefined;
   let transcriptWindow: {
     readonly sessionId: string;
     readonly snapshotVersion: number;
@@ -555,12 +629,15 @@ async function initializeConnectedRuntime(
   const hydrateSession = async (
     sessionId: string,
     preserveCurrentState = false,
-    requestedTarget?: AppProjectionController,
     beforeApply?: () => void,
+    generation = ++sessionRequestGeneration,
   ): Promise<void> => {
-    const target = requestedTarget
-      ?? sessionProjections.controllerForSession(sessionId);
-    const generation = ++sessionLoadGeneration;
+    const requestIsCurrent = () => generation === sessionRequestGeneration
+      && (beforeApply !== undefined || projection.getSnapshot().selectedSessionId === sessionId);
+    if (!requestIsCurrent()) return;
+    // Callers without a deferred selection already own the displayed task.
+    if (beforeApply === undefined) sessionLoadGeneration = generation;
+    const target = sessionProjections.controllerForSession(sessionId);
     const pendingInputs = sessionProjections.snapshotForSession(sessionId)?.pendingInputs;
     let opened: SessionOpenResult | undefined;
     let transcriptPage: SessionOpenResult["transcript"];
@@ -568,27 +645,34 @@ async function initializeConnectedRuntime(
       opened = await readSessionOpen(sessionId);
       transcriptPage = opened.transcript;
     } catch (cause) {
+      if (!requestIsCurrent()) return;
       // A secondary projection failure does not mean its facts are empty.
       // Restore only the confirmed Timeline and retain the original input,
       // brief, and evidence projections with a diagnostic for repair.
-      transcriptPage = await client.readSessionTranscript({
-        sessionId,
-        snapshotVersion: -1,
-        beforeSequence: 0,
-        maxItems: capabilities.maxSessionTranscriptItems,
-      });
-      if (generation !== sessionLoadGeneration) return;
+      try {
+        transcriptPage = await client.readSessionTranscript({
+          sessionId,
+          snapshotVersion: -1,
+          beforeSequence: 0,
+          maxItems: capabilities.maxSessionTranscriptItems,
+        });
+      } catch (transcriptFailure) {
+        if (!requestIsCurrent()) return;
+        throw transcriptFailure;
+      }
+      if (!requestIsCurrent()) return;
       target.diagnosticCopy(
         "notification.productStateRestore",
         undefined,
         cause instanceof Error ? cause.message : "Session open error",
       );
     }
-    if (generation !== sessionLoadGeneration) return;
+    if (!requestIsCurrent()) return;
     // Keep the currently visible task readable while Java opens an uncached
     // target. The caller switches the independent Session projection only
     // after this authoritative read is ready; every projection write below
     // remains synchronous until the first optional refresh await.
+    sessionLoadGeneration = generation;
     pendingRestoredDiff = undefined;
     pendingLiveDiff = undefined;
     beforeApply?.();
@@ -601,7 +685,9 @@ async function initializeConnectedRuntime(
       target.taskBrief(opened.brief);
       target.taskCriterionEvidence(opened.criterionEvidence);
     }
-    const preserveProjection = preserveCurrentState || opened === undefined;
+    // A committed start can be retried while its Run is still waiting for input.
+    // Check the target when applying history, including events received during session/open.
+    const preserveProjection = preserveCurrentState || opened === undefined || target.activeRunId().length > 0;
     if (!transcriptPage.found) {
       transcriptWindow = undefined;
       runEvidenceWindow = undefined;
@@ -629,7 +715,7 @@ async function initializeConnectedRuntime(
       sessionId,
       evidence,
       evidenceWindow?.hasMore ?? false,
-      preserveCurrentState,
+      preserveProjection,
     );
     const latestEvidence = evidence.at(-1);
     const latestDelivery = latestEvidence === undefined
@@ -637,7 +723,8 @@ async function initializeConnectedRuntime(
       : parseTerminalDeliveryEvidence(restoredTerminalEvent(sessionId, latestEvidence));
     if (latestDelivery?.status === "PARTIAL" || latestDelivery?.status === "UNKNOWN") {
       await refreshSessions();
-      if (generation !== sessionLoadGeneration) return;
+      if (generation !== sessionLoadGeneration
+        || projection.getSnapshot().selectedSessionId !== sessionId) return;
     }
     const latestChanged = [...evidence].reverse().find((item) => {
       const delivery = parseTerminalDeliveryEvidence(restoredTerminalEvent(sessionId, item));
@@ -654,15 +741,41 @@ async function initializeConnectedRuntime(
     if (knownSessions.has(sessionId)
       || projection.getSnapshot().selectedSessionId !== sessionId) return;
     const fallbackSessionId = knownSessions.keys().next().value as string | undefined;
+    // Removal may settle while a later explicit selection is still opening.
+    // Hydrate the temporary fallback without invalidating that pending request.
+    const generation = pendingSessionSelection === sessionRequestGeneration
+      ? sessionRequestGeneration : ++sessionRequestGeneration;
     transcriptWindow = undefined;
     runEvidenceWindow = undefined;
     if (fallbackSessionId === undefined) {
+      sessionLoadGeneration = generation;
       sessionProjections.newTask();
       return;
     }
     sessionProjections.selectSession(fallbackSessionId);
-    await hydrateSession(fallbackSessionId);
+    await hydrateSession(fallbackSessionId, false, undefined, generation);
   };
+
+  // The write result belongs to the original operation. A subsequent read
+  // cannot turn a confirmed operation into a request to repeat it.
+  async function refreshAfterSessionChange(removedId?: string): Promise<void> {
+    let failed = false;
+    try {
+      await refreshSessions();
+    } catch {
+      failed = true;
+    }
+    if (removedId !== undefined) {
+      knownSessions.delete(removedId);
+      try {
+        await leaveMissingSelectedSession(removedId);
+      } catch {
+        failed = true;
+      }
+      sessionProjections.removeSession(removedId);
+    }
+    if (failed) controller.diagnosticCopy("notification.sessionChangedRefreshPending");
+  }
 
   async function hydrateLiveDiff(live: NonNullable<typeof pendingLiveDiff>): Promise<void> {
     const { event, generation, revision } = live;
@@ -671,6 +784,7 @@ async function initializeConnectedRuntime(
     let cursor = 0;
     let totalEntries = 0;
     let truncated = false;
+    let snapshotId: string | undefined;
     for (let pageIndex = 0; pageIndex < 16; pageIndex++) {
       if (generation !== sessionLoadGeneration
         || pendingLiveDiff?.event.runId !== event.runId
@@ -678,8 +792,10 @@ async function initializeConnectedRuntime(
       const page = await client.readWorkspaceDiff({
         runId: event.runId,
         cursor,
+        ...(snapshotId === undefined ? {} : { snapshotId }),
         maxEntries: capabilities.maxDiffEntries,
       });
+      snapshotId = page.snapshotId;
       entries.push(...page.entries);
       totalEntries = page.totalEntries;
       truncated ||= page.truncated;
@@ -924,7 +1040,7 @@ async function initializeConnectedRuntime(
   const admissionsInFlight = new Set<string>();
   const admitComposer = async (
     retention: ComposerAdmissionRetention,
-    prepare: () => PromptDraft,
+    prepare: () => PromptDraft | Promise<PromptDraft>,
   ): Promise<ComposerAdmissionResult> => {
     const slot = retention.sourceState.sessionId;
     let state = retention.sourceState;
@@ -971,7 +1087,7 @@ async function initializeConnectedRuntime(
     try {
       previousAttemptRetained = retainedComposerAdmission(state.draft) !== undefined;
       if (!capabilities.productState) throw new Error("Task admission requires retained Product State");
-      await retainExact(prepare());
+      await retainExact(await prepare());
       const prepared = retainedComposerAdmission(state.draft);
       if (prepared === undefined) throw new Error("Retained admission controls are unavailable");
       const sessionId = productSubmissionSessionId(state.draft);
@@ -1012,7 +1128,7 @@ async function initializeConnectedRuntime(
             },
             waitForTerminal: (runId) => terminalObserved ? Promise.resolve() : client.waitForTerminal(runId),
             refreshSessions: async () => { await refreshSessions(); },
-            session: (id) => knownSessions.get(id),
+            session: findActiveSession,
             recover: (sourceSessionId, targetSessionId) => {
               sent = true;
               return client.recoverSession({ sourceSessionId, targetSessionId, modelProfile: "INHERIT" });
@@ -1042,7 +1158,7 @@ async function initializeConnectedRuntime(
               return client.recoverSession({ sourceSessionId, targetSessionId, modelProfile: "INHERIT" });
             },
             refreshSessions: async () => { await refreshSessions(); },
-            session: (id) => knownSessions.get(id),
+            session: findActiveSession,
             select: selectTarget,
             start: () => startExact(prepared),
           },
@@ -1052,8 +1168,14 @@ async function initializeConnectedRuntime(
       }
       return { outcome: accepted ? "accepted" : "unconfirmed", state };
     } catch (cause) {
-      controller.diagnosticCopy("notification.operationRejected", undefined,
-        cause instanceof Error ? cause.message : "App Protocol error");
+      if (cause instanceof AppRemoteError && cause.rpcCode === WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE
+          && cause.reasonCode === "protocol.invalid-state") {
+        rejected = true;
+        controller.diagnosticCopy("notification.operationRejected", "notification.windowsLocalSandboxUnavailable");
+      } else {
+        controller.diagnosticCopy("notification.operationRejected", undefined,
+          cause instanceof Error ? cause.message : "App Protocol error");
+      }
       return { outcome: accepted ? "accepted" : rejected ? "rejected"
         : previousAttemptRetained || sent && !(cause instanceof AppRequestNotSent) ? "unconfirmed" : "not-sent", state };
     } finally {
@@ -1062,7 +1184,7 @@ async function initializeConnectedRuntime(
   };
 
   const submit = async (intent: ComposerIntent, options: ComposerAdmissionOptions): Promise<ComposerAdmissionResult> =>
-    admitComposer(options, () => {
+    admitComposer(options, async () => {
       const retained = retainedComposerAdmission(intent.draft);
       if (retained !== undefined) return intent.draft;
       const snapshot = projection.getSnapshot();
@@ -1100,7 +1222,14 @@ async function initializeConnectedRuntime(
           throw new Error("Another active Run requires an independent workspace");
         }
         if (sessionId.length === 0) throw new Error("Retained Session identity is unavailable");
-        const continuation = knownSessions.get(sessionId)?.continuation ?? "NORMAL";
+        let summary = knownSessions.get(sessionId);
+        if (!summary && snapshot.selectedSessionId === sessionId) {
+          summary = await findActiveSession(sessionId);
+          if (projection.getSnapshot().selectedSessionId !== sessionId) {
+            throw new Error("The submission's original draft slot is no longer selected");
+          }
+        }
+        const continuation = summary?.continuation ?? "NORMAL";
         if (continuation === "RECOVERY_REQUIRED") {
           throw new Error("This session has an incomplete commit boundary and requires recovery");
         }
@@ -1370,34 +1499,48 @@ async function initializeConnectedRuntime(
         if (requestedSessionDiffId === sessionId) requestedSessionDiffId = "";
       },
       prefetchSession: prefetchTranscript,
+      cancelPendingSessionSelection: () => {
+        if (pendingSessionSelection === sessionRequestGeneration) sessionRequestGeneration++;
+      },
       selectSession: async (id) => {
-        const target = sessionProjections.controllerForSession(id);
+        const generation = ++sessionRequestGeneration;
+        pendingSessionSelection = generation;
         try {
+          // A Host-admitted task can already be selected or running before its first catalog summary.
+          if (!knownSessions.has(id) && selectedProjection.getSnapshot().selectedSessionId !== id
+            && sessionProjections.activeRunIdForSession(id).length === 0) {
+            if (!await findActiveSession(id, () => generation === sessionRequestGeneration)
+              || generation !== sessionRequestGeneration) return false;
+          }
           const preserveLiveRun = sessionProjections.activeRunIdForSession(id).length > 0;
-          await hydrateSession(id, preserveLiveRun, target, () => {
+          await hydrateSession(id, preserveLiveRun, () => {
             sessionProjections.selectSession(id);
             transcriptWindow = undefined;
             runEvidenceWindow = undefined;
-          });
-          return true;
+          }, generation);
+          return generation === sessionRequestGeneration && selectedProjection.getSnapshot().selectedSessionId === id;
         } catch (cause) {
-          target.diagnosticCopy(
+          if (generation !== sessionRequestGeneration) return false;
+          controller.diagnosticCopy(
             "notification.operationRejected",
             undefined,
             cause instanceof Error ? cause.message : "Session hydration error",
           );
           return false;
+        } finally {
+          if (pendingSessionSelection === generation) pendingSessionSelection = undefined;
         }
       },
       newSession: () => {
         sessionProjections.newTask();
-        sessionLoadGeneration++;
+        sessionLoadGeneration = ++sessionRequestGeneration;
         transcriptWindow = undefined;
         runEvidenceWindow = undefined;
       },
       ...(capabilities.sessionFork ? {
+      sessionHistoricalFork: capabilities.sessionHistoricalFork,
       forkSession: async (sourceSessionId: string, sourceVersion = -1) => {
-        if (sessionProjections.activeRunIdForSession(sourceSessionId).length > 0) return false;
+        if (sessionProjections.activeRunIdForSession(sourceSessionId).length > 0) return undefined;
         const targetSessionId = `session_${secureRandomUuid()}`;
         try {
           const result = await client.forkSession({
@@ -1411,59 +1554,24 @@ async function initializeConnectedRuntime(
             throw new Error("Session fork returned mismatched lineage");
           }
           await refreshSessions();
-          const target = knownSessions.get(targetSessionId);
+          const target = await findActiveSession(targetSessionId);
           if (target?.forkedFromSessionId !== sourceSessionId) {
             throw new Error("Session fork was not published in the authoritative task directory");
           }
-          sessionLoadGeneration++;
-          transcriptWindow = undefined;
-          runEvidenceWindow = undefined;
-          sessionProjections.selectSession(targetSessionId);
-          await hydrateSession(targetSessionId);
-          return true;
+          return targetSessionId;
         } catch (cause) {
           controller.diagnosticCopy(
             "notification.sessionForkFailed",
             "notification.sessionForkRetry",
             cause instanceof Error ? cause.message : "Session fork failed",
           );
-          return false;
+          return undefined;
         }
       },
       } : {}),
       loadMoreSessions: async (archived) => {
-        const directory = selectedProjection.getSnapshot().sessionDirectory;
-        const cursor = archived ? directory.archivedNextCursor : directory.activeNextCursor;
-        if (cursor.length === 0) return false;
-        const channel = archived ? "archived" : "active";
-        const write = sessionCatalogWrites.capture(channel);
         try {
-          const page = await client.listSessions({
-            limit: capabilities.maxSessionListEntries,
-            archived,
-            cursor,
-          });
-          const currentDirectory = selectedProjection.getSnapshot().sessionDirectory;
-          const currentCursor = archived
-            ? currentDirectory.archivedNextCursor
-            : currentDirectory.activeNextCursor;
-          if (!sessionCatalogWrites.permitsAppend(write, cursor, currentCursor)) {
-            return currentCursor.length > 0;
-          }
-          if (archived) {
-            controller.sessions(page.sessions, true, {
-              nextCursor: page.nextCursor,
-              totalSessions: page.totalSessions,
-              append: true,
-            });
-          } else {
-            projectSessions(page.sessions, {
-              nextCursor: page.nextCursor,
-              totalSessions: page.totalSessions,
-              append: true,
-            });
-          }
-          return page.nextCursor.length > 0;
+          return await loadSessionDirectoryPage(archived);
         } catch (cause) {
           controller.diagnosticCopy(
             "notification.sessionDirectoryLoadFailed",
@@ -1541,7 +1649,7 @@ async function initializeConnectedRuntime(
             target.sessionRunEvidence(
               current.sessionId,
               evidence.items,
-              evidence.hasMore,
+              evidence.hasEarlierEvidence ?? evidence.hasMore,
               true,
             );
           }
@@ -1563,13 +1671,13 @@ async function initializeConnectedRuntime(
           if (!result.renamed) {
             controller.diagnosticCopy(
               "notification.sessionRenameFailed",
-              "notification.sessionRenameMissing",
+              "notification.sessionMissing",
             );
             await refreshSessions();
             return false;
           }
           controller.sessionRenamed(sessionId, result.title);
-          await refreshSessions();
+          await refreshAfterSessionChange();
           return true;
         } catch (cause) {
           controller.diagnosticCopy(
@@ -1585,6 +1693,10 @@ async function initializeConnectedRuntime(
       archiveSession: async (sessionId: string, archived: boolean) => {
         try {
           const result = await client.archiveSession({ sessionId, archived });
+          if (result.found) {
+            await refreshAfterSessionChange(archived ? sessionId : undefined);
+            return true;
+          }
           await refreshSessions();
           const desiredStateReached = archived
             ? !knownSessions.has(sessionId)
@@ -1592,7 +1704,7 @@ async function initializeConnectedRuntime(
           if (!result.found && !desiredStateReached) {
             controller.diagnosticCopy(
               "notification.sessionArchiveFailed",
-              "notification.sessionArchiveMissing",
+              "notification.sessionMissing",
             );
             return false;
           }
@@ -1613,13 +1725,15 @@ async function initializeConnectedRuntime(
       deleteSession: async (sessionId: string) => {
         try {
           const result = await client.deleteSession({ sessionId });
-          await refreshSessions();
-          if (knownSessions.has(sessionId)) {
+          if (result.deleted) {
+            await refreshAfterSessionChange(sessionId);
+          } else {
+            await refreshSessions();
+          }
+          if (!result.deleted && knownSessions.has(sessionId)) {
             controller.diagnosticCopy(
               "notification.sessionDeleteFailed",
-              result.deleted
-                ? "notification.sessionDeleteRetry"
-                : "notification.sessionDeleteMissing",
+              "notification.sessionMissing",
             );
             return false;
           }
@@ -1629,8 +1743,10 @@ async function initializeConnectedRuntime(
               "notification.sessionDeleteCleanupPendingDetail",
             );
           }
-          await leaveMissingSelectedSession(sessionId);
-          sessionProjections.removeSession(sessionId);
+          if (!result.deleted) {
+            await leaveMissingSelectedSession(sessionId);
+            sessionProjections.removeSession(sessionId);
+          }
           return true;
         } catch (cause) {
           controller.diagnosticCopy(
@@ -1638,7 +1754,7 @@ async function initializeConnectedRuntime(
             "notification.sessionDeleteRetry",
             cause instanceof Error ? cause.message : "Session delete failed",
           );
-          await refreshSessions();
+          await refreshSessions().catch(() => undefined);
           return false;
         }
       },
@@ -2191,10 +2307,16 @@ async function initializeConnectedRuntime(
       cancelRun: async () => {
         const runId = controller.activeRunId();
         if (runId.length === 0) return false;
+        const sessionId = projection.getSnapshot().selectedSessionId;
+        const epoch = authorityEpoch();
         try {
           const result = await client.cancelRun({ runId, reason: "Cancelled by local user" });
           return result.accepted;
         } catch (cause) {
+          // An old control reply can follow terminal settlement or task navigation.
+          if (epoch !== authorityEpoch()
+            || projection.getSnapshot().selectedSessionId !== sessionId
+            || controller.activeRunId() !== runId) return false;
           controller.diagnosticCopy(
             "notification.operationRejected",
             undefined,
@@ -2306,9 +2428,10 @@ async function initializeConnectedRuntime(
           if (settlingRunId.length > 0) await client.waitForTerminal(settlingRunId);
           if (sourceController.activeRunId().length > 0) throw new Error("The active run did not settle before recovery");
           await refreshSessions();
+          const source = await findActiveSession(sourceSessionId);
           const { recoverySessionId } = await import("./recovery-session-identity");
           return await admitComposer(retention, () => bindComposerAdmission(
-            recoveryPromptDraft(knownSessions.get(sourceSessionId)?.title ?? "", retention.sourceState.draft),
+            recoveryPromptDraft(source?.title ?? "", retention.sourceState.draft),
             `input_${secureRandomUuid()}`, recoverySessionId(sourceSessionId), "",
             { method: "run/start", intent: "RECOVERY", approvalPolicy: "REQUEST_APPROVAL",
               collaborationMode: "DEFAULT", transition: "safe-recovery", recoverySourceSessionId: sourceSessionId },

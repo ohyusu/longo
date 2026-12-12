@@ -57,10 +57,14 @@ mkdir -p "$workspace"
 
 cd "$project_root"
 "$project_root/mvnw" -B -ntp clean verify
-# The fixture's separate Maven exec process resolves reactor siblings from the
-# local repository. Install this exact verified reactor slice so a stale local
-# Code JAR cannot be linked to the current App Server classes.
+# Both protocol clients launch Java directly. Resolve their test classpath
+# against the App Server reactor just verified in this checkout.
 "$project_root/mvnw" -B -ntp -pl :longo-app-server -am -DskipTests install
+classpath_file=$verification_root/app-server-test-classpath
+"$project_root/mvnw" -B -ntp -q -pl :longo-app-server \
+    -DincludeScope=test -Dmdep.outputFile="$classpath_file" \
+    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath
+app_server_classpath="$project_root/product/longo-app-server/target/test-classes:$project_root/product/longo-app-server/target/classes:$(cat "$classpath_file")"
 
 cd "$project_root/product/clients/typescript"
 bun install --frozen-lockfile --ignore-scripts \
@@ -71,6 +75,7 @@ bun run build
 
 cd "$project_root"
 LONGO_CROSS_LANGUAGE=1 \
+    LONGO_APP_SERVER_CLASSPATH="$app_server_classpath" \
     bun test product/clients/typescript/test/cross-language.test.ts
 
 cd "$project_root/product/clients/terminal"
@@ -80,6 +85,7 @@ bun run test
 
 cd "$project_root"
 LONGO_TERMINAL_CROSS_LANGUAGE=1 \
+    LONGO_APP_SERVER_CLASSPATH="$app_server_classpath" \
     bun test product/clients/terminal/test/cross-language.test.ts
 
 sh "$project_root/scripts/build-terminal-product-distribution.sh" "$bundle"

@@ -1,4 +1,6 @@
-# Web Search and Evidence
+# Web 搜索与证据
+
+[English](WEB_SEARCH_EVIDENCE.md) | 简体中文
 
 ## 1. 当前交付
 
@@ -65,8 +67,7 @@ Adapter 编造 `Untitled` 或伪摘要。执行模式描述本次请求是否允
 usage 只保存 Provider 确实报告的 search request/token 维度；价格取决于账号、区域、合同和时间，留给 Product
 计费平面。
 
-核心会复核结果数量、域名、发布时间和正文能力声明。`PARTIAL` 会暴露 `web_open`，但每条结果仍通过
-`contentAvailable` 表达是否真的可读；Adapter 声明完整正文能力却遗漏正文，或返回 filter 外来源，Tool
+核心会复核结果数量、域名、发布时间和正文能力声明。`PARTIAL` 提供 `web_open`。`contentAvailable=true` 表示来源附带正文或存在抓取器。抓取仍可能失败。引用时应核对实际取得的正文、摘要和片段。Adapter 声明完整正文能力却遗漏正文，或返回 filter 外来源，Tool
 以 terminal contract failure 停止；不会静默接受近似结果。
 
 ### `web_open`
@@ -84,7 +85,7 @@ SHA-256、最终 redirect URL、retrievedAt、总字节数和 UTF-8 边界安全
 ### `web_find`
 
 只在已保留正文中做 UTF-8 精确字面量定位，不触发网络。输出 match offset、pattern/content digest 和有界
-切片。正文尚未打开时显式要求先调用 `web_open`。
+切片。来源附带正文时可以直接保留并查找。只有 URL 时须先调用 `web_open`。
 
 ## 4. Authority 与安全边界
 
@@ -101,7 +102,7 @@ SHA-256、最终 redirect URL、retrievedAt、总字节数和 UTF-8 边界安全
 `WebPageFetcher` 的 URI scheme 检查不是 SSRF 防御。生产 Adapter 还必须：
 
 - 只允许 HTTP/HTTPS；
-- 禁止 ambient cookies、Host credentials 和透明代理凭证泄漏；
+- 禁止 ambient cookies、Host 凭据和透明代理凭证泄漏；
 - 对每次 DNS 结果和每个 redirect 的实际连接地址执行公网策略；
 - 阻断 loopback、link-local、私网、metadata service 与不允许的端口；
 - 限制 redirect、响应字节、解压后字节、content type 和总时间；
@@ -113,11 +114,9 @@ SHA-256、最终 redirect URL、retrievedAt、总字节数和 UTF-8 边界安全
 WebSearchBackend backend = DeepSeekWebSearchBackend
     .builder(hostCredential)
     .build();
-WebPageFetcher fetcher = /* optional SSRF-safe adapter */;
 
 WebSearchToolProvider web = WebSearchToolProvider
     .builder(backend)
-    .pageFetcher(fetcher)
     .evidenceStore(new InMemoryWebEvidenceStore())
     .build();
 
@@ -129,9 +128,7 @@ AgentHarness harness = AgentHarness.builder()
 Host/Governance 另行把 Tool name 映射到 `network.search` / `network.fetch`。Backend/fetcher/store 的 identity、
 capabilities 和 timeout 都进入 `ContributionIdentity.revision`，因此可执行语义变化不会复用旧 Harness identity。
 
-当前 Product Host 对所有 `READ_ONLY` Tool 直接放行，并只授予 workspace capabilities；它尚未把 Tool name 映射
-到 `network.search` / `network.fetch`。因此 DeepSeek adapter 已是 first-party 可组合 Provider，但没有被偷偷接进
-Product 默认运行路径。Product 接入必须先补齐这条 authority 映射和用户侧开关/凭证来源。
+此示例只装配搜索，不配置页面获取器。如需获取网页正文，通过 `.pageFetcher(fetcher)` 提供明确配置、具备 SSRF 防护的 `WebPageFetcher`。Product Host 拒绝未映射的工具名称，读取操作也必须检查对应能力是否已获授权。Web 搜索尚未接入 Product 默认执行路径；接入时需要明确的 `network.search` / `network.fetch` 权限映射、用户配置及凭据来源。
 
 ### DeepSeek adapter 的确定性约束
 
@@ -142,7 +139,7 @@ Product 默认运行路径。Product 接入必须先补齐这条 authority 映�
 - 无 retry、无 fallback、无第二 Provider，避免同一 query 被重复披露或重复计费；
 - 只发送官方 `x-api-key`，关闭 redirect，不把凭证放入 identity/日志；
 - 2xx 响应按结构化 result/citation block 映射，支持 URL-only source；
-- 记录 `LIVE`、provider request id 和 Provider 报告的 token/search usage；
+- 记录 `LIVE`、模型请求 id 和 Provider 报告的 token/search usage；
 - 传输、5xx、无效 2xx 等 dispatch 后不确定结果保留为 `UNKNOWN`，不伪装成可安全重试；
 - 响应上限 4 MiB，deadline 和 dispatch 前取消均 fail closed。
 
@@ -157,7 +154,7 @@ Skill 可以说明何时使用搜索工具，但不自行授予联网或读取�
 
 以下内容禁止进入 `longo-web-search`：
 
-- Provider SDK、API key、租户配置和自动 failover；
+- Provider SDK、API 密钥、租户配置和自动 failover；
 - MCP client/session、OpenAI/Anthropic wire DTO；
 - 企业 Docs、内部知识库、向量检索、代码索引和通用 RAG；
 - Browser DOM/登录态、截图、JS 执行；

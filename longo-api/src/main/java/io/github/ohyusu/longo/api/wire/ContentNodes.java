@@ -126,9 +126,7 @@ final class ContentNodes {
             .ifPresent(name -> fields.put("name", RestrictedJcs.string(WireScalars.displayName(name))));
         if (descriptor instanceof ResourceDescriptor.Embedded embedded) {
             fields.put("type", RestrictedJcs.string("embedded"));
-            // Retrieve one owned byte copy only when this node is written. Do
-            // not allocate Base64 strings for every resource before the bound.
-            fields.put("dataBase64", RestrictedJcs.base64(embedded::data));
+            fields.put("dataBase64", RestrictedJcs.base64(embedded.byteLength(), embedded::data));
         } else if (descriptor instanceof ResourceDescriptor.Reference reference) {
             fields.put("type", RestrictedJcs.string("reference"));
             fields.put("uri", RestrictedJcs.string(WireScalars.uri(reference.uri())));

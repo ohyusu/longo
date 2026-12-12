@@ -244,7 +244,11 @@ public final class LocalSessionEndpoint implements SessionEndpoint {
                 .orElseGet(() -> error(503, "OBSERVATION_UNAVAILABLE", "OBSERVE", "UNDETERMINED"));
     }
 
-    private static Response declared(ErrorInfo error) {
+    static Response declared(ErrorInfo error) {
+        if ("TURN_BARRIER_PENDING".equals(error.code())) {
+            error = ErrorInfo.of("PRECONDITION_FAILED", error.phase(), error.admissionKnowledge(), error.recovery(),
+                    error.message(), error.diagnosticRef(), error.commandRef());
+        }
         int status = switch (error.code()) {
             case "INVALID_JSON", "INVALID_REQUEST", "INVALID_CURSOR" -> 400;
             case "UNAUTHENTICATED" -> 401;

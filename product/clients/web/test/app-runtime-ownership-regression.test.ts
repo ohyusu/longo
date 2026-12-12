@@ -1,3 +1,9 @@
+import { createElement } from "react";
+import { act, cleanup, render } from "@testing-library/react";
+import { resolvePlatformBridge } from "@/platform/platform-bridge";
+import { Workbench } from "@/product/shell/workbench";
+import { ProjectionProvider } from "@/projection/react/projection-context";
+import { sessionNavigationId, writeSessionNavigation } from "@/app/navigation/session-navigation";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   AppRemoteError,
@@ -16,6 +22,8 @@ import {
   type TaskBriefReadResult,
   type TransportExit,
 } from "@ohyusu/longo-app-client/client";
+import { bindComposerAdmission } from "@/app/bootstrap/prepared-composer-admission";
+import { createDefaultProductState } from "@/product/state/product-state";
 import { createAppRuntime } from "./runtime-fixtures/create-legacy-runtime";
 import { AppWebSocketTransport } from "@/transport/app-websocket-transport";
 
@@ -80,6 +88,258 @@ test("successful startup hands over a live runtime without closing its transport
   }
 });
 
+type DirectoryPage = { sessions: SessionSummary[]; nextCursor: string; totalSessions: number };
+
+test.each([
+  { operation: "archive", outcome: "fallback-first" }, { operation: "archive", outcome: "target-first" },
+  { operation: "delete", outcome: "fallback-first" }, { operation: "delete", outcome: "target-first" },
+  { operation: "archive", outcome: "target-fails" }, { operation: "delete", outcome: "target-fails" },
+  { operation: "archive", outcome: "fallback-fails" }, { operation: "delete", outcome: "fallback-fails" },
+] as const)("a late $operation preserves newer task navigation ($outcome)", async ({ operation, outcome }) => {
+  const lateFallback = outcome === "target-first" || outcome === "fallback-fails";
+  const transport = installTransport(undefined, false, true, 3);
+  const initialized = initializationResult(true);
+  transport.results.set("runtime/attach", {
+    ...initialized, capabilities: { ...initialized.capabilities, sessionArchive: true, sessionDelete: true },
+  });
+  const source = session();
+  const fallback = { ...source, sessionId: "session-fallback", title: "Default fallback", updatedAt: "2026-10-27T00:00:00Z" };
+  const target = { ...source, sessionId: "session-chosen", title: "Chosen task", updatedAt: "2026-10-26T00:00:00Z" };
+  const mutationStarted = deferred<void>();
+  const releaseMutation = deferred<void>();
+  const openingStarted = deferred<void>();
+  const releaseOpening = deferred<void>();
+  const fallbackStarted = deferred<void>();
+  const releaseFallback = deferred<void>();
+  let removal: Promise<boolean> | undefined;
+  let selection: Promise<boolean> | undefined;
+  let removed = false;
+  const write = transport.write.bind(transport);
+  vi.spyOn(transport, "write").mockImplementation(async bytes => {
+    const { id, method, params } = JSON.parse(new TextDecoder().decode(bytes)) as WireRequest;
+    if (method === `session/${operation}`) {
+      mutationStarted.resolve();
+      void releaseMutation.promise.then(() => {
+        removed = true;
+        transport.results.set(method, operation === "archive"
+          ? { sessionId: source.sessionId, found: true, archived: true }
+          : { sessionId: source.sessionId, deleted: true, cleanupPending: false });
+        return write(bytes);
+      });
+      return;
+    }
+    if (method === "session/list") {
+      const sessions = params.archived ? removed && operation === "archive" ? [source] : []
+        : removed ? [fallback, target] : [source, fallback, target];
+      transport.results.set(method, { sessions, nextCursor: "", totalSessions: sessions.length });
+    }
+    if (method === "session/open" && params.sessionId === target.sessionId) {
+      openingStarted.resolve();
+      void releaseOpening.promise.then(() => outcome === "target-fails" ? transport.rejectRequest(id) : write(bytes));
+      return;
+    }
+    if (method === "session/open" && params.sessionId === fallback.sessionId && lateFallback) {
+      fallbackStarted.resolve();
+      void releaseFallback.promise.then(() => outcome === "fallback-fails" ? transport.rejectRequest(id) : write(bytes));
+      return;
+    }
+    if (method === "session/transcript" && (outcome === "target-fails" && params.sessionId === target.sessionId
+      || outcome === "fallback-fails" && params.sessionId === fallback.sessionId)) return transport.rejectRequest(id);
+    return write(bytes);
+  });
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(source.sessionId);
+    removal = operation === "archive"
+      ? runtime.actions.archiveSession!(source.sessionId, true) : runtime.actions.deleteSession!(source.sessionId);
+    await bounded(mutationStarted.promise);
+    selection = runtime.actions.selectSession(target.sessionId);
+    await bounded(openingStarted.promise);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(source.sessionId);
+    releaseMutation.resolve();
+    if (lateFallback) await bounded(fallbackStarted.promise);
+    else expect(await bounded(removal)).toBe(true);
+    releaseOpening.resolve();
+    expect(await bounded(selection)).toBe(outcome !== "target-fails");
+    releaseFallback.resolve();
+    expect(await bounded(removal)).toBe(true);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(outcome === "target-fails" ? fallback.sessionId : target.sessionId);
+    expect(await runtime.actions.loadEarlierSessionHistory!()).toEqual({ hasMore: false });
+  } finally {
+    releaseMutation.resolve();
+    releaseOpening.resolve();
+    releaseFallback.resolve();
+    await Promise.allSettled([removal, selection]);
+    await releaseFixture(transport);
+  }
+});
+
+function pagedNavigationFixture(nextPage?: () => Promise<DirectoryPage>) {
+  const transport = installTransport(undefined, false, true, 3);
+  const initialized = initializationResult(true);
+  transport.results.set("runtime/attach", {
+    ...initialized, capabilities: { ...initialized.capabilities, maxSessionListEntries: 1, sessionRename: true },
+  });
+  const first = session();
+  const later = { ...first, sessionId: "session-next-page", title: "Older task", updatedAt: "2026-10-27T00:00:00Z" };
+  const last = { sessions: [later], nextCursor: "", totalSessions: 2 };
+  const pageReads: string[] = [];
+  const opens: string[] = [];
+  const write = transport.write.bind(transport);
+  vi.spyOn(transport, "write").mockImplementation(async (bytes) => {
+    const { method, params } = JSON.parse(new TextDecoder().decode(bytes)) as WireRequest;
+    if (method === "session/list") {
+      expect(params.archived).toBe(false);
+      expect(params.limit).toBe(1);
+      const cursor = String(params.cursor);
+      pageReads.push(cursor);
+      if (cursor !== "" && nextPage) {
+        // A delayed response does not block other requests on the multiplexed transport.
+        void nextPage().then(page => { transport.results.set(method, page); return write(bytes); });
+        return;
+      }
+      transport.results.set(method, cursor === ""
+        ? { sessions: [first], nextCursor: "opaque-page-two", totalSessions: 2 } : last);
+    }
+    if (method === "session/open") opens.push(String(params.sessionId));
+    return write(bytes);
+  });
+  return { transport, first, later, last, pageReads, opens };
+}
+
+test.each(["default", "first", "later", "absent"] as const)("startup resolves the active directory for %s navigation", async (kind) => {
+  const { transport, first, later, pageReads, opens } = pagedNavigationFixture();
+  const requested = kind === "later" ? later.sessionId : kind === "absent" ? "session-unavailable" : first.sessionId;
+  const originalUrl = window.location.href;
+  try {
+    if (kind !== "default") window.history.replaceState(null, "", "?tab=work&session=" + requested);
+    const runtime = await bounded(createAppRuntime({ host: "browser", ...(kind === "default" ? {} : { initialSessionId: requested }) }));
+    const expected = { default: first.sessionId, first: first.sessionId, later: later.sessionId, absent: "" }[kind];
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(expected);
+    expect(opens).toEqual(expected ? [expected] : []);
+    const missing = expect.objectContaining({
+      titleCopy: { key: "session.switchFailed" },
+      detailCopy: { key: "notification.sessionMissing" },
+    });
+    if (kind === "absent") {
+      expect(runtime.notices.getSnapshot()).toContainEqual(missing);
+      expect(window.location.search).toBe("?tab=work");
+    } else {
+      expect(runtime.notices.getSnapshot()).not.toContainEqual(missing);
+      if (kind !== "default") expect(sessionNavigationId()).toBe(requested);
+    }
+    expect(pageReads).toEqual(kind === "later" || kind === "absent" ? ["", "opaque-page-two"] : [""]);
+  } finally {
+    window.history.replaceState(null, "", originalUrl);
+    await releaseFixture(transport);
+  }
+});
+
+test("an exact search or history selection loads its directory page before opening and retaining it", async () => {
+  const { transport, first, later, pageReads, opens } = pagedNavigationFixture();
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    expect(await runtime.actions.selectSession(later.sessionId)).toBe(true);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.sessionId);
+    expect(await runtime.actions.selectSession("session-unavailable")).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(later.sessionId);
+    expect(pageReads).toEqual(["", "opaque-page-two"]);
+    expect(opens).toEqual([first.sessionId, later.sessionId]);
+  } finally { await releaseFixture(transport); }
+});
+
+test("an older paged selection cannot replace a newer new-task navigation", async () => {
+  const page = deferred<DirectoryPage>();
+  const { transport, first, later, last, pageReads, opens } = pagedNavigationFixture(() => page.promise);
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    const pending = runtime.actions.selectSession(later.sessionId);
+    await vi.waitFor(() => expect(pageReads).toEqual(["", "opaque-page-two"]));
+    runtime.actions.newSession();
+    page.resolve(last);
+    expect(await bounded(pending)).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe("");
+    expect(opens).toEqual([first.sessionId]);
+  } finally { page.resolve(last); await releaseFixture(transport); }
+});
+
+test.each(["selected", "new"] as const)("Forward retains the %s task when Back is still loading an older page", async (destination) => {
+  const page = deferred<DirectoryPage>();
+  const { transport, first, later, last, pageReads, opens } = pagedNavigationFixture(() => page.promise);
+  const originalUrl = window.location.href;
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    const current = destination === "selected" ? first.sessionId : "";
+    if (current === "") runtime.actions.newSession();
+    writeSessionNavigation(later.sessionId, "replace");
+    writeSessionNavigation(current, "push");
+    const select = vi.spyOn(runtime.actions, "selectSession");
+    render(createElement(ProjectionProvider, { store: runtime.projection, children: createElement(
+      Workbench, { platform: resolvePlatformBridge(), actions: runtime.actions, notices: runtime.notices },
+    ) }));
+    async function traverse(direction: "back" | "forward") {
+      await act(async () => {
+        const restored = new Promise<void>(resolve => window.addEventListener("popstate", () => resolve(), { once: true }));
+        window.history[direction]();
+        await bounded(restored);
+      });
+    }
+    await traverse("back");
+    await vi.waitFor(() => expect(pageReads).toEqual(["", "opaque-page-two"]));
+    await traverse("forward");
+    expect(sessionNavigationId() ?? "").toBe(current);
+    await act(async () => { page.resolve(last); await bounded(select.mock.results[0]!.value); });
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(current);
+    expect(opens).toEqual([first.sessionId]);
+  } finally {
+    page.resolve(last);
+    cleanup();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", originalUrl);
+    await releaseFixture(transport);
+  }
+});
+
+test("a refreshed active directory may legitimately issue the same opaque cursor", async () => {
+  const stale = deferred<DirectoryPage>();
+  let readCount = 0;
+  let refreshed: DirectoryPage;
+  const { transport, first, later, last, pageReads, opens } = pagedNavigationFixture(
+    () => ++readCount === 1 ? stale.promise : Promise.resolve(refreshed),
+  );
+  refreshed = last;
+  const obsolete = { ...first, sessionId: "obsolete", title: "No longer on the page" };
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    const pending = runtime.actions.selectSession(later.sessionId);
+    await vi.waitFor(() => expect(pageReads).toEqual(["", "opaque-page-two"]));
+    transport.results.set("session/rename", { renamed: true, sessionId: first.sessionId, title: first.title });
+    expect(await bounded(runtime.actions.renameSession!(first.sessionId, first.title))).toBe(true);
+    expect(pageReads).toEqual(["", "opaque-page-two", ""]);
+    stale.resolve({ sessions: [obsolete], nextCursor: "", totalSessions: 2 });
+    expect(await bounded(pending)).toBe(true);
+    const snapshot = runtime.projection.getSnapshot();
+    expect(snapshot.selectedSessionId).toBe(later.sessionId);
+    expect(snapshot.sessions.map(item => item.id)).toEqual([first.sessionId, later.sessionId]);
+    expect(pageReads).toEqual(["", "opaque-page-two", "", "opaque-page-two"]);
+    expect(opens).toEqual([first.sessionId, later.sessionId]);
+  } finally { stale.resolve(last); await releaseFixture(transport); }
+});
+
+test("a repeated catalog cursor stops an unsuccessful navigation without opening an unchecked task", async () => {
+  const { transport, first, pageReads, opens } = pagedNavigationFixture(async () =>
+    ({ sessions: [session()], nextCursor: "opaque-page-two", totalSessions: 2 }));
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser" }));
+    expect(await bounded(runtime.actions.selectSession("session-unavailable"))).toBe(false);
+    expect(runtime.projection.getSnapshot().selectedSessionId).toBe(first.sessionId);
+    expect(pageReads).toEqual(["", "opaque-page-two"]);
+    expect(opens).toEqual([first.sessionId]);
+  } finally { await releaseFixture(transport); }
+});
+
 for (const cursor of [2, 3] as const) {
   test(`same-epoch cold startup reads Host negotiation after renderer loss at cursor ${cursor}`, async () => {
     // The original Host already wrote initialize response 2 and initialized 3.
@@ -101,6 +361,50 @@ for (const cursor of [2, 3] as const) {
     }
   });
 }
+
+test("retrying a committed start after attach keeps the live question answerable", async () => {
+  const sessionId = "session-fixture", runId = "run-original", inputId = "input-original";
+  const transport = installTransport(undefined, false, true, 3);
+  const ready = initializationResult(true);
+  transport.results.set("runtime/attach", { ...ready, capabilities: { ...ready.capabilities, productState: true } });
+  transport.results.set("runtime/list", { runs: [{ sessionId, runId, lifecycle: "RUNNING" }] });
+  const common = { schemaVersion: 1, sessionId, runId, turnId: "", toolCallId: "",
+    occurredAt: "2026-10-28T00:00:00Z", authoritative: true };
+  transport.results.set("runtime/snapshot", {
+    sessionId, runId, lifecycle: "RUNNING", snapshotSequence: 2, cursor: 0, nextCursor: -1, complete: true,
+    totalEvents: 2, events: [
+      { ...common, sequence: 1, eventId: "start", type: "run/started", data: { messageId: inputId } },
+      { ...common, sequence: 2, eventId: "question", type: "question/requested", data: {
+        interactionId: "choose", question: "Which option?", options: ["A", "B"], allowFreeText: false,
+        expiresAt: "2099-01-01T00:00:00Z" } },
+    ],
+  });
+  transport.results.set("run/start", { runId, inputId, outcome: "ALREADY_COMMITTED" });
+  transport.results.set("session/input/list", { sessionId, items: [] });
+  transport.results.set("question/answer", { accepted: true, reason: "Answer accepted" });
+  try {
+    const runtime = await bounded(createAppRuntime({ host: "browser", initialSessionId: sessionId }));
+    expect(runtime.projection.getSnapshot().pendingQuestions).toHaveLength(1);
+    const initial = createDefaultProductState(sessionId);
+    const draft = bindComposerAdmission({ ...initial.draft, parts: [{ type: "text", text: "Ask me before deciding" }] },
+      inputId, sessionId, "", { method: "run/start", intent: "NORMAL", approvalPolicy: "REQUEST_APPROVAL",
+        collaborationMode: "DEFAULT", transition: "", recoverySourceSessionId: "" });
+    const opened = openedSession(sessionId);
+    transport.results.set("session/open", { ...opened, brief: { ...opened.brief, revision: 1,
+      objective: "Refreshed original task", updatedAt: common.occurredAt },
+      criterionEvidence: { ...opened.criterionEvidence, briefRevision: 1 } });
+    const receipt = await bounded(runtime.actions.submitComposerIntent({ type: "send", draft },
+      { sessionId, modelProfileId: "", sourceState: { ...initial, draft }, retain: async (state) => state }));
+    expect(receipt.outcome).toBe("accepted");
+    await vi.waitFor(() => expect(runtime.projection.getSnapshot().taskBrief.objective).toBe("Refreshed original task"));
+    expect(runtime.projection.getSnapshot().pendingQuestions).toHaveLength(1);
+    expect(await bounded(runtime.actions.answerQuestion("choose", "A"))).toBe(true);
+    expect(transport.requests.filter(method => method === "run/start")).toHaveLength(1);
+    expect(transport.requests.filter(method => method === "question/answer")).toHaveLength(1);
+  } finally {
+    await releaseFixture(transport);
+  }
+});
 
 for (const method of ["push", "reconcilePush", "createPullRequest", "reconcilePullRequest"] as const) {
   for (const settlement of ["success", "internal-error", "not-applied"] as const) {
@@ -249,6 +553,7 @@ class StartupTransport implements AppByteTransport {
   readonly readable = this.framesAsBytes();
   readonly readerExited = deferred<void>();
   readonly requests: string[] = [];
+  readonly results = new Map<string, unknown>();
   readonly heldRequest = deferred<WireRequest>();
   taskBriefOwnership = false;
   private readonly briefs = new Map<string, TaskBriefReadResult>();
@@ -257,6 +562,8 @@ class StartupTransport implements AppByteTransport {
   closed = false;
   private readonly frames: Uint8Array[] = [];
   private wake: (() => void) | undefined;
+
+  rejectRequest(id: string): void { this.sendRemoteError(id); }
 
   constructor(
     private readonly failingMethod: "initialize" | "session/list" | undefined,
@@ -279,6 +586,10 @@ class StartupTransport implements AppByteTransport {
     if (this.closed) throw new Error("Fixture transport is closed");
     const request = JSON.parse(new TextDecoder().decode(bytes)) as WireRequest;
     this.requests.push(request.method);
+    if (this.results.has(request.method)) {
+      this.send({ jsonrpc: "2.0", id: request.id, result: this.results.get(request.method) });
+      return;
+    }
     if (this.recoveryCursor !== undefined) {
       if (request.method === "runtime/attach") {
         this.send({ jsonrpc: "2.0", id: request.id, result: initializationResult(this.deliveryEnabled) });

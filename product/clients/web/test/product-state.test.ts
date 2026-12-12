@@ -252,6 +252,8 @@ describe("product draft controls", () => {
       parts: [{ type: "text" as const, text: "Preserve the public API." }],
     };
     const withFirst = appendReviewCommentToDraft(existing, first, "Please address these review comments:");
+    expect(removeReviewCommentFromDraft(withFirst, first.id, "请按以下审查意见修改：")).toEqual(existing);
+    expect(withoutProductDraftControls(withFirst).metadata).toEqual(existing.metadata);
     const withBoth = appendReviewCommentToDraft(withFirst, second, "Please address these review comments:");
     const replaced = appendReviewCommentToDraft(
       withBoth,

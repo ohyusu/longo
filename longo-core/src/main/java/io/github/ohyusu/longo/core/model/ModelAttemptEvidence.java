@@ -26,6 +26,15 @@ public interface ModelAttemptEvidence {
     String modelId();
 
     /**
+     * Exact execution scope of the generation entry whose evidence is read.
+     *
+     * @return optional non-secret execution binding digest
+     */
+    default Optional<String> modelExecutionScope() {
+        return Optional.empty();
+    }
+
+    /**
      * Immutable accounting contract retained by this binding for its lifetime.
      *
      * @return accounting policy retained by this binding

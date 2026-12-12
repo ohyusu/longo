@@ -1,5 +1,7 @@
 # PostgreSQL Session 运行契约
 
+[English](POSTGRES_SESSION.md) | 简体中文
+
 > 存储契约：共享 `/5` entry codec、精确 BYTEA 身份，使用 V1 初始化完整 schema。
 
 ## 1. 产品边界
@@ -12,7 +14,7 @@ adapter 不创建线程，JDBC 在调用线程同步执行，非阻塞应用必�
 不能直接信任请求参数。主键 `(namespace_key, session_key)` 按精确字节隔离同名 Session。
 宿主负责把命令的 `(scope, sessionId)` 映射到对应的日志命名空间和 Session。
 
-adapter 默认保存明文 transcript 和 Provider 私有 continuation。生产数据库必须限制 runtime/migration/
+适配器本身不对会话记录及模型私有续接数据进行应用层加密。生产数据库必须限制 runtime/migration/
 backup/admin 访问并启用组织要求的传输、磁盘、备份与 KMS 防护；普通 transcript 导出不得顺带暴露私有
 continuation。强隔离多租户应使用独立 database/schema，或另行验证 PostgreSQL RLS。
 
@@ -56,7 +58,7 @@ PostgreSQL 的 `ON CONFLICT` 与 row-level lock 语义见官方
 
 ## 4. 创建与 migration 所有权
 
-Store 构造函数绝不自动改库。应用应以独立 migration job 执行 artifact 内固定 location，并使用独立
+Store 构造函数不会自动修改数据库。应用应以独立 migration job 执行 artifact 内固定 location，并使用独立
 Flyway history table：
 
 ```java
@@ -90,14 +92,14 @@ SessionPage first = sessions.page(
 ```
 
 容量或结构错误在可证明零提交时返回 `SessionAppendRejectedException`；版本竞态返回
-`SessionConflictException`。`commit()` 抛出时返回 `session.commit-uncertain`，即使随后 rollback 正常也保持
+`SessionConflictException`。`commit()` 抛出时返回 `session.commit-uncertain`，即使随后回滚正常也保持
 不确定；提交前 rollback 无法确认时返回 `session.rollback-uncertain`。commit 已成功返回后的 close 异常
 不改变成功结果。调用方收到不确定错误后：
 
 1. 用同一 namespace + SessionId 重新读取 head；需要核对内容时从新 cursor 分页；
 2. version 前进只能证明有写入，须核对原批次 sequence、message identity 和完整 entry，才能确认是本次提交；
    若 head 仍为原 expectedVersion，可用同一原批次和原版本重试，由 CAS 处理并发；
-3. reload 仍失败就保持 UNKNOWN，不猜测成功或失败。
+3. 再次读取仍失败时保持 UNKNOWN，不猜测提交成功或失败。
 
 ## 6. 当前自动化证据
 
@@ -115,7 +117,7 @@ SessionPage first = sessions.page(
 - HikariCP 单连接池耗尽在调用方 timeout 内失败，释放后同一 Store 可恢复。
 
 `PostgresRestartRecoveryProbe`、逻辑 backup/restore、streaming promotion 和 named-restore-point PITR 脚本仍是
-运维门禁，但它们验证的是恢复不变量，不是内部 schema 迁移历史。每个 release candidate 必须对当前
+运维门禁，但它们验证的是恢复不变量，不是内部 schema 迁移历史。每个发布候选版本必须对当前
 schema 重跑，旧开发快照的数字不能替代当前证据。
 
 这些 gate 不需要产品安装 VM。开发者可直接使用本机 PostgreSQL；CI 可使用已提供的隔离 PostgreSQL service。

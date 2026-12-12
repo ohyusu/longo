@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,10 @@ import {
 import { assertCredentialAbsent } from "./smoke-credential-scan.js";
 import { packagedLayout } from "./packaged-layout.js";
 import { isSessionTitleRequest, titleMetadataResponse } from "./smoke-title-provider.js";
+import { collectSmokeProcessResult, startupMetricSummary } from "./smoke-process-result.js";
+import type { AppResult } from "./smoke-process-result.js";
+import { PACKAGED_SMOKE_CREDENTIAL, WINDOWS_REFUSAL_MODE } from "../main/smoke-native-windows.js";
+import { hasSuccessfulToolReceipt } from "./smoke-tool-receipt.js";
 
 const MAX_OUTPUT_BYTES = 262_144;
 const TIMEOUT_MS = 60_000;
@@ -112,6 +116,19 @@ const ACTIVE_RUN_CRASH_PHASES = Object.freeze([
   "active-tool-recovered",
   "active-run-complete",
 ]);
+const WINDOWS_REFUSAL_PHASES = Object.freeze([...STARTUP_PHASES, "windows-default-sandbox-refused"]);
+const WINDOWS_ACTIVE_RUN_CRASH_PHASES = Object.freeze([
+  ...STARTUP_PHASES,
+  "windows-explicit-full-access",
+  "active-task-sent",
+  "active-stream-visible",
+  "active-stream-crash-injected",
+  "renderer-gone",
+  "renderer-ready",
+  "active-streaming-recovered",
+  "active-read-tool-recovered",
+  "active-run-complete",
+]);
 const ACTIVE_HOST_CRASH_PHASES = Object.freeze([
   "main-loaded",
   "single-instance-acquired",
@@ -134,6 +151,10 @@ const ACTIVE_HOST_CRASH_PHASES = Object.freeze([
   "active-host-interrupted-review",
   "active-host-recovery-continued",
 ]);
+const WINDOWS_ACTIVE_HOST_CRASH_PHASES = Object.freeze(ACTIVE_HOST_CRASH_PHASES.flatMap((phase) =>
+  phase === "active-host-task-sent" ? ["windows-explicit-full-access", phase]
+    : phase === "active-host-patch-approved" ? ["active-host-patch-full-access-settled"]
+    : phase === "active-host-recovery-continued" ? ["windows-recovery-sandbox-refused"] : [phase]));
 const PROJECT_TASK_SWITCH_PHASES = Object.freeze([
   "main-loaded",
   "single-instance-acquired",
@@ -156,7 +177,10 @@ const PROJECT_TASK_SWITCH_PHASES = Object.freeze([
   "renderer-ready",
   "project-switch-task-restored",
 ]);
-const PLACEHOLDER_CREDENTIAL = "desktop-smoke-non-network-placeholder";
+const WINDOWS_PROJECT_TASK_SWITCH_PHASES = Object.freeze(PROJECT_TASK_SWITCH_PHASES.flatMap((phase) =>
+  phase === "project-switch-task-sent" ? ["windows-explicit-full-access", phase] : [phase]));
+const PLACEHOLDER_CREDENTIAL = PACKAGED_SMOKE_CREDENTIAL;
+const nativeWindows = process.platform === "win32";
 const ENCODER = new TextEncoder();
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const layout = packagedLayout(desktopRoot);
@@ -212,6 +236,9 @@ const activeProvider = Bun.serve({
       }), activeEventStreamHeaders());
     }
     if (activeProviderRequests === 2) {
+      if (nativeWindows && !hasSuccessfulToolReceipt(payload, "call_desktop_active_recovery_list", "list_files")) {
+        return new Response("native Windows inventory must return a successful authoritative Tool fact", { status: 409 });
+      }
       return new Response([
         activeSseText({
           id: "desktop_active_recovery_final",
@@ -223,7 +250,9 @@ const activeProvider = Bun.serve({
             delta: {
               role: "assistant",
               reasoning_content: "verify Electron Renderer recovery",
-              content: "Active Run recovered through streaming, approval, and tool execution.",
+              content: nativeWindows
+                ? "Active Run recovered through streaming and read-only tool execution."
+                : "Active Run recovered through streaming, approval, and tool execution.",
             },
             finish_reason: null,
           }],
@@ -306,6 +335,9 @@ const interruptedProvider = Bun.serve({
       ].join(""), activeEventStreamHeaders());
     }
     if (interruptedProviderRequests === 2) {
+      if (nativeWindows && !hasSuccessfulToolReceipt(payload, "call_desktop_active_host_patch", "apply_patch")) {
+        return new Response("native Windows patch must return a successful authoritative Tool fact", { status: 409 });
+      }
       // This is the original Provider turn that is deliberately left open
       // until the Java Host is killed. A recovery action must not reuse it.
       return new Response(new ReadableStream<Uint8Array>({
@@ -472,6 +504,7 @@ try {
     ...cleanRoomBaseEnvironment(jvmUserHome),
     LONGO_WORKSPACE: workspace,
     LONGO_SESSION_DIRECTORY: sessions,
+    LONGO_CONFIG_DIRECTORY: join(smokeRoot, "onboarding-configuration"),
     LONGO_PRODUCT_STATE_FILE: join(stateRoot, "onboarding-ui.json"),
     LONGO_DESKTOP_SMOKE: "onboarding",
   });
@@ -537,6 +570,21 @@ try {
   }
   assertOrderedExactPhases(ownerExitResult.output, OWNER_EXIT_PHASES);
   await assertDesktopOwnedHostExited(ownerExitResult.output);
+  const windowsRefusalResult = nativeWindows ? await runPackagedApp({
+    ...environment,
+    LONGO_PRODUCT_STATE_FILE: join(stateRoot, "windows-sandbox-refusal-ui.json"),
+    LONGO_BASE_URL: `http://127.0.0.1:${String(activeProvider.port)}/v1/`,
+    LONGO_DESKTOP_SMOKE: WINDOWS_REFUSAL_MODE,
+  }) : undefined;
+  if (windowsRefusalResult !== undefined) {
+    if (windowsRefusalResult.code !== 0 || windowsRefusalResult.signal !== null) {
+      throw new Error(`Native Windows default sandbox refusal smoke failed\n${windowsRefusalResult.output}`);
+    }
+    assertOrderedExactPhases(windowsRefusalResult.output, WINDOWS_REFUSAL_PHASES);
+    if (activeProviderRequests !== 0 || activeTitleProviderRequests !== 0) {
+      throw new Error("Native Windows default sandbox refusal must precede every Provider call");
+    }
+  }
   let toolReleased = false;
   const activeRunCrashResult = await runPackagedApp({
     ...environment,
@@ -562,7 +610,7 @@ try {
       `Packaged Desktop did not render the deterministic active stream; Provider port=${String(activeProvider.port)}, requests=${String(activeProviderRequests)}, title requests=${String(activeTitleProviderRequests)}, stream open=${String(activeProviderStream !== undefined)}\n${activeRunCrashResult.output}`,
     );
   }
-  assertOrderedExactPhases(activeRunCrashResult.output, ACTIVE_RUN_CRASH_PHASES);
+  assertOrderedExactPhases(activeRunCrashResult.output, nativeWindows ? WINDOWS_ACTIVE_RUN_CRASH_PHASES : ACTIVE_RUN_CRASH_PHASES);
   if (activeProviderRequests !== 2) {
     throw new Error(`Active Renderer crash smoke expected two Provider turns; received ${String(activeProviderRequests)}`);
   }
@@ -583,17 +631,23 @@ try {
       `Packaged Desktop active Java Host crash smoke failed (code=${String(activeHostCrashResult.code)}, signal=${String(activeHostCrashResult.signal)})\n${activeHostCrashResult.output}`,
     );
   }
-  assertOrderedExactPhases(activeHostCrashResult.output, ACTIVE_HOST_CRASH_PHASES);
-  if (interruptedProviderRequests !== 3) {
+  assertOrderedExactPhases(activeHostCrashResult.output, nativeWindows ? WINDOWS_ACTIVE_HOST_CRASH_PHASES : ACTIVE_HOST_CRASH_PHASES);
+  if (nativeWindows && await readFile(join(workspace, "Interrupted.java"), "utf8")
+      !== "final class Interrupted { int value() { return 2; } }\n") {
+    throw new Error("Native Windows explicit Full access patch was not preserved across Host recovery");
+  }
+  const expectedInterruptedProviderRequests = nativeWindows ? 2 : 3;
+  if (interruptedProviderRequests !== expectedInterruptedProviderRequests) {
     throw new Error(
-      `Active Host crash smoke expected one interrupted turn plus one explicit recovery dispatch; received ${String(interruptedProviderRequests)}`,
+      `Active Host crash smoke expected ${String(expectedInterruptedProviderRequests)} Provider calls; received ${String(interruptedProviderRequests)}`,
     );
   }
   // Title generation follows a settled model response. Only the root task has one:
-  // the recovery stream stays open until the running boundary is observed.
-  if (titleRequestsAtRecoveryDispatch !== 1 || interruptedTitleProviderRequests !== 1) {
+  // Windows refuses recovery before dispatch; other platforms keep its stream open.
+  const expectedTitlesAtRecoveryDispatch = nativeWindows ? undefined : 1;
+  if (titleRequestsAtRecoveryDispatch !== expectedTitlesAtRecoveryDispatch || interruptedTitleProviderRequests !== 1) {
     throw new Error(
-      `Active Host crash smoke expected one root title and no title during the open recovery stream; `
+      `Active Host crash smoke expected one root title and recovery dispatch=${String(!nativeWindows)}; `
       + `before recovery=${String(titleRequestsAtRecoveryDispatch)}, total=${String(interruptedTitleProviderRequests)}`,
     );
   }
@@ -611,7 +665,7 @@ try {
       `Packaged Desktop project task switch smoke failed (code=${String(projectTaskSwitchResult.code)}, signal=${String(projectTaskSwitchResult.signal)})\n${projectTaskSwitchResult.output}`,
     );
   }
-  assertOrderedExactPhases(projectTaskSwitchResult.output, PROJECT_TASK_SWITCH_PHASES);
+  assertOrderedExactPhases(projectTaskSwitchResult.output, nativeWindows ? WINDOWS_PROJECT_TASK_SWITCH_PHASES : PROJECT_TASK_SWITCH_PHASES);
   if (projectSwitchProviderRequests !== 1) {
     throw new Error(
       `Project task switch smoke must preserve one settled Provider dispatch; received ${String(projectSwitchProviderRequests)}`,
@@ -620,24 +674,27 @@ try {
   if (projectSwitchTitleProviderRequests > 1) {
     throw new Error(`Project task switch smoke duplicated its cancellable title turn; received ${String(projectSwitchTitleProviderRequests)}`);
   }
-  await assertCredentialAbsent(smokeRoot, PLACEHOLDER_CREDENTIAL, [
-    result.output, onboardingResult.output, restartResult.output, rendererCrashResult.output,
-    windowCloseResult?.output ?? "", ownerExitResult.output, activeRunCrashResult.output,
-    activeHostCrashResult.output, projectTaskSwitchResult.output, browserHostDiagnostic,
-  ]);
-  const coldStartSamples = [
+  const coldStartResults = [
+    configuredColdStartResult,
     result,
     restartResult,
     rendererCrashResult,
     ...(windowCloseResult === undefined ? [] : [windowCloseResult]),
     ownerExitResult,
+    ...(windowsRefusalResult === undefined ? [] : [windowsRefusalResult]),
     activeRunCrashResult,
     activeHostCrashResult,
     projectTaskSwitchResult,
-  ].map((sample) => exactPerformanceMetric(sample.output, "cold-start-ms"));
+  ];
+  const coldStartOutputs = coldStartResults.map((sample) => sample.output);
+  await assertCredentialAbsent(smokeRoot, PLACEHOLDER_CREDENTIAL, [
+    ...coldStartOutputs, onboardingResult.output, browserHostDiagnostic,
+  ]);
+  const coldStartSamples = coldStartOutputs.map((output) => exactPerformanceMetric(output, "cold-start-ms"));
   const packagedColdStartP95Ms = percentile(coldStartSamples, 0.95);
   const packagedColdStartMaxMs = Math.max(...coldStartSamples);
-  if (coldStartSamples.length < 6
+  const expectedSampleCount = process.platform === "darwin" || nativeWindows ? 9 : 8;
+  if (coldStartSamples.length !== expectedSampleCount
       || packagedColdStartP95Ms > PACKAGED_COLD_START_P95_BUDGET_MS
       || packagedColdStartMaxMs > PACKAGED_COLD_START_MAX_BUDGET_MS) {
     throw new Error(
@@ -648,9 +705,12 @@ try {
   }
   const platformLifecycle = process.platform === "darwin"
     ? ", plus macOS background retention"
-    : "";
+    : nativeWindows ? ", plus native Windows default sandbox refusal and explicit Full access fixture tasks (no command sandbox qualification)" : "";
+  const hostRecovery = nativeWindows
+    ? "idle Java Host recovery, interrupted-change review and refused recovery admission"
+    : "idle/active Java Host recovery";
   process.stdout.write(
-    `Verified packaged Browser Host, Desktop startup (p95 ${packagedColdStartP95Ms.toFixed(1)}ms; samples ${coldStartSamples.map((value) => value.toFixed(1)).join("/")}ms), exact cross-project task resume, active/idle Renderer recovery, idle/active Java Host recovery, and crash-time owner reaping${platformLifecycle}: ${basename(executable)} -> shared renderer -> bundled Java Host\n`,
+    `Verified packaged Browser Host, Desktop startup (p95 ${packagedColdStartP95Ms.toFixed(1)}ms; samples ${coldStartSamples.map((value) => value.toFixed(1)).join("/")}ms), exact cross-project task resume, active/idle Renderer recovery, ${hostRecovery}, and crash-time owner reaping${platformLifecycle}: ${basename(executable)} -> shared renderer -> bundled Java Host\n`,
   );
 } finally {
   try {
@@ -698,13 +758,13 @@ function cleanRoomBaseEnvironment(jvmUserHome: string): NodeJS.ProcessEnv {
   }
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
-    // Each scenario selects a Provider explicitly or exercises saved configuration.
-    // Ambient selection would bypass the Java configuration read in Desktop.
-    if (value !== undefined && ![
+    // Each scenario owns its configuration, execution mode and test credentials.
+    const name = key.toUpperCase();
+    if (value !== undefined && !name.startsWith("LONGO_") && ![
       "JAVA_HOME", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
       "NODE", "NODE_OPTIONS", "NODE_PATH", "PATH",
-      "LONGO_PROVIDER", "LONGO_MODEL",
-    ].includes(key.toUpperCase())) environment[key] = value;
+      "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY", "ZHIPU_API_KEY", "ANTHROPIC_API_KEY",
+    ].includes(name)) environment[key] = value;
   }
   environment.JAVA_HOME = process.platform === "win32"
     ? "C:\\longo\\missing-system-jdk"
@@ -725,11 +785,6 @@ function cleanRoomBaseEnvironment(jvmUserHome: string): NodeJS.ProcessEnv {
   return environment;
 }
 
-interface AppResult {
-  readonly code: number | null;
-  readonly signal: NodeJS.Signals | null;
-  readonly output: string;
-}
 
 async function smokePackagedBrowserHost(environment: NodeJS.ProcessEnv): Promise<string> {
   const launch = packagedJavaHostLaunch([
@@ -827,60 +882,43 @@ async function terminateProcess(child: ReturnType<typeof spawn>): Promise<void> 
   });
 }
 
-function runPackagedApp(
+async function runPackagedApp(
   environment: NodeJS.ProcessEnv,
   onOutput?: (output: string) => void,
 ): Promise<AppResult> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const timeoutMs = smokeTimeoutMs(environment);
-    const child = spawn(executable, [
-      `--user-data-dir=${smokeUserData}`,
-      // This is an isolated, disposable profile containing no user secrets.
-      // Avoid touching macOS Keychain from repeatedly rebuilt ad-hoc smoke
-      // bundles; production launches retain Chromium's secure OS backend.
-      "--password-store=basic",
-      ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
-    ], {
-      cwd: desktopRoot,
-      env: environment,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    const chunks: Buffer[] = [];
-    let outputBytes = 0;
-    let settled = false;
-    const fail = (cause: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      child.kill("SIGKILL");
-      rejectPromise(cause);
-    };
-    const append = (chunk: Buffer) => {
-      outputBytes += chunk.length;
-      if (outputBytes > MAX_OUTPUT_BYTES) {
-        fail(new Error("Packaged Desktop smoke output exceeded its bound"));
-      } else {
-        chunks.push(chunk);
-        onOutput?.(Buffer.concat(chunks).toString("utf8"));
-      }
-    };
-    child.stdout.on("data", append);
-    child.stderr.on("data", append);
-    child.once("error", fail);
-    child.once("exit", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      resolvePromise({ code, signal, output: Buffer.concat(chunks).toString("utf8") });
-    });
-    const timeout = setTimeout(() => {
-      fail(new Error(
-        `Packaged Desktop did not complete its smoke lifecycle within ${String(timeoutMs)}ms\n${Buffer.concat(chunks).toString("utf8")}`,
-      ));
-    }, timeoutMs);
+  const timeoutMs = smokeTimeoutMs(environment);
+  const mode = environment.LONGO_DESKTOP_SMOKE;
+  const intentionalLinuxCrash = process.platform === "linux"
+    && (mode === "renderer-crash" || mode === "active-run-crash");
+  // Large Chromium cores can keep the kernel waiting for the system collector.
+  // Keep ELF crash notes and the real fault/exit status for these synthetic crashes.
+  const command = intentionalLinuxCrash ? "/bin/sh" : executable;
+  const prefix = intentionalLinuxCrash ? [
+    "-ec", 'if [ -e /proc/self/coredump_filter ]; then printf "0\\n" > /proc/self/coredump_filter; fi; exec "$@"',
+    "desktop-crash-smoke", executable,
+  ] : [];
+  const child = spawn(command, [
+    ...prefix,
+    `--user-data-dir=${smokeUserData}`,
+    // This is an isolated, disposable profile containing no user secrets.
+    // Avoid touching macOS Keychain from repeatedly rebuilt ad-hoc smoke
+    // bundles; production launches retain Chromium's secure OS backend.
+    "--password-store=basic",
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+  ], {
+    cwd: desktopRoot,
+    env: environment,
+    shell: false,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   });
+  const result = await collectSmokeProcessResult(child, timeoutMs, MAX_OUTPUT_BYTES, onOutput);
+  const timings = startupMetricSummary(result.output);
+  if (timings.length > 0) {
+    const normalMode = environment.LONGO_PROVIDER === undefined ? "saved-configuration" : "normal";
+    process.stdout.write(`[desktop-startup] ${mode === "1" ? normalMode : mode} ${timings}\n`);
+  }
+  return result;
 }
 
 async function assertDesktopOwnedHostExited(output: string): Promise<void> {
@@ -931,12 +969,11 @@ function releaseActiveToolCall(): void {
       delta: {
         tool_calls: [{
           index: 0,
-          id: "call_desktop_active_recovery_sleep",
+          id: nativeWindows ? "call_desktop_active_recovery_list" : "call_desktop_active_recovery_sleep",
           type: "function",
-          function: {
-            name: "run_command",
-            arguments: JSON.stringify({ argv: activeToolCommand(), timeoutSeconds: 10 }),
-          },
+          function: nativeWindows
+            ? { name: "list_files", arguments: JSON.stringify({ path: "", maxResults: 16 }) }
+            : { name: "run_command", arguments: JSON.stringify({ argv: ["/bin/sleep", "5"], timeoutSeconds: 10 }) },
         }],
       },
       finish_reason: null,
@@ -953,12 +990,6 @@ function releaseActiveToolCall(): void {
   controller.enqueue(ENCODER.encode("data: [DONE]\n\n"));
   controller.close();
   activeProviderStream = undefined;
-}
-
-function activeToolCommand(): readonly string[] {
-  return process.platform === "win32"
-    ? ["C:\\Windows\\System32\\ping.exe", "-n", "6", "127.0.0.1"]
-    : ["/bin/sleep", "5"];
 }
 
 function activeSse(value: unknown): Uint8Array {
@@ -998,7 +1029,10 @@ function packagedElectronExecutable(): string {
     if (!isAbsolute(override)) {
       throw new Error("LONGO_DESKTOP_EXECUTABLE must be an absolute path");
     }
-    return override;
+    if (resolve(override) !== resolve(layout.electronExecutable)) {
+      throw new Error("LONGO_DESKTOP_EXECUTABLE must identify the same candidate as the packaged Java Host");
+    }
+    return layout.electronExecutable;
   }
   return layout.electronExecutable;
 }

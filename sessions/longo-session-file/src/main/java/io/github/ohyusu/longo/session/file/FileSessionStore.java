@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -449,7 +450,12 @@ public final class FileSessionStore implements SessionStore {
         LockHandle handle = new LockHandle(path, entry);
         handles.add(handle);
         io.before(FileIo.Point.JVM_LOCK_ACQUIRE, path);
-        entry.lock.lock();
+        try {
+            entry.lock.lockInterruptibly();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new FileLockInterruptionException();
+        }
         handle.jvmAcquired = true;
         io.after(FileIo.Point.JVM_LOCK_ACQUIRE, path);
         if (entry.poisoned != null) {

@@ -1,7 +1,14 @@
 # Changelog
 
+English | [简体中文](CHANGELOG.zh.md)
+
 ## Unreleased
 
+- Java Session reads now report `ReadFailure.Reason.ITEM_LIMIT` when a fixed page exceeds
+  the requested number of items. Retry the same cursor with a higher item limit.
+- Added English and Simplified Chinese documentation throughout the project, a runnable standalone Java model tutorial, and CI checks for documentation navigation and executable examples.
+- Longo Code checks the selected command launcher before admitting a new task. An unsupported approval policy or missing configured launcher is rejected before the task is recorded; this check does not launch a container or establish its readiness.
+- Desktop platform evidence retains the validated unpacked application with executable permissions and symbolic links, and reports packaged startup measurements.
 - A strict model attempt that reports a charge above its reservation now stops even when
   the provider returns a retryable failure. Replay preserves the original charge and error
   evidence. Settled model calls also release pending window and retry timers.
@@ -24,14 +31,13 @@
 
 ## 0.1.0-alpha.1
 
-First Developer Preview of Longo.
+First developer preview of Longo.
 
 ### JVM framework
 
 - Embeddable Java Agent runtime with a provider-neutral model/tool loop, streaming,
   structured output and explicit execution limits.
-- Local Harness with typed extensions, Session management, skills, governance and
-  observable model attempts.
+- Local Harness with typed extensions, session management, skills, policy checks and model-call accounting.
 - OpenAI, DeepSeek and Spring AI adapters; HTTP and Java Session client.
 - Optional CompileFlow-backed Durable execution and Managed applications with
   PostgreSQL persistence, approval, recovery and external-effect reconciliation.
@@ -44,11 +50,10 @@ First Developer Preview of Longo.
 
 ### Compatibility and availability
 
-- Owned Java packages and Maven coordinates use `io.github.ohyusu.longo`.
+- Longo's Java packages and Maven coordinates use `io.github.ohyusu.longo`.
 - The SDK targets Java 17+. Managed and product hosts have additional prerequisites.
-- This is a pre-release; APIs and implementation details may change. Optional
-  integrations and platform distributions have independent qualification requirements.
-  See [release criteria](docs/reference/RELEASE_CRITERIA.zh.md) and the
+- APIs and implementation details may change in this preview. Optional integrations and platform packages have separate release requirements.
+  See [release criteria](docs/reference/RELEASE_CRITERIA.md) and the
   [compatibility policy](docs/COMPATIBILITY_POLICY.md).
 - Source availability does not imply Maven Central, npm or signed installer availability.
   Use the [README](README.md) to build from the matching source version.

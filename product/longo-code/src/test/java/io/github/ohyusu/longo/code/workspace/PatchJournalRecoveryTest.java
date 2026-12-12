@@ -94,6 +94,36 @@ class PatchJournalRecoveryTest {
         assertThat(journal.recover()).isEmpty();
     }
 
+    @org.junit.jupiter.api.Test
+    void neverRestoresADeletionBeyondThePossibleCommitPrefix() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace"));
+        Path original = Files.writeString(workspace.resolve("first.txt"), "original");
+        Path artifacts = Files.createDirectory(temporary.resolve("artifacts"));
+        var store = new FileArtifactStore(artifacts, Clock.systemUTC(), Duration.ofHours(1));
+        var journal = new PatchJournal(WorkspacePaths.open(workspace), store, artifacts, FaultInjector.NONE);
+        String id = "e".repeat(32);
+        String hash = CodeDigests.sha256(original);
+        var backup = store.put(ArtifactKind.PATCH_BACKUP,
+                new ArtifactProvenance("apply_patch.backup", "run", "turn", "call", id, hash),
+                Files.readAllBytes(original));
+        var ref = Map.of("id", backup.id(), "kind", backup.kind().name(), "sizeBytes", backup.sizeBytes(),
+                "digest", backup.digest(), "createdAt", backup.createdAt().toString());
+        var records = java.util.stream.Stream.of("first.txt", "second.txt").map(path -> Map.of(
+                "path", path, "oldSha256", hash, "newSha256", "absent", "backup", ref, "oldPermissions", List.of(),
+                "newPermissions", List.of(), "committed", false)).toList();
+        String payload = CodeJson.write(Map.of("schemaVersion", 1, "kind", "IMMEDIATE", "id", id,
+                "state", "STAGING_READY", "lastKnownStep", "STAGING_READY", "createdAt", "2026-08-01T00:00:00Z",
+                "files", records, "directories", List.of(), "reason", ""));
+        Files.writeString(artifacts.resolve("patch-journal").resolve(id + ".json"),
+                payload.replace("\"oldSha256\":", "\"stagedPath\":null,\"oldSha256\":"));
+        assertThat(journal.recover()).singleElement().satisfies(report -> {
+            assertThat(report.state()).isEqualTo("UNKNOWN");
+            assertThat(report.reason()).contains("commit prefix");
+        });
+        assertThat(original).hasContent("original");
+        assertThat(workspace.resolve("second.txt")).doesNotExist();
+    }
+
     @ParameterizedTest
     @CsvSource({"PATCH_BACKUP, original, ROLLED_BACK", "PATCH_BACKUP, unrelated, UNKNOWN",
             "COMMAND_OUTPUT, original, UNKNOWN"})

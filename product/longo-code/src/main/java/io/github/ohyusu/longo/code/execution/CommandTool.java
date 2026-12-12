@@ -514,6 +514,8 @@ public final class CommandTool {
         }
         var originalVerification = ProjectBaseline.classifyVerification(workspace.projectBuildSystem(),
                 workspace.root(), cwd, request.command(), request.mode());
+        List<String> checkedPaths = originalVerification.kind().equals("GIT_DIFF_CHECK")
+                ? WorkspaceEvidence.checkedGitPaths(workspace.root(), cwd) : List.of();
         var failsafe = MavenFailsafeEvidence.observe(workspace.paths(), originalVerification, request.command());
         if (context.cancellationToken().isCancellationRequested()) {
             closeArtifact(stdoutArtifact);
@@ -530,7 +532,9 @@ public final class CommandTool {
         try {
             settlement.advance(CommandSettlement.Stage.DISPATCHING);
             workspace.commandDispatchStarted();
-            occurrence = workspace.commandRunner().dispatch(request.command(), cwd, environment);
+            occurrence = workspace.commandRunner().dispatch(request.command(), cwd, environment,
+                    () -> !context.cancellationToken().isCancellationRequested()
+                            && Instant.now().isBefore(context.deadline()));
             process = occurrence.process();
             settlement.dispatched();
         } catch (DispatchOutcomeUnknownException dispatchUnknown) {
@@ -614,6 +618,12 @@ public final class CommandTool {
                         break;
                     }
                 }
+                // A successful wait also consumes both budgets, including its final polling interval.
+                long observedAt = System.nanoTime();
+                timedOut |= elapsed(dispatchedAtNanos, observedAt, commandBudgetNanos)
+                        || elapsed(runtimeWaitStartedAtNanos, observedAt, runtimeBudgetNanos)
+                        || !Instant.now().isBefore(context.deadline());
+                cancelled |= context.cancellationToken().isCancellationRequested();
                 if (!process.isAlive()) {
                     exitCode = process.exitValue();
                 } else {
@@ -681,6 +691,19 @@ public final class CommandTool {
                 verification = new ProjectBaseline.VerificationCandidate(true, false, verification.kind(),
                         "MAVEN_FAILSAFE_TEST_FAILURE", testFailure, verification.scopePaths());
             }
+            if (verification.qualified() && (!verification.equals(originalVerification) || !after.complete()
+                    || !stableVerificationInputs(verification, before, after))) {
+                verification = new ProjectBaseline.VerificationCandidate(true, false, verification.kind(),
+                        "VERIFICATION_INPUT_CHANGED", "Workspace inputs changed during verification. Verify again.",
+                        verification.scopePaths());
+            } else if (verification.qualified() && verification.kind().equals("GIT_DIFF_CHECK")) {
+                boolean checked = !checkedPaths.isEmpty()
+                        && checkedPaths.equals(WorkspaceEvidence.checkedGitPaths(workspace.root(), cwd));
+                verification = new ProjectBaseline.VerificationCandidate(true, checked, verification.kind(),
+                        checked ? verification.reasonCode() : "GIT_DIFF_SCOPE_UNAVAILABLE",
+                        checked ? verification.explanation() : "No stable unstaged paths could be verified",
+                        checked ? checkedPaths : List.of());
+            }
             boolean verificationAccepted = succeeded && verification.qualified();
             result.put("verification", verification.toMap(verificationAccepted));
             record(workspace, invocation, request, cwd, retainedSpec, result, timedOut, cancelled, interruptions.wasInterrupted(),
@@ -718,6 +741,26 @@ public final class CommandTool {
             }
             return ToolResult.successJson(CodeJson.write(result));
         }
+    }
+
+    static boolean stableVerificationInputs(ProjectBaseline.VerificationCandidate candidate,
+            WorkspaceEvidence.TreeSnapshot before, WorkspaceEvidence.TreeSnapshot after) {
+        if (before.digest().equals(after.digest())) {
+            return true;
+        }
+        // Plain javac emits sibling files, even without a build directory. Only its corresponding
+        // newly generated binaries are outputs. Never exempt a changed input, even another .class.
+        if (!candidate.kind().equals("JAVA_COMPILE")
+                || !after.fileDigests().entrySet().containsAll(before.fileDigests().entrySet())
+                || !after.fileMetadata().entrySet().containsAll(before.fileMetadata().entrySet())
+                || after.fileDigests().size() <= before.fileDigests().size()) {
+            return false;
+        }
+        var outputs = candidate.scopePaths().stream().filter(source -> source.endsWith(".java"))
+                .map(source -> source.substring(0, source.length() - 5)).collect(java.util.stream.Collectors.toSet());
+        return after.fileDigests().keySet().stream().filter(path -> !before.fileDigests().containsKey(path))
+                .allMatch(path -> path.endsWith(".class") && outputs.stream().anyMatch(base ->
+                        path.equals(base + ".class") || (path.startsWith(base + "$") && path.lastIndexOf('/') < base.length())));
     }
 
     private static String unknownReason(boolean injectedAfterDispatch, boolean readerFailed, boolean stdinDeliveryFailed,
@@ -822,23 +865,26 @@ public final class CommandTool {
         result.put("GRADLE_USER_HOME", workspace.executionHome().resolve(".gradle").toString());
         result.put("XDG_CONFIG_HOME", workspace.executionHome().resolve(".config").toString());
         result.put("XDG_CACHE_HOME", workspace.executionHome().resolve(".cache").toString());
-        result.put("JAVA_TOOL_OPTIONS", javaPreferencesOptions(workspace.executionHome()));
+        result.put("JAVA_TOOL_OPTIONS", javaExecutionOptions(
+                workspace.executionHome(), workspace.executionTemporaryDirectory()));
         result.put("NO_COLOR", "1");
         result.put("TERM", "dumb");
         return result;
     }
 
-    private static String javaPreferencesOptions(Path home) {
+    private static String javaExecutionOptions(Path home, Path temporary) {
         return javaPathOption("java.util.prefs.userRoot", home.resolve(".java/.userPrefs")) + " "
-                + javaPathOption("java.util.prefs.systemRoot", home.resolve(".java/.systemPrefs"));
+                + javaPathOption("java.util.prefs.systemRoot", home.resolve(".java/.systemPrefs")) + " "
+                + javaPathOption("java.io.tmpdir", temporary);
     }
 
     private static String javaPathOption(String name, Path path) {
         String value = path.toString();
         if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
-            throw new IllegalArgumentException("Java preference path contains a line break");
+            throw new IllegalArgumentException("Java execution path contains a line break");
         }
-        return "-D" + name + "=\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        // JAVA_TOOL_OPTIONS joins quoted segments; it does not use shell backslash escapes.
+        return "-D" + name + "=\"" + value.replace("\"", "\"'\"'\"") + "\"";
     }
 
     private static String commandDigest(String runnerFingerprint, CommandRequest request, Path cwd,
@@ -1305,8 +1351,8 @@ public final class CommandTool {
         private final RunWorkspace workspace;
         private final ToolExecutionContext context;
         private final long startedAtNanos;
-        private final LiveTail stdout = new LiveTail(LIVE_TAIL_BYTES);
-        private final LiveTail stderr = new LiveTail(LIVE_TAIL_BYTES);
+        private final CommandProgressTail stdout = new CommandProgressTail(LIVE_TAIL_BYTES);
+        private final CommandProgressTail stderr = new CommandProgressTail(LIVE_TAIL_BYTES);
         private long lastReportNanos;
         private int reports;
 
@@ -1355,67 +1401,19 @@ public final class CommandTool {
             facts.put("elapsedMillis", Long.toString(elapsedMillis));
             facts.put("stdoutBytes", Long.toString(stdout.totalBytes()));
             facts.put("stderrBytes", Long.toString(stderr.totalBytes()));
-            facts.put("stdoutTail", liveText(workspace, stdout.render()));
-            facts.put("stderrTail", liveText(workspace, stderr.render()));
-            facts.put("stdoutTruncated", Boolean.toString(stdout.truncated()));
-            facts.put("stderrTruncated", Boolean.toString(stderr.truncated()));
+            String stdoutText = redact(workspace, stdout.render());
+            String stderrText = redact(workspace, stderr.render());
+            facts.put("stdoutTail", liveText(stdoutText));
+            facts.put("stderrTail", liveText(stderrText));
+            facts.put("stdoutTruncated", Boolean.toString(stdout.truncated() || stdoutText.length() > LIVE_TAIL_CHARACTERS));
+            facts.put("stderrTruncated", Boolean.toString(stderr.truncated() || stderrText.length() > LIVE_TAIL_CHARACTERS));
             context.reportProgress(new ToolProgress("command.output", Map.copyOf(facts)));
             lastReportNanos = now;
             reports++;
         }
     }
 
-    private static final class LiveTail {
-        private final byte[] bytes;
-        private int start;
-        private int size;
-        private long totalBytes;
-
-        private LiveTail(int maximum) {
-            bytes = new byte[maximum];
-        }
-
-        private void append(byte[] value, int offset, int length) {
-            totalBytes += length;
-            if (length >= bytes.length) {
-                System.arraycopy(value, offset + length - bytes.length, bytes, 0, bytes.length);
-                start = 0;
-                size = bytes.length;
-                return;
-            }
-            int overflow = Math.max(0, size + length - bytes.length);
-            start = (start + overflow) % bytes.length;
-            size -= overflow;
-            int writeAt = (start + size) % bytes.length;
-            int first = Math.min(length, bytes.length - writeAt);
-            System.arraycopy(value, offset, bytes, writeAt, first);
-            if (first < length) {
-                System.arraycopy(value, offset + first, bytes, 0, length - first);
-            }
-            size += length;
-        }
-
-        private long totalBytes() {
-            return totalBytes;
-        }
-
-        private boolean truncated() {
-            return totalBytes > size;
-        }
-
-        private String render() {
-            byte[] retained = new byte[size];
-            int first = Math.min(size, bytes.length - start);
-            System.arraycopy(bytes, start, retained, 0, first);
-            if (first < size) {
-                System.arraycopy(bytes, 0, retained, first, size - first);
-            }
-            return CommandOutputPreview.decodeSuffix(retained);
-        }
-    }
-
-    private static String liveText(RunWorkspace workspace, String value) {
-        String redacted = redact(workspace, CommandOutputText.stripTerminalControls(value));
+    private static String liveText(String redacted) {
         if (redacted.length() <= LIVE_TAIL_CHARACTERS) {
             return redacted;
         }

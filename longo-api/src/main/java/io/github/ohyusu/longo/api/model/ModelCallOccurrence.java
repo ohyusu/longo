@@ -89,7 +89,15 @@ public final class ModelCallOccurrence {
         }
     }
 
-    private final AtomicReference<Snapshot> state = new AtomicReference<>(new Snapshot(Phase.UNREPORTED, 0));
+    // Store the issued ticket and phase in one atomic value. Attempt numbers
+    // are scoped to a call and cannot establish ownership by themselves.
+    private record State(Snapshot snapshot, Attempt active) {
+        private State(Phase phase, int attempts) {
+            this(new Snapshot(phase, attempts), null);
+        }
+    }
+
+    private final AtomicReference<State> state = new AtomicReference<>(new State(Phase.UNREPORTED, 0));
 
     /**
      * Creates an unreported logical call with zero recorded physical attempts.
@@ -103,11 +111,12 @@ public final class ModelCallOccurrence {
      */
     public void reportNotDispatched() {
         while (true) {
-            Snapshot current = state.get();
+            State observed = state.get();
+            Snapshot current = observed.snapshot();
             if (current.phase() != Phase.UNREPORTED) {
                 return;
             }
-            if (state.compareAndSet(current, new Snapshot(Phase.NOT_DISPATCHED, current.attemptsStarted()))) {
+            if (state.compareAndSet(observed, new State(Phase.NOT_DISPATCHED, current.attemptsStarted()))) {
                 return;
             }
         }
@@ -116,18 +125,20 @@ public final class ModelCallOccurrence {
     /**
      * Starts the next exact physical attempt.
      *
-     * @return identity required to settle this attempt
+     * @return issued object required to settle this attempt. A copy with the same number is not a ticket
      */
     public Attempt beginAttempt() {
         while (true) {
-            Snapshot current = state.get();
+            State observed = state.get();
+            Snapshot current = observed.snapshot();
             if (current.phase() != Phase.NOT_DISPATCHED && current.phase() != Phase.BETWEEN_ATTEMPTS
                     && current.phase() != Phase.UNREPORTED) {
                 throw new IllegalStateException("Cannot begin a Provider attempt from " + current.phase());
             }
             Snapshot next = new Snapshot(Phase.IN_FLIGHT, current.attemptsStarted() + 1);
-            if (state.compareAndSet(current, next)) {
-                return new Attempt(next.attemptsStarted());
+            Attempt ticket = new Attempt(next.attemptsStarted());
+            if (state.compareAndSet(observed, new State(next, ticket))) {
+                return ticket;
             }
         }
     }
@@ -156,11 +167,12 @@ public final class ModelCallOccurrence {
      */
     public void finishBetweenAttempts() {
         while (true) {
-            Snapshot current = state.get();
+            State observed = state.get();
+            Snapshot current = observed.snapshot();
             if (current.phase() != Phase.BETWEEN_ATTEMPTS) {
                 return;
             }
-            if (state.compareAndSet(current, new Snapshot(Phase.SETTLED_KNOWN, current.attemptsStarted()))) {
+            if (state.compareAndSet(observed, new State(Phase.SETTLED_KNOWN, current.attemptsStarted()))) {
                 return;
             }
         }
@@ -170,17 +182,18 @@ public final class ModelCallOccurrence {
      * {@return current immutable occurrence facts}
      */
     public Snapshot snapshot() {
-        return state.get();
+        return state.get().snapshot();
     }
 
     private void settle(Attempt attempt, Phase phase) {
         Objects.requireNonNull(attempt, "attempt");
         while (true) {
-            Snapshot current = state.get();
-            if (current.phase() != Phase.IN_FLIGHT || current.attemptsStarted() != attempt.number()) {
+            State observed = state.get();
+            Snapshot current = observed.snapshot();
+            if (current.phase() != Phase.IN_FLIGHT || observed.active() != attempt) {
                 return;
             }
-            if (state.compareAndSet(current, new Snapshot(phase, current.attemptsStarted()))) {
+            if (state.compareAndSet(observed, new State(phase, current.attemptsStarted()))) {
                 return;
             }
         }

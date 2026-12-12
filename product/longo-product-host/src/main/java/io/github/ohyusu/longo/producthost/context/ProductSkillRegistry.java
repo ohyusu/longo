@@ -267,10 +267,10 @@ public final class ProductSkillRegistry implements ContextContributor, ToolProvi
         Objects.requireNonNull(context, "context");
         try {
             List<Tool> tools = new ArrayList<>();
-            if (!catalog().skills().isEmpty()) {
-                tools.add(loadSkillTool());
-            }
             LinkedHashSet<String> active = activeBindings(context);
+            if (active.size() < AppProtocolLimits.MAX_ACTIVE_SKILLS && !catalog().skills().isEmpty()) {
+                tools.add(loadSkillTool(active));
+            }
             if (!active.isEmpty()) {
                 validateContextBindings(active);
                 tools.add(readResourceTool(Set.copyOf(active)));
@@ -281,7 +281,7 @@ public final class ProductSkillRegistry implements ContextContributor, ToolProvi
         }
     }
 
-    private Tool loadSkillTool() {
+    private Tool loadSkillTool(Set<String> active) {
         return Tool
             .builder("load_skill")
             .description(
@@ -302,6 +302,14 @@ public final class ProductSkillRegistry implements ContextContributor, ToolProvi
                                 "The requested Agent Skill package is absent or changed; search/select it again.");
                     }
                     InstructionSnapshot snapshot = snapshot(discovered);
+                    // Several calls can share this step. Reserve their aggregate budget before
+                    // reporting any successful activation, including parallel tool calls.
+                    synchronized (active) {
+                        var proposed = new LinkedHashSet<>(active);
+                        proposed.add(binding(name, digest));
+                        validateContextBindings(proposed);
+                        active.add(binding(name, digest));
+                    }
                     return new ToolResult(ToolResult.Outcome.SUCCEEDED, ToolResult.Disposition.CONTINUE,
                             wrappedInstructions(snapshot), "",
                             Map.of(TOOL_CONTEXT_METADATA, binding(name, digest), "skill.name", name,

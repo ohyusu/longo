@@ -6,6 +6,11 @@ import io.github.ohyusu.longo.appserver.protocol.ProtocolJson;
 import io.github.ohyusu.longo.code.evidence.CodeArtifactPage;
 import io.github.ohyusu.longo.code.evidence.CodeWorkspaceDiffEntry;
 import java.io.UncheckedIOException;
+import io.github.ohyusu.longo.code.execution.CommandRunner;
+import io.github.ohyusu.longo.code.execution.WindowsLocalSandboxUnavailableException;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Arrays;
 import java.util.stream.IntStream;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
@@ -73,6 +78,8 @@ import io.github.ohyusu.longo.core.AgentRunnerOptions;
 import io.github.ohyusu.longo.governance.policy.ToolPolicyAdmissionGate;
 import io.github.ohyusu.longo.testkit.ScriptedModel;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -122,6 +129,47 @@ class LongoAppServerTest {
     private static final ObjectMapper JSON = JsonMapper.builder().build();
     @TempDir
     Path root;
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void reportsOnlyTheWindowsLocalSandboxFailureAtRunStart() throws Exception {
+        String originalPlatform = System.getProperty("os.name");
+        IOException unavailable;
+        try {
+            System.setProperty("os.name", "Windows Server 2022");
+            unavailable = assertThrows(WindowsLocalSandboxUnavailableException.class,
+                    () -> CommandRunner.localSandbox(root, root, root, root));
+        } finally {
+            System.setProperty("os.name", originalPlatform);
+        }
+        var failures = new java.util.ArrayDeque<IOException>(List.of(unavailable,
+                new IOException(unavailable.getMessage() + " private-path-or-token")));
+        CodeProductHost host = request -> {
+            assertThat(request.approvalPolicy()).isEqualTo(CodeApprovalPolicy.REQUEST_APPROVAL);
+            throw new UncheckedIOException(failures.removeFirst());
+        };
+        try (Connection connection = new Connection(new LongoAppServer("admission-failure-runtime", host))) {
+            connection.send(request("init", "initialize",
+                    "{\"protocolVersion\":\"2\",\"clientVersion\":\"sandbox-failure\",\"capabilities\":{" + capabilities() + "}}"));
+            connection.response("init");
+            connection.event("initialized");
+            String params = "{\"prompt\":" + promptJson("Start a task") + ",\"inputId\":\"msg-%s\","
+                    + "\"sessionId\":\"\",\"intent\":\"NORMAL\",\"approvalPolicy\":\"REQUEST_APPROVAL\","
+                    + "\"collaborationMode\":\"DEFAULT\",\"modelProfileId\":\"\",\"metadata\":{}}";
+            connection.send(request("windows", "run/start", params.formatted("windows")));
+            JsonNode error = connection.response("windows").get("error");
+            assertThat(error.get("code").intValue()).isEqualTo(-32005);
+            assertThat(error.get("data").get("reasonCode").stringValue()).isEqualTo("protocol.invalid-state");
+            assertThat(error.get("message").stringValue())
+                    .isEqualTo("The native Windows host has no local command sandbox for this task.");
+
+            connection.send(request("other", "run/start", params.formatted("other")));
+            JsonNode other = connection.response("other").get("error");
+            assertThat(other.get("code").intValue()).isEqualTo(-32603);
+            assertThat(other.get("data").get("reasonCode").stringValue()).isEqualTo("protocol.internal-error");
+            assertThat(other.toString()).doesNotContain("private-path-or-token");
+        }
+    }
 
     @Test
     @Timeout(30)
@@ -787,6 +835,127 @@ class LongoAppServerTest {
 
     @Test
     @Timeout(30)
+    void checksTheCustomHostRunPolicyBeforeResolvingOrPreparingEveryMode() throws Exception {
+        for (CodeApprovalPolicy approvalPolicy : CodeApprovalPolicy.values()) {
+            for (CodeCollaborationMode collaborationMode : CodeCollaborationMode.values()) {
+                AtomicReference<CodeApprovalPolicy> observedPolicy = new AtomicReference<>();
+                AtomicReference<CodeCollaborationMode> observedMode = new AtomicReference<>();
+                CodeProductHost host = new CodeProductHost() {
+                    @Override
+                    public void requireRunPolicy(CodeApprovalPolicy policy, CodeCollaborationMode mode) {
+                        observedPolicy.set(policy);
+                        observedMode.set(mode);
+                        throw new IllegalStateException("Custom Host rejected run admission");
+                    }
+
+                    @Override
+                    public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission,
+                            String targetSessionId) {
+                        throw new AssertionError("A denied task must not resolve prompt context");
+                    }
+
+                    @Override
+                    public void prepareSession(SessionId sessionId, CodeRunIntent intent, String modelProfileId) {
+                        throw new AssertionError("A denied task must not prepare a Session");
+                    }
+
+                    @Override
+                    public CodeTask open(CodeTaskRequest request) {
+                        throw new AssertionError("A denied task must not open");
+                    }
+
+                    @Override
+                    public Set<CodeProductCapability> capabilities() {
+                        return Set.of(CodeProductCapability.PLAN_RUNS);
+                    }
+                };
+                try (Connection connection = new Connection(new LongoAppServer("custom-host-policy", host))) {
+                    connection.send(request("init", "initialize", "{\"protocolVersion\":\"2\","
+                            + "\"clientVersion\":\"custom-host-policy\",\"capabilities\":{" + capabilities() + "}}"));
+                    connection.response("init");
+                    connection.event("initialized");
+                    connection.send(request("start", "run/start", JSON.writeValueAsString(Map.of(
+                            "prompt", JSON.readTree(promptJson("Inspect the workspace")),
+                            "inputId", "custom-denied-input", "sessionId", "custom-denied-session", "intent", "NORMAL",
+                            "approvalPolicy", approvalPolicy.name(), "collaborationMode", collaborationMode.name(),
+                            "modelProfileId", "", "metadata", Map.of()))));
+                    JsonNode rejection = connection.response("start").get("error");
+                    assertThat(rejection).isNotNull();
+                    assertThat(rejection.get("code").intValue()).isEqualTo(-32002);
+                    assertThat(observedPolicy.get()).isEqualTo(approvalPolicy);
+                    assertThat(observedMode.get()).isEqualTo(collaborationMode);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DEFAULT, SINGLE", "PLAN, SINGLE", "DEFAULT, DOUBLE", "PLAN, DOUBLE"})
+    @Timeout(30)
+    void legacyHostPolicyHooksRequireMigrationBeforeAdmission(String mode, String signature) throws Exception {
+        AtomicInteger legacyCalls = new AtomicInteger();
+        AtomicInteger resolutions = new AtomicInteger();
+        AtomicInteger preparations = new AtomicInteger();
+        AtomicInteger opens = new AtomicInteger();
+        class LegacyHost implements CodeProductHost {
+            @Override
+            public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission, String sessionId) {
+                resolutions.incrementAndGet();
+                throw new IllegalStateException("Prompt resolution must follow policy migration");
+            }
+
+            @Override
+            public void prepareSession(SessionId sessionId, CodeRunIntent intent, String modelProfileId) {
+                preparations.incrementAndGet();
+                throw new IllegalStateException("Session preparation must follow policy migration");
+            }
+
+            @Override
+            public CodeTask open(CodeTaskRequest request) {
+                opens.incrementAndGet();
+                throw new IllegalStateException("Task opening must follow policy migration");
+            }
+
+            @Override
+            public Set<CodeProductCapability> capabilities() {
+                return Set.of(CodeProductCapability.PLAN_RUNS);
+            }
+        }
+        // No @Override: these retain the public signatures of Hosts compiled against the old API.
+        CodeProductHost host = signature.equals("SINGLE") ? new LegacyHost() {
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy) {
+                legacyCalls.incrementAndGet();
+                throw new AssertionError("The migration check must not invoke a legacy hook");
+            }
+        } : new LegacyHost() {
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy, CodeCollaborationMode collaborationMode) {
+                legacyCalls.incrementAndGet();
+                throw new AssertionError("The migration check must not invoke a legacy hook");
+            }
+        };
+        try (Connection connection = new Connection(new LongoAppServer("legacy-host-policy", host))) {
+            connection.send(request("init", "initialize", "{\"protocolVersion\":\"2\","
+                    + "\"clientVersion\":\"legacy-host-policy\",\"capabilities\":{" + capabilities() + "}}"));
+            connection.response("init");
+            connection.event("initialized");
+            connection.send(request("start", "run/start", JSON.writeValueAsString(Map.of(
+                    "prompt", JSON.readTree(promptJson("Inspect the workspace")), "inputId", "legacy-input",
+                    "sessionId", "legacy-session", "intent", "NORMAL", "approvalPolicy", "FULL_ACCESS",
+                    "collaborationMode", mode, "modelProfileId", "", "metadata", Map.of()))));
+            JsonNode rejection = connection.response("start").get("error");
+            assertThat(rejection).isNotNull();
+            assertThat(rejection.get("code").intValue()).isEqualTo(-32002);
+            assertThat(rejection.get("message").stringValue())
+                .contains("remove requireRunApprovalPolicy", "requireRunPolicy(approvalPolicy, collaborationMode)");
+            assertThat(legacyCalls).hasValue(0);
+            assertThat(resolutions).hasValue(0);
+            assertThat(preparations).hasValue(0);
+            assertThat(opens).hasValue(0);
+        }
+    }
+
+    @Test
+    @Timeout(30)
     void reconcilesAnExactlyCommittedTaskIdentityWithoutOpeningOrRerunning() throws Exception {
         SessionId sessionId = SessionId.of("session-committed-task");
         RunId runId = RunId.of("run-committed-task");
@@ -813,6 +982,16 @@ class LongoAppServerTest {
         AtomicBoolean prepared = new AtomicBoolean();
         AtomicBoolean resolved = new AtomicBoolean();
         CodeProductHost host = new CodeProductHost() {
+            // Committed reconciliation must precede even a legacy-hook migration failure.
+            public void requireRunApprovalPolicy(CodeApprovalPolicy policy) {
+                throw new AssertionError("Committed task reconciliation must not invoke a legacy hook");
+            }
+
+            @Override
+            public void requireRunPolicy(CodeApprovalPolicy policy, CodeCollaborationMode mode) {
+                throw new AssertionError("Committed task reconciliation must not require a new execution backend");
+            }
+
             @Override
             public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission,
                     String targetSessionId) {
@@ -1753,7 +1932,7 @@ class LongoAppServerTest {
 
     @Test
     @Timeout(30)
-    void rejectsAnUnpageableFirstScreenWithoutAnEmptyContinuation() throws Exception {
+    void opensLargeInboxesWithBoundedPreviewsAndNoEmptyTranscriptContinuation() throws Exception {
         List<CodeSessionTranscriptItem> source =
                 List.of(structuredTranscriptItem(1, "界".repeat(512), 256));
         InMemorySessionInputInbox inbox = new InMemorySessionInputInbox();
@@ -1770,10 +1949,17 @@ class LongoAppServerTest {
                     "{\"sessionId\":\"budget-session\",\"maxTranscriptItems\":1,\"maxEvidenceItems\":1}"));
             JsonNode response = connection.next();
             assertThat(response.get("id").stringValue()).isEqualTo("too-large");
-            assertThat(response.get("error").get("data").get("reasonCode").stringValue())
-                    .isEqualTo(AppProtocol.AppErrorReason.REQUEST_CAPACITY.code());
-            assertThat(response.has("result")).isFalse();
+            assertThat(response.has("error")).isFalse();
             assertThat(connection.lastFrameBytes).isLessThanOrEqualTo(AppProtocolLimits.MAX_FRAME_BYTES);
+            JsonNode result = response.get("result");
+            assertThat(result.get("transcript").get("items").size()).isEqualTo(1);
+            assertThat(result.get("transcript").get("hasMore").booleanValue()).isFalse();
+            JsonNode inputs = result.get("inputs").get("items");
+            assertThat(inputs.size()).isEqualTo(1_024);
+            for (JsonNode input : inputs) {
+                assertThat(input.get("previewTruncated").booleanValue()).isTrue();
+                assertThat(input.get("preview").stringValue()).isNotEmpty().hasSizeLessThanOrEqualTo(64);
+            }
             connection.send(request("single", "session/transcript",
                     "{\"sessionId\":\"budget-session\",\"snapshotVersion\":-1,\"beforeSequence\":0,\"maxItems\":1}"));
             JsonNode page = connection.response("single").get("result");
@@ -2706,7 +2892,8 @@ class LongoAppServerTest {
             if (nextCursor >= 0) {
                 connection.send(
                         request("diff-2", "workspace/diff",
-                                "{\"runId\":\"" + runId + "\",\"cursor\":" + nextCursor + ",\"maxEntries\":256}"));
+                                "{\"runId\":\"" + runId + "\",\"cursor\":" + nextCursor + ",\"maxEntries\":256,\"snapshotId\":\""
+                                        + firstDiff.get("snapshotId").stringValue() + "\"}"));
                 assertThat(connection.response("diff-2").get("result").get("entries").size()).isGreaterThan(0);
             }
 
@@ -3067,11 +3254,20 @@ class LongoAppServerTest {
             Files.writeString(later, "final class ZLiveReview { int value() { return 3; } }\n");
             connection.send(
                     request("live-diff-next", "workspace/diff",
-                            "{\"runId\":\"" + runId + "\",\"cursor\":1,\"maxEntries\":1}"));
+                            "{\"runId\":\"" + runId + "\",\"cursor\":1,\"maxEntries\":1,\"snapshotId\":\""
+                                    + liveDiff.get("snapshotId").stringValue() + "\"}"));
             JsonNode laterEntry = connection.response("live-diff-next").get("result").get("entries").get(0);
             assertThat(laterEntry.get("path").stringValue()).isEqualTo("ZLiveReview.java");
             assertThat(laterEntry.get("digest").stringValue()).isEqualTo(laterSnapshotDigest);
             assertThat(laterEntry.get("digest").stringValue()).isNotEqualTo(sha256(Files.readAllBytes(later)));
+            connection.send(request("refresh", "workspace/diff",
+                    "{\"runId\":\"" + runId + "\",\"cursor\":0,\"maxEntries\":1}"));
+            var refreshed = connection.response("refresh").get("result");
+            assertThat(refreshed.get("snapshotId")).isNotEqualTo(liveDiff.get("snapshotId"));
+            connection.send(request("stale-page", "workspace/diff",
+                    "{\"runId\":\"" + runId + "\",\"cursor\":1,\"maxEntries\":1,\"snapshotId\":\""
+                            + liveDiff.get("snapshotId").stringValue() + "\"}"));
+            assertThat(connection.response("stale-page").has("error")).isTrue();
 
             connection.send(
                     request("cancel", "run/cancel", "{\"runId\":\"" + runId + "\",\"reason\":\"Test complete\"}"));

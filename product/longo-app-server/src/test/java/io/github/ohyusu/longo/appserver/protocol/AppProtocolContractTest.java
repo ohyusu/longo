@@ -34,7 +34,7 @@ class AppProtocolContractTest {
     }
 
     @Test
-    void preparationFailureRetainsTheExactSettledAttemptWithNoFourthReadinessState() throws Exception {
+    void preparationFailureRequiresSettledNotReadyAndCannotAttachToQueuedRequests() throws Exception {
         var failure = new AppSessionProtocol.SessionWorkspacePreparationFailure(
                 "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222",
                 AppSessionProtocol.SessionWorkspacePreparationFailureReason.VOLUME_SPACE_BUDGET_EXCEEDED);
@@ -46,8 +46,9 @@ class AppProtocolContractTest {
         assertThat(json.get("preparationFailure").get(0).get("attemptId").stringValue()).isEqualTo(failure.attemptId());
         for (var state : AppSessionProtocol.SessionWorkspaceReadinessState.values()) {
             var empty = new AppSessionProtocol.SessionWorkspaceReadinessResult("scope", "session", state);
-            assertThat(JsonMapper.builder().build().readTree(ProtocolJson.result("empty", empty))
-                    .get("result").get("preparationFailure").size()).isZero();
+            var observed = JsonMapper.builder().build().readTree(ProtocolJson.result("empty", empty)).get("result");
+            assertThat(observed.get("state").stringValue()).isEqualTo(state.name());
+            assertThat(observed.get("preparationFailure").size()).isZero();
             if (state != AppSessionProtocol.SessionWorkspaceReadinessState.NOT_READY)
                 assertThatThrownBy(() -> new AppSessionProtocol.SessionWorkspaceReadinessResult("scope", "session", state, List.of(failure)))
                         .isInstanceOf(IllegalArgumentException.class);
@@ -253,6 +254,10 @@ class AppProtocolContractTest {
             .isEqualTo(AppProtocolSchema.typeScript());
         assertThat(Files.readString(root.resolve("product/clients/protocol/golden/app-protocol-v2-corpus.json")))
             .isEqualTo(AppProtocolSchema.goldenCorpus());
+        try (var digest = AppProtocolSchema.class.getResourceAsStream("app-protocol.sha256")) {
+            assertThat(digest).isNotNull();
+            assertThat(java.util.HexFormat.of().formatHex(digest.readAllBytes())).isEqualTo(AppProtocolSchema.sha256());
+        }
         assertThat(AppProtocolSchema.method("initialize")).isPresent();
         assertThat(AppProtocolSchema.method("runtime/initialize")).isEmpty();
     }

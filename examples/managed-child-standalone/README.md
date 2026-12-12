@@ -1,31 +1,33 @@
-# Managed Child：公开作者入口与 HTTP 消费者
+# Managed Child: public authoring entry point and HTTP consumer
 
-这个独立应用通过公开 `ManagedApplications` 准备原 parent/target Release，通过既有 Managed Service 运行，并用 `AgentClient` 完成一条父子链：父 Turn 忙时接纳 child goal 1；`child_collect` 等待原子 Turn 的交付并在后继 Step 采用；同一 link 接纳 goal 2；父 Turn 采用两份原结果后完成。目标 Session 的 CREATE、独立 RunLimits UPDATE 和首个 SUBMIT 属于同一事务；follow-up 沿原 Session/configuration 提交独立子 Run。
+English | [简体中文](README.zh.md)
 
-Provider 是本目录的受控 HTTP peer。它检查真实请求、原 Run/ToolCall/goal、两次 collect 的真实输入，按固定阶段返回文本。它验证协议与来源链路，不衡量模型质量或任务泛化能力。
+This standalone application prepares the original parent/target Releases using public `ManagedApplications`, runs them through the existing Managed Service and uses `AgentClient` to exercise a parent-child chain: child goal 1 is admitted while the parent Turn is busy; `child_collect` awaits delivery from the original child Turn and adopts it in a subsequent Step; the same link admits goal 2; the parent Turn finishes after adopting both original results. Target Session CREATE, independent RunLimits UPDATE and first SUBMIT belong to one transaction. Follow-up submits an independent child Run through the original Session/configuration.
 
-本示例验证两个 goal 的采用及 INITIALIZE/RESTORE；原身份恢复不得新增命令或模型调用。生产资格需独立验证。
+The Provider is the controlled HTTP peer in this directory. It checks actual requests, original Run/ToolCall/goal and actual inputs to both collect calls, returning text in fixed phases. It verifies the protocol and provenance chain, not model quality or task generalization.
 
-## 当前能力边界
+This example verifies adoption of two goals and INITIALIZE/RESTORE. Recovery of original identities must not create additional commands or model calls. Production qualification requires independent verification.
 
-当前公开 Child 目标是一级子任务：目标必须是独立 Session/configuration authority，不能再声明 Child Session/goal 额度，也不能带独立 Memory 或 Context 配置。父子之间通过原交付、`child_collect` 与后继 Step 的采用证明连接；目标不继承父 Agent 的 Memory/Context，也没有递归子 Agent 树的公开保证。这是当前 `PostgresChildTarget` 实际校验的范围。
+## Current capability boundaries
 
-本目录的两个 goal 顺序执行、复用同一个 link；它不证明两个 child 同时 pending。多 child 并发、提交后 ACK 丢失、采用前崩溃和取消后的迟到结果由独立真实 PostgreSQL conformance fixture 验证，结果须绑定当次制品和日志，不能从本例的成功推导。
+The public Child target is currently a single-level child task. A target must be an independent Session/configuration authority; it cannot declare further Child Session/goal allowances or have independent Memory or Context configuration. Parent and child are connected by original delivery, `child_collect` and adoption evidence in a later Step. The target does not inherit parent Agent Memory/Context, and there is no public guarantee of a recursive subagent tree. This is the actual validation scope of `PostgresChildTarget`.
 
-## 独立安装 JAR
+The two goals here execute sequentially and reuse one link. This does not prove two children can be pending concurrently. Multiple concurrent children, lost ACK after submission, crash before adoption and late results after cancellation are verified by separate real PostgreSQL conformance fixtures; bind results to artifacts and logs of the actual run, rather than inferring them from this example's success.
 
-Client 与 `host/` 各有独立 POM，没有仓库 parent。Client 只依赖 Client/Jackson；Host 依赖 Service 提供的公开作者入口。先将本次一致版本的 CF/Longo 制品安装到指定 Maven 仓库，然后分别构建：
+## Install independent JARs
+
+The Client and `host/` have separate POMs without the repository parent. Client depends only on Client/Jackson; Host uses the public authoring entry point supplied by Service. Install CF/Longo artifacts from the same version in the selected Maven repository (see the [paired dependency guide](../../integrations/compileflow/README.md)), then build each:
 
 ```sh
 mvn -Dmaven.repo.local="$LONGO_CHILD_M2" package dependency:copy-dependencies
 mvn -f host/pom.xml -Dmaven.repo.local="$LONGO_CHILD_M2" package dependency:copy-dependencies
 ```
 
-为两个应用各保存一个固定、有序、只含 JAR 的 classpath：应用 JAR 在首位，其后为该 POM 的依赖 JAR。下文以 `$LONGO_CHILD_CLIENT_CP`、`$LONGO_CHILD_HOST_CP` 表示。准备 Release 后不要更换、增添或重新编译这些 JAR；重启使用原 classpath 内容。`target/classes`、测试 classpath 和临时覆盖类不属于运行输入。
+Save a fixed ordered JAR-only classpath for each application: its application JAR first, followed by the POM's dependency JARs. These are denoted by `$LONGO_CHILD_CLIENT_CP` and `$LONGO_CHILD_HOST_CP` below. Do not replace, add or rebuild these JARs after Release preparation; restart with the original classpath contents. `target/classes`, test classpaths and temporary overriding classes are not runtime inputs.
 
-## Provider 与应用定义
+## Provider and application definitions
 
-先建立本次专用 control 目录及私有 token 文件。peer 配置如下，`evidenceDirectory` 必须尚不存在：
+First create the dedicated control directory and private token file for this run. Peer configuration follows; `evidenceDirectory` must not exist yet:
 
 ```json
 {"schema":"example.child-model-peer/1","port":0,"credentialFile":"/absolute/private/model-token","evidenceDirectory":"/absolute/new/peer-evidence","controlDirectory":"/absolute/control"}
@@ -35,7 +37,7 @@ mvn -f host/pom.xml -Dmaven.repo.local="$LONGO_CHILD_M2" package dependency:copy
 python3 host/tools/child_model_peer.py /absolute/peer.json
 ```
 
-从 `peer-evidence/ready.json` 读取真实 endpoint，分别保存 parent 与 target 定义；它们只有应用数据，不选择类、插件或权限：
+Read the actual endpoint from `peer-evidence/ready.json` and save parent and target definitions separately. They contain application data only, not class, plugin or permission selection:
 
 ```json
 {"schema":"example.managed-child-definition/1","role":"parent","endpoint":"http://127.0.0.1:PORT/generate"}
@@ -45,43 +47,43 @@ python3 host/tools/child_model_peer.py /absolute/peer.json
 {"schema":"example.managed-child-definition/1","role":"target","endpoint":"http://127.0.0.1:PORT/generate"}
 ```
 
-公开作者入口的首参是 control 目录。准备 parent 时显式调用 `prepare-children`；普通 target 使用 `prepare`：
+The first argument of the public authoring entry is the control directory. Explicitly call `prepare-children` for parent preparation; ordinary targets use `prepare`:
 
 ```sh
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control prepare-children /absolute/parent.json /absolute/new/parent-bundle
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control prepare /absolute/target.json /absolute/new/target-bundle
-java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control inspect /absolute/parent-bundle
-java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control open-check /absolute/parent-bundle /absolute/private/model-token
+java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control inspect /absolute/new/parent-bundle
+java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control open-check /absolute/new/parent-bundle /absolute/private/model-token
 ```
 
-`open-check` 只校验原 bundle、当前 application JAR 和公开 factory 的资源打开/关闭；不访问数据库，也不调用模型。正式服务使用声明的凭据身份 `{"authorityId":"child-peer","logicalId":"model"}`。本示例 control 文件只协调受控 peer，不授予 Child 权限。
+`open-check` only verifies the original bundle, current application JAR and resource open/close of the public factory. It accesses no database and invokes no model. Formal service uses the declared credential identity `{"authorityId":"child-peer","logicalId":"model"}`. Example control files only coordinate the controlled peer; they grant no Child permission.
 
-## 公开 Host 的首次启动与原身份恢复
+## First startup of the public Host and original-identity recovery
 
-本入口调用 `ManagedApplications.run(..., factory)` 的 `serve-children` 分支，仍由 `ManagedServiceMain` 管理原 Service、HTTP 与 CF workers。示例没有包内端点桥或第二个运行时。
+This entry invokes the `serve-children` branch of `ManagedApplications.run(..., factory)`. `ManagedServiceMain` still manages original Service, HTTP and CF workers. There is no package-local endpoint bridge or second runtime.
 
-完整字段见 [INITIALIZE 模板](host/config/initialize.template.json) 和 [RESTORE 模板](host/config/restore.template.json)。它们使用当前 `cfa.managed-read-host/v1` 配置，以闭合的 `children` 声明额度及目标。示例父 Session 只声明 `CHILD_SESSIONS`，不声明更新、暂停或前台 Publication。替换模板中的数据库/私有文件路径和两个真实 Release 引用；`defaultReleaseRef` 必须是 `prepare-children` parent，target 的 `releaseRef` 必须来自普通 `prepare`。
+See the [INITIALIZE template](host/config/initialize.template.json) and [RESTORE template](host/config/restore.template.json) for complete fields. They use the current `cfa.managed-read-host/v1` configuration with a closed `children` declaration for allowances and targets. The example parent Session declares only `CHILD_SESSIONS`, not updates, pause or foreground Publication. Replace database/private-file paths and both actual Release references in the templates. `defaultReleaseRef` must be the `prepare-children` parent, and the target `releaseRef` must come from ordinary `prepare`.
 
-- 可选 `sessionControls` 只声明父 Session 的更新与暂停额度，`sessionForks` 也只作用于父 Session。Child 目标独立声明 `SESSION_UPDATES`（额度为 `1`）和 `TURN_PUBLICATION`：新 link 在原 CREATE/UPDATE/SUBMIT 事务中配置一次，follow-up 始终复用同一配置，不再次更新。目标不继承父 Session 的控制额度或 Fork；其权限、RunLimits、原 qualification 和配置 revision/digest 仍由既有 owner 校验。
-- `children.targets[].actor` 沿原 Host 的 `{issuer,subject,kind}`，必须精确匹配 `auth.business`。目标 owner 和当前权限由这个受信配置提供；目标注册材料不额外授予权限。
-- 四项 `runLimits` 是十进制字符串，通过原 UPDATE_SESSION 冻结。其余 RunLimits 沿原默认值，示例不声称任意预算字段均可配置。
-- 首次 `children.state.mode` 为 `INITIALIZE`，`path` 必须不存在。装配保存实际 target descriptor 后才启动 workers；重启改为 `RESTORE`，使用同一原文件、数据库、Release、加密密钥、owner 与固定 JAR。
-- Inbox/material 的 secret 文件存储 **32 字节密钥的规范 Base64 文本**，权限应为 `0600`；不是旧验证夹具的 raw32 文件。数据库密码、业务 token、模型 token 也使用原 file/env secret 形式。
+- Optional `sessionControls` declares parent Session update/pause allowances only; `sessionForks` also applies to parent only. A Child target independently declares `SESSION_UPDATES` (allowance `1`) and `TURN_PUBLICATION`: a new link configures once in the original CREATE/UPDATE/SUBMIT transaction; follow-up always reuses that configuration without another update. The target does not inherit parent control allowances or Fork. Its permissions, RunLimits, original qualification and configuration revision/digest continue to be validated by the existing owner.
+- `children.targets[].actor` follows the original Host's `{issuer,subject,kind}` and must exactly match `auth.business`. Trusted configuration provides target owner and current permissions; target registration material grants no additional permission.
+- The four `runLimits` fields are decimal strings frozen through original UPDATE_SESSION. Other RunLimits follow existing defaults; the example does not claim arbitrary budget fields are configurable.
+- On first startup `children.state.mode` is `INITIALIZE`, and `path` must not exist. Assembly saves actual target descriptors before starting workers. On restart change to `RESTORE`, using the same original file, database, Releases, encryption keys, owner and fixed JARs.
+- Inbox/material secret files store **canonical Base64 text of 32-byte keys**, with mode `0600`, not the old fixture's raw32 files. Database passwords, business tokens and model tokens also use original file/env secret forms.
 
-数据库创建与生命周期由部署者负责。安装原迁移使用独立的 `cfa.managed-read-install/v1` 配置（只有 `schema`、`source`）；服务启动不代替安装：
+Database creation and lifecycle belong to the deployer. Install original migrations with separate `cfa.managed-read-install/v1` configuration (only `schema` and `source`); service startup does not replace installation:
 
 ```sh
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control admin-install /absolute/install.json
 java -cp "$LONGO_CHILD_HOST_CP" example.managedchild.ManagedChildAuthor /absolute/control serve-children /absolute/host-initialize.json
 ```
 
-首次启动成功后 state 文件采用 `cfa.managed-child-target-state/1`，恰有 `schema`、`targets`；每个 target 含 `targetId`、`bindingRef` 和原 `descriptor`。它是唯一发现与恢复材料。不要自行拼出 bindingRef、替换 descriptor 或通过删除原文件刷新 target scope。重启调用同一个 main 与 `host-restore.json`，不会重写原 state 字节。
+After successful first startup the state file uses `cfa.managed-child-target-state/1`, with exactly `schema` and `targets`; each target contains `targetId`, `bindingRef` and original `descriptor`. This is the sole discovery and recovery material. Do not invent bindingRef, substitute descriptor or refresh target scope by deleting the original file. Restart calls the same main with `host-restore.json` and does not rewrite original state bytes.
 
-## 公开消费者
+## Public consumer
 
-Client 从 Host 保存的 `children.state.path` 读取实际 target 引用，以 `targetId` 选择精确成员。state 不是授权，也不是独立命令账本。此目录没有额外的 `target.json` marker。
+Client reads actual target references from Host-saved `children.state.path`, selecting the exact member by `targetId`. State is neither authorization nor a separate command ledger. There is no extra `target.json` marker in this directory.
 
-Client 配置：
+Client configuration:
 
 ```json
 {"schema":"example.managed-child-http/1","sessionBaseUri":"http://127.0.0.1:PORT","credentialFile":"/absolute/private/business-token","issuerId":"child-consumer","subjectId":"child-owner","commandPrefix":"original-child","controlDirectory":"/absolute/control","targetStateFile":"/absolute/child-target-state.json","targetId":"controlled-child"}
@@ -91,19 +93,19 @@ Client 配置：
 java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient exercise /absolute/client.json /absolute/new/consumer-evidence
 ```
 
-成功场景为 5 次 Provider 调用、3 个原 Run、1 个目标 Session、2 个 goal。Client 验证原 key 重放、同一 link 的 goal revision、原 CREATE/UPDATE/SUBMIT、完整交付材料、两次原 collect 和显式 `RunTranscript` 采用位置。保留返回的原命令、目标 descriptor、Release、配置、凭据和数据库。
+A successful scenario has 5 Provider calls, 3 original Runs, 1 target Session and 2 goals. Client checks original-key replay, goal revision on the same link, original CREATE/UPDATE/SUBMIT, complete delivery material, both original collect calls and explicit `RunTranscript` adoption positions. Retain returned original commands, target descriptor, Releases, configuration, credentials and database.
 
-停止并重启同一 Host 后，仅更新 Client 的实际监听地址。第二 JVM 用 READ/命令查询核原事实；不创建 Session、不提交新 key，也不补发 Provider 请求：
+After stopping and restarting the same Host, update only the service base URI in the Client configuration. A second JVM verifies original facts using READ and command lookup. It creates no Session, submits no new key and makes no additional Provider request:
 
 ```sh
-java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/consumer-evidence /absolute/new/recovery-result.json
+java -cp "$LONGO_CHILD_CLIENT_CP" example.managedchild.ManagedChildClient verify /absolute/client-restart.json /absolute/new/consumer-evidence /absolute/new/recovery-result.json
 ```
 
-peer 退出时，`peer-evidence/result.json` 应记录 5 个阶段全部通过。消费者结果是协议层观察；数据库事务计数、保护材料证明与停止恢复资格仍需独立 oracle。发生 UNKNOWN 或失败时保留原事实，不能换新 key/Run 或刷新预算来把旧失败改成成功。
+At peer exit, `peer-evidence/result.json` should record all 5 phases passing. Consumer results are protocol-level observations; database transaction counts, protected-material proof and stop/recovery qualification require independent oracles. On UNKNOWN or failure retain original facts. Do not change key/Run or renew budgets to turn an old failure into success.
 
-## 一次命令运行公开示例
+## Run the public example with one command
 
-构建两个独立 POM 并保存完整 JAR classpath 后，可让脚本创建自己的证据目录、私有示例凭据、受控 peer 与 Host/Client JVM。脚本只连接调用者提供的数据库、安装原迁移；不创建、启动或停止 PostgreSQL。必须使用本次专用数据库以及尚不存在的输出目录。
+After building both independent POMs and retaining complete JAR classpaths, let the script create its own evidence directory, private example credentials, controlled peer and Host/Client JVMs. It only connects to a caller-provided database and installs original migrations; it does not create, start or stop PostgreSQL. Use a dedicated database and nonexistent output directory for this run.
 
 ```json
 {"schema":"example.managed-child-run/1","java":"/absolute/jdk25/bin/java","hostClasspathFile":"/absolute/host-classpath.txt","clientClasspathFile":"/absolute/client-classpath.txt","jdbcUrl":"jdbc:postgresql://127.0.0.1:PORT/OWNED_DATABASE","jdbcUser":"SOURCE_USER","jdbcPasswordFile":"/absolute/private/database-password"}
@@ -113,10 +115,10 @@ peer 退出时，`peer-evidence/result.json` 应记录 5 个阶段全部通过�
 python3 host/tools/run_example.py /absolute/run-config.json /absolute/new/child-example
 ```
 
-脚本从真实 `prepare` 输出生成两份 Host 配置，以 INITIALIZE 完成原链，再以 RESTORE 启动第二个 JVM，最后读取原身份并停止自己创建的进程。原请求、响应、命令、JAR 哈希、target state、重启结果和失败日志都保留在新目录；脚本不自动重试失败业务，也不换 key。
+The script generates both Host configurations from actual `prepare` output, completes the original chain with INITIALIZE, starts a second JVM with RESTORE, reads original identities and stops its own processes. Original requests, responses, commands, JAR hashes, target state, restart results and failure logs remain in the new directory. It neither retries failed business operations automatically nor changes keys.
 
-消费本次运行结果时，必须同时确认：脚本进程退出码为 `0`；同一新证据目录中的 `result.json` 可解析且 `passed` 严格为 `true`；`execution-report.xml` 可解析、包含完整轨迹的一个 testcase，且 JUnit 中零 failure/error、无跳过。任一文件缺失、读取失败或任一条件不满足，都不能报告场景通过；不能仅凭 `result.json`、JUnit 或终端文字中的一项判定。报告写入失败会使本次运行失败，两个文件不是原子发布事务。
+To consume the result, confirm all of the following: script exit code `0`; parseable `result.json` in the same new evidence directory with `passed` strictly `true`; parseable `execution-report.xml` with one testcase for the complete trajectory, zero JUnit failures/errors and no skips. Missing or unreadable files or any failed condition preclude reporting a pass. Neither `result.json`, JUnit nor terminal text alone establishes success. Report-write failure fails the run; the two files are not an atomic publication transaction.
 
-重复中断下的有界收尾覆盖脚本已登记的长驻直接子进程 `peer`、`host`、`host-restart`；每个进程共用原 35 秒正常停止截止和随后 10 秒强制退出截止，中断不会刷新期限。同步 prepare/install/exercise/verify 命令仍由 `subprocess.run` 管理；上述收尾证据不扩展为所有 JVM 或未知后代均已回收。
+Bounded cleanup under repeated interruption covers registered long-lived direct children `peer`, `host` and `host-restart`. Each uses its original 35-second graceful-stop deadline and subsequent 10-second forced-exit deadline; interruption does not renew them. Synchronous prepare/install/exercise/verify commands remain managed by `subprocess.run`. This cleanup evidence does not establish that every JVM or unknown descendant was reaped.
 
-通过结果适用于本次运行使用的制品、数据库和 HTTP 服务配置。
+Passing results apply to artifacts, database and HTTP service configuration used in this run.

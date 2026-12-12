@@ -122,9 +122,35 @@ pitr_base_data=$recovery_root/pitr-base
 pitr_restore_data=$recovery_root/pitr-restore
 pitr_archive_dir=$recovery_root/pitr-archive
 
+stop_owned_cluster() {
+    data_dir=$1
+    if [ ! -e "$data_dir/PG_VERSION" ] && [ ! -e "$data_dir/postmaster.pid" ]; then
+        return 0
+    fi
+    if pg_ctl -D "$data_dir" status >/dev/null 2>&1; then
+        pg_ctl -D "$data_dir" stop -m immediate -w -t 60 >/dev/null 2>&1 || return 1
+    else
+        [ "$?" -eq 3 ] || return 1
+    fi
+    if pg_ctl -D "$data_dir" status >/dev/null 2>&1; then
+        return 1
+    else
+        [ "$?" -eq 3 ] && [ ! -e "$data_dir/postmaster.pid" ]
+    fi
+}
+
 cleanup() {
     exit_code=$?
     trap - 0 INT TERM HUP
+    cleanup_failed=false
+    for cluster in "$ha_standby_data" "$ha_primary_data" "$pitr_restore_data" "$pitr_primary_data"
+    do
+        if ! stop_owned_cluster "$cluster"; then
+            echo "Could not confirm PostgreSQL shutdown in $cluster. Retaining $recovery_root" >&2
+            cleanup_failed=true
+            if [ "$exit_code" -eq 0 ]; then exit_code=1; fi
+        fi
+    done
     if [ "$exit_code" -ne 0 ]; then
         for log_file in \
             "$recovery_root/ha-primary.log" \
@@ -138,10 +164,7 @@ cleanup() {
             fi
         done
     fi
-    pg_ctl -D "$ha_standby_data" stop -m immediate >/dev/null 2>&1 || true
-    pg_ctl -D "$ha_primary_data" stop -m immediate >/dev/null 2>&1 || true
-    pg_ctl -D "$pitr_restore_data" stop -m immediate >/dev/null 2>&1 || true
-    pg_ctl -D "$pitr_primary_data" stop -m immediate >/dev/null 2>&1 || true
+    if [ "$cleanup_failed" = true ]; then exit "$exit_code"; fi
     case "$recovery_root" in
         /tmp/longo-postgres-recovery.*)
             rm -rf "$recovery_root"

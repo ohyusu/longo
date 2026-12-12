@@ -20,23 +20,23 @@ describe("bounded multiline composer", () => {
   });
 
   test("bounds paste against retained text and an active selection", () => {
-    expect(prepareComposerPaste("0123456789", { start: 2, end: 8 }, "abcdef", 10))
+    expect(prepareComposerPaste("0123456789", "234567", "abcdef", 10))
       .toEqual({ text: "abcdef", truncated: false });
-    expect(prepareComposerPaste("0123456789", null, "x", 10))
+    expect(prepareComposerPaste("0123456789", "", "x", 10))
       .toEqual({ text: "", truncated: true });
     expect(prepareComposerPasteBytes(
       "",
-      null,
+      "",
       new TextEncoder().encode("first\r\nsecond"),
       "text",
       20,
     )).toEqual({ accepted: true, text: "first\nsecond", truncated: false });
-    expect(prepareComposerPasteBytes("", null, new Uint8Array([0x00]), "binary"))
+    expect(prepareComposerPasteBytes("", "", new Uint8Array([0x00]), "binary"))
       .toEqual({
         accepted: false,
         reason: "Binary paste rejected; paste UTF-8 text or a file path instead",
       });
-    expect(prepareComposerPasteBytes("", null, new Uint8Array([0xC3, 0x28]), undefined))
+    expect(prepareComposerPasteBytes("", "", new Uint8Array([0xC3, 0x28]), undefined))
       .toEqual({
         accepted: false,
         reason: "Paste rejected because it is not valid UTF-8 text",

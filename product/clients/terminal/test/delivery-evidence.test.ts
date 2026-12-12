@@ -13,7 +13,7 @@ describe("Runtime delivery evidence", () => {
 
     const evidence = attachWorkspaceDiff(seed!, {
       runId: "run-1",
-      cursor: 0,
+      cursor: 0, snapshotId: "diff-test",
       entries: [diffEntry("src/Main.java", "a".repeat(64)),
         diffEntry("src/Old.java", "absent")],
       nextCursor: -1,
@@ -59,7 +59,7 @@ describe("Runtime delivery evidence", () => {
     const seed = parseTerminalDeliveryEvidence(terminalEvent())!;
     const partial = attachWorkspaceDiff(seed, {
       runId: "run-1",
-      cursor: 0,
+      cursor: 0, snapshotId: "diff-test",
       entries: [diffEntry("src/Main.java", "a".repeat(64))],
       nextCursor: 1,
       totalEntries: 2,
@@ -78,7 +78,7 @@ describe("Runtime delivery evidence", () => {
     const seed = parseTerminalDeliveryEvidence(terminalEvent())!;
     expect(() => attachWorkspaceDiff(seed, {
       runId: "run-1",
-      cursor: 0,
+      cursor: 0, snapshotId: "diff-test",
       entries: [diffEntry("src/Main.java", "a".repeat(64))],
       nextCursor: -1,
       totalEntries: 1,
@@ -86,7 +86,7 @@ describe("Runtime delivery evidence", () => {
     })).toThrow("disagrees");
     expect(() => attachWorkspaceDiff(seed, {
       runId: "run-1",
-      cursor: 0,
+      cursor: 0, snapshotId: "diff-test",
       entries: [diffEntry("z", "a".repeat(64)),
         diffEntry("a", "b".repeat(64))],
       nextCursor: -1,

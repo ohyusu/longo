@@ -26,7 +26,6 @@ import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.RunLimits;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
-import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.harness.session.SessionId;
 import io.github.ohyusu.longo.harness.session.input.SessionInputInbox;
 import io.github.ohyusu.longo.harness.session.input.SessionInputMutationResult;
@@ -95,6 +94,41 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
      */
     default AppProtocol.ProviderStatusResult providerStatus() {
         throw new UnsupportedOperationException("This host does not expose Provider status");
+    }
+
+    /**
+     * Checks whether the Host supports the requested approval policy and collaboration mode before
+     * a new task or its brief is prepared. An input already committed by the Host is reconciled
+     * before this check. Custom Host admission applies to every mode, including read-only planning.
+     *
+     * @param approvalPolicy approval policy requested for the new run
+     * @param collaborationMode collaboration mode requested for the new run
+     */
+    default void requireRunPolicy(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode) {}
+
+    /**
+     * Rejects obsolete public hooks whose business checks the current admission API would otherwise skip.
+     * This inspects inherited signatures without invoking legacy policy code.
+     *
+     * @param host the exact Host receiving a new task admission
+     */
+    static void rejectLegacyRunPolicyHooks(CodeProductHost host) {
+        Class<?> hostClass = Objects.requireNonNull(host, "host").getClass();
+        if (hasLegacyRunPolicyHook(hostClass, CodeApprovalPolicy.class)
+                || hasLegacyRunPolicyHook(hostClass, CodeApprovalPolicy.class, CodeCollaborationMode.class)) {
+            throw new IllegalStateException("Legacy Product Host admission hooks are unsupported; "
+                    + "remove requireRunApprovalPolicy and migrate business checks to "
+                    + "requireRunPolicy(approvalPolicy, collaborationMode)");
+        }
+    }
+
+    private static boolean hasLegacyRunPolicyHook(Class<?> hostClass, Class<?>... parameterTypes) {
+        try {
+            hostClass.getMethod("requireRunApprovalPolicy", parameterTypes);
+            return true;
+        } catch (NoSuchMethodException absent) {
+            return false;
+        }
     }
 
     /**
@@ -348,6 +382,23 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     }
 
     /**
+     * Hosts with a transactional inbox should return the items and submitted prompts under
+     * one read lock. The default preserves the prompt projection of existing custom hosts.
+     */
+    default java.util.List<CodeSessionInputBinding> sessionInputSnapshot(SessionId sessionId) {
+        return sessionInputInbox().orElseThrow().snapshot(sessionId).stream()
+                .map(item -> {
+                    try {
+                        var prompt = sessionInputPrompt(sessionId, item.message().id());
+                        return new CodeSessionInputBinding(item, prompt.filter(CodeSessionInputPrompt::structurePreserved)
+                                .map(CodeSessionInputPrompt::prompt));
+                    } catch (CodeSessionInputPrompt.UnsupportedProjectionException unsupported) {
+                        return new CodeSessionInputBinding(item, Optional.empty());
+                    }
+                }).toList();
+    }
+
+    /**
      * Looks up an accepted control, including retained terminal audit items. Hosts
      * that store the submitted prompt return it with the matching inbox revision.
      */
@@ -377,11 +428,7 @@ public interface CodeProductHost extends CodeRetainedRuns, CodeWorkspaceAccess, 
     default SessionInputMutationResult replaceSessionInput(SessionId sessionId, MessageId inputId, long expectedRevision,
             AppProtocol.ProductPromptSubmission prompt) {
         CodePromptResolution resolved = resolvePrompt(Objects.requireNonNull(prompt, "prompt"), sessionId.value());
-        AgentMessage replacement = AgentMessage
-            .builder(Objects.requireNonNull(inputId, "inputId"), MessageRole.USER)
-            .text(resolved.text())
-            .metadata(resolved.messageMetadata())
-            .build();
+        AgentMessage replacement = resolved.controlMessage(inputId, prompt);
         return sessionInputInbox()
             .orElseThrow(() -> new UnsupportedOperationException("This host does not support retained Session inputs"))
             .replace(sessionId, inputId, expectedRevision, replacement);

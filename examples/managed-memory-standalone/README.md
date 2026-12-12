@@ -1,22 +1,24 @@
 # Managed explicit Memory public consumer
 
-这个独立应用使用公开 `ManagedApplications`、原 Managed Service、HTTP Client 和 PostgreSQL 事务域。Host 用普通 `prepare` 生成原 Agent 图，通过 `serve-memory` 显式组合 `MEMORY` 能力。没有新增 Memory 服务、配置格式、自动提取、向量检索或独立调度器。
+English | [简体中文](README.zh.md)
 
-本示例的 Provider 是可审查的受控 HTTP peer，只验证实际输入、来源传播与撤销边界；它不代表模型质量、完整 Memory 资格或竞争优势。
+This standalone application uses public `ManagedApplications`, the original Managed Service, HTTP Client and PostgreSQL transaction domain. Host generates the original Agent graph with ordinary `prepare` and explicitly composes the `MEMORY` capability through `serve-memory`. No new Memory service, configuration format, automatic extraction, vector retrieval or independent scheduler is added.
 
-本示例验证同 owner 的双 Session、历史继承、原来源撤销，以及原数据库、Release、密钥和身份下的重启恢复。恢复不得新增模型调用。
+The Provider is an inspectable controlled HTTP peer, verifying only actual inputs, source propagation and revocation boundaries. It does not establish model quality, full Memory qualification or competitive advantage.
 
-## 固定安装制品后运行
+This example verifies two Sessions under the same owner, history inheritance, original source revocation, and restart recovery under the original database, Release, keys and identity. Recovery must not add model calls.
 
-将同一候选的 CF/Longo 依赖安装至 LONGO_MEMORY_M2 指定的 Maven 仓库，再分别从本目录和 host/ 执行：
+## Run against pinned installed artifacts
+
+Install CF/Longo dependencies of the same candidate into the Maven repository designated by LONGO_MEMORY_M2, then run separately in this directory and host/:
 
 ```sh
 mvn -Dmaven.repo.local="$LONGO_MEMORY_M2" package dependency:copy-dependencies
 ```
 
-使用保存的固定有序 JAR classpath（包括应用 JAR）做 prepare、inspect、serve；不要在 prepare 后更换 classpath 内容。`$LONGO_MEMORY_HOST_CP` 和 `$LONGO_MEMORY_CLIENT_CP` 分别表示这两个独立应用的精确 classpath。Client POM 只有 Client 与 Jackson，无数据库或 Host 权限。
+Use the saved fixed ordered JAR classpaths (including application JARs) for prepare, inspect and serve. Do not change classpath contents after prepare. `$LONGO_MEMORY_HOST_CP` and `$LONGO_MEMORY_CLIENT_CP` are the exact classpaths of the two standalone applications respectively. Client POM includes only Client and Jackson, without database or Host privileges.
 
-先为 peer 创建私有凭据文件和新证据目录配置，启动后从 `ready.json` 读取原 endpoint：
+Create a private credential file and new evidence directory configuration for the peer first. After startup read the original endpoint from `ready.json`:
 
 ```json
 {"schema":"example.memory-model-peer/1","port":0,"credentialFile":"/absolute/private/peer-token","evidenceDirectory":"/absolute/new/peer-evidence"}
@@ -26,7 +28,7 @@ mvn -Dmaven.repo.local="$LONGO_MEMORY_M2" package dependency:copy-dependencies
 python3 host/tools/memory_model_peer.py /absolute/peer-config.json
 ```
 
-应用 definition 只有应用数据：
+Application definition contains application data only:
 
 ```json
 {"schema":"example.managed-memory-definition/1","endpoint":"http://127.0.0.1:PORT/generate"}
@@ -37,26 +39,26 @@ java -cp "$LONGO_MEMORY_HOST_CP" example.managedmemory.ManagedMemoryHost /absolu
 java -cp "$LONGO_MEMORY_HOST_CP" example.managedmemory.ManagedMemoryHost /absolute/control serve-memory /absolute/host.json
 ```
 
-Host 使用当前 `cfa.managed-read-host/v1` 严格配置，完整字段参见 [通用作者文档](../managed-application-standalone/README.md)。复用原 source、inbox/material keys、Release bundle 和 owner。该应用唯一模型凭据的逻辑身份为 `{"authorityId":"memory-peer","logicalId":"model"}`；其 `secret` 用既有 file/env secret 表达。业务 actor 至少授予独立的 `CREATE_SESSION`、`SUBMIT`、`READ`、`CONTRIBUTE_MEMORY`、`REVOKE_MEMORY_SOURCE`、`USE_MEMORY`，贡献和撤销不从 READ/USE 推导。权限配置按原方式在新 Host 进程生效。
+Host uses the current strict `cfa.managed-read-host/v1` configuration; see the [general author guide](../managed-application-standalone/README.md) for all fields. Reuse original source, inbox/material keys, Release bundle and owner. The sole logical identity of this application's model credential is `{"authorityId":"memory-peer","logicalId":"model"}`; its `secret` uses existing file/env secret representation. The business actor must be granted at least independent `CREATE_SESSION`, `SUBMIT`, `READ`, `CONTRIBUTE_MEMORY`, `REVOKE_MEMORY_SOURCE` and `USE_MEMORY`; contribution and revocation are not inferred from READ/USE. Permission configuration takes effect in the new Host process as usual.
 
-Client 配置：
+Client configuration:
 
 ```json
 {"schema":"example.managed-memory-http/1","sessionBaseUri":"http://127.0.0.1:PORT","credentialFile":"/absolute/private/business-token","issuerId":"memory-consumer","subjectId":"memory-owner","commandPrefix":"memory-original-01","controlDirectory":"/absolute/control"}
 ```
 
-`sessionBaseUri` 按原 HTTP Client 指向 service base URI。`controlDirectory` 必须与 Host 首参一致；Host 在其 `provider-entries` 下写真实请求/响应，不改变请求或授权。
+`sessionBaseUri` points to the service base URI as in the original HTTP Client. `controlDirectory` must match Host's first argument; Host writes actual requests/responses under its `provider-entries` without changing requests or authorization.
 
 ```sh
 java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient exercise /absolute/client.json /absolute/new/consumer-evidence
 ```
 
-真实链路要求四次 Provider 调用：原 P；使用精确 claim A；没有显式 Memory 的 history-only B；撤销后的 clean。peer 检查 A 实际进入 Provider、B 实际继承 A、clean 排除被撤销派生内容且保留同一原 USER 消息。客户端通过同 owner 的两个 Session 贡献、使用、派生 `Output(B)` 并撤销原 P，验证 A 和派生 claim 均不可用、晚到贡献确定拒绝且原 key 未接纳。所有成功命令重放保持原回执。
+The actual trajectory requires four Provider calls: original P; exact claim A; history-only B without explicit Memory; and clean after revocation. Peer checks that A actually enters Provider, B actually inherits A, and clean excludes revoked derived content while retaining the same original USER message. Through two Sessions under the same owner, Client contributes, uses, derives `Output(B)` and revokes original P, verifying A and derived claims are unavailable, late contribution is definitively rejected and original key not admitted. Replaying successful commands preserves original receipts.
 
-停止并重启 Host 后，保持同一数据库、Release、密钥、actor/owner 与 commandPrefix，只更新 Client 实际监听地址；第二 JVM 只读原命令和原材料：
+After stopping and restarting Host, keep the same database, Release, keys, actor/owner and commandPrefix; update only the service base URI in the Client configuration. Second JVM reads only original commands and materials:
 
 ```sh
-java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/consumer-evidence /absolute/new/recovery-result.json
+java -cp "$LONGO_MEMORY_CLIENT_CP" example.managedmemory.ManagedMemoryClient verify /absolute/client.json /absolute/new/consumer-evidence /absolute/new/recovery-result.json
 ```
 
-验证阶段必须零新 Provider 调用；停止原 peer 后其 `result.json` 应记录四阶段全部通过。保留各阶段原 JSON、请求/响应、命令、JAR 哈希、进程身份和原失败，不以重新创建 Session 或重发新 key 修复失败。PG、Host、Provider 的创建与停止只由本次正式验证 owner 管理；源码不启动或停止已有数据库。
+Verification must make zero new Provider calls. After stopping the original peer, its `result.json` should record all four stages passing. Retain original JSON, requests/responses, commands, JAR hashes, process identities and original failures from every stage. Do not repair failures by recreating Session or sending a new key. Creation and shutdown of PG, Host and Provider belong only to this formal verification owner; source code does not start or stop existing databases.

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Five real parent/child requests; only public command markers coordinate the controlled peer."""
+import re
 import argparse,hashlib,http.server,json,os,signal,threading,time,tempfile
 from pathlib import Path
 
@@ -36,16 +37,24 @@ def collect_payload(messages,work,goal,expected):
   if not isinstance(p,dict) or not isinstance(p.get('structuredJson'),str):continue
   v=parse(p['structuredJson'])
   if v.get('workCommand')==work and v.get('goalRevision')==str(goal):
-   if v.get('schema')!='cfa.child-delivery/1' or expected not in v.get('outputText','') or not v.get('deliveryRef') or not v.get('outputs'):raise ValueError('EXACT_ORIGINAL_DELIVERY_REQUIRED')
+   if (v.get('schema')!='cfa.child-delivery/1' or v.get('outputText')!=expected
+       or m.get('inResponseTo')!='collect_original_'+str(goal)
+       or not isinstance(v.get('deliveryRef'),str) or not re.fullmatch(r'sha256:[0-9a-f]{64}',v['deliveryRef'])
+       or not isinstance(v.get('source'),dict) or not v['source']
+       or not isinstance(v.get('outputs'),list) or not v['outputs']):
+    raise ValueError('EXACT_ORIGINAL_DELIVERY_REQUIRED')
    found.append({'messageId':m['id'],'callId':m.get('inResponseTo'),'deliveryRef':v['deliveryRef'],'source':v.get('source'),'payload':p})
  if len(found)!=1:raise ValueError('ONE_EXACT_COLLECT_RESULT_REQUIRED')
  return found[0]
+def verify_original_collects(originals,proof):
+ for label,current in proof.items():
+  if originals.setdefault(label,current)!=current:raise ValueError('ORIGINAL_COLLECT_CHANGED:'+label)
 class Peer:
  def __init__(self,c):
   if set(c)!={'schema','port','credentialFile','evidenceDirectory','controlDirectory'} or c['schema']!='example.child-model-peer/1':raise ValueError('CONFIG_FIELDS')
   self.evidence=Path(c['evidenceDirectory']);self.evidence.mkdir();self.controls=Path(c['controlDirectory']);self.controls.mkdir(exist_ok=True);self.credential=Path(c['credentialFile']).read_text().strip();self.port=c['port']
   if not self.credential or type(self.port)is not int or not 0<=self.port<=65535:raise ValueError('CONFIG_VALUES')
-  self.lock=threading.Lock();self.count=0;self.parent_run=None;self.parent_count=0;self.child_runs={};self.physical=set();self.completed=set();self.failures=[];self.stop=threading.Event()
+  self.original_collects={};self.lock=threading.Lock();self.count=0;self.parent_run=None;self.parent_count=0;self.child_runs={};self.physical=set();self.completed=set();self.failures=[];self.stop=threading.Event()
  def marker(self,name,run):
   end=time.monotonic()+40
   while not (self.controls/name).is_file():
@@ -89,6 +98,7 @@ class Peer:
     calls=[] if work is None else [{'id':'collect_original_'+str(step),'toolName':'child_collect','inputKind':'JSON','metadata':{},'input':json.dumps({'workCommand':work['workCommand'],'goalRevision':work['goalRevision']},separators=(',',':'))}]
    else:
     answer='CHILD_RESULT_ONE' if stage=='child-one' else 'CHILD_RESULT_TWO';calls=[]
+   with self.lock:verify_original_collects(self.original_collects,proof)
    response={'schema':'example.child-model-response/1','text':answer,'toolCalls':calls,'usage':{'inputTokens':20,'outputTokens':5,'cost':'0.020','inputTokensReported':True,'outputTokensReported':True,'costReported':True}}
    write(self.evidence/f'verification-{n:03}.json',{'passed':True,'stage':stage,'runId':v['runId'],'providerTurnId':v['providerTurnId'],'requestSha256':hashlib.sha256(raw).hexdigest(),'originalCollects':proof});data=json.dumps(response).encode();write(self.evidence/f'response-{n:03}.json',data)
    with self.lock:

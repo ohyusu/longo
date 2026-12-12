@@ -142,7 +142,10 @@ export async function runProductDoctor(
     checks,
   );
 
-  if (selection === undefined || runtime === undefined || !workspaceAvailable) {
+  if (environment.LONGO_EXECUTION_MODE !== undefined && environment.LONGO_EXECUTION_MODE !== "local") {
+    checks.push(fail("runtime", "Runtime preflight", "Offline doctor cannot validate a Managed or unknown execution mode",
+      "Verify the selected execution mode and the Managed service separately"));
+  } else if (selection === undefined || runtime === undefined || !workspaceAvailable) {
     checks.push(skip(
       "runtime",
       "Runtime preflight",
@@ -271,7 +274,7 @@ async function checkRuntimeArtifact(
 ): Promise<BundledRuntimeLaunch | undefined> {
   try {
     const runtime = options.runtimePath === undefined
-      ? bundledRuntimeLaunch(false)
+      ? bundledRuntimeLaunch(false, options.environment ?? process.env)
       : { command: options.runtimePath, args: [] };
     const metadata = await lstat(runtime.command);
     if (!metadata.isFile() || metadata.isSymbolicLink()) {
@@ -447,6 +450,7 @@ function doctorRuntimeEnvironment(
     "LONGO_MAX_OUTPUT_TOKENS",
     "LONGO_MODEL",
     "LONGO_MODEL_TIMEOUT_SECONDS",
+    "LONGO_EXECUTION_MODE",
     "LONGO_PROVIDER",
     "LONGO_SESSION_DIRECTORY",
     "LONGO_WORKSPACE",

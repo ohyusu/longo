@@ -5,12 +5,15 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 /**
@@ -133,8 +136,18 @@ class FileIo {
 
     void acquireLock(FileChannel channel, Path path, Consumer<FileLock> acquired) throws IOException {
         before(Point.LOCK_ACQUIRE, path);
-        acquired.accept(channel.lock());
-        after(Point.LOCK_ACQUIRE, path);
+        // A blocking FileChannel.lock() closes the channel on interruption. Keep the
+        // owning thread in control of close so it can confirm retirement on every exit.
+        while (!Thread.currentThread().isInterrupted()) {
+            FileLock lock = channel.tryLock();
+            if (lock != null) {
+                acquired.accept(lock);
+                after(Point.LOCK_ACQUIRE, path);
+                return;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+        throw new FileLockInterruptionException();
     }
 
     void releaseLock(FileLock lock, Path path, Runnable confirmed) throws IOException {

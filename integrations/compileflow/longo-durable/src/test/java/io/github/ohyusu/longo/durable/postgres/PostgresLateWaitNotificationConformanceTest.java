@@ -17,6 +17,8 @@ import com.alibaba.compileflow.durable.spi.outbox.DurableOutboxSink.OutboundEven
 import com.alibaba.compileflow.engine.*;
 import com.alibaba.compileflow.engine.config.ProcessRuntimeMode;
 import com.alibaba.compileflow.engine.spi.ProcessComponentResolver;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.*;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -42,7 +44,7 @@ import static org.assertj.core.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named="LONGO_DURABLE_TEST_URL",matches=".+")
 class PostgresLateWaitNotificationConformanceTest {
     private static PGSimpleDataSource admin;
-    private static PGSimpleDataSource database;
+    private static HikariDataSource database;
     private static String ownedDatabase;
 
     @BeforeAll static void schema() throws SQLException {
@@ -52,15 +54,22 @@ class PostgresLateWaitNotificationConformanceTest {
             statement.execute("CREATE DATABASE " + name + " TEMPLATE template0");
             ownedDatabase = name;
         }
-        database = configuredDataSource();
-        database.setDatabaseName(name);
-        database.setCurrentSchema("public");
-        Flyway.configure().dataSource(database).schemas("public").defaultSchema("public")
+        var source = configuredDataSource();
+        source.setDatabaseName(name);
+        source.setCurrentSchema("public");
+        Flyway.configure().dataSource(source).schemas("public").defaultSchema("public")
                 .locations("classpath:db/compileflow-durable/postgres/migration").load().migrate();
         String schema = "longo_wait_evidence";
-        database.setCurrentSchema(schema + ",public");
-        Flyway.configure().dataSource(database).schemas(schema).defaultSchema(schema)
+        source.setCurrentSchema(schema + ",public");
+        Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema)
                 .table("cfa_evidence_schema_history").locations("classpath:db/longo/durable").load().migrate();
+        // Reuse physical connections for worker and observer polls. Each borrow still
+        // owns its transaction, and the pool closes before the fixture drops its database.
+        var pool = new HikariConfig();
+        pool.setDataSource(source);
+        pool.setMaximumPoolSize(16);
+        pool.setMinimumIdle(2);
+        database = new HikariDataSource(pool);
         // Only the columns consumed by the production Inbox closure participant are needed here.
         try(var c=database.getConnection();var s=c.createStatement()) {
             s.execute("ALTER TABLE cfa_durable_inbox ADD context_request_id varchar(160), ADD context_wake_observed_at timestamptz, ADD context_wake_resolution varchar(16)");
@@ -76,6 +85,7 @@ class PostgresLateWaitNotificationConformanceTest {
     }
 
     @AfterAll static void dropOwnedDatabase() throws SQLException {
+        if (database != null) database.close();
         if (ownedDatabase == null) return;
         try (var connection = admin.getConnection(); var statement = connection.createStatement()) {
             statement.execute("DROP DATABASE " + ownedDatabase);
@@ -89,9 +99,9 @@ class PostgresLateWaitNotificationConformanceTest {
     void timeoutReceiptPrecedesNotificationAndSurvivesWaitCleanup(ProcessRuntimeMode mode,boolean immediate)throws Exception {
         String tenant=UUID.randomUUID().toString();String run=UUID.randomUUID().toString();
         var evidence=new PostgresDurableEvidenceStore(database,tenant,5);var documents=new EvidenceDocuments(evidence);
-        Instant deadline=Instant.now().plusSeconds(immediate?-1:10).truncatedTo(ChronoUnit.MILLIS);
-        Instant observed=deadline.plusSeconds(120); // Deliberately application time, not a native timestamp.
-        Origin origin=new Origin(1,run,"a".repeat(64),deadline);
+        // The application timestamp must remain independent of the native timeout.
+        Instant observed = Instant.now().plusSeconds(120).truncatedTo(ChronoUnit.MILLIS);
+        Origin origin;
         var inputFrame=new AtomicReference<String>();var prepared=new AtomicReference<DurableContextContinuation>();
         var effectId=new AtomicReference<String>();var events=new CopyOnWriteArrayList<OutboundEvent>();
         DurableContextControllerAuthority authority=new DurableContextControllerAuthority() {
@@ -115,6 +125,15 @@ class PostgresLateWaitNotificationConformanceTest {
                 .extensionResources(resources).shutdownTimeout(Duration.ofSeconds(5)).build();
         ProcessRunId id=new ProcessRunId(run);DurableContextContinuation result;
         try(var engine=DurableProcessEngineFactory.create(config,resolver)) {
+            // The wait uses database time. Start its budget only once the engine is ready.
+            Instant deadline;
+            try (var connection = database.getConnection(); var statement = connection.createStatement();
+                    var row = statement.executeQuery("SELECT clock_timestamp()")) {
+                assertThat(row.next()).isTrue();
+                deadline = row.getTimestamp(1).toInstant().plusSeconds(immediate ? -1 : 10)
+                        .truncatedTo(ChronoUnit.MILLIS);
+            }
+            origin = new Origin(1, run, "a".repeat(64), deadline);
             engine.start(id,ProcessDefinition.inline(ProcessModelType.TBBPM,DurableManagedProcess.DEFINITION.code(),definition()),
                     Map.of("contextController",actions.initial(origin),"contextDeadline",deadline));
             engine.startWorkers();long end=System.nanoTime()+Duration.ofSeconds(30).toNanos();

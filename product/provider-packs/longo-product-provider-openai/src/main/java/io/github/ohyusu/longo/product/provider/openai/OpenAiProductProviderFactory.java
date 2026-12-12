@@ -64,20 +64,23 @@ public final class OpenAiProductProviderFactory implements ProductProviderFactor
         // validation for private gateways merely permits the adapter's own terminal
         // normalizer to repair omitted redundant identity fields.
         boolean nativeOpenAiEndpoint = configuration.baseUrl().isEmpty();
+        String baseUrl = configuration.baseUrl().map(Object::toString).orElse("https://api.openai.com/v1");
         OpenAIOkHttpClientAsync.Builder clientBuilder = OpenAIOkHttpClientAsync
             .builder()
             .apiKey(configuration.apiKey())
+            .baseUrl(baseUrl)
             .maxRetries(0)
+            .followRedirects(false)
+            .addInterceptor(SingleDispatchRequest::intercept)
             .timeout(configuration.modelTimeout())
             .responseValidation(nativeOpenAiEndpoint);
-        configuration
-            .baseUrl()
-            .ifPresent(uri -> clientBuilder.baseUrl(uri.toString()));
         OpenAIClientAsync client = clientBuilder.build();
         try {
             AgentModel model = OpenAiResponsesModel
                 .builder(client, configuration.model())
                 .streaming(true)
+                .singlePhysicalAttemptGuaranteed()
+                .continuationScope(baseUrl)
                 .promptCacheKeyEnabled(nativeOpenAiEndpoint)
                 .build();
             return ProductModelHandle.owned(model, OpenAiProductProviderFactory::usage, capabilityProfile(configuration),

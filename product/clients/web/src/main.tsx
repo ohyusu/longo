@@ -33,7 +33,7 @@ async function start(): Promise<void> {
   if ("sessions" in runtime) {
     document.documentElement.lang = initialLocale;
     surface = <ProductI18nProvider locale={initialLocale}>
-      {createElement((await import("@/product/session/session-workbench")).SessionWorkbench, { store: runtime.sessions })}
+      {createElement((await import("@/product/session/session-workbench")).SessionWorkbench, { store: runtime.sessions, platform })}
     </ProductI18nProvider>;
   } else {
     const [{ Workbench }, { ProjectionProvider }] = await Promise.all([

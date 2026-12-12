@@ -48,5 +48,10 @@ public enum CodeTaskOutcome {
     /**
      * The task failed without an unresolved effect.
      */
-    FAILED
+    FAILED;
+
+    /** Whether this terminal outcome requires continuing on a recovery branch. */
+    public boolean requiresRecovery(boolean runtimeCompleted) {
+        return this == INCOMPLETE || this == CANCELLED || (this == UNKNOWN && !runtimeCompleted);
+    }
 }

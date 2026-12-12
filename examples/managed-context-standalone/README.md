@@ -1,22 +1,24 @@
-# Managed Context 独立消费者
+# Managed Context: standalone HTTP retrieval example
 
-客户端经公开 Client 和 Session 契约消费 Managed Retrieval，不依赖仓库 parent 或 CF worker。独立 Host 与验收驱动使用同版本协议实现生成和校验材料，内部编码器不是应用扩展 API。本示例只验证声明的 Retrieval 场景。
+English | [简体中文](README.zh.md)
 
-客户端验证一条完整轨迹：
+Use this example to prepare a retrieval candidate while a foreground Turn is running, then adopt the candidate in a later Turn. The standalone HTTP client uses the public Client and Session contracts; its POM has no repository parent or CompileFlow worker dependency. The Host and verifier use matching internal codecs to generate and check evidence. Those codecs are not supported application extension APIs.
 
-1. 创建显式声明检索策略的 PG Session，提交前台 Turn。
-2. 在真实模型请求被门控时，8 次并发提交同一准备命令，验证原回执相同。
-3. 来源读取开始后释放前台；观察 `publication=SEALED`、前台成功、整体仍 `RUNNING`。
-4. 后继 Turn 完成时原来源仍 `RUNNING`；记录后继历史位置。
-5. 释放原来源，观察原工作成功及旧 Run 结算，确认旧 publication 和后继历史均不被改写。
-6. 新 Turn 通过 `SubmitRequest.withContext` 使用精确候选，验证实际回答、采用记录及 context revision。
-7. 原 Host 正常停止并确认资源释放后，使用同数据库、密钥、发布包和依赖重新启动；第二 Client JVM 查询原5个命令、采用记录及输出材料，核对回执字节、原digest/长度/正文与入口计数未增加。
+The client verifies one complete trajectory:
 
-预期入口计数为 Provider 3、source 1、rank 1、Tool 0；三个原生 Run 完成。回执恢复、撤源、CAS、回滚和强杀窗口由对应的独立一致性测试验证。
+1. Create a PG Session with explicit retrieval policy and submit a foreground Turn.
+2. While the actual model request is gated, submit the same preparation command concurrently eight times and verify equal original receipts.
+3. After source read begins, release foreground execution; observe `publication=SEALED`, foreground success and overall state still `RUNNING`.
+4. The original source remains `RUNNING` when the successor Turn completes; record successor history position.
+5. Release the original source, observe original work success and old Run settlement, and verify neither old publication nor successor history is rewritten.
+6. A new Turn uses the exact candidate through `SubmitRequest.withContext`; verify actual answer, adoption record and context revision.
+7. After normal Host stop and confirmed resource release, restart with the same database, keys, release bundle and dependencies. A second Client JVM queries the original five commands, adoption record and output materials, comparing receipt bytes, original digest/length/content and unchanged entry counts.
 
-## 构建与运行
+Expected entry counts: Provider 3, source 1, rank 1, Tool 0; three native Runs complete. Separate conformance tests verify receipt recovery, source revocation, CAS, rollback and forced-termination windows.
 
-在配套版本的公共制品完成安装后，从独立目录运行：
+## Build and run
+
+First follow the [Host setup](host/README.md) to install the matching dependencies and prepare the dedicated database. Build the client in this directory (or a fresh copy) and the Host in `host/`. The Host runner coordinates the first service, exercise, shutdown, restart and read-only verification. For manual execution, the following commands assume the first Host is already serving requests. Execute `exercise` once, stop the first Host normally, restart it with the same configuration, update only `sessionBaseUri` to its new READY URI, and then execute `verify`. Do not execute both client commands against an uninterrupted first Host and call that a restart test:
 
 ```sh
 mvn -B package dependency:copy-dependencies -DoutputDirectory=target/runtime
@@ -26,7 +28,7 @@ java -cp 'target/managed-context-consumer-1.0.0.jar:target/runtime/*' \
   example.managedcontext.ManagedContextClient verify client.json new-evidence recovery.json
 ```
 
-`client.json` 严格包含以下字段；凭证保存在所引用的本地文件，输出中不记录凭证：
+`client.json` strictly contains the following fields. Credentials are kept in the referenced local file and not logged in output:
 
 ```json
 {
@@ -41,20 +43,20 @@ java -cp 'target/managed-context-consumer-1.0.0.jar:target/runtime/*' \
 }
 ```
 
-服务实际地址直接采用 Host 的 `READY` URI，Client 自行添加 `/v1` 路由。原命令 scope/key 在重试和恢复时保持；运行失败后保留 `new-evidence`、原数据库和门控记录，不通过更换 key 伪装恢复成功。
+Use the actual Host `READY` URI directly; the Client appends the `/v1` route. Preserve the original command scope/key during retry and recovery. On failure, retain `new-evidence`, original database and gate records rather than fabricating successful recovery with a different key.
 
-## 受控 Host 的核验约定
+## Controlled Host verification contract
 
-这是应用示例的本地门控协议，不是产品 HTTP API。Host 必须使用真实注册的新 Context 图、原 CF worker 与 PG authority，并在实际入口记录以下事实：
+This is a local gating protocol for the application example, not a product HTTP API. The Host must use an actual registered new Context graph, original CF workers and PG authority, and record these facts at actual entry points:
 
-| 门控/事实 | Host 行为 |
+| Gate/fact | Host behavior |
 |---|---|
-| 用户输入 `MANAGED_CONTEXT origin` | 实际 provider 入口创建 `origin-entered`，等 `origin-release` 后正常回答 |
-| 策略 `lookup` 来源 | 实际 reader 入口创建 `source-entered`，等 `source-release` 后返回授权文档 `RETRIEVED_FACT: retention=30 days` |
-| 用户输入 `MANAGED_CONTEXT successor` | 普通完成，不等待旧来源 |
-| 用户输入 `MANAGED_CONTEXT adopt` | 检查实际模型请求中的检索正文及完整历史后缀，只有证据存在才回答 `RETRIEVED:30 days` |
-| `probe.json` | 原子替换 JSON，`providerEntries`、`toolEntries`、`sourceReads`、`rankerEntries` 从实际入口递增；稳定观察期间字节保持不变 |
+| User input `MANAGED_CONTEXT origin` | Actual provider entry creates `origin-entered`, waits for `origin-release`, then answers normally |
+| Policy `lookup` source | Actual reader entry creates `source-entered`, waits for `source-release`, then returns authorized document `RETRIEVED_FACT: retention=30 days` |
+| User input `MANAGED_CONTEXT successor` | Completes normally without waiting for old source |
+| User input `MANAGED_CONTEXT adopt` | Checks retrieved content and complete history suffix in actual model request; answers `RETRIEVED:30 days` only when evidence exists |
+| `probe.json` | Atomically replaces JSON; `providerEntries`, `toolEntries`, `sourceReads`, `rankerEntries` increment from actual entries; bytes stay unchanged during stable observation |
 
-客户端只创建两个 release 文件；不会代 Host 生成 entered 记录或修改计数。所有门控必须位于本次专属目录，不能覆盖其他运行的记录。默认每个观察边界 40 秒；失败保留最后一次原观察，不自动扩大超时。
+The client creates only the two release files. It does not generate entered records on behalf of Host or alter counters. All gates must reside in this run's exclusive directory and not overwrite other runs. Default observation boundary is 40 seconds each. On failure retain the last original observation without automatically expanding timeout.
 
-配套 `host/` 是单独的 POM 与服务 JVM，显式使用 `ManagedApplications.prepareContext` 和实际来源绑定；Client 的依赖不包含服务、PG 或 CF。受控模型 peer 通过真实 HTTP 接收模型输入，结果只验证传输与执行合同，不代表线上模型质量。
+The paired `host/` has a separate POM and service JVM, explicitly uses `ManagedApplications.prepareContext` and actual source binding. Client dependencies exclude service, PG and CF. The controlled model peer receives input through actual HTTP. Results verify transport and execution contracts only, not live model quality.

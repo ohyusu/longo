@@ -196,7 +196,9 @@ public final class AgentDiagnostics {
      * @throws IllegalStateException if the recording is not sealed
      */
     public synchronized void discard(RunId runId) {
-        RunRecording run=require(runId);
+        // Ambiguity forbids export, not reclamation of the sealed record.
+        RunRecording run = runs.get(Objects.requireNonNull(runId).value());
+        if (run == null) throw new IllegalArgumentException("DIAGNOSTIC_NOT_RECORDED");
         if (run.terminal==null) throw new IllegalStateException("Recording is not sealed");
         runs.remove(runId.value());retainedBytes-=run.metadataBytes;
         Set<String> stillUsed=new HashSet<>();runs.values().forEach(r->stillUsed.addAll(r.used));

@@ -1,8 +1,10 @@
 # 原业务结果核验：接入与操作指南
 
-当前入口为 Developer Preview。应用可以在自己的服务中挂载原 Run 查询、原 Tool 检查及结果核验；已有 CF Run/Effect、Longo 原调用和目标业务凭证继续拥有各自事实。它复用已装配的 `DurableAgentHost`，不创建新的执行域、worker 或恢复账本。
+[English](DURABLE_OPERATIONS.md) | 简体中文
 
-本入口处理的是“原操作的结果现在是否已经可核实”。它不接受客户端填写成功结果，不执行新的业务 WRITE，不把取消当作撤销已经发生的作用，也不为任意 WRITE 工具授予 Managed 资格。普通 Managed READ 应用和第一方 Refund/Workspace 的发布合同保持各自范围，见[能力矩阵](CAPABILITY_COMPOSITION.zh.md#5-host-配置)。
+如果外部操作可能已完成，但调用结果未知，可以在现有服务中挂载 Run 查询、原工具调用检查和业务结果核验入口。此开发者预览 API 借用原 `DurableAgentHost`，读取已保存的调用并查询目标业务回执，不创建新的执行工作进程或恢复账本。
+
+核验是确认原操作实际发生了什么，不是让用户填写成功结果或再次执行写入。取消也不能撤销已提交的业务操作。任意写入工具不会因使用此接口就取得 Managed 资格；各应用和运行时的支持范围见[能力矩阵](CAPABILITY_COMPOSITION.zh.md#5-host-配置)。
 
 ## 1. 接入前准备哪些原事实
 
@@ -14,13 +16,13 @@
 | 原业务身份和查询 | `ProofResolver` 按原 `bindingDigest`、原最终调用与应用保留的业务身份返回只读查询 | 同名新 Tool、最新 Release、临时生成的新 business key |
 | 审计出口 | `AuditSink` 写入应用现有的有界审计出口 | 第二份可自行裁定结果的恢复数据库 |
 
-业务 key 由应用可信入口保留，独立于 Run、Turn、Effect 和 attempt。相同业务操作可能跨 Run 继续核验；不要把执行 ID 自动改造成永久业务幂等键。最终参数以原派发前保留的 `ToolInvocation` 为准，不能使用当前表单或新模型生成的参数。
+业务键由可信应用入口保存，独立于 Run、Turn、Effect 和尝试标识。相同业务操作可以跨 Run 核验，但执行 ID 不能自动成为永久业务幂等键。使用原派发前保存的 `ToolInvocation` 取得最终参数，不使用当前表单或模型新生成的参数。
 
-对同库 SQL WRITE，`PostgresBusinessReceipts` 可以在同一连接、同一事务中提交目标变更和原回执。对远端 HTTP 或跨库操作，必须使用目标实际提供的原操作查询/凭证合同；本入口不会把它们升级成同库事务保证。Campaign 的[业务实现](../../examples/campaign-publish-consumer/src/main/java/example/campaign/CampaignTarget.java)与[独立运行说明](../../examples/campaign-publish-consumer/README.md)提供一个有限、可运行的条件发布例子。
+对同库 SQL WRITE，`PostgresBusinessReceipts` 可以在同一连接、同一事务中提交目标变更和原回执。对远端 HTTP 或跨库操作，必须使用目标实际提供的原操作查询/凭证合同；本入口不会把它们升级成同库事务保证。Campaign 的[业务实现](../../examples/campaign-publish-consumer/src/main/java/example/campaign/CampaignTarget.java)与[独立运行说明](../../examples/campaign-publish-consumer/README.zh.md)提供一个有限、可运行的条件发布例子。
 
 ## 2. 挂载到已有服务
 
-依赖公开 `longo-service` 及其配对依赖。当前快照按 [Service README](../../services/longo-service/README.md) 的源码装配要求准备，不假设 Maven Central 已发布。SDK 和本适配器的编译目标可以为 Java 17；Managed 发布与具体产品的实际 JVM 门禁仍按[运行条件](CAPABILITY_COMPOSITION.zh.md#5-host-配置)执行，不能由编译成功推导资格。
+依赖公开 `longo-service` 及其配对依赖。当前快照按 [Service README](../../services/longo-service/README.zh.md) 的源码装配要求准备，不假设 Maven Central 已发布。SDK 和本适配器的编译目标可以为 Java 17；Managed 发布与具体产品的实际 JVM 门禁仍按[运行条件](CAPABILITY_COMPOSITION.zh.md#5-host-配置)执行，不能由编译成功推导资格。
 
 已经使用 `ManagedAgentService` 注册应用时，在可信启动装配中调用 `service.operations(originalDomain, currentAccess, originalProofs, existingAudit)`，再把返回值交给 `DurableOperationsHttpHandler`。`originalDomain` 必须来自服务的原注册表，不能由 HTTP 请求任意选择。这个入口借用该应用原有的 operator/recovery，每次 Run 或资源授权前后同时复查服务状态；已有事实的核验在 drain 期间仍可用，关闭或失败后拒绝访问。它不接管应用、数据库或 HTTP Server 的生命周期。
 
@@ -62,7 +64,7 @@ public final class MountOperations {
 
 调用前由应用配置有界 HTTP executor；网关负责连接、header/body/response 时限。adapter 自身不创建线程池、不启动/停止 server、不关闭借用的 Host。按现有服务生命周期关闭 worker、HTTP 和其他资源，不能因页面关闭发送新的业务取消。
 
-`mountPath` 使用完整路径，例如 `/agent-operations`，不带尾斜线；`publicOrigin` 使用外部可见的精确 origin，例如 `https://operations.example.com`，不带 path、query 或 fragment。保留原路径和同源关系，避免反向代理重写后让请求进入其他域。
+`mountPath` 使用完整路径，例如 `/agent-operations`，不带尾斜线。路径最多 256 个字符，每一段只允许 ASCII 字母、数字、下划线和连字符。`publicOrigin` 使用外部可见的 HTTP(S) 源，例如 `https://operations.example.com`，不能包含路径（包括尾斜线）、查询参数、片段或用户凭据。显式端口必须在 1–65,535 范围内。配置会将主机名转为小写，并省略 HTTP/HTTPS 默认端口。保留原路径和同源关系，避免反向代理重写后让请求进入其他域。
 
 页面位于 `/agent-operations/`。浏览器只使用企业现有登录会话；网关验证会话后，为后端请求提供已验证的 Bearer 凭据。网关必须隔离直接访问，并覆盖来自客户端的同名认证头。页面不接收、保存或要求用户填写 token。直接 API 客户端可使用应用现有管理认证方式提供 Bearer 凭据。不要在 URL、代码仓库、诊断日志或示例结果中记录真实凭据。
 
@@ -76,7 +78,7 @@ public final class MountOperations {
 
 ### 2.2 在排空和过载期间保留处置入口
 
-部署方应在现有企业网关和有界 HTTP executor 中，为核验页面、静态资源及第 4 节的全部 API 保留有限的并发、队列和响应预算。按精确 `mountPath` 和完整路由表统一配置，确保页面加载后仍能查询、检查和核验原事项。该独立挂载的 `DurableOperationsHttpHandler` 不拥有 executor，第一方 `SessionHttpServer` 的请求分池不会自动覆盖这里；接入时复用企业现有管理流量的容量策略，并验证实际分配。
+在现有企业网关和 HTTP 执行器中，为核验页面、静态资源和第 4 节 API 预留有上限的并发、队列及响应容量。按确切 mountPath 配置完整路由，避免页面能打开却无法处理原操作。独立挂载的 `DurableOperationsHttpHandler` 不创建执行器，`SessionHttpServer` 的三条请求通道也不会自动覆盖它；应在企业入口配置并实际验证管理流量容量。
 
 `ManagedAgentService.readiness().ready()` 只在 `RUNNING` 且各原应用健康时为真。新业务停止接纳时，网关应分别判断原事实处置入口：后端在 `DRAINING` / `DRAINED` 仍允许有当前权限的核验，在 `CLOSED` / `FAILED` 拒绝访问。保留处置路由仍须执行原认证、资源授权、连接和请求限额；网关配置不能把所有 `ready=false` 状态视为可执行核验。
 
@@ -141,7 +143,7 @@ var operations = service.operations(
 | 原 Tool inspection | `INSPECT_RECOVERY_PAYLOAD` 加原 Run 和资源权限 |
 | 原 Tool reconcile | `RECONCILE_TOOL_RESULT` 与独立的 `INSPECT_RECOVERY_PAYLOAD`，加原 Run 和资源权限 |
 
-凭据每次操作重新认证；长 I/O 后、返回载荷前和结果提交边界再次核对原稳定身份与当前权限。凭据轮换可以保留同一稳定 actor；凭据映射到另一 actor 后不得借用原请求的权限。外部身份服务和业务提交不处于一个事务中：提交之后撤权或响应丢失不会撤销已经提交的事实。
+每次操作重新认证；长时间 I/O 后、返回正文前及提交结果时，再次检查原稳定身份和当前权限。轮换凭据可以保持主体不变；如果凭据映射到另一主体，不能借用原请求的权限。外部身份服务与业务提交不在同一事务内，提交后撤权或响应丢失不会回滚已提交结果。
 
 相对 `mountPath` 的协议：
 
@@ -155,7 +157,7 @@ var operations = service.operations(
 
 `effectRef` 是 ActiveWork 响应提供的 URL-safe 引用。直接客户端也可对原 effectId 的 UTF-8 字节执行无 padding Base64URL；服务会解码并校验规范原 Effect 身份。不要使用 Tool name、Run ID 或可变序号代替该引用。
 
-所有 POST 使用 `Content-Type: application/json` 与 `X-CFA-Operations: 1`。计数、revision、sequence、limit 均使用规范十进制字符串，避免 JavaScript number 舍入。请求上限 16,384 bytes，响应上限 4 MiB；页大小默认 50、最大 200。未知字段、重复 JSON 字段、不规范数值、路径编码和带 query 的路径会被拒绝。
+所有 POST 请求均要求且只允许一个 `Content-Type: application/json`（可附带 `charset=utf-8`）和一个 `X-CFA-Operations: 1` 请求头。如果提供 `Origin`，必须与规范化后的外部源完全匹配；如果提供 `Sec-Fetch-Site`，必须为 `same-origin` 或 `none`。拒绝带 `Content-Encoding` 的请求。计数、revision、sequence 和 limit 均使用规范十进制字符串，避免 JavaScript 数值舍入。请求上限为 16,384 字节，响应上限为 4 MiB；页大小默认 50、最大 200。未知字段、重复 JSON 字段、不规范数值、路径编码和带查询参数的路径均被拒绝。
 
 核验请求例子：
 
@@ -197,16 +199,16 @@ reason 为必填有界文本，不包含控制字符；auditContextId 为可选�
 
 ## 6. 采用与验证边界
 
-这条路径需要五组已存在的应用能力：原 Host、当前身份、原资源授权、版本化只读 proof resolver、现有审计出口。文档中的挂载类只装配这些能力，没有新增通用业务 WRITE 类型，也没有复制原执行状态。是否降低首次接入成本，仍需未参与内核开发的实际应用作者和真实业务测量；受控示例运行成功不能代替人类采用数据。
+挂载类需要原 Host、当前身份、资源授权、历史版本的只读回执查询及现有审计出口。接入效果应以实际应用的接入工时和故障处置结果衡量，不以受控示例通过来推断接入成本下降。
 
-长期回归位于：
+相关测试：
 
 - [DurableAgentOperationsTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableAgentOperationsTest.java)：原身份、授权、原版本、结果分类和提交边界。
-- [DurableOperationsHttpHandlerTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableOperationsHttpHandlerTest.java)：真实 loopback HTTP 的认证/权限、原命令重试、丢响应与迟到撤权；native/proof 是受控记录协作者，不冒充真实数据库。
-- [Operations 页面响应回归](../../scripts/operations-response.test.mjs)：Node 内置测试直接加载正式页面脚本和 HTML，以最小 DOM 与 fetch 替身驱动事件，覆盖异常正文、原请求保留及合法响应；它验证页面知识状态，不代替真实浏览器、网关或数据库验收。现有 CI 的 Node 任务包含该门禁，也可在仓库根执行 `node --test scripts/operations-response.test.mjs`。
-- [Campaign 独立消费者](../../examples/campaign-publish-consumer/README.md)：真实 PostgreSQL 目标与原 receipt；具体成功分母、模式、制品与限制以对应原始执行记录为准。
+- [DurableOperationsHttpHandlerTest](../../services/longo-service/src/test/java/io/github/ohyusu/longo/service/operations/DurableOperationsHttpHandlerTest.java)：真实回环 HTTP 的认证/权限、原命令重试、丢响应与迟到撤权；原生操作和证明查询使用受控测试实现，不连接真实数据库。
+- [Operations 页面响应回归](../../scripts/operations-response.test.mjs)：Node 内置测试直接加载正式页面脚本和 HTML，以最小 DOM 与 fetch 替身驱动事件，覆盖异常正文、原请求保留及合法响应；它检查页面如何判定响应结果，不代替真实浏览器、网关或数据库测试。现有 CI 的 Node 任务包含该门禁，也可在仓库根执行 `node --test scripts/operations-response.test.mjs`。
+- [Campaign 独立消费者](../../examples/campaign-publish-consumer/README.zh.md)：真实 PostgreSQL 目标与原 receipt；具体成功分母、模式、制品与限制以对应原始执行记录为准。
 
-在已准备配对 CF 制品的显式 Maven repository 上，可运行既有 Service 测试模块：
+在已准备配对 CF 制品的显式 Maven 仓库上，可运行既有 Service 测试模块：
 
 ```bash
 ./mvnw -B -ntp -Pcompileflow-durable -pl :longo-service -am \
@@ -215,4 +217,4 @@ reason 为必填有界文本，不包含控制字符；auditContextId 为可选�
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-先将 `LONGO_M2` 设置为实际已准备的 repository；该命令不会替代原制品/源码一致性检查。定向 HTTP 合同回归、真实业务 SQL 恢复、企业网关/SSO 部署和正式资格是分别验证的范围。当前发布和生产状态仍以项目原资格账本为准。
+先将 `LONGO_M2` 指向已准备的配对 Maven 仓库。检查制品与源码版本一致，并分别验证 HTTP 协议、真实业务 SQL 恢复、企业网关/SSO 和部署资格。

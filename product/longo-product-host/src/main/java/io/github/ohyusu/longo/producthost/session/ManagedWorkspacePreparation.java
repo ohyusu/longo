@@ -13,7 +13,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Bounded Product resource participant; native Session execution remains with the original Managed owner. */
-final class ManagedWorkspacePreparation implements ProductSessionAssembly.CreationAccepted, AutoCloseable {
+final class ManagedWorkspacePreparation implements ProductSessionAssembly.CreationAccepted,
+        ProductSessionAssembly.CurrentResourceAccess, AutoCloseable {
     private static final int CAPACITY = 32;
     private static final WorkspaceResourcePlan.MaterializationBudget BUDGET = new WorkspaceResourcePlan.MaterializationBudget(
             2L << 30, 8L << 30, 500_000, 64L << 20, 256L << 20, 128, 200_000, 30_000,
@@ -24,6 +25,7 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
     private final WorkspaceResourceExecution.CommandSetup commandSetup;
     private final Set<SessionRef> pending = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor worker;
+    private final WorkspacePreparationQueue.Wakeup wakeup;
     private final AtomicBoolean closed = new AtomicBoolean();
     private ProductSessionCatalog catalog;
 
@@ -39,6 +41,9 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
         }, new ThreadPoolExecutor.AbortPolicy()) {
             @Override protected void terminated() { afterClosed.run(); }
         };
+        wakeup = new WorkspacePreparationQueue.Wakeup(store, CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS),
+                worker, closed::get, () -> recoverOriginals(configuration.catalogDirectory()
+                        .resolve("catalog-v10/session-projections"), true));
     }
 
     @Override public void accepted(CommandLookupRef lookup, SessionRef session, CommandReceipt.Kind kind) {
@@ -50,11 +55,23 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
         try {
             worker.execute(() -> {
                 try { if (!closed.get()) prepare(lookup, session); }
+                catch (WorkspacePreparationQueue.Full full) { wakeup.request(); }
                 catch (RuntimeException | IOException failure) {
                     // No arbitrary exception text, credential or path crosses this process diagnostic boundary.
                     System.err.println("longo-managed: original Workspace preparation is unavailable; retained identity preserved");
                 } finally { pending.remove(session); }
             });
+        } catch (RejectedExecutionException full) {
+            try {
+                if (closed.get()) throw full;
+                var original = catalog.requireCreationProjection(session);
+                if (!lookup.equals(original.lookup())) throw new IllegalStateException("Managed creation differs");
+                store.withProductControl(() -> {
+                    WorkspacePreparationQueue.record(store, session, original.receiptDigest());
+                    return null;
+                });
+                wakeup.request();
+            } finally { pending.remove(session); }
         } catch (RuntimeException rejected) { pending.remove(session); throw rejected; }
     }
 
@@ -65,10 +82,10 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
         Path directory = configuration.catalogDirectory().resolve("catalog-v10/session-projections");
         if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) return;
         if (Files.isSymbolicLink(directory)) throw new IllegalStateException("Managed projection directory changed");
-        worker.execute(() -> recoverOriginals(directory));
+        worker.execute(() -> recoverOriginals(directory, false));
     }
 
-    private void recoverOriginals(Path directory) {
+    private void recoverOriginals(Path directory, boolean queuedOnly) {
         // Stream old navigation hints with constant memory. The queue bound is not a lifetime history limit.
         try (var entries = Files.newDirectoryStream(directory, "*.json")) {
             for (Path path : entries) {
@@ -79,12 +96,21 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
                             WorkspaceResourceDocuments.string(n, "sessionId"));
                     if (!path.getFileName().toString().equals(ProductSessionIdentity.storageKey(session) + ".json"))
                         throw new IllegalStateException("Managed original projection path differs");
+                    if (queuedOnly && !WorkspacePreparationQueue.hasMarker(store, session)) continue;
                     var original = catalog.requireCreationProjection(session);
+                    boolean waiting = WorkspacePreparationQueue.waiting(store, session, original.receiptDigest());
+                    if (queuedOnly && !waiting) continue;
                     var state = catalog.workspacePreparation(session);
                     if (state.isPresent() && state.orElseThrow() != ProductSessionCatalog.WorkspacePreparation.PREPARING) continue;
                     if (!pending.add(session)) continue;
                     try { prepare(original.lookup(), session); }
-                    finally { pending.remove(session); }
+                    catch (WorkspacePreparationQueue.Full full) {
+                        wakeup.request();
+                        if (queuedOnly) return;
+                    } catch (RuntimeException | IOException unavailable) {
+                        if (waiting) wakeup.request();
+                        throw unavailable;
+                    } finally { pending.remove(session); }
                 } catch (RuntimeException | IOException failure) {
                     System.err.println("longo-managed: retained Workspace recovery unavailable; original identity preserved");
                 }
@@ -94,7 +120,9 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
         }
     }
 
-    void requireSubmit(SessionRef session) {
+    @Override public void requireQueueRead(SessionRef session) { configuration.requireCurrentRegistration(); }
+
+    @Override public void requireSubmit(SessionRef session) {
         configuration.requireCurrentRegistration();
         var committed = new WorkspaceResourceCreation(access).recover(store, ProductSessionIdentity.alias(session))
                 .toCompletableFuture().join();
@@ -130,7 +158,8 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
     private WorkspaceResourcePlan retainedPlan(SessionRef session) throws IOException {
         Path path = configuration.catalogDirectory().resolve("catalog-v10/resource-requests")
                 .resolve(ProductSessionIdentity.storageKey(session) + ".plan.json");
-        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return checkedPlan(session, path);
+        var retained = store.withProductControl(() -> recoverPlan(path, plan -> requirePlan(session, plan)));
+        if (retained.isPresent()) return retained.orElseThrow();
         var w = configuration.worker();
         var snapshot = GitResourceWorkerLauncher.inspectSource(w.jdkHome(), w.classpath(), w.homeDirectory(),
                 configuration.workspaceRoot(), configuration.workspaceRoot(), BUDGET);
@@ -145,16 +174,25 @@ final class ManagedWorkspacePreparation implements ProductSessionAssembly.Creati
                 WorkspaceResourcePlan.TASK_REF, BUDGET, Instant.now().truncatedTo(ChronoUnit.MICROS));
         return store.withProductControl(() -> {
             configuration.requireCurrentRegistration();
-            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return checkedPlan(session, path);
+            var existing = recoverPlan(path, plan -> requirePlan(session, plan));
+            if (existing.isPresent()) return existing.orElseThrow();
             OwnerPrivateStateFiles.privateDirectory(path.getParent(), "Managed original resource plan");
+            requirePlan(session, candidate);
             WorkspaceResourcePreparation.writeExact(path, WorkspaceResourceDocuments.plan(candidate));
             return candidate;
         });
     }
 
-    private WorkspaceResourcePlan checkedPlan(SessionRef session, Path path) throws IOException {
-        var plan = WorkspaceResourceDocuments.readPlan(ProductStoreLifecycle.read(path, WorkspaceResourcePlan.MAX_DOCUMENT_BYTES));
-        requirePlan(session, plan); return plan;
+    /** Under product control, retain the first authorized identity even after a crash before rename. */
+    static Optional<WorkspaceResourcePlan> recoverPlan(Path path,
+            java.util.function.Consumer<WorkspaceResourcePlan> validate) throws IOException {
+        boolean published = Files.exists(path, LinkOption.NOFOLLOW_LINKS);
+        Path original = published ? path : path.resolveSibling(path.getFileName() + ".preparing");
+        if (!published && !Files.exists(original, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
+        var plan = WorkspaceResourceDocuments.readPlan(ProductStoreLifecycle.read(original, WorkspaceResourcePlan.MAX_DOCUMENT_BYTES));
+        validate.accept(plan);
+        if (!published) WorkspaceResourcePreparation.writeExact(path, WorkspaceResourceDocuments.plan(plan));
+        return Optional.of(plan);
     }
     private void requirePlan(SessionRef session, WorkspaceResourcePlan plan) {
         configuration.requireCurrentRegistration();

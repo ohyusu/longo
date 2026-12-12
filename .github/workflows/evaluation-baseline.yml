@@ -37,7 +37,7 @@ jobs:
           COMPILEFLOW_REF: ${{ steps.upstream.outputs.ref }}
         run: |
           test "$(git rev-parse HEAD)" = "$COMPILEFLOW_REF"
-          ./mvnw -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/evaluation-m2" \
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-paired-maven.sh" -B -ntp -Dmaven.repo.local="$RUNNER_TEMP/evaluation-m2" \
             -pl :compileflow-bom,:compileflow-tbbpm,:compileflow-bpmn,:compileflow-durable-runtime,:compileflow-durable-postgresql \
             -am -DskipTests install
       - name: Run the evaluation baseline

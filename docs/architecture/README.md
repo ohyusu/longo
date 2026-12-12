@@ -1,98 +1,100 @@
-# Longo 架构索引
+# Longo architecture index
 
-## 架构与契约
+English | [简体中文](README.zh.md)
+
+## Architecture and contracts
 
 - [Architecture & Engineering Principles](ARCHITECTURE_PRINCIPLES.md)
-- [Small Kernel 与 Typed Extension Fabric](LONGO_ARCHITECTURE.zh.md)
+- [Detailed architecture](LONGO_ARCHITECTURE.md)
 - [Kernel Contract](KERNEL_CONTRACT.md)
 - [Harness Contract](HARNESS_CONTRACT.md)
-- [能力组合与事实边界](../reference/CAPABILITY_COMPOSITION.zh.md)
-- [Longo Code 产品与架构](../product/LONGO_CODE.zh.md)
+- [Capability composition and factual boundaries](../reference/CAPABILITY_COMPOSITION.md)
+- [Longo Code: product and architecture](../product/LONGO_CODE.md)
 
-CF 拥有通用持久执行语义；Longo 拥有 Agent、Session、Turn 与 Harness 的领域语义。Host 与产品通过明确的契约接入，不反向改写内核语义。
+Longo defines how agents, sessions and turns work. CompileFlow supplies general durable execution and recovery. Hosts and clients use the public contracts without redefining the execution rules.
 
-## 工程与运维契约
+## Engineering and operations contracts
 
-- [兼容性策略](../COMPATIBILITY_POLICY.md)
-- [发布标准](../reference/RELEASE_CRITERIA.zh.md)
-- [Code Agent](../reference/CODE_AGENT.zh.md)
-- [HarnessBench](../reference/HARNESSBENCH.zh.md)
-- [对抗性可靠性基准](../reference/ADVERSARIAL_RELIABILITY_BENCHMARK.zh.md)
-- [App Server 协议](../reference/APP_SERVER_PROTOCOL.zh.md)
-- [产品 Host](../reference/PRODUCT_HOST.zh.md)
-- [Durable 一致性验证](../reference/DURABLE_CONFORMANCE.zh.md)
-- [性能基线](../reference/PERFORMANCE_BASELINE.zh.md)
-- [威胁模型](../reference/THREAT_MODEL.zh.md)
-- [Web Search / Evidence](../reference/WEB_SEARCH_EVIDENCE.zh.md)
-- [运维手册](../reference/OPERATIONS_RUNBOOK.zh.md)
-- [发布流程](../RELEASING.md)
+- [Compatibility policy](../COMPATIBILITY_POLICY.md)
+- [Release criteria](../reference/RELEASE_CRITERIA.md)
+- [Code Agent](../reference/CODE_AGENT.md)
+- [HarnessBench](../reference/HARNESSBENCH.md)
+- [Adversarial reliability benchmark](../reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md)
+- [App Server protocol](../reference/APP_SERVER_PROTOCOL.md)
+- [Product Host](../reference/PRODUCT_HOST.md)
+- [Durable conformance](../reference/DURABLE_CONFORMANCE.md)
+- [Performance baseline](../reference/PERFORMANCE_BASELINE.md)
+- [Threat model](../reference/THREAT_MODEL.md)
+- [Web Search / Evidence](../reference/WEB_SEARCH_EVIDENCE.md)
+- [Operations runbook](../reference/OPERATIONS_RUNBOOK.md)
+- [Releasing](../RELEASING.md)
 
-## 三层语义主干与三个工程平面
+## Runtime layers and implementation stages
 
-规范语义主干是 Product → Harness → Causal Kernel；Capability 是实现平面，Governance/Durable
-是正交语义所有者。以下 Definition/Composition/Execution 只是从制品与执行阶段观察系统的工程视图，
-不是再增加三个 Runtime 层：
+The conceptual runtime has three layers: Product → Harness → Kernel. Integrations implement capabilities, governance handles policy, and Durable handles persistent execution. To understand how an application is assembled and run, distinguish the following three stages; these are not extra runtime layers.
 
-1. Definition Plane：Agent、Model contract、Tool contract、Effect、Budget、typed capability contract 与 Extension descriptor；
-2. Composition Plane：Harness concrete typed seams、resolved Profile、Runtime Generation 与 immutable Step snapshot；
-3. Execution Plane：direct、Harness、Governed 和 CompileFlow Durable host。
+1. Definition: declare the agent, model and tool contracts, effects, budgets and typed extension capabilities.
+2. Composition: resolve the profile and bind the capabilities for a runtime generation; Harness freezes the selected configuration for each step.
+3. Execution: run directly, through Harness, with governance, or through CompileFlow Durable.
 
-Definition 不引用某个 Runner 的内部类型。Runner 可以增加保障，但不能重新解释 Agent/Tool 的基本语义。
+Definitions do not depend on the implementation of a particular Runner. A Runner can add guarantees but cannot change the basic semantics of an agent or tool.
 
-## 依赖规则
+## Dependency rules
 
 ```text
-api ← core ← governance
- ↑
- └──── reference coding product → code (API + bounded JSON only)
-        ↑
-        └──── first-party app edge → app-server (strict JSONL, not published)
-                                   ↑                         ↑
-                                   │                         └──── terminal (TypeScript/OpenTUI, standalone offline candidate)
-                                   └──── product host (native DeepSeek composition, not published)
-                                                        ↑
-                                                        └──── optional provider packs (native OpenAI and Zhipu, Anthropic via Spring AI)
- ↑
- └──── optional durable adapter → CompileFlow Durable public API
- ↑      ↑
- └──── Provider/developer adapters (native-openai, spring-ai, skills, session, cli, testkit)
- └──── observability adapter → OpenTelemetry API
- └──── optional compileflow Process bridge → compileflow-api
- └──── optional ACP product edge → official ACP SDK → Native Agent/Product surface
+A -> B means A depends on B (selected direct dependencies)
+
+longo-protocol   -> longo-api
+longo-core       -> longo-api, longo-protocol
+longo-harness    -> longo-api, longo-core, longo-protocol
+longo-governance -> longo-api, longo-harness
+
+longo-code       -> longo-api, longo-core, longo-harness
+longo-app-server -> longo-api, longo-harness, longo-code, longo-governance
+longo-product-host -> longo-app-server and selected runtime/integration modules
+longo-web        -> longo-app-server, longo-governance, longo-product-host
+
+Model adapters   -> longo-api
+longo-durable    -> longo-api, longo-protocol, longo-core, longo-harness
+                    + public CompileFlow Durable API
+longo-process    -> longo-api + public CompileFlow Process API
+longo-acp        -> longo-api + ACP SDK
+longo-mcp        -> longo-api, longo-protocol, longo-harness
+longo-opentelemetry -> longo-api + OpenTelemetry API
 ```
 
-- API JDK-only；
-- Core 不依赖 Spring、Provider 实现、DB、外部协议 SDK 或 CompileFlow；当前复用第一方 `protocol` 的严格 JSON 读取与纯值编解码。`protocol` 的生产依赖为 API 与 Jackson Core，连接管理、RPC request ledger、产品 Session 生命周期仍由外层拥有；
-- 原生 OpenAI Responses 与 Spring AI 都只适配 model boundary，不执行工具；Spring 只是可选生态桥接层；
-- Code 是公共 Runtime 上的产品模块；文件工具强制 workspace 边界，command 的 OS sandbox 仍由宿主拥有；
-- App Server 只投影 Code/Runtime 权威事实；协议 lifecycle、request ledger 和 wire DTO 不进入 Core；
-- Terminal 只维护 bounded disposable view；renderer、React 和 process supervisor 不进入 Java Runtime；
-- Product Host 内置 DeepSeek。其他提供方通过 `ServiceLoader` 加载。Desktop 的 `desktop-product-providers` profile 将 OpenAI 和智谱（Zhipu）加入运行时，Anthropic 由独立的 Spring AI 扩展包提供。
-- Session Store 不控制 Effect truth；
-- Governance 在 dispatch 前形成 attestation；
-- MCP/A2A/ACP/OTel 保持 versioned edge；ACP 是 Product interop，不与 A2A delegation 合并；OTel adapter 只派生公开 event，不进入 Core；
-- 当前 CompileFlow bridge 只依赖 ProcessEngine 等 public API，且不进入默认 Reactor；
-- 当前 Durable preview 生产模块与外部 conformance 只依赖公开 CompileFlow API；
-- Durable 内核不得依赖 Agent。
+- API is JDK-only.
+- Core does not depend on Spring, Provider implementations, databases, external protocol SDKs or CompileFlow. It currently reuses first-party `protocol` strict JSON reading and pure value encoding/decoding. The production dependencies of `protocol` are API and Jackson Core; connection management, RPC request ledger and product Session lifecycle remain owned by outer layers.
+- Native OpenAI Responses and Spring AI adapt only the model boundary and do not execute tools; Spring is an optional ecosystem bridge.
+- Code is a product module built on the public Runtime. File tools enforce the workspace boundary; the host still owns the OS sandbox for commands.
+- App Server projects authoritative Code/Runtime facts only. Protocol lifecycle, request ledger and wire DTOs do not enter Core.
+- Terminal maintains only a bounded disposable view. Renderer, React and process supervision do not enter the Java Runtime.
+- Product Host includes DeepSeek. Other providers are loaded through `ServiceLoader`. Desktop's `desktop-product-providers` profile adds OpenAI and Zhipu to the runtime; Anthropic is supplied by a separate Spring AI extension pack.
+- A Session Store preserves conversation history; it does not establish whether an external Effect actually occurred.
+- Configured Governance gates can record attestation before dispatch; they are not a substitute for the host's authorization or isolation.
+- MCP, ACP and OpenTelemetry are optional integrations. ACP connects external clients; it is not an A2A delegation implementation. No first-party A2A adapter is shipped. The OpenTelemetry adapter observes public events without entering Core.
+- The current CompileFlow bridge uses public CompileFlow APIs such as ProcessEngine and is not part of the default reactor.
+- Production modules and external conformance in the current Durable preview depend only on public CompileFlow APIs.
+- CompileFlow’s generic Durable kernel must not depend on Longo’s Agent model.
 
-## 一致性测试位置
+## Conformance test locations
 
-- Runtime：[AgentLoopRunnerConformanceTest.java](../../testing/longo-testkit/src/test/java/io/github/ohyusu/longo/testkit/AgentLoopRunnerConformanceTest.java)
-- Code：[CodeWorkspaceTest.java](../../product/longo-code/src/test/java/io/github/ohyusu/longo/code/workspace/CodeWorkspaceTest.java) 与 [CodeWorkspaceRuntimeTest.java](../../product/longo-code/src/test/java/io/github/ohyusu/longo/code/workspace/CodeWorkspaceRuntimeTest.java)
-- App Server：[LongoAppServerTest.java](../../product/longo-app-server/src/test/java/io/github/ohyusu/longo/appserver/LongoAppServerTest.java) 与 [AppProtocolContractTest.java](../../product/longo-app-server/src/test/java/io/github/ohyusu/longo/appserver/protocol/AppProtocolContractTest.java)
-- Governance：[GovernanceContractTest.java](../../longo-governance/src/test/java/io/github/ohyusu/longo/governance/manifest/GovernanceContractTest.java)
-- Provider：[OpenAiResponsesModelTest.java](../../models/longo-openai/src/test/java/io/github/ohyusu/longo/openai/OpenAiResponsesModelTest.java) 与 [SpringAiModelTest.java](../../models/longo-spring-ai/src/test/java/io/github/ohyusu/longo/springai/SpringAiModelTest.java)
-- Session：[FileSessionStoreTest.java](../../sessions/longo-session-file/src/test/java/io/github/ohyusu/longo/session/file/FileSessionStoreTest.java)
-- Product Session：[ProductSessionStoreTest.java](../../product/longo-product-host/src/test/java/io/github/ohyusu/longo/producthost/session/ProductSessionStoreTest.java)
-- ACP Product edge：[LongoAcpAgentInteropTest.java](../../product/protocols/longo-acp/src/test/java/io/github/ohyusu/longo/acp/LongoAcpAgentInteropTest.java)
-- 产品提供方扩展包的工厂测试：[OpenAiProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-openai/src/test/java/io/github/ohyusu/longo/product/provider/openai/OpenAiProductProviderFactoryTest.java)、[ZhipuProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-zhipu/src/test/java/io/github/ohyusu/longo/product/provider/zhipu/ZhipuProductProviderFactoryTest.java)、[AnthropicProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-anthropic/src/test/java/io/github/ohyusu/longo/product/provider/anthropic/AnthropicProductProviderFactoryTest.java)
-- PostgreSQL Session：[PostgresSessionStoreIT.java](../../sessions/longo-session-postgres/src/test/java/io/github/ohyusu/longo/session/postgres/PostgresSessionStoreIT.java)
-- OpenTelemetry：[OpenTelemetryAgentObserverTest.java](../../integrations/longo-opentelemetry/src/test/java/io/github/ohyusu/longo/opentelemetry/OpenTelemetryAgentObserverTest.java)
-- Loop-runner load/resource：[AgentLoopRunnerSoakTest.java](../../testing/longo-soak-tests/src/test/java/io/github/ohyusu/longo/soak/AgentLoopRunnerSoakTest.java)
-- Skills：[SkillLoaderTest.java](../../longo-skills/src/test/java/io/github/ohyusu/longo/skill/SkillLoaderTest.java)
-- CompileFlow：[CompileFlowIntegrationTest.java](../../integrations/compileflow/longo-process/src/test/java/io/github/ohyusu/longo/process/CompileFlowIntegrationTest.java)
-- Durable Process/identity：[DurableAgentProcessTest.java](../../integrations/compileflow/longo-durable/src/test/java/io/github/ohyusu/longo/durable/runtime/DurableAgentProcessTest.java)
-- Durable portable state：[DurableAgentStateCodecTest.java](../../integrations/compileflow/longo-durable/src/test/java/io/github/ohyusu/longo/durable/protocol/DurableAgentStateCodecTest.java)
-- Durable occurrence plan：CompileFlow `TbbpmDurableEffectActionCompilerTest.java`
+- Runtime: [AgentLoopRunnerConformanceTest.java](../../testing/longo-testkit/src/test/java/io/github/ohyusu/longo/testkit/AgentLoopRunnerConformanceTest.java)
+- Code: [CodeWorkspaceTest.java](../../product/longo-code/src/test/java/io/github/ohyusu/longo/code/workspace/CodeWorkspaceTest.java) and [CodeWorkspaceRuntimeTest.java](../../product/longo-code/src/test/java/io/github/ohyusu/longo/code/workspace/CodeWorkspaceRuntimeTest.java)
+- App Server: [LongoAppServerTest.java](../../product/longo-app-server/src/test/java/io/github/ohyusu/longo/appserver/LongoAppServerTest.java) and [AppProtocolContractTest.java](../../product/longo-app-server/src/test/java/io/github/ohyusu/longo/appserver/protocol/AppProtocolContractTest.java)
+- Governance: [GovernanceContractTest.java](../../longo-governance/src/test/java/io/github/ohyusu/longo/governance/manifest/GovernanceContractTest.java)
+- Provider: [OpenAiResponsesModelTest.java](../../models/longo-openai/src/test/java/io/github/ohyusu/longo/openai/OpenAiResponsesModelTest.java) and [SpringAiModelTest.java](../../models/longo-spring-ai/src/test/java/io/github/ohyusu/longo/springai/SpringAiModelTest.java)
+- Session: [FileSessionStoreTest.java](../../sessions/longo-session-file/src/test/java/io/github/ohyusu/longo/session/file/FileSessionStoreTest.java)
+- Product Session: [ProductSessionStoreTest.java](../../product/longo-product-host/src/test/java/io/github/ohyusu/longo/producthost/session/ProductSessionStoreTest.java)
+- ACP Product edge: [LongoAcpAgentInteropTest.java](../../product/protocols/longo-acp/src/test/java/io/github/ohyusu/longo/acp/LongoAcpAgentInteropTest.java)
+- Product provider pack factory tests: [OpenAiProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-openai/src/test/java/io/github/ohyusu/longo/product/provider/openai/OpenAiProductProviderFactoryTest.java), [ZhipuProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-zhipu/src/test/java/io/github/ohyusu/longo/product/provider/zhipu/ZhipuProductProviderFactoryTest.java), and [AnthropicProductProviderFactoryTest.java](../../product/provider-packs/longo-product-provider-anthropic/src/test/java/io/github/ohyusu/longo/product/provider/anthropic/AnthropicProductProviderFactoryTest.java)
+- PostgreSQL Session: [PostgresSessionStoreIT.java](../../sessions/longo-session-postgres/src/test/java/io/github/ohyusu/longo/session/postgres/PostgresSessionStoreIT.java)
+- OpenTelemetry: [OpenTelemetryAgentObserverTest.java](../../integrations/longo-opentelemetry/src/test/java/io/github/ohyusu/longo/opentelemetry/OpenTelemetryAgentObserverTest.java)
+- Loop-runner load/resource: [AgentLoopRunnerSoakTest.java](../../testing/longo-soak-tests/src/test/java/io/github/ohyusu/longo/soak/AgentLoopRunnerSoakTest.java)
+- Skills: [SkillLoaderTest.java](../../longo-skills/src/test/java/io/github/ohyusu/longo/skill/SkillLoaderTest.java)
+- CompileFlow: [CompileFlowIntegrationTest.java](../../integrations/compileflow/longo-process/src/test/java/io/github/ohyusu/longo/process/CompileFlowIntegrationTest.java)
+- Durable Process/identity: [DurableAgentProcessTest.java](../../integrations/compileflow/longo-durable/src/test/java/io/github/ohyusu/longo/durable/runtime/DurableAgentProcessTest.java)
+- Durable portable state: [DurableAgentStateCodecTest.java](../../integrations/compileflow/longo-durable/src/test/java/io/github/ohyusu/longo/durable/protocol/DurableAgentStateCodecTest.java)
+- Durable occurrence plan: CompileFlow `TbbpmDurableEffectActionCompilerTest.java`
 
-各 Runner 运行同一套 Runtime 一致性测试。Durable Runner 还需覆盖崩溃窗口的故障注入测试。
+The shared runtime conformance tests define the behavior that each supported Runner must preserve. Durable Runners additionally require fault-injection tests across the claimed crash windows.

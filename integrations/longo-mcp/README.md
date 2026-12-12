@@ -1,6 +1,8 @@
 # MCP Client / Local READ
 
-`longo-mcp` connects an application-owned local MCP server to the existing `ToolProvider`. It implements the modern **2026-07-28 stdio client**. There is no MCP Session or initialization handshake; the application continues to use the common Longo Session/Turn/Run APIs.
+English | [简体中文](README.zh.md)
+
+`longo-mcp` connects an application-owned local MCP server to the existing `ToolProvider`. It implements the bounded client subset of **2026-07-28 stdio**. There is no MCP Session or initialization handshake; the application continues to use the common Longo Session/Turn/Run APIs.
 
 This opt-in module implements a bounded Local READ profile, not complete MCP qualification. Its public boundary requires current authorization, first-write cancellation, finite capacity, no automatic replay and confirmed local cleanup. The independent consumer uses the pinned official TypeScript server declared in its fixture as an interoperability peer; it is not a production sidecar.
 
@@ -15,7 +17,7 @@ Create an exact `McpServerSpec` and an application-owned `McpAccessPolicy`, then
 - `authorizeCall` checks current permission using the **original** `ToolInvocation`. It runs on the writer immediately before dispatch, even when the directory is cached. Implement it as a bounded thread-safe Host check; it is not a network authorization protocol or a new permission ledger.
 - The provider `ContributionIdentity` belongs to the Host runtime. Change its revision or Host generation when executable/policy semantics change. Per-call current permission remains separately checked.
 
-The standalone example demonstrates these checks, fixed package integrity, one owner with two Sessions, and a real adapter with controlled SSE. It does not measure online model quality.
+The [standalone example](../../examples/mcp-standalone/README.md) demonstrates these checks, fixed package integrity, one owner with two Sessions, and a real adapter with controlled SSE. It does not measure online model quality.
 
 ## Protocol and outcome contract
 
@@ -27,7 +29,7 @@ Normal `complete` results preserve ordered text and optional object `structuredC
 
 MRTR `input_required`, Tasks and rich/resource result parts are explicitly unsupported/UNKNOWN/STOP when received after dispatch. No input response, automatic URI fetch, synthetic Wait, WRITE binding or retry is created. Empty client capabilities also lets conforming servers refuse an interaction requiring capabilities this client does not implement. A server-to-client JSON-RPC request fails the connection; this client never sends a JSON-RPC response.
 
-The module's I/O request budget starts at handler acceptance, including its owned queue. The common Kernel remains the authority for a Run's cancellation, deadline and termination. Existing Run cancellation, RunStop and unexpected-exception semantics are unchanged by this package. Its Tool timeout contract preserves uncertainty and stops automatic continuation when an admitted handler has no authoritative result; the corresponding cross-layer regression is part of this delivery, not an extra grace-period assumption.
+The module's I/O request budget starts at handler acceptance, including its owned queue. The common Kernel remains the authority for a Run's cancellation, deadline and termination. Existing Run cancellation, RunStop and unexpected-exception semantics are unchanged by this package. Its Tool timeout contract preserves uncertainty and stops automatic continuation when an admitted handler has no authoritative result. Timeout does not grant an additional grace period.
 
 ## Bounds and ownership
 

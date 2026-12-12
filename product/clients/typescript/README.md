@@ -1,10 +1,10 @@
 # Longo App Protocol TypeScript client
 
-This directory contains the first-party, dependency-free runtime client for
-the incubating Longo App Protocol. It is deliberately private and
-is not a published package yet.
+English | [简体中文](README.zh.md)
 
-The Java Runtime owns semantic validation and writes. This client owns only:
+This is the TypeScript client for the Longo App Protocol. It has no JavaScript runtime dependencies and is currently used from the source repository, not published to npm.
+
+The Java process validates operations and manages execution. The client handles:
 
 - strict, bounded JSONL framing and response correlation;
 - protocol-version negotiation and bounded concurrent multi-task lifecycle;
@@ -15,8 +15,7 @@ The Java Runtime owns semantic validation and writes. This client owns only:
   model profiles, parent closure and the closed `COMPLETED/INCOMPLETE` committed-tail enum;
 - exact-argv, no-shell child-process supervision.
 
-It does not implement an Agent loop, Session store, Effect policy, approval
-runtime semantics, verification policy, durable recovery, sandbox, or remote service.
+It does not implement an Agent loop, Session store, Effect policy, approval runtime semantics, verification policy, durable recovery, sandbox, or remote service. Use the [App Server protocol reference](https://github.com/ohyusu/longo/blob/main/docs/reference/APP_SERVER_PROTOCOL.md) for exact method and capability contracts.
 
 ## Verify
 
@@ -34,19 +33,19 @@ build. Generated protocol declarations live in
 
 ## Installed package verification
 
-Build, create a local tarball, and consume it from a fresh directory:
+Build a local package and test it from a fresh directory:
 
 ```sh
 python3 scripts/verify-typescript-package.py
 ```
 
-This gate is also the final stage of `verify-typescript-client.sh`. It checks all
+This check is also the final stage of `verify-typescript-client.sh`. It checks all
 nine package-name exports under Node and Bun, shared constructor/error identity,
 strict external NodeNext declarations, and a browser build of the `./client`
 entry. Use `--output PATH` to retain verification evidence outside the checkout. It does not start
 a Java service, publish a package, or grant Managed/production qualification.
 
-`npm pack --ignore-scripts` requires a completed `bun run build`. Only `dist`
+`npm pack --ignore-scripts` requires a completed `bun run build`. Only `dist`, the two language editions of the README
 and normal package metadata are shipped. The generated protocol declarations
 are included under `dist/types`; no package export reaches checkout sources.
 Bun ESM splitting preserves shared class identity across the root and subpaths.
@@ -76,6 +75,7 @@ model/workspace configuration. No shell is involved:
 ```ts
 import {
   LongoAppClient,
+  plainPromptSubmission,
   spawnAppServer,
 } from "@ohyusu/longo-app-client";
 
@@ -89,40 +89,37 @@ const client = new LongoAppClient(transport, {
   clientVersion: "my-longo-host/0.1.0",
 });
 
-await client.initialize();
-const run = await client.startRun({
-  prompt: "Fix the failing test and verify the focused module.",
-  inputId: crypto.randomUUID(),
-  sessionId: "",
-  intent: "NORMAL",
-  approvalPolicy: "REQUEST_APPROVAL",
-  metadata: {},
-});
-
-// A Host that advertises parallelRuns can run independent Sessions
-// concurrently. Events and terminal values stay keyed by Java-issued Run ID.
-const parallel = await client.startRun({
-  prompt: "Audit the persistence boundary in parallel.",
-  inputId: crypto.randomUUID(),
-  sessionId: "",
-  intent: "NORMAL",
-  approvalPolicy: "AUTO_REVIEW",
-  metadata: {},
-});
-const [terminal, parallelTerminal] = await Promise.all([
-  client.waitForTerminal(run.runId),
-  client.waitForTerminal(parallel.runId),
-]);
-await client.shutdown();
+try {
+  await client.initialize();
+  const run = await client.startRun({
+    prompt: plainPromptSubmission("Reply with a one-sentence greeting."),
+    inputId: crypto.randomUUID(),
+    sessionId: "",
+    intent: "NORMAL",
+    approvalPolicy: "REQUEST_APPROVAL",
+    metadata: {},
+  });
+  if (run.outcome === "STARTED") {
+    const terminal = await client.waitForTerminal(run.runId);
+    console.log(terminal.finalText);
+  }
+  await client.shutdown();
+} finally {
+  await client.close();
+}
 ```
 
-Every start requires `NORMAL` or `RECOVERY`. Never send `RECOVERY` for an
-arbitrary Session: first call capability-gated `recoverSession(...)`, then use
-the returned target exactly once. The Java Host rejects incomplete ordinary
-continuation, non-recovery targets, spent recovery branches and recovery of a
-completed boundary before Provider construction.
+A new task gets a fresh `inputId`. To retry the same submission, retain its
+original identity and parameters. An `ALREADY_COMMITTED` response refers to
+the original Run and produces no new terminal event. Before sending a request, retain the exact input identity and parameters. `AppRequestNotSent` means the client rejected a queued request before its first write; a transport failure after handing it to the transport cannot prove non-admission. Resolve the original task or receipt rather than minting a new input ID. Hosts that advertise
+`parallelRuns` can run independent Sessions concurrently up to `maxActiveRuns`.
 
-Approval requests are observed through `onEvent`; a host must render the exact
+Use `NORMAL` for an ordinary task. To resume an interrupted task, call
+`recoverSession(...)` and start the returned target with `RECOVERY`.
+`DELIVERY_RECOVERY` is available when the Host advertises `deliveryRecovery`
+and the completed Session has outstanding workspace verification.
+
+Approval requests are observed through `onEvent`; the integrating client must render the exact
 request and call `respondApproval`. Accepting an event is not permission to
 invent or widen an operation. A client protocol violation closes the owned
 process and rejects every pending request/run waiter.
@@ -149,5 +146,5 @@ to the transport's exact process epoch, then call `reattachRuntime()` to read
 current Run facts. There is no remote auth,
 multi-tenant daemon, or public compatibility promise. Publication still
 requires the cross-language golden corpus, transport/race/soak evidence,
-security review, and two first-party consumers documented in
-`docs/reference/APP_SERVER_PROTOCOL.zh.md`.
+security review and the two first-party consumers described in the
+[App Server protocol reference](https://github.com/ohyusu/longo/blob/main/docs/reference/APP_SERVER_PROTOCOL.md).

@@ -1,10 +1,12 @@
-# Managed business WRITE consumer
+# Managed business writes: campaign publication
 
-This entry point uses the same public application author, original Release, Managed Session HTTP API, approval adoption, and Operations proof resolver as the installed product. The independent business target is a conditional campaign publication in PostgreSQL.
+English | [简体中文](MANAGED.zh.md)
+
+This application demonstrates conditional campaign publication in PostgreSQL through the same public application interface, Release, Managed Session HTTP API, approval and Operations recovery entry points used by the installed product. It recovers an already executed operation using its original receipt, rather than publishing again.
 
 This same-version verification consumer uses internal material codecs for qualification and evidence checks. They are not part of the supported application author contract.
 
-The qualification and access policy supplied by this example are **controlled integration fixtures**. The local qualification reader explicitly uses `INTEGRATION_TEST`; its ACTIVE record authorizes only the recorded fixture runtime and deployment. It does not change the installed distribution's `NOT_GRANTED` status, establish enterprise SSO, grant a production runtime qualification, or qualify arbitrary Java writes.
+The qualification and access policy supplied by this example are **controlled integration fixtures**. The local qualification reader explicitly uses `INTEGRATION_TEST`; its `ACTIVE` record has scope `INTEGRATION_TEST_ONLY` and authorizes only the recorded fixture runtime and deployment. It does not change the installed distribution's `NOT_GRANTED` status, establish enterprise SSO, grant a production runtime qualification, or qualify arbitrary Java writes.
 
 ## Application contract
 
@@ -37,7 +39,7 @@ The public approval view preserves the exact business key and final input string
 
 Tool execution outcome, runtime result admission, and target effect knowledge are independent. A target's business rejection is not runtime `ResultAdmission.REJECTED`. A successful Tool handler alone cannot prove a business effect. The public `TARGET_RECEIPT` evidence must reference the exact retained receipt and join the original operation, original target, and original Tool result.
 
-The transaction provides the guarantee for this same-database example. A remote HTTP service or another database must supply its own original-operation receipt contract; this interface cannot manufacture distributed atomicity.
+The target transaction provides the guarantee in this example. A remote HTTP service or another database needs its own original-operation receipt contract; implementing this interface does not make distributed writes atomic.
 
 ## Verification driver
 
@@ -68,10 +70,12 @@ python3 examples/campaign-publish-consumer/verify-managed.py \
   --package "$MANAGED_PACKAGE" \
   --compiler-home "$JDK17_HOME" --java-home "$JAVA_HOME" \
   --output "$PWD/target/campaign-verification" \
-  --database-map "$DATABASE_MAP"
+  --case exact --database-map "$DATABASE_MAP"
 ```
 
 Repeat `--case` to select individual cases. With `--compile-only`, the driver builds the consumer JAR without a database assignment. An optional `--retained-root` shares immutable JDK and artifact bytes across cases.
+
+The single assignment above exercises only the normal `exact` path. To run all cases, remove `--case exact` and supply nine distinct database assignments under `cases` for `exact`, `lost_ack`, `cancelled`, `revoke_target`, `revoke_dispatch`, `stale_revision`, `digest_conflict`, `untyped`, `tampered_original`.
 
 ## Owned empty PostgreSQL cluster
 

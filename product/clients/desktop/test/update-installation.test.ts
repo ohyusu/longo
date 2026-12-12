@@ -52,7 +52,7 @@ function fixture() {
     quitAndInstall: (): void => { calls.push("install"); },
   });
   const ctx = {
-    ipcMain: { handle: (channel: string, handler: Handler): void => { handlers.set(channel, handler); } },
+    ipcMain: { on: () => undefined, handle: (channel: string, handler: Handler): void => { handlers.set(channel, handler); } },
     DESKTOP_CHANNELS,
     trustedSender: () => true,
     allowPrereleaseUpdates: () => false,
@@ -66,6 +66,12 @@ function fixture() {
     javaHost: host as typeof host | undefined,
     javaHostEndpoints: new WeakMap([[host, endpoint]]),
     busy: false,
+    updaterLoads: 0,
+    loadDesktopModule: (name: string) => {
+      assert.equal(name, "electron-updater");
+      ctx.updaterLoads += 1;
+      return { autoUpdater };
+    },
     autoUpdater,
     supported: (value: unknown): Result => ({ supported: true, value }),
     unsupported: (reason: string): Result => ({ supported: false, reason }),
@@ -90,7 +96,7 @@ function fixture() {
         });
       },
     } } },
-    Response, AbortSignal,
+    Response, AbortSignal, setTimeout,
   };
   // Execute the actual IPC registration and lifecycle functions without starting
   // Electron. Only the updater, native process and authenticated HTTP effects are
@@ -99,10 +105,10 @@ function fixture() {
     declaration("requestIdleHostShutdown", idle),
     declaration("isVersion"),
     declaration("installAvailableUpdate"),
-    declaration("configureUpdater"),
+    "let configuredUpdater;",
+    declaration("getDesktopUpdater"),
     declaration("registerDesktopBridge"),
     "registerDesktopBridge();",
-    "configureUpdater();",
   ].join("\n");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -115,6 +121,21 @@ function fixture() {
   };
   return { ctx, calls, download, host, endpoint, invoke };
 }
+
+test("loads and configures the platform updater once on the first packaged update action", async () => {
+  const f = fixture();
+  assert.equal(f.ctx.updaterLoads, 0);
+  f.ctx.app.isPackaged = false;
+  assert.equal((await f.invoke(DESKTOP_CHANNELS.checkUpdate)).supported, false);
+  assert.equal(f.ctx.updaterLoads, 0);
+
+  f.ctx.app.isPackaged = true;
+  assert.equal((await f.invoke(DESKTOP_CHANNELS.checkUpdate)).supported, true);
+  assert.equal((await f.invoke(DESKTOP_CHANNELS.checkUpdate)).supported, true);
+  assert.equal(f.ctx.updaterLoads, 1);
+  assert.equal(f.ctx.autoUpdater.listenerCount("update-available"), 1);
+  assert.equal(f.ctx.autoUpdater.listenerCount("update-not-available"), 1);
+});
 
 for (const [available, remoteVersion, expectedVersion] of [
   [false, "3.0.0", "4.0.0"],
@@ -185,6 +206,23 @@ test("a lost shutdown response never authorizes forced stop or installation", as
   assert.equal(f.ctx.javaHost, f.host);
   assert.deepEqual(f.calls, ["download", "downloaded", "cancel-restart"]);
 });
+
+for (const firstStatus of [503, undefined]) {
+  test("uncertain shutdown restores only the original workspace after completion " + firstStatus, async () => {
+    const f = fixture();
+    f.download.resolve();
+    const paths: string[] = [];
+    f.ctx.mainWindow.webContents.session.fetch = async (url: string) => {
+      paths.push(new URL(url).pathname);
+      if (paths.length === 1 && firstStatus === undefined) throw new Error("lost response");
+      const status = paths.length === 1 ? firstStatus ?? 503 : paths.length === 2 ? 202 : 204;
+      return new Response(null, { status, headers: { "X-CompileFlow-Instance": f.endpoint.epoch } });
+    };
+    assert.deepEqual(await f.invoke(), { supported: false, reason: "desktop.productRestartUnavailable" });
+    assert.deepEqual(paths, ["/_shutdown-if-idle", "/_idle-shutdown-status", "/_idle-shutdown-status"]);
+    assert.deepEqual(f.calls, ["download", "downloaded", "cancel-restart", "physical-stop", "restart"]);
+  });
+}
 
 test("a permit from an old owner cannot stop a replacement owner", async () => {
   const f = fixture();

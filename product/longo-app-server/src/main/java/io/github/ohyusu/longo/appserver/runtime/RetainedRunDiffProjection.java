@@ -16,6 +16,18 @@ final class RetainedRunDiffProjection {
 
     static AppProtocol.WorkspaceDiffResult read(CodeRetainedRuns host, AppServerRunContext context,
             AppProtocol.WorkspaceDiffParams params, Consumer<CodeWorkspaceDiffEntry> advertise) {
+        synchronized (context.projection()) {
+            context.projection().requireDiffSnapshot(params);
+            if (params.cursor() > 0 && params.snapshotId().filter("terminal"::equals).isPresent()
+                    && (!context.terminal() || !context.task().survivesTransportClose())) {
+                throw new IllegalArgumentException("No retained workspace Diff snapshot");
+            }
+            return readBound(host, context, params, advertise);
+        }
+    }
+
+    private static AppProtocol.WorkspaceDiffResult readBound(CodeRetainedRuns host, AppServerRunContext context,
+            AppProtocol.WorkspaceDiffParams params, Consumer<CodeWorkspaceDiffEntry> advertise) {
         if (!context.terminal() || !context.task().survivesTransportClose()) {
             return context
                 .projection()

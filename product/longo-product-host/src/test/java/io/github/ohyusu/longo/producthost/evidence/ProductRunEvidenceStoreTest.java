@@ -486,6 +486,40 @@ final class ProductRunEvidenceStoreTest {
         CodeArtifactPage restored = restarted.readArtifact(uri, patchDigest, patch.length, 0, 1_024);
         assertThat(restored.bytes()).isEqualTo(patch);
         assertThat(restored.endOfArtifact()).isTrue();
+        var shared = SessionId.of("shared-artifact-session");
+        writer.write(new CodeSessionRunEvidence(shared, evidence.sessionVersion(), evidence.runId(), evidence.occurredAt(),
+                evidence.terminalType(), evidence.data(), evidence.diffEntries()), (requested, offset, maximum) -> restored);
+        restarted.deleteSession(session);
+        assertThat(restarted.readArtifact(uri, patchDigest, patch.length, 0, 1024).bytes()).isEqualTo(patch);
+        restarted.deleteSession(shared);
+        try (var paths = Files.walk(state)) {
+            assertThat(paths.noneMatch(path -> path.getFileName().toString().equals(uri.substring(11) + ".data"))).isTrue();
+        }
+    }
+
+    @Test
+    void keepsAllChangedPathsWhenAvailablePatchesExceedRetention() throws Exception {
+        Path workspace = Files.createDirectory(temporary.resolve("workspace"));
+        Path state = privateDirectory("state");
+        var session = SessionId.of("session-patch-budget");
+        byte[] patch = "patch".getBytes(StandardCharsets.UTF_8);
+        String digest = sha256(patch);
+        var entries = java.util.stream.IntStream.range(0, 513).mapToObj(i ->
+                new CodeWorkspaceDiffEntry("item-" + i, "absent", "b".repeat(64), 1, 0,
+                        "artifact://%032x".formatted(i), digest, patch.length, true, "", "")).toList();
+        var data = new java.util.LinkedHashMap<>(terminalData("b".repeat(64)));
+        data.put("changeCount", 513);
+        var run = RunId.of("run-patch-budget");
+        var writer = new ProductRunEvidenceStore(state, workspace);
+        writer.write(new CodeSessionRunEvidence(session, 3, run, Instant.parse("2026-08-16T09:00:03Z"),
+                CodeSessionRunEvidence.TerminalType.COMPLETED, data, entries),
+                (uri, offset, max) -> new CodeArtifactPage(uri, digest, patch.length, 0, patch, true));
+        var restored = new ProductRunEvidenceStore(state, workspace).exactRun(session, run).orElseThrow().diffEntries();
+        assertThat(restored).hasSize(513);
+        assertThat(restored.stream().filter(CodeWorkspaceDiffEntry::patchAvailable)).hasSize(512);
+        assertThat(restored.stream().filter(entry -> !entry.patchAvailable())).singleElement()
+                .satisfies(entry -> assertThat(entry.unavailableReasonCode())
+                        .isEqualTo(CodeWorkspaceDiffEntry.ARTIFACT_RETENTION_FAILED));
     }
 
     @Test

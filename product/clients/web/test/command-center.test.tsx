@@ -96,7 +96,7 @@ describe("CommandCenter", () => {
     expect(onSelectReference).not.toHaveBeenCalled();
   });
 
-  test("keeps previous file results visible until a refined search settles", async () => {
+  test("disables previous file candidates while a refined search is pending", async () => {
     const first = {
       id: `workspace-ref:${"1".repeat(64)}`,
       type: "file" as const,
@@ -150,7 +150,9 @@ describe("CommandCenter", () => {
     await userEvent.type(input, "S");
     await waitFor(() => expect(searchReferences).toHaveBeenLastCalledWith("OrderS"));
 
-    expect(screen.getByRole("option", { name: first.label })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: first.label })).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("combobox")).toBeTruthy();
     expect(screen.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
 
     release({

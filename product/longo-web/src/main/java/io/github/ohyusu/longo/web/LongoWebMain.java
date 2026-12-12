@@ -4,7 +4,6 @@ import io.github.ohyusu.longo.appserver.LongoAppServerMain;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocol;
 import io.github.ohyusu.longo.appserver.protocol.AppProtocolSchema;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -21,8 +20,6 @@ import java.util.function.Supplier;
  * Foreground entry point used by {@code longo code --web}.
  */
 public final class LongoWebMain {
-    private static final ObjectMapper JSON = JsonMapper.builder().build();
-
     private LongoWebMain() {
     }
 
@@ -158,7 +155,7 @@ public final class LongoWebMain {
         }
         String capability = bootstrapUri.getRawFragment().substring("token=".length());
         return "{\"protocolVersion\":1,\"pid\":" + pid + ",\"port\":" + origin.getPort() + ",\"epoch\":\"" + epoch
-                + "\",\"appProtocolSha256\":\"" + AppProtocolSchema.sha256() + "\",\"capability\":\"" + capability
+                + "\",\"appProtocolSha256\":\"" + AppProtocolSchema.runtimeSha256() + "\",\"capability\":\"" + capability
                 + "\"}";
     }
 
@@ -179,7 +176,7 @@ public final class LongoWebMain {
         value.put("status", result.status());
         value.put("checkedAt", result.checkedAt());
         try {
-            return JSON.writeValueAsString(value);
+            return JsonMapper.shared().writeValueAsString(value);
         } catch (JacksonException impossible) {
             throw new IllegalStateException("Could not encode Provider status", impossible);
         }

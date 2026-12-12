@@ -1,0 +1,370 @@
+{
+  "legacy": {},
+  "pairs": {
+    "CHANGELOG.md": {
+      "en": "e06585d8b67f0e522e7a3d66d560143b4cfbf227f6e8ec6bfcb1ead9a2d19204",
+      "zh": "8f3290cffb81c410000e76cb399105140b6bba2c312a7168b6b5cd3d77b34538"
+    },
+    "CONTRIBUTING.md": {
+      "en": "15bd391254253526fc313f92b01fe4a4673a353f8bdb402c3df41b2af511bbcc",
+      "zh": "25ee9c9e6918a9079234d149c9357b5be82cbb888a97259409c4418856cb9338"
+    },
+    "README.md": {
+      "en": "1f8ae3ac5090b6379f6f01ec48a3eff8684d4cad82fddb1173adb5c005acf0a7",
+      "zh": "3866574f6cfdfecb4b32deebe0ba8ce6185a90c237166a5df8e2c517fdb7b7fc"
+    },
+    "SECURITY.md": {
+      "en": "8d517b7c4b3eafd70919fddc81289293986f92cc8dce8d67c4b3e864dbdb7865",
+      "zh": "d997a730fed9b58a934d957f68dd22c3adc06fb5e2eed0d0bfc67160d7616ce8"
+    },
+    "SUPPORT.md": {
+      "en": "d0a34f53cc82eef5dd2465f60e2f875274196db5bd9d5040865ba6b7929e9801",
+      "zh": "d71265f0fff6e5720c1f86aa34ab7ab27ab447061bdb1074d4ae3b009fa340f8"
+    },
+    "docs/COMPATIBILITY_POLICY.md": {
+      "en": "878cf55f590770ed3af9dd031d0f86a829e7ee899328e24a503d41fb7e379116",
+      "zh": "ff1b6c2e71fa59e62229468007a0c8e55d43d1821bffd281cf3b2138ec592ebf"
+    },
+    "docs/LOCALIZATION.md": {
+      "en": "d2ba731136c94560d87c58965530d35fae41f903983e12d2d4a28c70e672364a",
+      "zh": "4db1356edf5b9221e0230e1f1fb26102e1a2120304036def0b2b48515d77f78f"
+    },
+    "docs/README.md": {
+      "en": "aff2b1b11fade56189a252e72eb82496889835063998396cfd13e7ed5d5b4823",
+      "zh": "0dd1c661eb8a36d98a0899c4e415d8827328fc9e178e1641e3c789b509f2001a"
+    },
+    "docs/RELEASING.md": {
+      "en": "ef77211afea313175cd702db8600bf6ab5ce5c38623ac6c682bc4314fe60be64",
+      "zh": "f7ffffdf7ad66f32fdd95e0e363ba643be44294771c05cca557bb8f363beb7ae"
+    },
+    "docs/architecture/ARCHITECTURE_PRINCIPLES.md": {
+      "en": "530099fb8e102d2546acea0eae5fe4343b34b8e53b561b033448e99d733f4955",
+      "zh": "d565caa97f3a005215d05e8e19dafeae05430e5e20f3ac09fd6a6e42f1edf419"
+    },
+    "docs/architecture/HARNESS_CONTRACT.md": {
+      "en": "f8035443bbf83c8fca211e0ab275de8d4964adc8dd2d0fb08d882f9ae75cf8e1",
+      "zh": "3ded038eb70f6f88bedc00c66561f8f5d3d6501dbb6d6b89c71707b33a65a064"
+    },
+    "docs/architecture/KERNEL_CONTRACT.md": {
+      "en": "e9fc62edae40c428ca07d0bad3aaf83875e2d23b2a6daea96427c5c2711af40a",
+      "zh": "05b091fa1a1c92d1f0bfc5187b09eb6f9f9fcfde3529192009441a07531b82c2"
+    },
+    "docs/architecture/KERNEL_FOOTPRINT_BUDGET.md": {
+      "en": "5c75d60113dc74a6b2b79871147c92902fac0623746e04570ff01ef0d449be57",
+      "zh": "3a6c9b13ff3defa6cbc5a6a1b48c44b014555bd0a2bcc9ed67354f56447e37be"
+    },
+    "docs/architecture/LONGO_ARCHITECTURE.md": {
+      "en": "244ac182d9e8be9b55e908b5873867419dbfa19b82411792b1aa1f3fffb86a28",
+      "zh": "b863d4289ec7c573434dd76f8a8d6be0c82cf03c11792ed0943c2f1f8fb846f3"
+    },
+    "docs/architecture/PACKAGE_LAYOUT.md": {
+      "en": "3abc58e37de935cbc1b751288c60c2c1b49c2f019ea8c3bbb17c469a6f9581e1",
+      "zh": "2121d8db96f37b37eaa329d0e596ca4e413734e1da5a0f129121368bfdc927f4"
+    },
+    "docs/architecture/README.md": {
+      "en": "4aed6220206ea39e3f5b324c5ed2efabc374923b2a3185545fbca88f65829182",
+      "zh": "ad0aeead10c12f3446a66b49f47b7964e4651458b61bed32b2459cc2cdbea443"
+    },
+    "docs/guides/FIRST_MODEL.md": {
+      "en": "c29cbd7015d9c7afc4c509d912391e8bb5c6bdff1f06f0effef4317707869ac1",
+      "zh": "418812304320f9d8e57a0f5871536fb6a62d2bb4b079de8b3fee83bf2b6da29c"
+    },
+    "docs/guides/model-attempt-accounting.md": {
+      "en": "3e608bfdfac4471e250768e5979676305600bc0d3bda3895df7e9dac237c851f",
+      "zh": "dee5e3558e6f365743ea549017a18f3f5a46db5672c2145cd4087aa3fd1f9809"
+    },
+    "docs/product/LONGO_CODE.md": {
+      "en": "4176de6c1b56b000af8dfac5a7642358196a9f5460f60ca9818590d58dd6dd7a",
+      "zh": "3465ac06ac108f8268952a491dc9fd501b6870698417f0bcf48a5bbbe4b73194"
+    },
+    "docs/reference/ADVERSARIAL_RELIABILITY_BENCHMARK.md": {
+      "en": "784a957c7aef3bd1670923fb73decdb7e301abbdbc4765503eb99f7445a83440",
+      "zh": "ddd945be497bd362dddc0473e79b44659a74fee36f2f77469759cb7df22647a7"
+    },
+    "docs/reference/APP_SERVER_PROTOCOL.md": {
+      "en": "30698cd44a5d95be972715fd6ed791c6779f0b7eda25f64aa3670cc6e7e22c03",
+      "zh": "d84509f950ad07548149775ca4010249c3534b783b15b2440b7e8fcd86e465a9"
+    },
+    "docs/reference/CAPABILITY_COMPOSITION.md": {
+      "en": "18346e3a6f8e51981050e39c5ac8b0efdb8a1701300a1102ca3af4c31a4b30a8",
+      "zh": "743b7822227f9a240f57fb9d741d4ce58d465d0d7cfeecf9ce080c631228b64d"
+    },
+    "docs/reference/CODE_AGENT.md": {
+      "en": "9d5da628666b8376aa20f3b3fba25cd8b138542116d048b63df7e4e5425593ed",
+      "zh": "ad4d0273df89c13fb35cbf2bab0430fc470089449f041e3e473b440681b9273c"
+    },
+    "docs/reference/DURABLE_CONFORMANCE.md": {
+      "en": "231907953ccafdec33b00f1cb909bdf1442e7809c9cf919c13b3e6b4bf35b31a",
+      "zh": "802e7d7bdf587cbb664fc4c026a95c63f9e2def3596d52cb8ceb79211643bb00"
+    },
+    "docs/reference/DURABLE_OPERATIONS.md": {
+      "en": "278c90759d0ba175089f856704eddab1f4b6e8fa3b1e482d23677a6b22194c4e",
+      "zh": "1ecdac5ff5010a3ba5d3cb7055f8d869fe1c8d650539b5df3e2f012deac635c1"
+    },
+    "docs/reference/ENTERPRISE_ADOPTION.md": {
+      "en": "dbfdfba1398d33c294886fbece0514bde2f198cd0ae175796a474c5405fadf2f",
+      "zh": "da8d6c89399a6fd6432bdeb60b98eacac5fee16fb3d0e655bfec974fb202f0b6"
+    },
+    "docs/reference/EVALUATION_BASELINE.md": {
+      "en": "5438c97ed56052428bd83cf65e611cceddf6bfc8f4718e33116d97a58881ab1c",
+      "zh": "84159815d421bf6bf62a4b73e562fdf986eab7cb401e3e3f2606e645ee1afe4b"
+    },
+    "docs/reference/EXECUTION_RELIABILITY.md": {
+      "en": "2d31e304806f045c45541efb284f4e402a80593f783a04ec942a2592ac2424a1",
+      "zh": "c118ca1aefe6e36e3b27a037647ff2f0b5e5b4176004a065b01c0fded862f813"
+    },
+    "docs/reference/HARNESSBENCH.md": {
+      "en": "2131bca48ccaea6dd0ca5666f513be61ee8191d906b5fe573e7f9d58fc30d0d1",
+      "zh": "0d320ebc76f4ccbdc902f9ad3d935efd81d39c04181ad6bc54eb96bc457c99f8"
+    },
+    "docs/reference/OPENTELEMETRY.md": {
+      "en": "859acfad35c199881a4f3ee33b1fc4dd30c7b2d990e55890081ce0313a0d2958",
+      "zh": "81b88f8906d05c18155a018ff67f478e6284a10e3d079791c498f7b72884d70e"
+    },
+    "docs/reference/OPERATIONS_RUNBOOK.md": {
+      "en": "2e61379f22e462ee495b6951526ef190e3744532aafd1bb21549250879cc4361",
+      "zh": "5732abd45759ad3d693d75aea085a532048f74aec5cfd6d4ef697fecc731eba5"
+    },
+    "docs/reference/PERFORMANCE_BASELINE.md": {
+      "en": "c43e55f2a0a3c074a11efb3e3e6cd051f8b748f162fe395baf6aa2f6f6241ee2",
+      "zh": "96d2b79916bc11bfdca9b4dc2b1375181b48720da2c0d56bcc32e905c62e66b0"
+    },
+    "docs/reference/PERSISTENT_AUDIT.md": {
+      "en": "873f27625c815e45a93d90715a17ae7e030cbf7720f5a977421dd282f5229433",
+      "zh": "805e1d40c943a30360fef3251b660b4debd77bdacf111630878d397078839897"
+    },
+    "docs/reference/POSTGRES_SESSION.md": {
+      "en": "df48b77597d648c48cdffc3d0dbb154ff5c1df6c4000d2c2270693ee40ba00d2",
+      "zh": "ee6065d867215018cc11c0c1a458455e81c9df491c4848ee4b6acf8608b1da73"
+    },
+    "docs/reference/PRODUCT_HOST.md": {
+      "en": "6712aee8b37e51b1e4663e6921934245dc0cfb0c7d13d680f99f3449a9a3aa1d",
+      "zh": "befa043b527d856e36b4fa73d44cafd3ad327d538b45868076645b51ac7e8460"
+    },
+    "docs/reference/PROVIDER_CONFORMANCE.md": {
+      "en": "c3159c83661c129bbe40326781018b1c75b353c301d30ce0c730a7d0f0246930",
+      "zh": "db5e7878efa90b52995ccf83b04ff8278cc7723a3c508dd1eb16d5560f26514d"
+    },
+    "docs/reference/RELEASE_CRITERIA.md": {
+      "en": "67661b0b9334ac8de7bcc1b0adcf48f24a89c13c6468e1b0975d428a18113285",
+      "zh": "cf868c52204c508af390d8f97f9e5916e0407ae09691cc97a9bcb002df5ad0e2"
+    },
+    "docs/reference/THREAT_MODEL.md": {
+      "en": "fd216b3c33d8f583b8aafe85b72256687821538d054d123b20ffd379dc2ce85d",
+      "zh": "ddb9c302943625be153dfbb17239c6163d30338d3240165936ce5cfaad5bdcc7"
+    },
+    "docs/reference/WEB_SEARCH_EVIDENCE.md": {
+      "en": "1b175bc0fc5f7073371206243db90c2d809b7a31e17c7ca2ba838b492a224b7c",
+      "zh": "ccc43cd86e71d02a08ddfb5125ad35ac01be5a921e5a716280d6ee2c87482acf"
+    },
+    "evals/code/README.md": {
+      "en": "c8a1c8cfe97eec84fa49c6d329ddfdf6644941a66348ccc4cf7549d9020cbae2",
+      "zh": "196b7d4db0df5195f2c1323eba977ed3abd49028691821d21df774b588d85338"
+    },
+    "evals/code/provider-meter-host-src/README.md": {
+      "en": "c7980770b1b409c5929862f1edeff9d8f20ca7e1f732ff034e6040862097cb9e",
+      "zh": "12d25b00c677549fee5c74274650bea72ae6fe9acc07570e226ac6a0d0a02c9f"
+    },
+    "examples/acp-standalone/README.md": {
+      "en": "510c85ec84f9c7f9696767d302340ec714d39cdf8e45c63f3804baf2018cd15e",
+      "zh": "8b15bd15c100e66ad330b9187834f260481356af416a903d3decf8b25c3dda13"
+    },
+    "examples/campaign-publish-consumer/MANAGED.md": {
+      "en": "95ccdf95d7ee73131446bc141bb3844d02b627c8f81ec9d33b9f997824774183",
+      "zh": "f3f03befc25024e759c1ea34492fc140b978e80ab19b6872a3f077885148b0d6"
+    },
+    "examples/campaign-publish-consumer/README.md": {
+      "en": "d1547f368bd56ac2c83582c8fa3d4a5d4ad63b72cf0d25a3eeb3181a73ee0750",
+      "zh": "b42a8b135ab868a80ebf4d7155e2eed7af90df47a9c523f73c5045cf0c2cce72"
+    },
+    "examples/child-session-standalone/README.md": {
+      "en": "32b5e8445f6bba8baf2949253c011a026bd3e78c6519cb7a9ad0f21d86e731d1",
+      "zh": "bc2c31270d40380c0b3aaca8450d740e2396f634087623f7d85105367fb6cc12"
+    },
+    "examples/context-operation-standalone/README.md": {
+      "en": "69534d1517ffefb1d43ab6092e508a66d44f3026d0f908d97518799822c020e5",
+      "zh": "1aee5611b061d6f90694c2102b9d389e72f2e98980934b96b9c5ac2f408430c2"
+    },
+    "examples/context-preview-standalone/README.md": {
+      "en": "f9ac915812bba74610392d53caf4cff4e724187cea225045224608ea14fffa10",
+      "zh": "bedb4dcc12503d4e227dccf51cb3d9299a67cc69e23b4cac9092bc736e2e6d6a"
+    },
+    "examples/diagnostics-standalone/README.md": {
+      "en": "35af0d44647612c0d85cf61585431946fd488e9355c121ce92a99c6decd7c228",
+      "zh": "4260f4cbb8e8864517d5a6e596ba40e18383633e40540b9a14d75febea6543d8"
+    },
+    "examples/durable-async-operation-standalone/README.md": {
+      "en": "b0c247a5f96f21376b83bb3393b478f968991aaf0c8358782cbedf3fd582221e",
+      "zh": "974b5374f0c532bfc3926b4c4f5983ef700cc865342abb133c32f590f472cc5e"
+    },
+    "examples/durable-model-progress-standalone/README.md": {
+      "en": "9d3cee12230738791d8777a452af4c510070838d75cee547ead106cfa16e58c6",
+      "zh": "2672124c4e46ae60e1ef5a7ef19cb160592f3564b102495524e899adfdc7a502"
+    },
+    "examples/enterprise-read-standalone/README.md": {
+      "en": "2e81bc69749c14ec28a96f331c8d8af1b3ddb4bb5b46b6adb1ff6c8e38e05638",
+      "zh": "76c2c0858469d0884b061d288a9ba68f00e24b3a3634905938bfa3db2fa99d36"
+    },
+    "examples/local-session-standalone/README.md": {
+      "en": "3957b0de96caa6f9bf9e5cffcb60576bd198b7a433c1892a362802dbcdc1b046",
+      "zh": "7cd232692d27fdd8bdeb3ee5c3f06e717efef9c7e7ab5062b621cca48ca8be8c"
+    },
+    "examples/longo-example-harness/README.md": {
+      "en": "22dfa508f279fb1a121839fd6265bec0793edd0230ffff62153e3c438357f64c",
+      "zh": "8eff565fec5c2b9f0e6163e0a6bba28337dfcb5c4d137897006d98201ecc2dca"
+    },
+    "examples/longo-example-managed/README.md": {
+      "en": "d446ef2d090f73e84571075b2356e05755317f06f3b209ad687c59cc3f413914",
+      "zh": "ceb1b9a9e610732047cd6758ac8c3bceddedb730633294abeb73770ab18998a5"
+    },
+    "examples/managed-application-standalone/README.md": {
+      "en": "eb95c2c6800a1a3cb075a29a964deb12ba8e53ec509af672fd3498615cea085b",
+      "zh": "c23e6295c97f2123f6184e351fb82c65a74a06723d3cebea40ad4ecbaeff108e"
+    },
+    "examples/managed-appserver-standalone/README.md": {
+      "en": "89904c929716f525b128be237bd8ef60f0ec3a19ce57e319bb1f21fb23d06b42",
+      "zh": "e66f30d3a349b95604393a9dc5a1e79cb994f419ce6a0b75a6823c18dfa7ce4e"
+    },
+    "examples/managed-child-standalone/README.md": {
+      "en": "bd3903cc8ca1402de429f645d314dbb8736ddc05db12da4518c4d7a9567baf11",
+      "zh": "408eae482e3eb6dd1d6e4a38fee982002dc86a133c47638c0baf5005da8106f4"
+    },
+    "examples/managed-context-standalone/README.md": {
+      "en": "2b366d21d24e7cb3dee2289860aaa7da344da805f48f887efb219f8eed117b84",
+      "zh": "3a70831267dccc8b3261e0acdf4199c309464a86cdea764b7f3f74906c139d98"
+    },
+    "examples/managed-context-standalone/host/README.md": {
+      "en": "69b03c6f173a6f2d02a3ac853dcb0d2bfaa417143e66e45cee120725fd0d040c",
+      "zh": "aad074fd7ab450d96667bb074f6126ecb0a2216b57c22b4e208b19afb894afbe"
+    },
+    "examples/managed-memory-standalone/README.md": {
+      "en": "bbff478097531e8933eac374a55dc45b1332975334a0c0d4d31bdeed5dc61cb3",
+      "zh": "7de97b4995c2eaf530c573544a3c819440f1427f3a508f1f73b6594b844fb0d9"
+    },
+    "examples/managed-summary-standalone/README.md": {
+      "en": "47d5398891e57ec0a4a724dbb0dfbc017381d1001017dfcf4b9b4259f6c753d1",
+      "zh": "6df29391bc5cc058097d5fdc1714f33a126975953f2839cab6bf98ba5ea2330b"
+    },
+    "examples/managed-summary-standalone/host/README.md": {
+      "en": "507eb938fa01d5afec9b110a17b88a6de71d1f1fe83870974ad93b3263d2d2cc",
+      "zh": "2f841e65afbb5c7de1690c2c30d5a3ad7e0c97595303daab31944ddd909a2354"
+    },
+    "examples/mcp-standalone/README.md": {
+      "en": "abd0169c3298c1d1d26b58aca19ab13c1b1170923e61db22becb541297c15df8",
+      "zh": "738e12f17a14f3206fe43b83c3b75d5419594d0fe675f55da21d24be91a87ace"
+    },
+    "examples/memory-standalone/README.md": {
+      "en": "e364ae131d262a00a38006a15123fd4d469b87cd8cb6f1b382770be8b7168809",
+      "zh": "ba462ea12f96b06dca14b36fabf6cb86b65a90febc835f9f5c7bdb25d9056c35"
+    },
+    "examples/session-fork-standalone/README.md": {
+      "en": "db186559a5ed5dbd41a4b30f12be6802b06ec1fd78015e199802738086abb822",
+      "zh": "eea672b3656ea8876331e5dfeb67f638b9c2653bb7ce1f71e34e03e44060ead6"
+    },
+    "examples/session-fork-standalone/managed/README.md": {
+      "en": "277b511b7f7e2241b136c0e2469cd2e120df8b8b0f0ad926131f8e04011f1fc9",
+      "zh": "89257dd28bdd1130bc38c86eff5cb267fe4bcee5bd888bdb43bf76a3279d87fc"
+    },
+    "examples/skills-standalone/README.md": {
+      "en": "6c91d5918ea23b093a4ca5b40b6d3ec710a17709a4a40894df43bc357a28119d",
+      "zh": "588cbdf3e85b6fd2214f961c045a9da5f51c869a7d1f29fdeae6607d4516c8e8"
+    },
+    "integrations/compileflow/README.md": {
+      "en": "2a164d9cd486695e6f3ccd6699671086492962d9704b7a5f4bafdf56aca1f336",
+      "zh": "29be53f73ff5681c4df89af754a3513f43a530e1b2a788c19883980568424f65"
+    },
+    "integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.md": {
+      "en": "412167d5be753240877b245871fa58612e44157ff8b93ad868147be1deeef70f",
+      "zh": "6c1187727004d5c546e8257e5ca8c145003aebfde5bff5ce51840934ad8201de"
+    },
+    "integrations/compileflow/longo-durable/BUSINESS_RECOVERY.md": {
+      "en": "74b7335c3e0bd7eb1aed417871ef0f1044cd7a56abf0ab61fd4cfa6b8fa41f7d",
+      "zh": "8b7f9be6e9415e37c349fdd775c744e2d14634fa7142abf01d42039cd60c86e0"
+    },
+    "integrations/compileflow/longo-durable/POSTGRES_RECOVERY_DRILL.md": {
+      "en": "ab4fe8ef0ad639b9e7485e2c9e17b18b467e7d465d47db6664e3c6ce878da6e4",
+      "zh": "aeea23d82049b5c9b9d83041755d1c03091a94adf541d68321fc4856349aba8a"
+    },
+    "integrations/compileflow/longo-durable/README.md": {
+      "en": "48a9f3d3db70b60fbd0dd6a5ba49cf90949a7317fabaad11dd1afffbdb6a2c82",
+      "zh": "14f19e57b187524ad17a452cad75c83bfcad3d051b4b36028d0cf60441547e95"
+    },
+    "integrations/compileflow/longo-durable/SAME_POSTGRESQL_PROFILE.md": {
+      "en": "35d8bcb68ce8dbb347b1982a66f4c4ed44f49a2adde4fc5d4451328ce2c38ba9",
+      "zh": "c8f89eb95dc9fca02aa12c05b2be1533dae870ea7b73fbeb48d386c87b38b543"
+    },
+    "integrations/compileflow/longo-durable/TRANSIENT_MODEL_PROGRESS.md": {
+      "en": "841c6ca246cfec0e7bd1e4f0cba44f635cc7573222b6455650ca7fa669e03d65",
+      "zh": "8f39d4c556166473f461ecfcad79ce219a062bf74a8ce1400eb494c916a461d0"
+    },
+    "integrations/longo-mcp/README.md": {
+      "en": "05d3a391efbb69e0082ac986a0802c5df5d7a9b22fab1b41ab79e712b200cb24",
+      "zh": "493555b3853edcfe4e0a77e37e0aea63f3cfa197d7a8b0eaa944291f447b7e82"
+    },
+    "longo-protocol/README.md": {
+      "en": "07d7361790e25ca8e36b1485372efa9fac18a9d986b87b63899cdcb8dbbd94bc",
+      "zh": "c6c34dba76aed81934d3b62ae4796e63f9b429472e42543016a7ebcad7a7e1d7"
+    },
+    "packaging/managed/README.md": {
+      "en": "76f94b00ee35afc045dc69e72c06c4f9b488f0fb6e6a17e408096595240f4c54",
+      "zh": "d1260bfa1d049241f4d1ea3c931ffec4d7bc43c77827db4c5f89a9cb09854e74"
+    },
+    "product/clients/desktop/README.md": {
+      "en": "76599f633ee8570fcc9a47fc00ebf3086f0b9825b59947e44bd54818e22eeab3",
+      "zh": "fab911f4865e987eae28821989cffdc1e9b0e13f84bf1983c9c6daf98b952322"
+    },
+    "product/clients/desktop/packaging/README.md": {
+      "en": "531dcd6ba3e888dacad557084fff5cd367cf7da61f343451f9fa4ce9e59c3c66",
+      "zh": "cd175bf34dedcc57ef0e544fafb1904b715fc4da5a46647d2a9b2235651182d9"
+    },
+    "product/clients/terminal/README.md": {
+      "en": "cdfda01304a661576ac925c1c03e747a8dc566a6a5d0b0c2864bd3bba0fc2f1d",
+      "zh": "9cf7e2da038a67ebef9a6a3d0ed26a045904e160ba5d56202f5d9f46e44f9a71"
+    },
+    "product/clients/typescript/README.md": {
+      "en": "012f0e8e61ec479dc4a00b60033c2bd921b0114910bfe995675bb44d5b3afcf0",
+      "zh": "4fcfaa03bd2fc0fbec0e3a184ac1c461a848b949077fb95e59ba28a41908c1ae"
+    },
+    "product/clients/web/README.md": {
+      "en": "438e2e54fe0be3e97bba3b2e3e6e678804fa03370cd9173ea51c10b9f849f460",
+      "zh": "cead750331286c645977b39ac3b4ca6a003d543dfdb6c93a8a274382ecee8128"
+    },
+    "product/longo-app-server/README.md": {
+      "en": "fc02f40811848eadee8f5ea450a4b994bfcbe54b2f4190706a27f353c3529932",
+      "zh": "f0f39da39d6079195471a5b3106d6a2ac6edc0604ba118a5649d34c8f2058cd5"
+    },
+    "product/protocols/longo-acp/README.md": {
+      "en": "0035b86ded23a627a33d499f4b54be8132e8e021665f9b71fed144c28001f272",
+      "zh": "2ec7401c12285939a7c397449401ce9ca5bcb128cb3c388b09054a81a558e548"
+    },
+    "scripts/managed-binary-consumer-src/README.md": {
+      "en": "ec33161cbb1b90837fe31bc3bbe8cf61157621f331d0b1d1c19775c1e1bc5804",
+      "zh": "9f8a33d14e6a09372cfa3d670d3991b7b4fc07ab4a804030996ee9ea955cf737"
+    },
+    "services/longo-client/README.md": {
+      "en": "d1d69b7029d424cb40e7aa97dbe0e1ef25b69a7d6a6d6dd205aa1efdd41d217e",
+      "zh": "b3d07ae703c1adc2aa6b77ea126d81b365efcce8ae48eaa75ad4d79edcb8da36"
+    },
+    "services/longo-http/README.md": {
+      "en": "6aee34158fb37bbb8f95984647128844cab3482e7f81c6c9aea025e26d02d9c5",
+      "zh": "0c47d03fe59b4efebe38820a35900f1984d61e37e8e60a59100d10904fd0cee1"
+    },
+    "services/longo-service/README.md": {
+      "en": "93aa444a478e853d20534a94e7ab52ebead4981bee9210f1bc6fd7d1fc0af08e",
+      "zh": "dff4ff8bdc58c3f32000b943b5ddb0d820c2fec5592776b7ce6103f225663e7c"
+    },
+    "sessions/longo-session-file/README.md": {
+      "en": "ad96d206b16e026a9bb0ba93b671b572aefc6e0bf112990a407a299df9042773",
+      "zh": "5010ba75b429f13c24304095f72a6c57292536f5a24a00ad4acfad7d42153442"
+    },
+    "testing/conformance/longo-durable-conformance/CI_JOB_EXAMPLE.md": {
+      "en": "39838b7211f3e557694c5f6cda79c908fe3e2139a3ebfcabe2945b7ab39383c3",
+      "zh": "066c24e0ce5cc1b07707a5cdbea5eeff160693db52ac4fdf8b8b7135fb54d763"
+    },
+    "testing/conformance/longo-durable-conformance/MANAGED_SERVICE.md": {
+      "en": "6158f7324a5164a4adeffdc10d5053b25fd7fe5f610764cef81f273635b66cad",
+      "zh": "80dd091cbb78eae6af34e428b3a72b458f8c02d165cf058f8ebf5203239002db"
+    }
+  },
+  "schema": 1
+}

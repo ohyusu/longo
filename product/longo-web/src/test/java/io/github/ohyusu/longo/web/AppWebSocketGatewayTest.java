@@ -231,14 +231,22 @@ class AppWebSocketGatewayTest {
                 .header("Origin", origin(root))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
+            HttpRequest status = HttpRequest
+                .newBuilder(root.resolve("/_idle-shutdown-status"))
+                .header("Origin", origin(root))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+            assertThat(browser.send(status, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(409);
             var shutdownResponse = browser.sendAsync(shutdown, HttpResponse.BodyHandlers.discarding());
             try {
                 assertThat(closing.await(5, TimeUnit.SECONDS)).isTrue();
                 assertThat(shutdownResponse.isDone()).isFalse();
+                assertThat(browser.send(status, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(202);
             } finally {
                 release.countDown();
             }
             assertThat(shutdownResponse.get(5, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+            assertThat(browser.send(status, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(204);
             assertThat(inbox.awaitClose()).isEqualTo(WebSocket.NORMAL_CLOSURE);
         } finally {
             release.countDown();

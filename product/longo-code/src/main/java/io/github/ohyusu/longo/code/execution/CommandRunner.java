@@ -23,10 +23,46 @@ public final class CommandRunner {
     }
 
     /**
+     * Creates a boundary that rejects every command before process dispatch.
+     * It cannot stand in for recovery of a previously retained execution domain.
+     */
+    public static CommandRunner disabled() {
+        return new CommandRunner(new DisabledDispatcher(null));
+    }
+
+    /**
+     * Removes command dispatch while retaining this mechanism's recovery obligations.
+     * Read-only workspaces must still reclaim any original OCI execution domain.
+     */
+    public CommandRunner withoutDispatch() {
+        return dispatcher instanceof DisabledDispatcher ? this : new CommandRunner(new DisabledDispatcher(dispatcher));
+    }
+
+    /**
      * Creates the explicitly unconfined local command path.
      */
     public static CommandRunner unconfinedHost() {
         return new CommandRunner(new HostDispatcher());
+    }
+
+    /**
+     * Checks the local sandbox launcher before creating task state. Constructing the runner
+     * independently rechecks the launcher and verifies the workspace and execution directories.
+     *
+     * @throws IOException when this platform or its installed launcher is unavailable
+     */
+    public static void requireLocalSandboxLauncher() throws IOException {
+        LocalSandboxCommandRunner.installedLauncher();
+    }
+
+    /**
+     * Checks the OCI host filesystem and configured runtime executable without launching a process.
+     *
+     * @param runtimeExecutable configured Docker or Podman executable
+     * @throws IOException when the host filesystem or configured executable is unsupported
+     */
+    public static void requireOciRuntimeExecutable(Path runtimeExecutable) throws IOException {
+        OciContainerCommandRunner.runtimeExecutable(runtimeExecutable);
     }
 
     /**
@@ -121,6 +157,15 @@ public final class CommandRunner {
 
     public CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment)
             throws IOException {
+        return dispatcher.dispatch(command, cwd, environment);
+    }
+
+    CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment,
+            java.util.function.BooleanSupplier admitted) throws IOException {
+        if (!admitted.getAsBoolean()) throw new IOException("Command admission expired before dispatch");
+        if (dispatcher instanceof OciContainerCommandRunner container) {
+            return container.dispatch(command, cwd, environment, admitted);
+        }
         return dispatcher.dispatch(command, cwd, environment);
     }
 
@@ -244,6 +289,48 @@ public final class CommandRunner {
 
         DispatchOutcomeUnknownException(String message) {
             super(message);
+        }
+    }
+
+    private static final class DisabledDispatcher implements Dispatcher {
+        private final Dispatcher recovery;
+
+        private DisabledDispatcher(Dispatcher recovery) {
+            this.recovery = recovery;
+        }
+
+        @Override
+        public CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment)
+                throws IOException {
+            throw new IOException("Command execution is disabled for this workspace");
+        }
+
+        @Override
+        public String fingerprint() {
+            return "command-dispatch-disabled-v1" + (recovery == null ? "" : ":" + recovery.fingerprint());
+        }
+
+        @Override
+        public Map<String, Object> configuredEvidence() {
+            return Map.of("mechanism", "DISABLED", "boundary", "NO_COMMANDS", "launchStatus", "DISABLED");
+        }
+
+        @Override
+        public void requireRecoverableExecutionDomain() throws IOException {
+            if (recovery == null) {
+                Dispatcher.super.requireRecoverableExecutionDomain();
+            } else {
+                recovery.requireRecoverableExecutionDomain();
+            }
+        }
+
+        @Override
+        public void recoverExecutionDomains() throws IOException {
+            if (recovery == null) {
+                Dispatcher.super.recoverExecutionDomains();
+            } else {
+                recovery.recoverExecutionDomains();
+            }
         }
     }
 

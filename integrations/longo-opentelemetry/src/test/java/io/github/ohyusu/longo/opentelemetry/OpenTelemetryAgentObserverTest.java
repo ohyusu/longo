@@ -89,6 +89,28 @@ class OpenTelemetryAgentObserverTest {
     }
 
     @Test
+    void incompleteProjectionReportsTruncationForMissingPairsAndUnfinishedChildren() {
+        for (boolean partial : List.of(false, true)) {
+            RunId id = RunId.of("run_partial");
+            var events = new java.util.ArrayList<AgentEvent>();
+            events.add(event(id, 1, 0, AgentEventCodes.RUN_STARTED, null, null,
+                    Map.of("agentId", "agent-a", "agentVersion", "v1", "modelId", "model-a")));
+            if (partial) {
+                events.add(event(id, 2, 1, AgentEventCodes.MODEL_STARTED, TurnId.of("turn"), null,
+                        Map.of("modelId", "model-a")));
+            }
+            var attributes = new java.util.HashMap<>(completedAttributes("not-exported"));
+            attributes.put("eventProjectionComplete", "false");
+            events.add(event(id, events.size() + 1, 2, AgentEventCodes.RUN_COMPLETED, null, null, attributes));
+            assertThatThrownBy(() -> observer.observe(new FixedHandle(id, events)).toCompletableFuture().join())
+                    .hasRootCauseMessage("Agent event projection was truncated");
+            var root = span(spanExporter.getFinishedSpanItems(), "longo.run");
+            assertThat(root.getAttributes().get(OUTCOME)).isEqualTo("completed");
+            spanExporter.reset();
+        }
+    }
+
+    @Test
     void observesARealRunnerWithoutExportingConversationContent() {
         String inputSecret = "prompt-secret-64bd";
         String instructionSecret = "instruction-secret-48ac";

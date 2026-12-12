@@ -103,7 +103,8 @@ public final class OrdersDefinition implements AutoCloseable {
         if (!refund.equals(expected)) {
             throw new IllegalArgumentException("Actual target differs from original Release");
         }
-        ModelResources owned = ModelResources.open(spec.model(), spec.modelResponseWindowMillis(), modelApiKey);
+        ModelResources owned = ModelResources.open(spec.model(), spec.modelResponseWindowMillis(),
+                prepared.manifest().digest(), modelApiKey);
         try {
             String application = actual.artifact(OrdersDefinition.class).content().digest().substring(7);
             Tool read = Tool
@@ -230,7 +231,15 @@ public final class OrdersDefinition implements AutoCloseable {
         modelResources.close();
     }
 
-    private static ToolResult lookup(OrdersReleaseSpec spec, DataSource database,
+    private static int timeoutSeconds(long remainingMillis) {
+        return (int) Math.max(1, Math.min(300, (remainingMillis + 999) / 1000));
+    }
+
+    private static ToolResult expiredRead() {
+        return ToolResult.failure("order.deadline", "Read deadline elapsed before query");
+    }
+
+    static ToolResult lookup(OrdersReleaseSpec spec, DataSource database,
             PostgresRefundDeployment.Binding binding, ActorRef executor, ToolInvocation invocation, Instant deadline) {
         String orderId;
         try {
@@ -241,17 +250,17 @@ public final class OrdersDefinition implements AutoCloseable {
         } catch (IllegalArgumentException invalid) {
             return ToolResult.failure("order.invalid-input", "Invalid order request");
         }
-        long remaining = Math.min(spec.toolTimeoutMillis(), Duration.between(Instant.now(), deadline).toMillis());
-        if (remaining <= 0) {
-            return ToolResult.failure("order.deadline", "Read deadline elapsed before query");
-        }
-        int seconds = (int) Math.max(1, Math.min(300, (remaining + 999) / 1000));
+        Instant localDeadline = Instant.now().plusMillis(spec.toolTimeoutMillis());
+        Instant end = deadline.isBefore(localDeadline) ? deadline : localDeadline;
+        if (!Instant.now().isBefore(end)) return expiredRead();
         Connection connection = null;
         boolean ownsTransaction = false;
         boolean originalReadOnly = false;
         try {
             connection = database.getConnection();
-            PostgresRefundDatabaseAccess.verifyBorrowed(connection, binding, seconds);
+            long remaining = Duration.between(Instant.now(), end).toMillis();
+            if (remaining <= 0) return expiredRead();
+            PostgresRefundDatabaseAccess.verifyBorrowed(connection, binding, timeoutSeconds(remaining));
             originalReadOnly = connection.isReadOnly();
             connection.setReadOnly(true);
             connection.setAutoCommit(false);
@@ -259,19 +268,24 @@ public final class OrdersDefinition implements AutoCloseable {
             try (var limits = connection.prepareStatement(
                     "SELECT pg_catalog.set_config('search_path','pg_catalog,pg_temp',true),"
                     + "pg_catalog.set_config('statement_timeout',?,true),pg_catalog.set_config('lock_timeout',?,true)")) {
-                limits.setQueryTimeout(seconds);
+                remaining = Duration.between(Instant.now(), end).toMillis();
+                if (remaining <= 0) return expiredRead();
+                limits.setQueryTimeout(timeoutSeconds(remaining));
                 limits.setString(1, Long.toString(remaining));
                 limits.setString(2, Long.toString(Math.min(remaining, 5000)));
                 limits.execute();
             }
             try (var query = connection.prepareStatement(READ_SQL)) {
-                query.setQueryTimeout(seconds);
                 Object[] values = {spec.target().authorityId(), spec.target().tenantId(),
                         spec.target().applicationId(), spec.accountId(), orderId, executor.issuerId(),
                         executor.subjectId(), executor.kind().name()};
                 for (int i = 0; i < values.length; i++) {
                     query.setObject(i + 1, values[i]);
                 }
+                remaining = Duration.between(Instant.now(), end).toMillis();
+                if (remaining <= 0) return expiredRead();
+                query.setQueryTimeout(timeoutSeconds(remaining));
+                if (!Instant.now().isBefore(end)) return expiredRead();
                 try (var row = query.executeQuery()) {
                     if (!row.next()) {
                         return ToolResult.failure("order.not-available",

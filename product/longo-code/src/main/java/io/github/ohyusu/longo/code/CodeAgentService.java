@@ -426,15 +426,18 @@ public final class CodeAgentService {
                 : recoveryInput.originalDisplayTexts(), workspace.openingDisplayTexts(changes.files().keySet()),
                 originals);
         return Optional.of(
-                new CodeDeliveryRecoveryState(originals, changes.files(), originalTexts, snapshot
-                            .currentTree()
-                            .digest()));
+                workspace.recoveryState(snapshot, originals, changes.files(), originalTexts, recoveryInput));
+    }
+
+    /** Returns whether a stopped delivery can still be projected from the live workspace. */
+    public static boolean matchesDeliveryRecoveryWorkspace(CodeWorkspace workspace, CodeDeliveryRecoveryState recovery) {
+        WorkspaceEvidence.TreeSnapshot opening = workspace.openingTreeSnapshot();
+        return opening.complete() && opening.digest().equals(recovery.expectedWorkspaceDigest())
+                && workspace.openingFileStates(recovery.expectedFiles().keySet()).equals(recovery.expectedFiles());
     }
 
     private static void requireExactRecoveryBaseline(CodeWorkspace workspace, CodeDeliveryRecoveryState recovery) {
-        WorkspaceEvidence.TreeSnapshot opening = workspace.openingTreeSnapshot();
-        if (!opening.complete() || !opening.digest().equals(recovery.expectedWorkspaceDigest())
-                || !workspace.openingFileStates(recovery.expectedFiles().keySet()).equals(recovery.expectedFiles())) {
+        if (!matchesDeliveryRecoveryWorkspace(workspace, recovery)) {
             throw new IllegalStateException(
                     "Delivery recovery refused because the workspace drifted from its exact partial-delivery state");
         }

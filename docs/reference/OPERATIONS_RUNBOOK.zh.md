@@ -1,21 +1,22 @@
 # Longo 运维与事件响应手册
 
+[English](OPERATIONS_RUNBOOK.md) | 简体中文
+
 生产接入方需在自己的部署环境中演练以下故障处置流程，并验证恢复结果。
 
 ## 1. 运行责任边界
 
-Longo 是嵌入式库，不拥有中心服务、Pager、SIEM、数据库、Provider、Collector
-或业务 Effect。应用必须指定以下角色；同一人可以兼任，但不得无人负责：
+Longo 提供嵌入式运行时及可选的 Managed 服务。部署方负责数据库、模型服务、监控告警、业务操作和事故处置。为下列职责指定负责人，小团队可以由同一人兼任：
 
 | 角色 | 责任 |
 |---|---|
-| Incident Commander | 定级、停止线、协调、时间线和解除事件 |
-| Runtime Owner | Agent/Event/Session/Durable 诊断与版本判断 |
-| Effect Owner | 外部 WRITE truth、幂等键、reconcile/compensation 决策 |
-| Security Owner | 凭据、数据暴露、供应链、取证和披露 |
-| Communications Owner | 用户/维护者通知、status/issue/advisory 文本 |
+| 事故负责人 | 确定等级、控制影响、协调调查和恢复 |
+| 运行时负责人 | 分析 Agent、事件、会话及 Durable 执行，核对版本 |
+| 业务操作负责人 | 核实外部写入、幂等键，决定核验及补偿 |
+| 安全负责人 | 凭据、数据泄漏、供应链、取证和漏洞披露 |
+| 沟通负责人 | 通知用户及维护者，更新事故状态和安全公告 |
 
-没有 Effect Owner 或无法查询外部业务真相时，不得自动恢复 `TOOL_OUTCOME_UNKNOWN`。
+无法核实外部业务结果，或没有负责该业务操作的人时，不得自行将 `TOOL_OUTCOME_UNKNOWN` 恢复为成功或重新执行。
 
 ### 1.1 企业正式处理入口
 
@@ -25,13 +26,13 @@ Longo 是嵌入式库，不拥有中心服务、Pager、SIEM、数据库、Provi
 
 状态查看、原载荷检查与结果核验分别授权。权限变化后页面清除已披露正文；业务历史与模型预览同样经过原资源的当前披露门。模型预览暂不可读或流关闭不代表 Turn 终止，事故判断仍引用原 Run、Turn、Effect 和真实业务凭证。
 
-## 2. 必须采集但不得过度采集
+## 2. 收集必要的诊断证据
 
 最低运行证据：
 
-- artifact version/commit、Agent ID/version、Run/Turn/ToolCall correlation ID；
-- terminal `RunTermination`、event code/sequence/time；
-- model/tool/approval/run duration 与有限 outcome；
+- 制品版本或源码提交、Agent 标识及版本、Run/Turn/ToolCall 的关联标识；
+- 最终 `RunTermination`、事件类型、序号和时间；
+- 可获取的模型、工具、审批及 Run 耗时，以及有明确范围的结果分类；
 - Session namespace/version、Durable process/occurrence/effect/trigger identity；
 - Provider/Tool/DB/Collector 的状态与 request ID，仅存供应商安全允许的标识；
 - 配置/manifest/attestation digest 和发布 SBOM/provenance。
@@ -40,13 +41,11 @@ Longo 是嵌入式库，不拥有中心服务、Pager、SIEM、数据库、Provi
 凭据或完整 request metadata。临时提高日志级别必须由 Incident Commander + Security Owner
 批准，限定 Run/时间/保留期，并在事件后删除或归档到受控证据库。
 
-事件时间线、OTel trace、Session、attestation 和外部 Effect journal 是五种不同事实；
-诊断必须明确引用哪一种，不能拿“trace 有 success”证明数据库已提交。
+事件时间线、OpenTelemetry 追踪记录、会话历史、证明记录和外部操作日志提供的是不同事实。诊断时必须注明依据，不能用追踪记录中的成功状态证明数据库事务已提交。
 
-## 3. 告警合同
+## 3. 告警规则
 
-阈值是 RC 初始值，必须用真实基线校准；`*_OUTCOME_UNKNOWN` 的零容忍是正确性停止线，
-不是需要调大的噪声阈值。
+以下是建议的初始告警阈值，并非系统内置告警规则。应根据实际部署的基线进行校准。外部写入结果未知时，必须停止受影响操作或业务键的自动写入；这是正确性要求，不能通过调高告警阈值来放宽。
 
 | 信号 | 初始条件 | 级别 | 首要动作 |
 |---|---|---|---|
@@ -62,9 +61,7 @@ Longo 是嵌入式库，不拥有中心服务、Pager、SIEM、数据库、Provi
 | audit/hash/provenance validation failure | 任意 1 次 | SEV-1 | 隔离 artifact/记录；禁止发布和自动恢复 |
 | OSV/CodeQL Critical/High | 任意未处置 | SEV-1 release blocker | 判断可达性、修复/缓解、发布 advisory |
 
-低基数 metric 名称和属性见 [OpenTelemetry 运行契约](OPENTELEMETRY.zh.md)。Session、budget、
-audit 等细分类来自 domain event/attestation 或应用自己的安全事件管道，不能通过给 metric
-增加 Run/Tool/error code 等无界标签解决。
+可选的 OpenTelemetry 适配器提供 `longo.run.duration`、`longo.model.duration` 和 `longo.tool.duration`，指标属性仅有 `longo.outcome`。模型耗时从 `model.started` 起计，覆盖一个逻辑模型轮。供应商调用次数和费用需核对物理尝试账本。工具耗时只覆盖已派发的调用。适配器没有独立的审批耗时指标或追踪 span。审批、会话、预算和审计告警需根据领域事件、证明记录或应用自己的监控与安全管道计算，不能给指标增加 Run、Tool 或错误码等无界标签。详见 [OpenTelemetry 运行契约](OPENTELEMETRY.zh.md)。
 
 ## 4. 事件分级
 
@@ -89,37 +86,35 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 6. 确认是否涉及凭据、个人数据、跨租户或外部 WRITE，必要时轮换/撤销凭据；
 7. 选择下列 playbook，所有假设都标记为“已证明/未知”。
 
-## 6. 场景 Playbook
+## 6. 常见故障处置
 
-### 6.1 Tool/Provider outcome unknown
+### 6.1 工具或模型调用结果未知
 
 已装配 Durable Host 的应用可使用[原业务结果核验入口](DURABLE_OPERATIONS.zh.md)，把当前企业身份、原 Run/业务资源权限、原版本凭证查询和现有审计出口接到同一 Longo/CF 恢复链。该入口只结清已核实的原 Tool 结果；客户端不能提交 actor、结果或 proof，未知和冲突不授权重新派发。取消后仍可核实先前已经发生的业务事实，核验不会重新打开已取消 Run。Provider 模型结果需遵循其独立原操作/费用合同，不能套用 Tool 证明。
 
 1. 以 Run/Turn/ToolCall/effect key 定位一次 dispatch，不重新提交；
 2. 从目标业务系统按 idempotency key/provider request ID 查询可独立核验的提交事实；
-3. 只有明确 `NOT_COMMITTED` 才允许由业务策略决定重试；
-4. `COMMITTED` 只补录/reconcile，不再次执行；
-5. 仍为 `UNKNOWN` 时保持冻结并人工审查，不能用 timeout/exception 推断失败。
+3. 目标系统证明原操作未执行后，按原恢复契约、当前权限及剩余预算决定是否允许再次尝试。缺少回执不属于未执行证明。
+4. 目标系统确认结果后，核验并补齐原操作记录，不重复执行。永久业务拒绝也是一种已知结果。
+5. 结果仍未知时，停止受影响写入并核实。超时或异常不能证明未执行；只有明确配置的恢复契约才能允许自动重试。
 
-### 6.2 Duplicate/unauthorized WRITE
+### 6.2 重复或越权写入
 
 1. SEV-0，禁用 Tool/capability/Agent version；
 2. 保存 policy/approval exact payload、manifest/turn snapshot、Effect journal 和业务记录；
-3. 判断是 idempotency key、并发、replay、approval 或外部系统合同破坏；
+3. 判断是幂等键、并发、replay、approval 或外部系统合同破坏；
 4. compensation 只由 Effect Owner 执行，Runtime 不自动“反向调用”；
 5. 加负面回归与 crash-window proof 后才能恢复。
 
-### 6.3 Session commit/tenant uncertainty
+### 6.3 会话提交结果或租户归属不确定
 
 1. 停止同 namespace+SessionId 的 append；
-2. 新连接 repeatable-read reload，检查 current version 和完整 transcript；
-3. 预期 batch 已存在则按成功 resolution；不存在且 current version 仍等于原 expectedVersion
-   才可重试原 batch；version 已被其他数据推进则进入冲突处理；不能根据“断连发生在 commit
-   调用前/后”的本地观测猜测数据库结果；
+2. 通过原会话存储重新读取。PostgreSQL 使用新连接及一致性快照，核对当前版本和受影响的完整记录。
+3. 原批次确切存在时，恢复原提交结果。只有一致性读取能证明批次不存在、版本仍等于原 expectedVersion，并且当前权限允许时，才重试原批次。如果其他提交已推进版本，先处理冲突。客户端观察到断连发生在 commit 前或后，不能证明数据库实际结果。
 4. 损坏、角色/ID/closure 异常时隔离，不自动截断或跳过；
 5. 检查 DataSource routing、DB role/TLS、migration version 和 namespace 配置。
 
-### 6.4 Sensitive telemetry/session exposure
+### 6.4 观测数据或会话敏感信息泄漏
 
 1. 停止相关 exporter/sink 和访问，不销毁取证副本；
 2. 确认内容、Run、租户、接收 backend、保留/备份范围；
@@ -127,28 +122,28 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 4. 检查是否绕过 allowlist、custom adapter 是否复制 attributes、名称是否编码个人数据；
 5. 修复后用恶意语料扫描 span/event/metric/log/session/audit 全面回归。
 
-### 6.5 Supply-chain/release compromise
+### 6.5 供应链或发布制品遭到破坏
 
-1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.md#development-and-release-checks)要求提供 OIDC 构建证明的版本，同时核验证明。
+1. 暂停受影响版本的下载与发布，核验 Git 标签、SHA256SUMS 和 SBOM。对[发布策略](../../SECURITY.zh.md#开发和发布检查)要求提供 OIDC 构建证明的版本，同时核验证明。
 2. 对照 pinned action/dependency commit 和构建日志，确定首次受影响版本；
-3. 撤销发布 token/签名密钥/仓库 credential；
+3. 撤销发布 token/签名密钥/仓库凭据；
 4. 发布 GitHub Security Advisory，说明受影响/修复版本与可验证指标；
 5. 从受信 commit 重新构建、比较制品并产生新 provenance。
 
-### 6.6 PostgreSQL Session schema bootstrap failure
+### 6.6 PostgreSQL 会话表结构初始化失败
 
 1. 停止 migration job，不让实例自动反复执行；当前全新安装只允许完整初始 V1，runtime 不自动改库；
 2. 保存 Flyway history、数据库版本、schema/constraint 定义、`pg_stat_activity`、`pg_locks` 与完整错误；
-3. 如果目标不是空库，先确认它是否来自相同公开 artifact；不得用 `clean()`、手工改 checksum 或盲删数据
+3. 如果目标不是空库，先确认它是否来自相同公开 artifact；不得用 `clean()`、手工改校验和或盲删数据
    把未知数据库伪装成新安装；
 4. 空的隔离目标可以废弃后重建；有数据的目标必须保持只读、备份并由 data owner 判定恢复方案；
 5. 首个公开版本之后任何 schema 变化都必须新增 migration 并提供单独升级/回滚证据，不得修改已发布 V1。
    完整边界见 [PostgreSQL Session 运行契约](POSTGRES_SESSION.zh.md)。
 
-### 6.7 PostgreSQL Session backup recovery
+### 6.7 PostgreSQL 会话备份恢复
 
-1. 不在原库上原地恢复；创建访问策略等价的隔离目标库，记录 source commit、数据库版本、
-   migration history、备份时间、校验值和恢复工具版本；
+1. 不在原库上原地恢复；创建访问策略等价的隔离目标库，记录源码提交、数据库版本、
+   迁移历史、备份时间、校验值和恢复工具版本；
 2. 备份文件按生产数据同级保护，使用组织 KMS/访问审计；测试脚本只验证逻辑格式，不提供或
    冒充加密、保留策略与异地复制；
 3. 使用同 major 的受控 `pg_restore --single-transaction --exit-on-error`，owner/privilege 由目标
@@ -158,7 +153,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 5. 生产演练必须另行记录 RPO/RTO、WAL/PITR、连接切换、旧 writer fencing、回退方向和 owner
    签字。本仓库的逻辑备份探针只提供最小正确性基线，不能替代这些基础设施证据。
 
-### 6.8 PostgreSQL Session failover and PITR
+### 6.8 PostgreSQL 会话故障切换与时间点恢复
 
 1. failover 前记录 primary flush LSN、standby receive/replay LSN、复制延迟和最后可证明 commit；自动
    选主也必须给出同等证据，不能把“实例健康”当作数据已追平；
@@ -174,7 +169,7 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 6. 仓库 physical-recovery gate 只证明单机异步 standby 与 named-target PITR 的 PostgreSQL/Session
    语义，不证明托管控制面、跨 AZ/region、同步复制、endpoint 切换或生产 RPO/RTO。
 
-### 6.9 Persistent audit write/validation failure
+### 6.9 持久审计写入或校验失败
 
 1. 任一 I/O、path identity、size、hash-chain 或 partial-tail failure 都立即停止该 runner 的新
    Run；不要尝试复用 poisoned writer，也不能因为 Provider 尚未 dispatch 就删除故障证据；
@@ -189,20 +184,19 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
    gate 后才能恢复流量。仓库的 `Runtime.halt` 只证明进程 crash，不证明硬件/云盘掉电；本机
    HFS+/tmpfs 与跨文件系统 copy 也不证明对象存储 immutability、KMS、保留或跨区域恢复。
 
-### 6.10 OCI command removal/creation uncertainty
+### 6.10 OCI 容器删除或创建结果未知
 
 1. 任一 `code.command-dispatch-outcome-unknown`、`code.command-*-outcome-unknown` 或
    container removal 未验证都暂停该 workspace 的新 command；Host Provider 可以停止，但不要删除
    workspace、artifact control directory 或 runtime 日志；
 2. 记录 Product Host commit、runtime absolute path/client SHA、engine/context/version、image digest、
-   platform、workspace digest、Run/Turn/ToolCall 和 incident ID；Provider credential 不进入诊断命令；
+   platform、工作区摘要、Run/Turn/ToolCall 和 incident ID；模型服务凭据不进入诊断命令；
 3. 只列出 label 精确等于 `io.github.ohyusu.longo.boundary=command` 的容器，再按唯一
    `longo-<uuid>` 名称逐项核对创建时间、image digest、mount 与状态。不要运行全局
    `system prune`，也不要删除无关容器；
-4. 保存必要的 inspect/log 证据后，对精确目标执行 `docker|podman rm --force <name>`；只有 exit 0 才
-   记录为已清理。daemon/context 不可达或删除失败时保持 UNKNOWN，并由容器平台 owner 恢复控制面；
+4. 保存必要的检查、日志及原执行域记录。使用绑定原引擎连接与确切容器 ID 的产品恢复入口，见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。若已可能发出启动请求，必须先取得引擎退出凭证，再非强制删除并确认原 ID 不存在。不得用强制删除或按名称查询不到容器伪造清理证据。原边界无法核实时保持 UNKNOWN，由容器平台负责人恢复控制面；
 5. host crash 后的 label sweep 当前不是产品自动恢复功能。完成真实 engine/恶意 repo 复现、验证无
-   Provider credential 泄漏、补回归并确认同 label 无残留后，才恢复无人值守 command。
+   模型服务凭据泄漏、补回归并确认同 label 无残留后，才恢复无人值守 command。
 
 ## 7. 恢复与关闭条件
 
@@ -220,13 +214,12 @@ audit 等细分类来自 domain event/attestation 或应用自己的安全事件
 
 ## 8. 发布支持目标
 
-在没有商业支持合同前，以下是开源维护目标而非法律 SLA：
+以下是社区维护和未来发布目标，并非商业支持承诺。当前安全问题报告方式和维护范围以[安全政策](../../SECURITY.zh.md)为准：
 
 - private vulnerability report：3 个工作日内确认，7 个工作日内完成初次定级；
 - 已证实 Critical：目标 7 天内提供修复或明确缓解；High：目标 30 天；
-- 只支持最新 minor 的普通修复；安全 backport 范围在首个 1.0 RC 前根据设计伙伴确定；
+- 未来正式支持版本的普通修复拟限于最新次版本；首个 1.0 RC 前确定实际支持版本及安全修复回移政策；
 - 每个 RC 必须完成一次 TM-04、TM-05、TM-06、TM-09、TM-10、TM-17 tabletop；
 - 没有值班 owner、告警接收方和数据保留策略的部署不满足 1.0 production gate。
 
-CISA 的运行建议强调集中、保护和监控日志，并指定危机响应角色；本项目提供开放事件和
-OTel 投影，但不会把宿主的 SIEM、Pager 和责任人隐藏进一个“自动运维”抽象。
+沿用应用已有的监控、事故管理和受保护审计存储，并为每项恢复决定明确负责人。

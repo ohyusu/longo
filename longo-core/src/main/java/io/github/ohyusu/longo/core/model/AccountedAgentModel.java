@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -80,7 +81,8 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
      */
     public AccountedAgentModel decorateProvider(UnaryOperator<AgentModel> decorator) {
         AgentModel decorated = Objects.requireNonNull(decorator.apply(delegate), "decorated Provider");
-        if (!decorated.id().equals(delegate.id())) {
+        if (!decorated.id().equals(delegate.id())
+                || !decorated.executionScope().equals(delegate.executionScope())) {
             throw new IllegalArgumentException("Provider instrumentation changed identity");
         }
         return new AccountedAgentModel(decorated, store, policy, cost, clock);
@@ -89,6 +91,16 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
     @Override
     public String id() {
         return delegate.id();
+    }
+
+    @Override
+    public Optional<String> executionScope() {
+        return delegate.executionScope();
+    }
+
+    @Override
+    public Optional<String> modelExecutionScope() {
+        return executionScope();
     }
 
     @Override
@@ -105,7 +117,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
      * Reads committed response or terminal failure evidence without reserving or dispatching.
      */
     public Optional<AcceptedOutcome> acceptedOutcome(ModelRequest request, ModelCallContext context) {
-        String binding = ModelRequestIdentity.digest(id(), policy.identity(), request);
+        String binding = ModelRequestIdentity.digest(id(), executionScope(), policy.identity(), request);
         for (int n = 1; n <= policy.maxAttempts(); n++) {
             Optional<Attempt> saved = store.find(new Identity(context.runId().value(), context.turnId().value(), n));
             if (saved.isEmpty()) {
@@ -132,7 +144,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             if (attempt.outcome() == Outcome.KNOWN_FAILURE && !canRetryBefore(attempt, context.deadline())) {
                 var failure = attempt.failure().orElseThrow();
                 return Optional.of(
-                        new AcceptedOutcome(Optional.empty(), Optional.of(terminalFailureCode(attempt)), failure.observedAt(),
+                        new AcceptedOutcome(Optional.empty(), Optional.of(attempt.accountedFailureCode()), failure.observedAt(),
                                 failure.providerResponseId(), failureUsage(attempt)));
             }
             if (attempt.outcome() != Outcome.NO_USABLE_RESPONSE && attempt.outcome() != Outcome.KNOWN_FAILURE) {
@@ -166,7 +178,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
     private String physicalAttemptBinding(ModelRequest request, ModelCallContext context) {
         Objects.requireNonNull(context, "context");
         if (context.singlePhysicalAttempt()) throw new IllegalArgumentException("Original logical-call context is required");
-        return ModelRequestIdentity.digest(id(), policy.identity(), Objects.requireNonNull(request, "request"));
+        return ModelRequestIdentity.digest(id(), executionScope(), policy.identity(), Objects.requireNonNull(request, "request"));
     }
 
     private List<ModelAttemptStore.AttemptEvidence> validatePhysicalAttempts(String binding,
@@ -207,7 +219,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             return CompletableFuture.failedFuture(conflict);
         }
         CompletableFuture<ModelResponse> result = new CompletableFuture<>();
-        String binding = ModelRequestIdentity.digest(id(), policy.identity(), request);
+        String binding = ModelRequestIdentity.digest(id(), executionScope(), policy.identity(), request);
         ModelAttemptCost estimate = Objects.requireNonNull(cost.apply(request), "Provider cost contract");
         if (policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && !estimate.trustedUpperBound()) {
             result.completeExceptionally(failure(false, "MODEL_COST_BOUND_UNAVAILABLE"));
@@ -254,17 +266,26 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
                 /* Reservation is already authoritative. */
             }
             // Reservation and observation can both block. Recheck before entering the Provider.
-            Instant now = clock.instant();
-            if (context.cancellationToken().isCancellationRequested() || !now.isBefore(context.deadline())
-                    || !policy.generationOnly() && !now.isBefore(deadline)) {
-                adoptDecision(request, context, sink, binding, estimate, number, result, store.cancelBeforeDispatch(id));
-                return;
+            Optional<Attempt> stopped = stopBeforeDispatch(context, result, id, deadline);
+            if (stopped.isEmpty() && policy.generationOnly()) {
+                // Only the Store clock can retire this response window. A resumed
+                // worker's clock may lag the Store, or recovery may already have
+                // closed it. Do not knowingly dispatch a retired reservation.
+                Attempt original = store.closeWindow(id);
+                if (original.outcome() != Outcome.OPEN) {
+                    if (original.outcome() == Outcome.NO_USABLE_RESPONSE) {
+                        // The original reservation owner has not entered the Provider.
+                        store.recordUsage(id, "response", ModelUsage.zero());
+                    }
+                    stopped = Optional.of(original);
+                } else {
+                    // The Store transaction itself may consume the remaining time
+                    // or overlap cancellation. Its result is not a dispatch lease.
+                    stopped = stopBeforeDispatch(context, result, id, deadline);
+                }
             }
-            if (!now.isBefore(deadline)) {
-                // This generation window expired before dispatch. Recovery uses the same store-clock
-                // decision and reservation budget whether another observer already closed the window or not.
-                store.recordUsage(id, "response", ModelUsage.zero());
-                adoptDecision(request, context, sink, binding, estimate, number, result, store.closeWindow(id));
+            if (stopped.isPresent()) {
+                adoptDecision(request, context, sink, binding, estimate, number, result, stopped.orElseThrow());
                 return;
             }
             if (policy.generationOnly()) {
@@ -279,19 +300,18 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
                 call = Objects.requireNonNull(delegate.generate(request, physical, events),
                         "Provider returned no completion stage");
             } catch (RuntimeException failure) {
-                events.finish();
-                failed(request, context, sink, binding, estimate, number, result, id, failure);
+                failed(request, context, sink, binding, estimate, number, result, id, failure, events);
                 return;
             }
             call.whenComplete((value, failure) -> {
                 try {
                     if (failure != null) {
-                        events.finish();
-                        failed(request, context, sink, binding, estimate, number, result, id, failure);
+                        failed(request, context, sink, binding, estimate, number, result, id, failure, events);
                         return;
                     }
                     ModelResponse original = Objects.requireNonNull(value, "Provider response");
-                    Attempt accepted = events.respond(original, () -> store.respond(id, original));
+                    Attempt accepted = events.settle(() -> store.respond(id, original),
+                            retained -> retained.response().filter(original::equals).isPresent());
                     if (accepted.outcome() == Outcome.KNOWN_RESPONSE) {
                         result.complete(response(accepted));
                     }
@@ -302,6 +322,22 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         } catch (RuntimeException rejected) {
             result.completeExceptionally(rejected);
         }
+    }
+
+    private Optional<Attempt> stopBeforeDispatch(ModelCallContext context, CompletableFuture<ModelResponse> result,
+            Identity id, Instant deadline) {
+        Instant now = clock.instant();
+        if (result.isDone() || context.cancellationToken().isCancellationRequested() || !now.isBefore(context.deadline())
+                || !policy.generationOnly() && !now.isBefore(deadline)) {
+            return Optional.of(store.cancelBeforeDispatch(id));
+        }
+        if (!now.isBefore(deadline)) {
+            // Only this reservation owner can prove zero usage before Provider entry.
+            // An already committed window decision still retains its original budget.
+            store.recordUsage(id, "response", ModelUsage.zero());
+            return Optional.of(store.closeWindow(id));
+        }
+        return Optional.empty();
     }
 
     /** The first preview is immediate; later fragments share one original-attempt check per bounded batch. */
@@ -316,6 +352,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         private boolean first = true;
         private boolean scheduled;
         private boolean finished;
+        private volatile boolean terminalObserved;
 
         AttemptStreamEvents(BooleanSupplier resultDone, BooleanSupplier open, Consumer<ModelStreamEvent> sink) {
             this(resultDone, open, sink, TIMER);
@@ -331,7 +368,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
 
         @Override
         public synchronized void accept(ModelStreamEvent event) {
-            if (finished || resultDone.getAsBoolean()) return;
+            if (finished || terminalObserved || resultDone.getAsBoolean()) return;
             pending.addLast(event);
             if (first || pending.size() == MAX_EVENTS) {
                 first = false;
@@ -344,25 +381,48 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
 
         private synchronized void flushScheduled() {
             scheduled = false;
-            flush(open);
+            if (!terminalObserved) flush(open);
         }
 
-        synchronized void finish() {
-            finished = true;
-            flush(open);
+        void finish() {
+            terminalObserved = true;
+            finish(open);
         }
 
-        synchronized Attempt respond(ModelResponse original, Supplier<Attempt> settle) {
+        private synchronized void finish(BooleanSupplier eligible) {
             finished = true;
             try {
-                // Settle first so a preview failure cannot replace the original response or give
-                // a concurrent response-window closer an extra store round-trip to win the race.
-                Attempt accepted = settle.get();
-                flush(() -> accepted.response().filter(original::equals).isPresent());
-                return accepted;
+                flush(eligible);
             } finally {
                 pending.clear();
             }
+        }
+
+        Attempt settle(Supplier<Attempt> commit, Predicate<Attempt> eligible) {
+            // Preview callbacks may block or perform arbitrary host I/O. Close new
+            // preview admission and write the original fact without their monitor.
+            // Only public preview delivery waits for any already admitted callback.
+            terminalObserved = true;
+            Attempt accepted;
+            try {
+                accepted = commit.get();
+            } catch (RuntimeException | Error unavailable) {
+                finish(() -> false);
+                throw unavailable;
+            }
+            finish(() -> eligible.test(accepted));
+            return accepted;
+        }
+
+        void retainUnknown(Runnable retainUsage) {
+            terminalObserved = true;
+            try {
+                retainUsage.run();
+            } catch (RuntimeException | Error unavailable) {
+                finish(() -> false);
+                throw unavailable;
+            }
+            finish();
         }
 
         private void flush(BooleanSupplier eligible) {
@@ -434,26 +494,30 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
 
     private void failed(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink, String binding,
             ModelAttemptCost estimate, int number, CompletableFuture<ModelResponse> result, Identity id,
-            Throwable problem) {
+            Throwable problem, AttemptStreamEvents events) {
         Throwable failure = problem;
         while (failure instanceof CompletionException && failure.getCause() != null) {
             failure = failure.getCause();
         }
-        boolean known = failure instanceof ModelExecutionException model && model.kind() == ModelFailureKind.KNOWN_FAILURE;
+        ModelExecutionException model = failure instanceof ModelExecutionException reported ? reported : null;
+        boolean known = model != null && model.kind() == ModelFailureKind.KNOWN_FAILURE;
         if (!known && policy.generationOnly()) {
-            if (failure instanceof ModelExecutionException model
-                    && (model.providerResponseId().isPresent() || !model.usage().equals(ModelUsage.unreported()))) {
-                store.recordUsage(id, model.providerResponseId().orElse("response"), model.usage());
-            }
+            events.retainUnknown(() -> {
+                if (model != null
+                        && (model.providerResponseId().isPresent() || !model.usage().equals(ModelUsage.unreported()))) {
+                    store.recordUsage(id, model.providerResponseId().orElse("response"), model.usage());
+                }
+            });
             // Unknown transport completion is not proof of non-execution or zero cost.
             // The separately scheduled durable acceptance window decides whether retry is legal.
             return;
         }
-        Attempt settled = store.fail(id,
-                known ? Optional.of(((ModelExecutionException) failure).errorCode()) : Optional.empty(),
-                known ? ((ModelExecutionException) failure).retryAfter().orElse(Duration.ZERO) : Duration.ZERO,
-                failure instanceof ModelExecutionException model ? model.providerResponseId() : Optional.empty(),
-                failure instanceof ModelExecutionException model ? model.usage() : ModelUsage.unreported());
+        Attempt settled = events.settle(() -> store.fail(id,
+                known ? Optional.of(model.errorCode()) : Optional.empty(),
+                known ? model.retryAfter().orElse(Duration.ZERO) : Duration.ZERO,
+                model == null ? Optional.empty() : model.providerResponseId(),
+                model == null ? ModelUsage.unreported() : model.usage()),
+                retained -> retained.outcome() == Outcome.KNOWN_FAILURE || retained.outcome() == Outcome.UNKNOWN);
         if (settled.outcome() == Outcome.KNOWN_RESPONSE) {
             result.complete(response(settled));
             return;
@@ -473,7 +537,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             Attempt settled) {
         var decision = settled.failure().orElseThrow();
         if (!canRetryBefore(settled, context.deadline())) {
-            String code = terminalFailureCode(settled);
+            String code = settled.accountedFailureCode();
             result.completeExceptionally(
                     new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, code,
                             code, null, decision.providerResponseId(), Optional.empty(),
@@ -487,16 +551,6 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
         } else {
             scheduleWhilePending(result, wait, () -> start(request, context, sink, binding, estimate, number + 1, result));
         }
-    }
-
-    private String terminalFailureCode(Attempt attempt) {
-        var failure = attempt.failure().orElseThrow();
-        return exceedsStrictBound(attempt, failure.usage()) ? "MODEL_COST_BOUND_VIOLATED" : failure.errorCode();
-    }
-
-    private boolean exceedsStrictBound(Attempt attempt, ModelUsage usage) {
-        return policy.costMode() == ModelAttemptPolicy.CostMode.STRICT && usage.costReported()
-                && usage.cost().compareTo(attempt.reservation().cost().amount()) > 0;
     }
 
     private ModelUsage failureUsage(Attempt accepted) {
@@ -513,10 +567,11 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
     }
 
     private static boolean canRetryBefore(Attempt attempt, Instant deadline) {
-        return attempt
-            .failure()
-            .orElseThrow()
-            .retryNotBefore()
+        var failure = attempt.failure().orElseThrow();
+        if (attempt.reservation().exceedsStrictCostBound(failure.usage())) {
+            return false;
+        }
+        return failure.retryNotBefore()
             .filter(time -> time.isBefore(deadline))
             .isPresent();
     }
@@ -537,7 +592,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             unknown |= !observed.costReported();
         }
         ModelUsage usage = response.usage().plus(earlierUsage);
-        if (exceedsStrictBound(accepted, response.usage())) {
+        if (accepted.reservation().exceedsStrictCostBound(response.usage())) {
             throw new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE, "MODEL_COST_BOUND_VIOLATED",
                     "MODEL_COST_BOUND_VIOLATED", null, response.providerResponseId(), Optional.empty(), usage);
         }

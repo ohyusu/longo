@@ -23,6 +23,43 @@ afterEach(async () => {
   vi.restoreAllMocks(); vi.unstubAllEnvs(); window.sessionStorage.clear(); window.history.replaceState(null, "", "/");
 });
 
+test("a Windows sandbox admission refusal shows localized guidance without exposing server details", async () => {
+  const host = new AdmissionHost();
+  const { runtime, wire } = await open(host);
+  wire.nextStartError = { code: -32005, message: "private server diagnostic", data: { reasonCode: "protocol.invalid-state" } };
+  const result = await bounded(submit(runtime, { type: "send", draft: prompt("Start a task") }, ""));
+  expect(result.outcome).toBe("rejected");
+  expect(host.executions).toBe(0);
+  expect(runtime.notices.getSnapshot()).toContainEqual(expect.objectContaining({
+    titleCopy: { key: "notification.operationRejected" },
+    detailCopy: { key: "notification.windowsLocalSandboxUnavailable" },
+    detail: "",
+  }));
+  expect(JSON.stringify(runtime.notices.getSnapshot())).not.toContain("private server diagnostic");
+  const reopened = await open(host);
+  const restored = await reopened.runtime.actions.loadProductState("");
+  expect(restored.draft.parts).toEqual(prompt("Start a task").parts);
+  expect(await bounded(submit(reopened.runtime, { type: "send", draft: restored.draft }, "")))
+    .toMatchObject({ outcome: "accepted" });
+  const starts = host.requests.filter((request) => request.method === "run/start");
+  expect(starts).toHaveLength(2);
+  expect(starts[1]!.params).toEqual(starts[0]!.params);
+  expect(host.executions).toBe(1);
+});
+
+test("other invalid-state errors keep the original diagnostics and admission outcome", async () => {
+  const host = new AdmissionHost();
+  const { runtime, wire } = await open(host);
+  wire.nextStartError = { code: -32002, message: "Other run state", data: { reasonCode: "protocol.invalid-state" } };
+  const result = await bounded(submit(runtime, { type: "send", draft: prompt("Start a task") }, ""));
+  expect(result.outcome).toBe("unconfirmed");
+  expect(host.executions).toBe(0);
+  expect(runtime.notices.getSnapshot()).toContainEqual(expect.objectContaining({
+    detailCopy: { key: "notification.operationIncomplete" },
+    detail: "Other run state",
+  }));
+});
+
 for (const type of ["send", "recover"] as const) {
   test(`${type}: an accepted request with a lost reply reopens with identical wire parameters`, async () => {
     const host = new AdmissionHost();
@@ -44,8 +81,9 @@ for (const type of ["send", "recover"] as const) {
     expect(JSON.stringify(original.params.prompt)).toContain(`product-artifact://${"a".repeat(32)}`);
     expect(JSON.stringify(result.state.draft.metadata).length).toBeLessThan(1_024);
     host.sessions.set(SESSION, session(SESSION, "NORMAL", "changed after admission"));
-    const reopened = await open(host, slot);
-    if (slot === "") reopened.runtime.actions.newSession();
+    host.sessions.set("a-newer-task", session("a-newer-task", "NORMAL", "Another task"));
+    const reopened = await open(host, slot || undefined);
+    expect(reopened.runtime.projection.getSnapshot().selectedSessionId).toBe(slot);
     const restored = await reopened.runtime.actions.loadProductState(slot);
     const retry = await bounded(submit(reopened.runtime, { type: "send", draft: restored.draft }, slot, "a-new-default"));
     expect(retry.outcome).toBe("accepted");
@@ -136,8 +174,38 @@ for (const type of ["steer", "queue"] as const) {
   });
 }
 
+test("a fork returns its exact target from a later directory page without taking navigation", async () => {
+  const host = new AdmissionHost();
+  host.sessions.set(SESSION, session(SESSION, "NORMAL"));
+  const { runtime } = await open(host, SESSION);
+  expect(runtime.actions.sessionHistoricalFork).toBe(false);
+  const target = await runtime.actions.forkSession!(SESSION);
+  const fork = host.requests.filter(request => request.method === "session/fork");
+  expect(fork).toHaveLength(1);
+  expect(target).toBe(fork[0]!.params.targetSessionId);
+  expect(runtime.projection.getSnapshot().selectedSessionId).toBe(SESSION);
+});
+
+test.each(["RECOVERY", "RECOVERY_REQUIRED"] as const)("sending to an older task preserves its %s continuation after a directory refresh", async (continuation) => {
+  const host = new AdmissionHost();
+  host.sessions.set("a-newer-task", session("a-newer-task", "NORMAL"));
+  host.sessions.set(SESSION, session(SESSION, continuation));
+  const { runtime } = await open(host, SESSION);
+  expect(await runtime.actions.renameSession!("a-newer-task", "Renamed")).toBe(true);
+  const result = await bounded(submit(runtime, { type: "send", draft: prompt("Continue the selected task") }, SESSION));
+  const starts = host.requests.filter(request => request.method === "run/start");
+  if (continuation === "RECOVERY_REQUIRED") {
+    expect(result.outcome).toBe("not-sent");
+    expect(starts).toHaveLength(0);
+  } else {
+    expect(starts.map(request => request.params.intent)).toEqual(["RECOVERY"]);
+    expect(result.outcome).toBe("accepted");
+  }
+});
+
 test("reconcile retains its concrete recovery request before mutation and replays it after the target was consumed", async () => {
   const host = new AdmissionHost();
+  host.sessions.set("a-newer-task", session("a-newer-task", "NORMAL"));
   host.sessions.set(SESSION, session(SESSION, "RECOVERY_REQUIRED", "source objective"));
   const first = await open(host, SESSION);
   first.runtime.projection.applyAuthoritative((current) => ({ ...current, phase: "unknown",
@@ -166,6 +234,7 @@ test("interrupt retains the original Run, then the exact replacement before disp
   const first = await open(host);
   expect((await submit(first.runtime, { type: "send", draft: prompt("Initial request") }, "")).outcome).toBe("accepted");
   await waitFor(() => expect(first.runtime.projection.getSnapshot().phase).toBe("running"));
+  host.sessions.set("a-newer-task", session("a-newer-task", "NORMAL"));
   first.wire.dropNextAdmission = true;
   const unknown = await bounded(submit(first.runtime, { type: "interrupt-and-send", draft: prompt("Use the corrected goal") }, SESSION));
   expect(unknown.outcome).toBe("unconfirmed");
@@ -230,8 +299,14 @@ test("a proven not-sent request retains its exact identity for a later first dis
   const refused = await bounded(submit(opened.runtime, { type: "send", draft: prompt("One exact dispatch") }, ""));
   expect(refused.outcome).toBe("not-sent");
   expect(host.executions).toBe(0);
-  const restored = await opened.runtime.actions.loadProductState("");
-  expect((await bounded(submit(opened.runtime, { type: "recover", draft: restored.draft }, ""))).outcome).toBe("accepted");
+  host.sessions.set("another-session", session("another-session", "NORMAL"));
+  const explicit = await open(host, "another-session");
+  expect(explicit.runtime.projection.getSnapshot().selectedSessionId).toBe("another-session");
+  const reopened = await open(host);
+  expect(reopened.runtime.projection.getSnapshot().selectedSessionId).toBe("");
+  expect(host.executions).toBe(0);
+  const restored = await reopened.runtime.actions.loadProductState("");
+  expect((await bounded(submit(reopened.runtime, { type: "recover", draft: restored.draft }, ""))).outcome).toBe("accepted");
   expect(host.requests.find((request) => request.method === "run/start")!.params).toEqual(opened.wire.notSentStart);
   expect(host.executions).toBe(1);
 });
@@ -301,13 +376,13 @@ function retention(runtime: Runtime, sessionId: string, draft: PromptDraft) {
 function submit(runtime: Runtime, intent: ComposerIntent, slot: string, modelProfileId = "", sessionId = SESSION) {
   return runtime.actions.submitComposerIntent(intent, { ...retention(runtime, slot, intent.draft), sessionId, modelProfileId });
 }
-async function open(host: AdmissionHost, initialSessionId = "", productState = true) {
+async function open(host: AdmissionHost, initialSessionId?: string, productState = true) {
   window.sessionStorage.clear();
   const wire = new AdmissionWire(host, productState); wires.push(wire);
   vi.spyOn(AppWebSocketTransport, "connect").mockImplementation(async ({ onState }) => {
     onState?.({ status: "ready", epoch: "R".repeat(22), sequence: 0 }); return wire as unknown as AppWebSocketTransport;
   });
-  const runtime = await bounded(createAppRuntime({ host: "browser", initialSessionId }));
+  const runtime = await bounded(createAppRuntime({ host: "browser", ...(initialSessionId === undefined ? {} : { initialSessionId }) }));
   return { runtime, wire };
 }
 function session(id: string, continuation: SessionSummary["continuation"], title = "Task", parent = ""): SessionSummary {
@@ -343,6 +418,7 @@ class AdmissionWire implements AppByteTransport {
   mismatchedReplacementReceipt = false;
   dropNextCancellation = false;
   rejectNextCancellation = false;
+  nextStartError?: { code: number; message: string; data: { reasonCode: string } };
   rejectNextStartBeforeSend = false;
   notSentStart: Record<string, unknown> | undefined;
   constructor(private readonly host: AdmissionHost, private readonly productState: boolean) {
@@ -366,7 +442,15 @@ class AdmissionWire implements AppByteTransport {
         taskBrief: true, sessionRecovery: true, sessionLineage: true } });
       this.event("initialized", "", "", {});
     } else if (request.method === "session/list") {
-      this.reply(request, { sessions: [...this.host.sessions.values()].sort((a, b) => a.sessionId.localeCompare(b.sessionId)), totalSessions: this.host.sessions.size, nextCursor: "" });
+      const catalog = [...this.host.sessions.values()].sort((a, b) => a.sessionId.localeCompare(b.sessionId));
+      const offset = Number(p.cursor);
+      const page = catalog.slice(offset, offset + Number(p.limit));
+      const end = offset + page.length;
+      this.reply(request, { sessions: page, totalSessions: catalog.length, nextCursor: end < catalog.length ? String(end) : "" });
+    } else if (request.method === "session/rename") {
+      const summary = this.host.sessions.get(id)!;
+      this.host.sessions.set(id, { ...summary, title: String(p.title) });
+      this.reply(request, { renamed: true, sessionId: id, title: p.title });
     } else if (request.method === "product/state/read") {
       const state = createDefaultProductState(id);
       this.reply(request, this.host.states.get(id) ?? { ...state, draft: promptDraftToProductState(state.draft) });
@@ -404,13 +488,19 @@ class AdmissionWire implements AppByteTransport {
         beforeVersion: items.length > 0 ? items.length + 1 : 0, items, hasMore: false, nextBeforeVersion: 0 });
     } else if (request.method === "task/brief/read") this.reply(request, brief(id));
     else if (request.method === "session/input/list") this.reply(request, { sessionId: id, items: [] });
-    else if (request.method === "session/recover") {
+    else if (request.method === "session/recover" || request.method === "session/fork") {
       const target = p.targetSessionId as string, source = p.sourceSessionId as string;
-      const summary = session(target, "RECOVERY", "Recovered task", source);
+      const summary = request.method === "session/recover" ? session(target, "RECOVERY", "Recovered task", source)
+        : session(target, "NORMAL", "Forked task", source);
       this.host.sessions.set(target, summary);
       this.reply(request, { sourceSessionId: source, targetSessionId: target, sourceVersion: 2,
         provider: "fixture", model: "fixture", reasoningEffort: "", maxOutputTokens: 1_024, createdAt: WHEN });
     } else if (request.method === "run/start") {
+      if (this.nextStartError !== undefined) {
+        this.send({ jsonrpc: "2.0", id: request.id, error: this.nextStartError });
+        delete this.nextStartError;
+        return;
+      }
       const key = JSON.stringify([id, p.inputId]);
       const previous = this.host.starts.get(key);
       if (previous !== undefined && JSON.stringify(previous.params) !== JSON.stringify(p)) {
@@ -497,8 +587,8 @@ function initializationResult(): InitializeResult {
     capabilities: {
       ...DEFAULT_CLIENT_CAPABILITIES,
       planRuns: false, projectCatalog: false, sessionList: true,
-      sessionRename: false, sessionArchive: false, sessionDelete: false,
-      sessionLineage: false, sessionFork: false, sessionModelProfileFork: false,
+      sessionRename: true, sessionArchive: false, sessionDelete: false,
+      sessionLineage: false, sessionFork: true, sessionModelProfileFork: false,
       sessionHistoricalFork: false, sessionRecovery: false, deliveryRecovery: false,
       sessionTranscript: true, sessionInputs: true, sessionRunEvidence: true,
       productState: true, taskBrief: false, gitDelivery: false,
@@ -507,7 +597,7 @@ function initializationResult(): InitializeResult {
       managedWorktrees: false, interactiveTerminals: false,
       steer: true, followUp: true, parallelRuns: false,
       maxFrameBytes: 1_048_576, maxArtifactPageBytes: 65_536, maxDiffEntries: 256,
-      maxProjectListEntries: 32, maxProjectSessionEntries: 12, maxSessionListEntries: 100,
+      maxProjectListEntries: 32, maxProjectSessionEntries: 12, maxSessionListEntries: 1,
       maxSessionLineageEntries: 512, maxSessionTranscriptItems: 512, maxSessionRunEvidenceItems: 128,
       maxProductArtifactBytes: 16_777_216, maxProductArtifactChunkBytes: 262_144,
       maxProductArtifactPageBytes: 65_536, maxProductArtifactContextBytes: 2_097_152,

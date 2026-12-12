@@ -1,6 +1,8 @@
 # Local Runtime 性能与资源基线
 
-> 本文说明 Local Runtime 的 synthetic regression gate 与报告 schema v1。
+[English](PERFORMANCE_BASELINE.md) | 简体中文
+
+> 本文说明本地运行时的模拟负载回归测试及其 v1 报告格式。
 > 通过结果仅适用于实际执行的源码、工具链与环境，不等于真实 Provider、数据库或业务端到端 SLO。
 
 ## 测试范围
@@ -9,14 +11,13 @@
 
 ## 负载与测量方法
 
-- **text**：一次立即完成的 Provider turn；
-- **tool**：Provider 提议一个 PURE Tool、Runtime 完成 schema/policy/tool/transcript 边界、第二次
-  Provider turn 完成；
+- **text**：一次立即完成的模型调用；
+- **tool**：模型提出一个 `READ_ONLY` 工具调用，运行时完成参数校验、执行策略、工具执行和会话记录提交，再进行第二次模型调用；
 - 默认并发 32；扩展验证并发 64；
-- 每种 workload 先 warm up，再分批运行；每个 Run 都验证 termination 与最终文本；
-- 每 1,000 个 Run 对完整 replay stream 做 identity/schema/sequence/terminal 验证；
-- latency 从 `runner.start` 前计到 result future 完成，包含 admission、loop、事件生成和结果装配；
-- runner 关闭后最多等 5 秒验证 owned worker 为 0；显式 GC 后记录 heap 差值；
+- 每种负载先预热，再分批运行；逐个验证 Run 的终止状态和最终文本；
+- 每 1,000 个 Run 抽样检查完整回放事件流的标识、格式、顺序及终态；
+- 延迟从调用 `runner.start` 前计至结果 Future 完成，包括受理、执行循环、事件生成和结果组装；
+- 关闭运行器后最多等待 5 秒，确认它拥有的工作线程全部退出；主动 GC 后记录堆内存增量；
 - 报告写入 `testing/longo-soak-tests/target/longo-soak-report.json`。
 
 ## 默认阈值
@@ -29,14 +30,14 @@
 
 共同资源门禁：
 
-- 默认 120 秒 wall-clock ceiling；扩展验证为 600 秒；
-- GC 后 retained heap delta 不超过 256 MiB；
-- `AgentRunner.close()` 后 owned `longo-*` worker 为 0；
-- 所有采样 event stream 完整且连续。
+- 默认 120 秒实际运行时间上限；扩展验证为 600 秒；
+- GC 后保留的堆内存增量 不超过 256 MiB；
+- `AgentRunner.close()` 后 所属 `longo-*` 工作线程 为 0；
+- 所有采样事件流完整且连续。
 
 ## 运行与报告
 
-从仓库根目录运行较大 workload：
+从仓库根目录运行较大负载：
 
 ```bash
 ./mvnw -B -ntp -Psoak -pl :longo-soak-tests -am verify \
@@ -54,25 +55,25 @@
 |---|---:|---|
 | `longo.soak.textRuns` | 5,000 | text Run 数 |
 | `longo.soak.toolRuns` | 1,000 | tool Run 数 |
-| `longo.soak.concurrency` | 32 | 同批 in-flight Run，范围 1..1,024 |
-| `longo.soak.eventSampleEvery` | 1,000 | 完整 replay 校验间隔 |
-| `longo.soak.maxSeconds` | 120 | 整体 wall-clock ceiling |
+| `longo.soak.concurrency` | 32 | 每批同时执行的 Run 数，范围 1..1,024 |
+| `longo.soak.eventSampleEvery` | 1,000 | 完整事件回放校验间隔 |
+| `longo.soak.maxSeconds` | 120 | 整体实际运行时间上限 |
 | `longo.soak.maxRetainedBytes` | 268,435,456 | GC 后堆差值上限 |
 | `longo.soak.minTextThroughput` | 1,000 | text 最低 runs/s |
 | `longo.soak.minToolThroughput` | 500 | tool 最低 runs/s |
 | `longo.soak.maxTextP99Millis` | 100 | text P99 上限 |
 | `longo.soak.maxToolP99Millis` | 250 | tool P99 上限 |
 
-`.github/workflows/soak.yml` 按需手工运行 100,000/20,000 workload，并保存 7 天原始
+`.github/workflows/soak.yml` 按需手工运行 100,000 次文本、20,000 次工具负载，并保存 7 天原始
 JSON 报告。
 
 ## 稳定版的性能验收
 
-支持 1.0 性能声明还需要下列独立证据；本地 synthetic gate 不覆盖这些范围：
+支持 1.0 性能声明还需要下列独立证据；本地模拟负载测试 不覆盖这些范围：
 
 1. JDK 17/21/25 和目标 Linux 规格的连续候选趋势；
-2. 24 小时稳态与一次 7 天 soak，包含 cancellation、deadline、过载和失败注入；
+2. 24 小时稳态与一次 7 天长时间运行测试，包含取消、超时、过载和故障注入；
 3. PostgreSQL Session、Durable Worker/Outbox、文件审计和 OTel Collector 的容量、磁盘增长、恢复与
-   cardinality 联合证据；
-4. OpenAI/Anthropic live Provider 的限流、断流、长响应和 usage 缺失分布；
-5. 由设计伙伴业务流量定义的端到端 SLI/SLO，而不是套用 synthetic Runtime 数值。
+   指标标签基数的联合证据；
+4. OpenAI/Anthropic 在线模型服务的限流、断流、长响应和用量缺失分布；
+5. 由设计伙伴业务流量定义的端到端 SLI/SLO，而不是套用 本地模拟测试数值。

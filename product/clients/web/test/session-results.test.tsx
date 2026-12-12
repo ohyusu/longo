@@ -106,6 +106,57 @@ test("copying the original reference includes scope and Turn and never offers wo
   expect(fixture.methods.offer).not.toHaveBeenCalled();
 });
 
+test("copy and download include delivery originals committed in another page after rendering", async () => {
+  const fixture = resultClient();
+  const storage = intentStorage();
+  const store = new SessionControlStore(fixture.client, sessionAuthority, "parent", storage, () => {});
+  await store.select(turnTarget);
+  vi.spyOn(store, "observe").mockReturnValue(() => {});
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(<ProductI18nProvider locale="en-US"><SessionWorkbench store={store} /></ProductI18nProvider>);
+  const link = screen.getByRole("link", { name: "Save reference file" }) as HTMLAnchorElement;
+  const original = { scope: turnTarget.scope, sessionId: turnTarget.sessionId, reviewRef: `sha256:${"a".repeat(64)}`,
+    operationId: "11111111-1111-4111-8111-111111111111", expectedHeadOid: "a".repeat(40),
+    expectedTreeOid: "b".repeat(40), previewDigest: "c".repeat(64), message: "Reviewed changes" };
+  const key = "compileflow.original-session-deliveries.v1.parent";
+  const other = { ...original, sessionId: "another-session", operationId: "22222222-2222-4222-8222-222222222222" };
+  storage.setItem(key, JSON.stringify([original, other]));
+  fireEvent.click(screen.getByRole("button", { name: "Copy task reference" }));
+  expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual({ version: 1, ref: turnTarget, deliveryIntents: [original] });
+  const second = { ...original, reviewRef: `sha256:${"d".repeat(64)}`, operationId: "33333333-3333-4333-8333-333333333333" };
+  storage.setItem(key, JSON.stringify([original, other, second]));
+  // Stop the actual download after React has handled the link activation.
+  document.addEventListener("click", event => event.preventDefault(), { once: true });
+  fireEvent.click(link);
+  expect(JSON.parse(decodeURIComponent(link.href.split(",")[1]!))).toEqual({
+    version: 1, ref: turnTarget, deliveryIntents: [original, second],
+  });
+  expect(fixture.methods.offer).not.toHaveBeenCalled();
+});
+
+test("an unreadable delivery journal blocks copying and downloading until it can be read again", async () => {
+  const fixture = resultClient();
+  const storage = intentStorage();
+  const key = "compileflow.original-session-deliveries.v1.parent";
+  const store = new SessionControlStore(fixture.client, sessionAuthority, "parent", storage, () => {});
+  await store.select(turnTarget);
+  vi.spyOn(store, "observe").mockReturnValue(() => {});
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(<ProductI18nProvider locale="en-US"><SessionWorkbench store={store} /></ProductI18nProvider>);
+  const link = screen.getByRole("link", { name: "Save reference file" });
+  storage.setItem(key, "{");
+  fireEvent.click(screen.getByRole("button", { name: "Copy task reference" }));
+  expect(writeText).not.toHaveBeenCalled();
+  expect(fireEvent.click(link)).toBe(false);
+  expect(store.getSnapshot().diagnostic).toBeTruthy();
+  storage.setItem(key, "[]");
+  fireEvent.click(screen.getByRole("button", { name: "Copy task reference" }));
+  expect(await screen.findByText("Task reference copied.")).toBeTruthy();
+  expect(writeText).toHaveBeenCalledOnce();
+});
+
 test("a copied reference confirmation disappears when the selected task reference changes", async () => {
   const fixture = resultClient(); const store = new SessionControlStore(fixture.client, sessionAuthority, "parent", intentStorage(), () => {});
   await store.select(turnTarget); vi.spyOn(store, "observe").mockReturnValue(() => {});

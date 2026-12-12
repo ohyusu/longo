@@ -24,6 +24,10 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MediaPart;
+import org.springframework.ai.chat.messages.part.StreamingParts;
+import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
@@ -52,6 +56,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SpringAiModelTest {
+
+    @Test
+    void scopedIndexedToolOrderMatchesReplayWhileUnscopedOrderRemainsFirstAppearance() {
+        for (boolean scoped : List.of(false, true)) {
+            var replay = scoped
+                    ? new SpringAiReplay(SpringAiReplayProtocol.OPENAI_CHAT_COMPLETIONS, "test", "model", "route")
+                    : null;
+            var accumulator = new SpringAiStreamAccumulator(context(), ignored -> {}, replay);
+            accumulator.accept(indexedToolPart(1, "second", "{}", false, ""));
+            accumulator.accept(indexedToolPart(0, "first", "{}", false, "tool_calls"));
+            var response = accumulator.finish();
+            assertThat(response.message().toolCalls().stream().map(c -> c.id().value()).toList())
+                    .isEqualTo(scoped ? List.of("first", "second") : List.of("second", "first"));
+            if (scoped) {
+                var restored = replay.restore(response.message()).orElseThrow();
+                assertThat(restored.getToolCalls().stream().map(c -> c.id()).toList())
+                        .containsExactly("first", "second");
+            }
+        }
+    }
 
     @Test
     void distinguishesAuthoritativeOutcomesWithIdenticalToolContent() {
@@ -160,11 +184,12 @@ class SpringAiModelTest {
         AgentMessage lossy = AgentMessage.user(MessageId.of("user_lossy"),
                 List.of(MessageContent.resource(ResourceDescriptor.embedded("image/png", new byte[] {1})),
                         MessageContent.text("after")));
-        assertThatThrownBy(() -> model
-            .generate(new ModelRequest(List.of(lossy), List.of(), Map.of()), context(), ignored -> {})
-            .toCompletableFuture()
-            .join())
-            .hasRootCauseMessage("Spring AI cannot preserve text that follows resource content");
+        model.generate(new ModelRequest(List.of(lossy), List.of(), Map.of()), context(), ignored -> {})
+                .toCompletableFuture().join();
+        UserMessage ordered = (UserMessage) chatModel.prompt.getInstructions().get(0);
+        assertThat(ordered.getParts()).hasSize(2);
+        assertThat(ordered.getParts().get(0)).isInstanceOf(MediaPart.class);
+        assertThat(ordered.getParts().get(1)).isEqualTo(TextPart.of("after"));
 
         AgentMessage providerOwned = AgentMessage.user(MessageId.of("user_provider"),
                 List.of(MessageContent.resource(
@@ -393,6 +418,114 @@ class SpringAiModelTest {
                 assertThat(call.toolName()).isEqualTo("createOrder");
                 assertThat(call.input().raw()).isEqualTo("{\"id\":\"A-1\"}");
             });
+    }
+
+    @Test
+    void indexedTextCompletionDoesNotRepeatPreview() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(0, "hello", true, ""),
+                indexedText(0, "hello world", false, "stop"));
+        List<ModelStreamEvent> events = new ArrayList<>();
+        var result = SpringAiModel.of(provider).generate(simpleRequest(), context(), events::add)
+                .toCompletableFuture().join();
+        assertThat(result.message().requireTextOnly()).isEqualTo("hello world");
+        assertThat(events).filteredOn(ModelStreamEvent.OutputTextDelta.class::isInstance)
+                .extracting(event -> ((ModelStreamEvent.OutputTextDelta) event).text())
+                .containsExactly("hello", " world");
+    }
+
+    @Test
+    void indexedTextFinalOrderIsIndependentOfArrivalOrder() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(2, "world", true, ""),
+                indexedText(0, "hello ", true, ""),
+                indexedText(2, "world", false, "stop"));
+        var result = SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join();
+        assertThat(result.message().requireTextOnly()).isEqualTo("hello world");
+    }
+
+    @Test
+    void indexedTextSnapshotCannotContradictPreview() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(0, "hello", true, ""),
+                indexedText(0, "different", false, "stop"));
+        assertThatThrownBy(() -> SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    @Test
+    void indexedToolCannotReuseTextPartIdentity() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        provider.stream = Flux.just(indexedText(3, "checking", true, ""),
+                indexedToolPart(3, "call_1", "{}", false, "tool_calls"));
+        assertThatThrownBy(() -> SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    @Test
+    void privateReasoningCannotArriveAfterTerminalEvidence() {
+        var provider = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        var late = AssistantMessage.builder()
+                .part(StreamingParts.partial(org.springframework.ai.chat.messages.part.ReasoningPart.of("late"), 1))
+                .build();
+        provider.stream = Flux.just(indexedText(0, "answer", false, "stop"), response(late, "", 1, 1));
+        assertThatThrownBy(() -> SpringAiModel.of(provider).generate(simpleRequest(), context(), ignored -> {})
+                .toCompletableFuture().join()).hasCauseInstanceOf(ModelExecutionException.class);
+    }
+
+    private static ChatResponse indexedText(int index, String text, boolean partial, String finishReason) {
+        var part = TextPart.of(text);
+        var output = AssistantMessage.builder()
+                .part(partial ? StreamingParts.partial(part, index) : StreamingParts.complete(part, index)).build();
+        return response(output, finishReason, 1, 1);
+    }
+
+    @Test
+    void indexedToolPartUsesCompleteSnapshotWithoutAppendingPreviewTwice() {
+        var chatModel = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        chatModel.stream = Flux.just(indexedToolPart(3, "call_1", "{\"id\":", true, ""),
+                indexedToolPart(3, "call_1", "\"A-1\"}", true, ""),
+                indexedToolPart(3, "call_1", "{\"id\":\"A-1\"}", false, "tool_calls"));
+        List<ModelStreamEvent> events = new ArrayList<>();
+        var result = SpringAiModel.of(chatModel).generate(simpleRequest(), context(), events::add)
+                .toCompletableFuture().join();
+        assertThat(result.message().toolCalls()).singleElement().satisfies(call ->
+                assertThat(call.input().raw()).isEqualTo("{\"id\":\"A-1\"}"));
+        assertThat(events).filteredOn(ModelStreamEvent.ToolCallDelta.class::isInstance)
+                .extracting(event -> ((ModelStreamEvent.ToolCallDelta) event).argumentsDelta())
+                .containsExactly("{\"id\":", "\"A-1\"}", "");
+    }
+
+    @Test
+    void indexedToolPreviewCannotBecomeAuthoritativeWithoutCompleteSnapshot() {
+        var chatModel = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+        chatModel.stream = Flux.just(indexedToolPart(3, "call_1", "{}", true, ""),
+                textResponse("partial answer", "stop", 1, 1));
+        assertThatThrownBy(() -> SpringAiModel.of(chatModel)
+                .generate(simpleRequest(), context(), ignored -> {}).toCompletableFuture().join())
+                .hasCauseInstanceOf(ModelExecutionException.class)
+                .hasRootCauseMessage("Spring AI stream ended before an indexed Tool call was complete");
+    }
+
+    @Test
+    void indexedToolIdentityOrArgumentsCannotChangeAtCompletion() {
+        for (var complete : List.of(indexedToolPart(3, "call_2", "{}", false, "tool_calls"),
+                indexedToolPart(3, "call_1", "{\"different\":true}", false, "tool_calls"))) {
+            var chatModel = new CapturingChatModel(textResponse("unused", "stop", 1, 1));
+            chatModel.stream = Flux.just(indexedToolPart(3, "call_1", "{}", true, ""), complete);
+            assertThatThrownBy(() -> SpringAiModel.of(chatModel)
+                    .generate(simpleRequest(), context(), ignored -> {}).toCompletableFuture().join())
+                    .hasCauseInstanceOf(ModelExecutionException.class);
+        }
+    }
+
+    private static ChatResponse indexedToolPart(int index, String id, String arguments, boolean partial,
+            String finishReason) {
+        var call = ToolCallPart.of(new AssistantMessage.ToolCall(id, "function", "createOrder", arguments));
+        var output = AssistantMessage.builder()
+                .part(partial ? StreamingParts.partial(call, index) : StreamingParts.complete(call, index)).build();
+        return response(output, finishReason, 1, 1);
     }
 
     @Test
@@ -904,10 +1037,12 @@ class SpringAiModelTest {
     }
 
     @Test
-    void cancellingAStreamingCallDisposesTheProviderSubscription() {
+    void cancellingAStreamingCallDisposesTheProviderSubscription() throws Exception {
         AtomicBoolean providerCancelled = new AtomicBoolean();
+        CountDownLatch subscribed = new CountDownLatch(1);
         CapturingChatModel chatModel = new CapturingChatModel(textResponse("unused", "stop", 0, 0));
-        chatModel.stream = Flux.<ChatResponse>never().doOnCancel(() -> providerCancelled.set(true));
+        chatModel.stream = Flux.<ChatResponse>never().doOnRequest(ignored -> subscribed.countDown())
+                .doOnCancel(() -> providerCancelled.set(true));
         SpringAiModel model = SpringAiModel
             .builder(chatModel)
             .invocationMode(SpringAiInvocationMode.STREAMING)
@@ -917,6 +1052,7 @@ class SpringAiModelTest {
             .generate(simpleRequest(), context(), ignored -> {})
             .toCompletableFuture();
 
+        assertThat(subscribed.await(3, TimeUnit.SECONDS)).isTrue();
         assertThat(response.cancel(true)).isTrue();
         assertThat(providerCancelled).isTrue();
     }

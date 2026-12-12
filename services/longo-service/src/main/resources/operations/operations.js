@@ -2,7 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const base = new URL("./", document.baseURI);
-  let run = "", selection = null, retainedCommand = null, workCursor = null, timelineCursor = null;
+  let run = "", selection = null, selectionCurrent = false, retainedCommand = null, workCursor = null, timelineCursor = null;
   let generation = 0, busy = false, unconfirmed = false;
   let workObservation = null, timelineObservation = null, inspectionObservation = null;
   const labels = { RUNNING: "运行中", WAITING: "等待处理", COMPLETED: "已完成", SUCCEEDED: "已完成",
@@ -88,7 +88,7 @@
     }
   }
   function clearViews() {
-    ++generation; selection = null; workCursor = null; timelineCursor = null;
+    ++generation; selection = null; selectionCurrent = false; workCursor = null; timelineCursor = null;
     for (const id of ["summary-section", "work-section", "timeline-section", "reconcile-section"]) $(id).hidden = true;
     for (const id of ["summary", "work", "timeline", "inspection", "selection"]) $(id).replaceChildren();
     $("inspection").hidden = true; $("reason").value = ""; $("audit-context").value = "";
@@ -119,7 +119,22 @@
       dt.textContent = name; dd.textContent = value; list.append(dt, dd); }
     $("summary-section").hidden = false;
   }
+  function suspendSelection() {
+    selectionCurrent = false;
+    $("confirm").disabled = true;
+    if (selection) {
+      $("selection").textContent = "记录 " + selection.effectId + " 的当前版本尚未确认。请重新核对待处理记录，草稿已保留。";
+      $("inspection").hidden = true; $("inspection").textContent = "";
+    }
+  }
+  function showSelection() {
+    selectionCurrent = true;
+    $("confirm").disabled = busy || unconfirmed;
+    $("selection").textContent = "记录：" + selection.effectId + "；核验版本：" + selection.reviewRevision;
+  }
   async function loadWork(version, cursor) {
+    suspendSelection();
+    inspectionObservation = null;
     const observation = {}; workObservation = observation;
     const current = () => version === generation && workObservation === observation;
     const data = await api(path("/work"), cursor ? { cursor } : {}).catch(error => { if (current()) throw error; });
@@ -136,7 +151,9 @@
       const action = document.createElement("td");
       if (item.kind === "EFFECT" && item.reviewRequired) {
         const button = document.createElement("button"); button.type = "button"; button.textContent = "核验凭证";
-        button.addEventListener("click", () => choose(item)); action.append(button);
+        if (selection && item.effectRef === selection.effectRef && item.effectId === selection.effectId
+            && item.reviewRevision === selection.reviewRevision) showSelection();
+        button.addEventListener("click", () => { if (current()) choose(item); }); action.append(button);
       } else action.textContent = "按当前流程处理";
       row.append(action); body.append(row);
     }
@@ -154,6 +171,7 @@
     $("timeline-section").hidden = false;
   }
   async function refresh() {
+    suspendSelection();
     const version = ++generation; message("正在读取当前状态…");
     workCursor = null; timelineCursor = null;
     $("more-work").hidden = true; $("more-timeline").hidden = true;
@@ -168,11 +186,11 @@
   function choose(item) {
     if (busy) return;
     // Each selection owns its inspections, including a return to the same item.
-    selection = { ...item }; resetKnownCommand(); $("confirm").disabled = unconfirmed;
+    const keepDraft = !selectionCurrent && selection?.effectRef === item.effectRef && selection.effectId === item.effectId;
+    selection = { ...item }; resetKnownCommand(); showSelection();
     $("reason").disabled = unconfirmed; $("audit-context").disabled = unconfirmed;
-    $("reason").value = ""; $("audit-context").value = "";
+    if (!keepDraft) { $("reason").value = ""; $("audit-context").value = ""; }
     if (unconfirmed) message("原核验请求尚未获确认，已保留在核验处理记录中。可查看其他运行；新的核验需等待原请求确认。");
-    $("selection").textContent = "记录：" + item.effectId + "；核验版本：" + item.reviewRevision;
     $("inspection").hidden = true; $("inspection").textContent = "";
     $("reconcile-section").hidden = false; $("reason").focus();
   }
@@ -210,7 +228,7 @@
       $("retry").hidden = !unconfirmed;
     } finally {
       busy = false; $("retry").disabled = false;
-      $("confirm").disabled = unconfirmed || !selection;
+      $("confirm").disabled = unconfirmed || !selectionCurrent;
       $("reason").disabled = unconfirmed; $("audit-context").disabled = unconfirmed;
     }
   }
@@ -237,7 +255,7 @@
     });
   });
   $("reconcile").addEventListener("submit", event => {
-    event.preventDefault(); if (!selection || busy || unconfirmed) return;
+    event.preventDefault(); if (!selectionCurrent || !selection || busy || unconfirmed) return;
     const body = { expectedReviewRevision: selection.reviewRevision, reason: $("reason").value };
     if ($("audit-context").value) body.auditContextId = $("audit-context").value;
     retainedCommand = Object.freeze({ route: path("/tools/" + selection.effectRef + "/reconcile"),
@@ -246,7 +264,7 @@
   });
   $("retry").addEventListener("click", () => { if (retainedCommand) reconcile(retainedCommand); });
   $("inspect").addEventListener("click", async () => {
-    if (!selection || busy) return;
+    if (!selectionCurrent || !selection || busy) return;
     const selected = selection, version = generation, observation = {}; inspectionObservation = observation;
     const current = () => version === generation && selection === selected && inspectionObservation === observation;
     $("inspection").hidden = true; $("inspection").textContent = "";

@@ -32,7 +32,7 @@ public final class ManagedSessionProductHost implements CodeProductHost {
         try {
             created = new ManagedWorkspacePreparation(configuration, store, client, client::close);
             var assembly = ProductSessionAssembly.managed(client, configuration.actor(), configuration.releaseRef(), store,
-                    created::requireSubmit).withCreationAccepted(created);
+                    created).withCreationAccepted(created);
             var worker=configuration.worker();
             var workspace=new ManagedSessionWorkspaceService(store,client,configuration.executionDomainRef(),configuration.workspaceRoot(),
                     (session,action)->configuration.requireCurrentRegistration(),

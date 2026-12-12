@@ -43,6 +43,15 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+test("accepts the same explicit podman-remote paths as the evaluator", async () => {
+  for (const name of ["podman-remote", "podman-remote.exe"]) {
+    const path = join(root, name);
+    writeFileSync(path, "#!/bin/sh\nexit 99\n", { mode: 0o700 });
+    process.env.LONGO_COMMAND_CONTAINER_RUNTIME = path;
+    expect(await MinimalOciShell.fromEnvironment(join(root, "workspace"))).toBeDefined();
+  }
+});
+
 function stream(failure?: Error): ReadableStream<Uint8Array> {
   return new ReadableStream({
     start(controller) {

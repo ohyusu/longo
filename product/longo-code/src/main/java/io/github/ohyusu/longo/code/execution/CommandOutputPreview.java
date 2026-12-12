@@ -2,9 +2,6 @@ package io.github.ohyusu.longo.code.execution;
 
 import io.github.ohyusu.longo.code.workspace.ArtifactStore.ArtifactRef;
 import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 /** Bounded head/tail presentation of captured output; never owns or settles a command. */
@@ -57,13 +54,17 @@ final class CommandOutputPreview {
     synchronized String render(ArtifactRef artifact, boolean captureIncomplete) {
         byte[] headBytes = head.toByteArray();
         byte[] tailBytes = tailBytes();
-        if (!truncated() && !captureIncomplete) {
+        if (!truncated()) {
+            // The head/tail split is internal, not an omission. Decode contiguous retained bytes together.
             byte[] complete = new byte[headBytes.length + tailBytes.length];
             System.arraycopy(headBytes, 0, complete, 0, headBytes.length);
             System.arraycopy(tailBytes, 0, complete, headBytes.length, tailBytes.length);
-            return new String(complete, StandardCharsets.UTF_8);
+            String content = new String(complete, StandardCharsets.UTF_8);
+            return captureIncomplete ? content + "\n... [capture incomplete; retained output: " + artifact.uri() + "] ...\n" : content;
         }
-        long omitted = Math.max(0, bytesAfterHead - tailSize);
+        int headEnd = completePrefixLength(headBytes);
+        int tailStart = suffixStart(tailBytes);
+        long omitted = bytesAfterHead - tailSize + headBytes.length - headEnd + tailStart;
         String marker = "\n... [" + omitted + " bytes omitted" + (captureIncomplete ? "; capture incomplete" : "")
                 + "; full retained output: " + artifact.uri() + "] ...\n";
         return decodePrefix(headBytes) + marker + decodeSuffix(tailBytes);
@@ -88,34 +89,43 @@ final class CommandOutputPreview {
     }
 
     static String decodePrefix(byte[] value) {
-        for (int trim = 0; trim <= Math.min(3, value.length); trim++) {
-            try {
-                return decode(value, 0, value.length - trim);
-            } catch (CharacterCodingException ignored) {
-                // A UTF-8 code point can span at most four bytes.
-            }
-        }
-        return new String(value, StandardCharsets.UTF_8);
+        return new String(value, 0, completePrefixLength(value), StandardCharsets.UTF_8);
     }
 
     static String decodeSuffix(byte[] value) {
-        for (int skip = 0; skip <= Math.min(3, value.length); skip++) {
-            try {
-                return decode(value, skip, value.length - skip);
-            } catch (CharacterCodingException ignored) {
-                // The ring may begin in the middle of one UTF-8 code point.
-            }
+        int start = suffixStart(value);
+        return new String(value, start, value.length - start, StandardCharsets.UTF_8);
+    }
+
+    // Remove only a plausible unfinished code point at the cut. Malformed interior bytes
+    // must be replaced by the decoder, not cause otherwise valid text to be discarded.
+    private static int completePrefixLength(byte[] value) {
+        int end = value.length;
+        if (end == 0) return 0;
+        int start = end - 1;
+        while (start >= 0 && end - start <= 3 && continuation(value[start])) start--;
+        int available = end - start;
+        if (start < 0 || available > 3) return end;
+        int first = Byte.toUnsignedInt(value[start]);
+        int expected = first >= 0xc2 && first <= 0xdf ? 2
+                : first >= 0xe0 && first <= 0xef ? 3
+                : first >= 0xf0 && first <= 0xf4 ? 4 : 0;
+        if (expected <= available) return end;
+        if (available > 1) {
+            int second = Byte.toUnsignedInt(value[start + 1]);
+            if (first == 0xe0 && second < 0xa0 || first == 0xed && second >= 0xa0
+                    || first == 0xf0 && second < 0x90 || first == 0xf4 && second >= 0x90) return end;
         }
-        return new String(value, StandardCharsets.UTF_8);
+        return start;
     }
 
-    private static String decode(byte[] value, int offset, int length) throws CharacterCodingException {
-        return StandardCharsets.UTF_8
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(value, offset, length))
-            .toString();
+    private static int suffixStart(byte[] value) {
+        int start = 0;
+        while (start < Math.min(3, value.length) && continuation(value[start])) start++;
+        return start;
     }
 
+    private static boolean continuation(byte value) {
+        return (value & 0xc0) == 0x80;
+    }
 }

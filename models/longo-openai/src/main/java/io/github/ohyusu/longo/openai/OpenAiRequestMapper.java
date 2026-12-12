@@ -81,7 +81,7 @@ final class OpenAiRequestMapper {
     private OpenAiRequestMapper() {
     }
 
-    static ResponseCreateParams map(ModelRequest request, String configuredModel, Instant now) {
+    static ResponseCreateParams map(ModelRequest request, String configuredModel, Instant now, String routeFingerprint) {
         rejectUnknownOptions(request.options());
         String effectiveModel = optionalText(request.options(), "model").orElse(configuredModel);
 
@@ -91,7 +91,7 @@ final class OpenAiRequestMapper {
             .parallelToolCalls(false)
             .store(false)
             .addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT)
-            .inputOfResponse(inputs(request.messages(), effectiveModel, now));
+            .inputOfResponse(inputs(request.messages(), effectiveModel, now, routeFingerprint));
         String instructions = instructions(request.messages());
         if (!instructions.isBlank()) {
             builder.instructions(instructions);
@@ -134,7 +134,8 @@ final class OpenAiRequestMapper {
             .orElse("");
     }
 
-    private static List<ResponseInputItem> inputs(List<AgentMessage> messages, String effectiveModel, Instant now) {
+    private static List<ResponseInputItem> inputs(List<AgentMessage> messages, String effectiveModel, Instant now,
+            String routeFingerprint) {
         List<ResponseInputItem> inputs = new ArrayList<>();
         Map<String, Boolean> customCalls = new LinkedHashMap<>();
         messages.forEach(message -> message
@@ -146,7 +147,7 @@ final class OpenAiRequestMapper {
                 }
                 case USER -> inputs.add(contentInput(EasyInputMessage.Role.USER, message.content(), now));
                 case CONTEXT -> inputs.add(contextInput(message, now));
-                case ASSISTANT -> addAssistant(inputs, message, effectiveModel);
+                case ASSISTANT -> addAssistant(inputs, message, effectiveModel, routeFingerprint);
                 case TOOL -> addToolOutput(inputs, message,
                         customCalls.getOrDefault(message.inResponseTo().orElseThrow().value(), false), now);
             }
@@ -157,20 +158,23 @@ final class OpenAiRequestMapper {
         return List.copyOf(inputs);
     }
 
-    private static void addAssistant(List<ResponseInputItem> inputs, AgentMessage message, String effectiveModel) {
-        if (hasReplayableContinuation(message, effectiveModel)) {
+    private static void addAssistant(List<ResponseInputItem> inputs, AgentMessage message, String effectiveModel,
+            String routeFingerprint) {
+        if (hasReplayableContinuation(message, effectiveModel, routeFingerprint)) {
             replayContinuation(inputs, message, effectiveModel);
             return;
         }
         addPortableAssistant(inputs, message);
     }
 
-    private static boolean hasReplayableContinuation(AgentMessage message, String effectiveModel) {
+    private static boolean hasReplayableContinuation(AgentMessage message, String effectiveModel,
+            String routeFingerprint) {
         return message
             .providerContinuation()
             .filter(continuation -> OpenAiResponsesModel.PROVIDER_ID.equals(continuation.providerId()))
             .filter(continuation -> OpenAiResponsesModel.CONTINUATION_PROTOCOL.equals(continuation.protocol()))
-            .filter(continuation -> continuation.modelId().map(effectiveModel::equals).orElse(true))
+            .filter(continuation -> continuation.modelId().filter(effectiveModel::equals).isPresent())
+            .filter(continuation -> continuation.routeFingerprint().filter(routeFingerprint::equals).isPresent())
             .isPresent();
     }
 
@@ -283,7 +287,7 @@ final class OpenAiRequestMapper {
 
     private static void addToolOutput(List<ResponseInputItem> inputs, AgentMessage message, boolean custom, Instant now) {
         String callId = message.inResponseTo().orElseThrow().value();
-        ToolResultPayload payload = message.toolResultPayload().orElseThrow();
+        ToolResultPayload payload = ToolResultFactProjection.forProvider(message).toolResultPayload().orElseThrow();
         String facts = ToolResultFactProjection.header(message.toolResult().orElseThrow());
         if (custom) {
             List<ResponseCustomToolCallOutput.Output.FunctionAndCustomToolCallOutput> parts = new ArrayList<>();

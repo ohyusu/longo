@@ -140,7 +140,9 @@ function TimelineRowContent({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <span className="sr-only">{i18n.t("timeline.progressUpdate")}</span>
+              {row.id.startsWith("assistant:unverified-draft:")
+                ? <strong className="text-sm text-[var(--warning)]">{i18n.t("timeline.withdrawnDraft")}</strong>
+                : <span className="sr-only">{i18n.t("timeline.progressUpdate")}</span>}
               <MarkdownView
                 markdown={row.markdown}
                 streaming={row.streaming}

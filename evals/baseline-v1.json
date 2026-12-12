@@ -23,7 +23,7 @@
     {
       "id": "adversarial-reliability-v1",
       "path": "evals/reliability/scenarios-v1.json",
-      "sha256": "9f4b54c95b3cb55b31fe63031dda0b2ca300acef1b2ed1e977f4dc180cbbfb4b",
+      "sha256": "824d22b068e45270ff7fce62c5fd399810e360ea54b48a243dfac2506ea3ffb7",
       "assertions": {
         "/schemaVersion": 1,
         "/suite": "longo-adversarial-reliability-v1"

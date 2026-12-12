@@ -1,10 +1,12 @@
 # 第一方 Coding 产品宿主与开发者分发
 
+[English](PRODUCT_HOST.md) | 简体中文
+
 > 本文说明 Developer Preview 的产品宿主、配置与分发边界。模型质量、真实平台运行、签名和公证须针对实际候选分别验证；源码配置和测试入口不等于正式发布资格。
 
 ## 1. 产品边界
 
-`longo-product-host` 是 App Server 生产入口发现的第一方 `CodeProductHost`。它把现有 Runtime、Coding workspace、Provider adapter 和 App Protocol 组合为一条真实产品路径，而不把 Provider、终端或发行逻辑塞进 Core。
+`longo-product-host` 提供 App Server 使用的 `CodeProductHost` 实现。它装配运行时、代码工作区、模型适配器和 App Protocol，为桌面、Web 及终端客户端提供执行服务。Core 不依赖具体模型服务、终端或产品打包逻辑。
 
 交互式 Terminal TUI 当前消费原 App run/session 入口。启用 Session authority 的产品运行时会在 TUI
 进入 READY 前引导用户使用 `longo --web`；产品 Session 会话界面由 Web / Desktop 提供。
@@ -24,9 +26,8 @@
   加密 reasoning/response output item 的无状态 continuation、structured output、response identity 与显式 usage；SDK transport
   retry 固定为 0，Tool loop、failure truth 和 Session 仍由 Longo 的 Java Host 拥有。Anthropic 通过可选的 Spring bridge 接入；
 - 进程启动时完整校验环境、workspace 与 OCI 配置，但只在每次 `run/start` 打开全新任务时构造已选
-  Provider；同一进程最多 256 个严格顺序任务，下一任务前关闭上一轮 Runner、Workspace 与 Provider
-  handle，避免协议初始化预加载 Provider，也不跨轮共享任务资源；
-- Provider retry 固定为 0，超时和输出 token 上限有界；每次调用把终止种类、稳定错误码、是否已流出事件、
+  Provider。每个任务单独持有并关闭 Runner、Workspace 与 Provider handle。进程生命周期内最多接纳 256 个任务。
+- 在截止时间内，宿主对没有响应标识的指定已知瞬态失败最多尝试三次，包括 DeepSeek 的部分连接失败，以及 DeepSeek、OpenAI 与兼容端点的 HTTP 429。启用单次派发计费后，重试由计费层负责。超时和输出 token 上限有界。每次调用把终止种类、稳定错误码、是否已流出事件、
   是否观察到 response identity 与调用方取消事实投影到实时 `provider/call`、Review 和可恢复 Run evidence，
   不保留 Provider 错误正文或 response ID，也不因诊断结果隐藏重试；
 - 产品在每次 Provider 调用前检测连续的已知无进展工具轮：只有工具名、canonical arguments、outcome、
@@ -43,12 +44,12 @@
   Java 按 `.longo/skills`、`.agents/skills` 的 project/user roots 发现 metadata，project 同名覆盖 user；
   Browser 只能选择 Java-issued identity。显式 prompt selection 只作用于当前 USER prompt，模型可用只读
   `load_skill` 渐进激活；instruction body 作为 untrusted Context 注入，`allowed-tools` 永远不授予权限。
-  supporting resource 只在激活后按 package-relative path 有界读取并复核完整 package digest；scripts 不自动执行；
+  supporting resource 只在激活后按 package-relative path 有界读取并复核完整包摘要；scripts 不自动执行；
 - workspace 必须已存在并解析为真实路径；
 - Composer 的 `@file/@directory` 搜索与文件预览由 `longo-code` 的同一 Java 只读
   `WorkspaceReferenceService` 提供，和 model-facing discovery 共用 canonical path、root/nested
   `.gitignore` snapshot、稳定排序、`COMPLETE/PARTIAL` coverage 与资源上限。搜索 identity 只是
-  Java-derived path/kind 绑定，不是授权 token；提交和预览都会重新复核 path、kind、symlink、大小与当前
+  Java-derived path/kind 绑定，不是授权 token；提交和预览都会重新复核 path、kind、符号链接、大小与当前
   digest。预览只接受严格 UTF-8 文本，拒绝 NUL/binary，按 byte/line window 返回，并在读取前后复核文件
   identity；Browser 不读取 host path，Product 浏览也不生成 Agent Tool event 或 workspace evidence；
 - 每个终端任务默认使用持久 Session；省略 ID 时客户端生成新 ID，显式 ID 会从同一文件日志恢复后继续追加；
@@ -74,7 +75,7 @@
   `INCOMPLETE` 源直接提交普通 prompt；该规则由 Java Host 而非仅 Terminal 强制。`/recover` 或
   `/recover --current-model-profile` 通过独立 `session/recover` 原子创建 latest-tip recovery branch，
   将“先检查 workspace、未记录效果视为 unknown、不得因结果缺失盲目重复写”的固定草稿放进编辑器，并等待
-  用户确认。`run/start` 必须声明 `NORMAL/RECOVERY`；恢复 target 在首个新 USER 提交后即消费，若再次中断
+  用户确认。`run/start` 必须声明 `NORMAL/RECOVERY/DELIVERY_RECOVERY`；恢复 target 在首个新 USER 提交后即消费，若再次中断
   必须从新 tip 创建另一 recovery branch。源保持不完整，目标只有在新最终回答提交后才闭合；
 - `session/list` 在同一个最多 100 条的固定 Session 快照上，对 owner-private terminal evidence 做一次有界扫描，
   为每条摘要投影最近的
@@ -90,20 +91,25 @@
   放行结构化、workspace-confined 且带哈希前置条件的 patch/write，command 与未知 mutation 仍需批准；
   `FULL_ACCESS` 使用 Host 已配置的完整权限且不弹窗。恢复运行固定回到 `REQUEST_APPROVAL`，不能借恢复扩大授权；
 - 用户批准可选择 once、process-local Runtime Session 或 canonical-workspace PROJECT：patch 可在相同边界复用，
-  command 仍只按工具名和完整参数摘要精确复用；PROJECT 仅写入 workspace 外 owner-private Runtime state，
+  command 仍只按工具名和完整参数摘要精确复用；PROJECT 仅写入 workspace 外 owner-private 运行时状态，
   不随 conversation/fork 复制，仓库不能自授予权限。`/permissions` 统一检查/撤销，自动放行保留实际 lifetime
   回执；无 workspace 修改的正常回答以 `ANSWERED/code.answered` 闭合；
 - 默认 Host command 仅继承 `JAVA_HOME`、`LANG`、`LC_ALL`、`PATH` 以及隔离的 HOME/TMPDIR 设置，
   不继承 Provider 密钥；启用 OCI boundary 后 workload 只继承 `LANG/LC_ALL` 与容器内固定 HOME/TMP；
 - 自定义 endpoint 默认必须为 HTTPS，只有 loopback 测试可使用 HTTP；
-- 单宿主最多 1 个 run、1 个 tool 并发。Host process backend 不是 OS/network sandbox；可选固定 OCI
-  command boundary 的 synthetic fixture 不替代真实 engine、平台与任务 image 的 conformance。
+- 每个任务的 Runner 同时运行一个 Run。进程容量以协商结果为准。未配置 OCI 且工作区支持 Git 交付时，最多可并发八个 Run，仍须遵守会话与工作区互斥约束。工具默认串行。实验性只读批次允许最多四个符合条件的读取并发执行。未配置 OCI 的编码任务中，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。OCI 后端要求宿主使用 POSIX 文件系统。原生 Windows 会在首次模型请求前拒绝需要本地沙箱的任务。未配置 OCI 时，`PLAN` 无须检查命令运行器，保留读取、搜索、上下文、技能及用户交互能力，但在所有审批策略下均禁止修改工作区或派发命令。接续已完成任务时仍保留内部交付恢复证据。已配置的 OCI 仍须通过准入检查。要支持命令执行恢复，需在受支持的宿主上使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
 
 该模块通过显式 `managed-product` profile 装配与回归，不在默认 SDK Reactor 中。它与 App Server、Terminal 一样不进入当前 Maven Central SDK 发布面；具体制品与 SBOM 范围由对应发布清单决定。
 
+### 自定义 Host 准入策略迁移
+
+自定义 Host 必须把业务准入检查迁移到 `requireRunPolicy(CodeApprovalPolicy, CodeCollaborationMode)`，并移除旧 `requireRunApprovalPolicy` 的单参数和双参数方法。`LongoCodeProductHost` 子类覆盖新钩子时，应调用 `super.requireRunPolicy(...)` 保留内置命令运行器检查。规划模式仍须在准备任务前执行自定义业务策略。
+
+App Protocol 的新 Run 准入与直接 `LongoCodeProductHost.open` 会拒绝仍暴露任一旧 public 签名的 Host，包括继承的方法和已编译的旧实现。签名检查通过后，准入仍正常调用新钩子。内容相同且已提交的输入仍通过协议重放对账返回，不重新执行新 Run 准入检查；独立实现的自定义 `CodeProductHost` 需自行在其直接开放的 open API 上执行准入策略。
+
 ## 2. 配置与首次启动
 
-自包含 macOS 产品首次交互运行 `longo code`（裸 `longo` 同义）时，终端在加载 OpenTUI 和启动 Java Host 之前完成 Provider、model 与 reasoning effort 配置。可选 Provider 由当前产品包决定；DeepSeek 模型目录提供 `deepseek-flash` 与 `deepseek-v4-pro`，并保留已有 Session 使用的 `deepseek-v4-flash` 标识。
+自包含 macOS 产品首次交互运行 `longo code`（裸 `longo` 同义）时，终端在加载 OpenTUI 和启动 Java Host 之前完成 Provider、model 与推理强度配置。可选 Provider 由当前产品包决定；DeepSeek 模型目录提供 `deepseek-flash` 与 `deepseek-v4-pro`，并保留已有 Session 使用的 `deepseek-v4-flash` 标识。
 
 显式设置绝对路径 `LONGO_CONFIG_DIRECTORY` 时使用指定目录。默认写入 `$XDG_CONFIG_HOME/longo/config.json`；未设置 XDG 时为 `~/.config/longo/config.json`。
 
@@ -128,7 +134,7 @@ Longo 配置或状态输出。查找、更新、删除均使用精确 argv 且�
 
 `longo doctor` 是默认隐私安全的离线预检。它检查严格配置、已安装 Provider pack、workspace 与打包
 Runtime；随后只保留 Java Host 精确识别的配置与基础进程变量，从子进程环境移除所有真实 Provider
-credential、未知同前缀变量和其余父进程 secret，注入固定不可认证占位值，并让真实 Java
+凭据、未知同前缀变量和其余父进程 secret，注入固定不可认证占位值，并让真实 Java
 Runtime 完成 initialize、一次有界 `session/list` 和 shutdown。该路径会验证 Java 端的 workspace、Session、
 可选 OCI 及其余 Host 环境，但不会打开 Provider handle、启动模型或发起网络请求。默认命令不读取 macOS
 Keychain；只有用户显式指定 `--check-credential` 才检查所选 Provider 的存储状态，报告只包含 missing 或
@@ -180,10 +186,9 @@ CPU、memory 与 PID 使用同一有界 `OciResourceLimits`，默认分别为 `4
 workspace、task-private HOME/TMP 是唯一可写产品 bind mount，workspace 根 Git metadata 另以只读 overlay 覆盖；env/cid 与
 Docker/Podman connection config/identity 不会挂进 workload。Host 启动时固定 local unix 或 loopback
 Podman Machine 连接，并以双向随机 sentinel 证明 daemon 与 Host 共享同一 workspace。每个容器必须取得
-64 位 ID；workload 固定 non-interactive/read-only Git inspection 环境，OCI command v3 强制
+64 位 ID；workload 固定 non-interactive/read-only Git inspection 环境，OCI command v5 强制
 `MAVEN_OPTS=-Duser.home=/home/longo`，防止 host UID 对应 passwd HOME 使 Maven 写入 workspace；
-并在任何结束路径由
-`rm --force` 的成功退出证明已删除；删除无法证明时任务结果为 UNKNOWN。
+原容器 ID 在启动前持久化。若已可能发出启动请求，清理须先取得退出凭证，再非强制删除，并确认按原 ID 查询的容器列表为空。清理未确认时工作区仍被占用，任务结果保持 UNKNOWN。
 
 ### 2.1 Product Artifact ingress
 
@@ -224,7 +229,7 @@ package digest/resource count；完整 `SKILL.md` body 只在用户选择或模�
 
 发现只扫描 root 的直接子目录并有 512 entries/root 硬上限；invalid package 不会被悄悄忽略，而使 catalog
 coverage 变为 `PARTIAL` 并附 `INVALID_PACKAGE`。同名 Skill 采用 project-over-user precedence。协议搜索最多
-返回 100 项，reference identity 绑定 name、package digest 和 scope；提交时 Java 重新发现并复核 identity，
+返回 100 项，reference identity 绑定 name、包摘要和 scope；提交时 Java 重新发现并复核 identity，
 因此 Browser label、digest 或已过期候选都不能成为 authority。
 
 显式选择后，Product Host 在 workspace 外、owner-private `skill-context/<workspace-digest>/snapshots` 中以
@@ -236,11 +241,10 @@ Session Resume 时稳定重建；supporting resources 不复制，源 package �
 
 模型看到 catalog metadata 后可调用 `load_skill(name, packageDigest)`；成功 ToolResult 携带 causal binding，
 随后才出现 `read_skill_resource`。resource 必须是当前 active package 内、非 `SKILL.md` 的普通 UTF-8 文件，
-不跟随 symlink，单次最多 64 KiB，并在完整 package digest 与文件身份读前/读后复核后返回。`scripts/` 只是
+不跟随符号链接，单次最多 64 KiB，并在完整包摘要与文件身份读前/读后复核后返回。`scripts/` 只是
 可读取资源；任何真实执行仍必须走普通 Tool、Effect、Governance 与 Approval 边界。官方格式的
 [client integration guide](https://agentskills.io/client-implementation/adding-skills-support) 与
-[specification](https://agentskills.io/specification) 只作为兼容规范，CompileFlow 仍拥有 activation、causality、
-snapshot、权限和恢复语义。
+[specification](https://agentskills.io/specification) 只作为兼容规范，Longo 负责自身 Skill 集成中的激活、快照绑定与权限检查。
 
 如果四个 roots 都没有有效 Skill，Product Host 不向 Harness 注册 Skill contributor/tool provider，最小同模型
 基线不发生任何变化。安装 project/user Skill 本身是显式 opt-in；在真实 held-out 同模型任务胜过最小基线前，
@@ -252,15 +256,15 @@ headless/CI 示例：
 export LONGO_PROVIDER=deepseek
 export LONGO_MODEL=deepseek-v4-pro
 export LONGO_DEEPSEEK_REASONING_EFFORT=max
-# 从进程外 secret manager 注入轮换后的密钥；不要写入源码、.env 或命令行参数。
+# Inject the rotated key from an external secret manager; do not put it in source, .env or argv.
 export DEEPSEEK_API_KEY="$(your-secret-manager read deepseek)"
 export LONGO_WORKSPACE="$PWD"
-# 普通交互式产品不需要 VM 或容器。只有明确选择无人值守隔离/评测时，才向产品提供
-# 已存在的外部 OCI engine；产品不会安装、创建或管理 VM。不要使用 mutable tag。
+# Ordinary interactive use needs no VM or container. For unattended isolation or evaluation, supply
+# an existing OCI engine. The product does not provision VMs. Use an immutable image digest.
 # export LONGO_COMMAND_CONTAINER_RUNTIME=/absolute/path/to/docker
 # export LONGO_COMMAND_CONTAINER_IMAGE='registry.example/evaluator@sha256:<64-lowercase-hex>'
 # export LONGO_COMMAND_CONTAINER_PLATFORM=linux/amd64
-# 普通项目省略此项并使用 /workspace；官方 task-image trial 使用：
+# Omit this for ordinary projects using /workspace; the official task-image trial uses:
 # export LONGO_COMMAND_CONTAINER_WORKSPACE_PATH=/testbed
 # export LONGO_ARTIFACT_DIRECTORY=/prepared/task/agent-artifacts
 /path/to/longo-code/longo
@@ -275,9 +279,9 @@ export LONGO_WORKSPACE="$PWD"
 ```bash
 sh scripts/build-terminal-product-distribution.sh /tmp/longo-code
 sh scripts/verify-terminal-product-distribution.sh
-# 也可仅在全部门禁通过后提升到一个预先存在的父目录：
+# Optionally promote only after all checks pass, under an existing parent directory:
 sh scripts/verify-terminal-product-distribution.sh /absolute/new/longo-code
-# 对已提升且摘要完整的目录生成不可覆盖、解包复验后的交付归档与 .sha256：
+# Archive the promoted, digest-complete directory without overwriting; verify after extraction:
 sh scripts/package-terminal-product-release.sh \
   /absolute/new/longo-code /absolute/new/longo-code-darwin-arm64.tar.gz
 ```

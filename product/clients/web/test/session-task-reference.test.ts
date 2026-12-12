@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { SessionControlStore, type SessionIntentStorage } from "@/product/session/session-control-store";
+import { browserSessionIntentStorage } from "@/product/session/session-journal-storage";
 import type { SessionDeliveryCommitParams } from "@ohyusu/longo-app-client/client";
 import { intentStorage, sessionAuthority, sessionClient, turnTarget } from "./runtime-fixtures/session-authority";
 
@@ -176,6 +177,105 @@ test("rejects an existing operation rebound to a different matching envelope own
 
 test("rejects a different operation for an already retained review", async () => {
   await rejectsWithoutImport(reference([originalDelivery(2, { reviewRef: originalDelivery().reviewRef })]), [originalDelivery()]);
+});
+
+test.each(["empty", "already stored"] as const)("opens a %s reference without a write lock", async mode => {
+  const storage = browserSessionIntentStorage(localStorage, undefined);
+  const target = fixture(storage);
+  const original = originalDelivery();
+  try {
+    if (mode === "already stored") localStorage.setItem(deliveryStorageKey, JSON.stringify([original]));
+    const write = vi.spyOn(storage, "setItem");
+    const lock = vi.spyOn(storage, "withLock");
+    const incoming = mode === "empty" ? [] : [original];
+    await target.store.openReference(reference(incoming));
+    expect(target.store.getSnapshot().selection).toEqual(turnTarget);
+    expect(target.store.getSnapshot().deliveryIntents).toEqual(incoming);
+    expect(target.methods.snapshot).toHaveBeenCalledOnce();
+    expect(target.deliveryCommit).not.toHaveBeenCalled();
+    expect(lock).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  } finally { localStorage.removeItem(deliveryStorageKey); }
+});
+
+test.each([false, true])("rechecks the import after another tab writes under the lock (conflicting: %s)", async conflict => {
+  const original = originalDelivery();
+  const acquired = conflict ? { ...original, message: "A different original" } : original;
+  const disk = intentStorage();
+  const storage: SessionIntentStorage = {
+    ...disk,
+    async withLock(_key, update) {
+      disk.setItem(deliveryStorageKey, JSON.stringify([acquired]));
+      return update();
+    },
+  };
+  const target = fixture(storage);
+  const write = vi.spyOn(storage, "setItem");
+  await target.store.openReference(reference([original]));
+  expect(write).not.toHaveBeenCalled();
+  expect(disk.getItem(deliveryStorageKey)).toBe(JSON.stringify([acquired]));
+  if (conflict) {
+    expect(target.store.getSnapshot().diagnostic).toContain("Conflicting original");
+    expect(target.navigate).not.toHaveBeenCalled();
+  } else {
+    expect(target.store.getSnapshot().deliveryIntents).toEqual([original]);
+    expect(target.navigate).toHaveBeenCalledExactlyOnceWith(turnTarget);
+  }
+});
+
+test("a cached original that disappeared from storage still needs a write lock for reimport", async () => {
+  const original = originalDelivery();
+  localStorage.setItem(deliveryStorageKey, JSON.stringify([original]));
+  try {
+    const storage = browserSessionIntentStorage(localStorage, undefined);
+    const target = fixture(storage);
+    localStorage.removeItem(deliveryStorageKey);
+    await target.store.openReference(reference([original]));
+    expect(target.store.getSnapshot().diagnostic).toContain("Web Locks");
+    expect(target.navigate).not.toHaveBeenCalled();
+    expect(target.methods.snapshot).not.toHaveBeenCalled();
+    expect(localStorage.getItem(deliveryStorageKey)).toBeNull();
+  } finally { localStorage.removeItem(deliveryStorageKey); }
+});
+
+test.each([false, true])("the latest reference owns navigation and diagnostics while both imports wait for a journal lock (first lock fails: %s)", async failFirst => {
+  const locks: { grant: () => void; fail: () => void }[] = [];
+  const storage: SessionIntentStorage = {
+    ...intentStorage(),
+    async withLock(_key, update) {
+      await new Promise<void>((resolve, reject) => locks.push({ grant: resolve, fail: () => reject(new Error("earlier lock failed")) }));
+      return update();
+    },
+  };
+  const target = fixture(storage);
+  const next = { ...turnTarget, sessionId: "latest-session" };
+  const latestOriginal = originalDelivery(2, { sessionId: next.sessionId });
+  const first = target.store.openReference(reference());
+  const second = target.store.openReference(reference([latestOriginal], next));
+  expect(locks).toHaveLength(2);
+  if (failFirst) locks[0]!.fail();
+  else locks[0]!.grant();
+  await first;
+  expect.soft(target.navigate).not.toHaveBeenCalled();
+  expect.soft(target.store.getSnapshot().diagnostic).toBeUndefined();
+  locks[1]!.grant();
+  await second;
+  expect(target.navigate).toHaveBeenCalledExactlyOnceWith(next);
+  expect(target.store.getSnapshot().selection).toEqual(next);
+  expect(target.store.getSnapshot().deliveryIntents).toEqual([latestOriginal]);
+  expect(target.methods.offer).not.toHaveBeenCalled();
+  expect(target.deliveryCommit).not.toHaveBeenCalled();
+});
+
+test("opening an empty reference validates the current delivery journal", async () => {
+  const storage = intentStorage();
+  const target = fixture(storage);
+  storage.setItem(deliveryStorageKey, "not json");
+  const write = vi.spyOn(storage, "setItem");
+  await target.store.openReference(reference([]));
+  expect(target.store.getSnapshot().diagnostic).toBeTruthy();
+  expect(target.navigate).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
 });
 
 test("merges up to 128 originals and permits an exact reimport at capacity", async () => {

@@ -239,7 +239,10 @@ class RetainedRunProtocolTest {
             Files.writeString(temporary.resolve("b.txt"), "b\n");
             connection.send("first", "workspace/diff",
                     Map.of("runId", fixture.runner.id().value(), "cursor", 0, "maxEntries", 1));
-            assertThat(connection.response("first").get("result").get("totalEntries").intValue()).isEqualTo(2);
+            var first = connection.response("first").get("result");
+            assertThat(first.get("totalEntries").intValue()).isEqualTo(2);
+            String liveSnapshot = first.get("snapshotId").stringValue();
+            assertThat(liveSnapshot).isNotBlank();
             Files.writeString(temporary.resolve("c.txt"), "c\n");
             var snapshot = fixture.service.workspaceDiffSnapshot();
             fixture.evidence = new CodeSessionRunEvidence(fixture.session, 1, fixture.runner.id(), Instant.now(),
@@ -251,7 +254,8 @@ class RetainedRunProtocolTest {
             fixture.workspace.close();
             fixture.retired = true;
             connection.send("continued", "workspace/diff",
-                    Map.of("runId", fixture.runner.id().value(), "cursor", 1, "maxEntries", 1));
+                    Map.of("runId", fixture.runner.id().value(), "cursor", 1, "maxEntries", 1,
+                            "snapshotId", liveSnapshot));
             var continued = connection.response("continued").get("result");
             assertThat(continued.get("entries").get(0).get("path").stringValue()).isEqualTo("b.txt");
             assertThat(continued.get("totalEntries").intValue()).isEqualTo(2);
@@ -259,9 +263,17 @@ class RetainedRunProtocolTest {
             assertThat(fixture.storedDiffReads).hasValue(0);
             connection.send("new-first", "workspace/diff",
                     Map.of("runId", fixture.runner.id().value(), "cursor", 0, "maxEntries", 1));
-            assertThat(connection.response("new-first").get("result").get("totalEntries").intValue()).isEqualTo(3);
+            var refreshed = connection.response("new-first").get("result");
+            assertThat(refreshed.get("totalEntries").intValue()).isEqualTo(3);
+            String terminalSnapshot = refreshed.get("snapshotId").stringValue();
+            assertThat(terminalSnapshot).isNotBlank().isNotEqualTo(liveSnapshot);
+            connection.send("stale", "workspace/diff",
+                    Map.of("runId", fixture.runner.id().value(), "cursor", 1, "maxEntries", 1,
+                            "snapshotId", liveSnapshot));
+            assertThat(connection.response("stale").has("error")).isTrue();
             connection.send("new-next", "workspace/diff",
-                    Map.of("runId", fixture.runner.id().value(), "cursor", 1, "maxEntries", 1));
+                    Map.of("runId", fixture.runner.id().value(), "cursor", 1, "maxEntries", 1,
+                            "snapshotId", terminalSnapshot));
             var next = connection.response("new-next").get("result");
             assertThat(next.get("totalEntries").intValue()).isEqualTo(3);
             assertThat(next.get("nextCursor").intValue()).isEqualTo(2);

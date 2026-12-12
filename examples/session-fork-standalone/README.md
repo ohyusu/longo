@@ -1,5 +1,7 @@
 # Independent Branch Local HTTP consumer
 
+English | [简体中文](README.zh.md)
+
 This application imports the Longo BOM without inheriting the repository parent. It creates a consumer-owned deterministic model, a real Local authority and loopback HTTP listener, then issues every command and observation through the real AgentClient. It requires no database, CF runtime, external model credentials or test framework. It uses no reflection or internal authority access.
 
 The same-version verification program also uses internal codecs to compare original protocol bytes and export evidence. Those implementation types are not supported application APIs.
@@ -17,7 +19,7 @@ java -cp "target/branch-local-http-consumer-1.0.0.jar:$consumer_cp" \
   branchconsumer.LocalForkReplayConsumer evidence/replay
 ```
 
-Both mains fail with a nonzero exit when an assertion fails. They write raw authority response/receipt evidence and a final `result.json` only after their assertions pass. Use a new evidence directory per execution.
+Both mains fail with a nonzero exit when an assertion fails. A final `result.json` establishes success only after their assertions pass; inspect the retained response and receipt evidence when diagnosing failures. Use a new evidence directory per execution.
 
 `LocalForkConsumer` verifies ten oracles: eight concurrent requests under one key admit exactly one parent receipt/target; source appends preserve the old Prefix and original replay; no execution obligations are copied; the target's next real provider call receives only selected history; changed intent conflicts under the original key; current CREATE_SESSION and READ revocation prevent new admission without consuming a key; a truncated reply after actual commit remains uncertain and is reconciled by the original key without automatic retry; and non-tail ReplaceTurn is rejected with its key absent. The scenario records four actual provider entries and fifteen FORK HTTP entries. Current permission is revoked between initial HTTP authentication and the authority call, so the check exercises current authorization rather than only initial routing permissions.
 

@@ -37,8 +37,12 @@ case "$model" in
         ;;
 esac
 
+python_bin=${PYTHON:-python3}
+execution=$("$python_bin" -c 'import uuid; print(uuid.uuid4().hex)')
+not_before=$("$python_bin" -c 'import time; print(time.time())')
 "$project_root/mvnw" -B -ntp -pl :longo-product-host -am \
     -Pmanaged-product,live-providers \
+    "-Dlongo.live.execution=$execution" \
     -Dspotless.check.skip=true \
     -Dtest=__NoUnitTests__ \
     -Dsurefire.failIfNoSpecifiedTests=false \
@@ -46,13 +50,5 @@ esac
     verify
 
 report=$project_root/product/longo-product-host/target/failsafe-reports/TEST-io.github.ohyusu.longo.producthost.DeepSeekProductLiveIT.xml
-if [ ! -f "$report" ]; then
-    echo "DeepSeek live test report was not retained" >&2
-    exit 1
-fi
-evidence_count=$(grep -F -c "DeepSeek live evidence: provider=deepseek model=$model boundary=" "$report" || true)
-if [ "$evidence_count" -ne 2 ]; then
-    echo "DeepSeek live test report did not retain both model-boundary evidence entries" >&2
-    exit 1
-fi
+"$python_bin" scripts/check_conformance_evidence.py deepseek "$report" "$model" "$execution" "$not_before"
 printf 'DeepSeek live Product conformance verified: model=%s boundaries=2 requests=3 secret_retained=no\n' "$model"

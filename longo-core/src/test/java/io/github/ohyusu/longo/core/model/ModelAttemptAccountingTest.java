@@ -178,6 +178,51 @@ class ModelAttemptAccountingTest {
         assertThat(calls).hasValue(1);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void storeClockRetiresOldReservationBeforeProviderEntryEvenWhenWorkerClockHasNotExpired(boolean recoveryCloses) throws Exception {
+        var workerClock = new MutableClock();
+        var storeClock = new MutableClock();
+        var store = new InMemoryModelAttemptStore(storeClock);
+        var entries = new CopyOnWriteArrayList<TurnId>();
+        var window = Duration.ofSeconds(5);
+        var raw = model(physical -> {
+            entries.add(physical.turnId());
+            return CompletableFuture.completedFuture(answer("accepted", "0.1"));
+        });
+        var policy = new ModelAttemptPolicy("store-clock-entry", ModelAttemptPolicy.CostMode.STRICT,
+                true, window, 2, Set.of());
+        var accounted = new AccountedAgentModel(raw, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("0.4"), true), workerClock);
+        var context = new ModelCallContext(RunId.of("run"), TurnId.of("turn"), workerClock.instant().plusSeconds(30),
+                () -> false, Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var first = new ModelAttemptStore.Identity("run", "turn", 1);
+        var result = accounted.generate(request("recover"), context, event -> {
+            if (event instanceof ModelStreamEvent.ProviderEvent provider
+                    && "1".equals(provider.attributes().get("attempt"))) {
+                workerClock.current.updateAndGet(now -> now.plusSeconds(2));
+                storeClock.current.updateAndGet(now -> now.plus(window));
+                if (recoveryCloses) {
+                    assertThat(store.closeWindow(first).outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+                }
+            }
+        }).toCompletableFuture();
+        var secondTurn = context.physicalAttempt(2, context.deadline()).turnId();
+        try {
+            assertThat(entries).as("an expired original reservation must never enter Provider")
+                    .containsExactly(secondTurn);
+            assertThat(result.get(2, TimeUnit.SECONDS).metadata()).containsEntry("accounting.attempt", "2");
+            assertThat(store.find(first).orElseThrow().outcome()).isEqualTo(ModelAttemptStore.Outcome.NO_USABLE_RESPONSE);
+            assertThat(store.usage("run").decisionCost()).isEqualByComparingTo("0.5");
+            assertThat(store.usage("run").observedCost()).isEqualByComparingTo("0.1");
+            assertThat(store.usage("run").billingSettled()).isTrue();
+        } finally {
+            // Retire any pending original window from the deliberately broken implementation.
+            workerClock.current.set(context.deadline());
+            storeClock.current.set(context.deadline());
+        }
+    }
+
     @Test
     void waitersObserveTheOwnerStoppingBeforeDispatch() {
         var clock = new MutableClock();
@@ -400,6 +445,40 @@ class ModelAttemptAccountingTest {
     }
 
     @Test
+    void partialChargeAboveBoundStopsBeforeRetryAndSmallerRefinementCannotEraseIt() {
+        var clock = Clock.systemUTC();
+        var store = new InMemoryModelAttemptStore(clock);
+        var calls = new AtomicInteger();
+        var policy = new ModelAttemptPolicy("partial", ModelAttemptPolicy.CostMode.STRICT, false,
+                Duration.ofSeconds(5), 2, Set.of("retry"));
+        var provider = model(context -> {
+            calls.incrementAndGet();
+            return CompletableFuture.failedFuture(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                    "retry", "temporary", null, Optional.of("first"), Optional.empty(),
+                    new ModelUsage(1, 1, new BigDecimal("12"), true, true, false)));
+        });
+        var model = new AccountedAgentModel(provider, store, policy,
+                ignored -> new ModelAttemptCost(new BigDecimal("4"), true), clock);
+        var context = context("run", "turn", "10");
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> model.generate(request("pay"), context, ignored -> {})
+                    .toCompletableFuture().get(5, TimeUnit.SECONDS)).cause()
+                    .isInstanceOfSatisfying(ModelExecutionException.class,
+                            e -> assertThat(e.errorCode()).isEqualTo("MODEL_COST_BOUND_VIOLATED"));
+            assertThat(calls).hasValue(1);
+        }
+        var view = store.usage("run");
+        assertThat(view.observedCost()).isEqualByComparingTo("12");
+        assertThat(view.decisionCost()).isEqualByComparingTo("12");
+        assertThat(view.billingSettled()).isFalse();
+        store.recordUsage(new ModelAttemptStore.Identity("run", "turn", 1), "first",
+                new ModelUsage(1, 1, new BigDecimal("3")));
+        assertThat(store.usage("run").observedCost()).isEqualByComparingTo("12");
+        assertThat(store.usage("run").conflictingCharges()).isTrue();
+        assertThat(store.usage("run").billingSettled()).isFalse();
+    }
+
+    @Test
     void aKnownProviderFailureAboveItsStrictBoundStopsRetryAndReplaysTheChargedFailure() {
         var clock = Clock.systemUTC();
         var store = new InMemoryModelAttemptStore(clock);
@@ -552,6 +631,39 @@ class ModelAttemptAccountingTest {
         assertThat(calls).hasValue(1);
         assertThatThrownBy(() -> store.closeWindow(new ModelAttemptStore.Identity("run", "turn", 1)))
             .hasMessageContaining("GENERATION_ONLY");
+    }
+
+    @Test
+    void sameLogicalModelOnAnotherRouteCannotAdoptOriginalPhysicalOutcome() throws Exception {
+        var store = new InMemoryModelAttemptStore(Clock.systemUTC());
+        var calls = new AtomicInteger();
+        var first = accounted(scopedModel("a".repeat(64), calls), store, true, "0.2", true, 100);
+        var other = accounted(scopedModel("b".repeat(64), calls), store, true, "0.2", true, 100);
+        var original = context("route-run", "route-turn", "1");
+        var request = request("same input without continuation");
+        first.generate(request, original, ignored -> {}).toCompletableFuture().get();
+        assertThatThrownBy(() -> other.generate(request, original, ignored -> {}).toCompletableFuture().join())
+                .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(calls).hasValue(1);
+        assertThatThrownBy(() -> first.decorateProvider(ignored -> scopedModel("b".repeat(64), calls)))
+                .isInstanceOf(IllegalArgumentException.class);
+        var reconstructed = accounted(scopedModel("a".repeat(64), calls), store, true, "0.2", true, 100);
+        assertThat(reconstructed.generate(request, original, ignored -> {}).toCompletableFuture().get()
+                .message().requireTextOnly()).isEqualTo("scoped");
+        assertThat(calls).hasValue(1);
+    }
+
+    private static AgentModel scopedModel(String scope, AtomicInteger calls) {
+        return new AgentModel() {
+            public String id() { return "same-logical-model"; }
+            public Optional<String> executionScope() { return Optional.of(scope); }
+            public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                calls.incrementAndGet();
+                return CompletableFuture.completedFuture(answer("scoped", "0.1"));
+            }
+        };
     }
 
     @Test

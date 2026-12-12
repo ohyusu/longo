@@ -1,53 +1,47 @@
-# Coding + Cost + Causal + Chaos Evaluation Baseline
+# 统一评测基线：编码、费用、执行正确性和故障恢复
 
-> 状态：确定性离线门禁已实现；真实模型、远端 Provider、外部事务与多平台 Sandbox 仍按各自 EXTERNAL gate 晋级。
+[English](EVALUATION_BASELINE.md) | 简体中文
 
-## 1. 一个入口，四条独立 Lane
+这套离线检查用于验证确定性行为是否回归，不需要真实模型调用。实际模型效果、远端服务、外部事务和不同平台的隔离能力需要各自的真实测试。
 
-准备 JDK 21 和配套的 CompileFlow Maven 制品，在仓库根目录执行完整评估。
+## 1. 一个入口，四类独立检查
+
+准备 Python 3.10+、JDK 21 和[配套的 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)，在仓库根目录运行：
 
 ```bash
 python3 evals/evaluation_baseline.py
 ```
 
-该命令读取冻结的 `evals/baseline-v1.json`，顺序执行现有权威 oracle，而不是复制第二套判断逻辑：
+脚本读取固定的 `evals/baseline-v1.json`，顺序调用各领域现有验证器，不另行定义评分规则。
 
-| Lane | 当前确定性检查 | 不替代的外部证据 |
+| 类别 | 离线检查 | 仍需实际验证 |
 |---|---|---|
-| Coding | HarnessBench paired smoke、路径边界、终态与 usage 完整性 | 冻结真实 JVM repo 的 development + private held-out 模型结果 |
-| Cost | Provider boundary meter、cache split、reasoning 与十进制 cost | Provider 实际账单、同币种同费率、冷/热缓存反平衡实验 |
-| Causal | exact ToolCall、UNKNOWN、Session、Step binding、continuation oracle | 远端调用丢失响应后的外部效果 |
-| Chaos | Provider possible-dispatch、进程树、crash-visible mutation 等故障路径 | PostgreSQL/外部 WRITE/多平台 OCI crash matrix 与长期 soak |
+| Coding | HarnessBench 配对冒烟测试、修改范围、终态及用量完整性 | 固定真实 JVM 仓库上的开发集与独立私有留出集 |
+| Cost | 模型调用计量、缓存拆分、推理 token 及十进制费用 | 实际服务账单，同币种同费率及顺序平衡的冷/热缓存实验 |
+| Causal | 工具调用标识、UNKNOWN、会话、步骤绑定及续接 | 远端请求响应丢失时的实际外部操作 |
+| Chaos | 请求可能已派发、进程树及崩溃时可见修改等故障 | PostgreSQL、真实外部写入、不同 OCI 平台的故障及长期运行 |
 
-`target/evaluation-baseline-report.json` 记录：
+`target/evaluation-baseline-report.json` 保存 Git 版本及工作区状态、基线/编码语料/可靠性清单的 SHA-256，以及各检查命令参数、超时、退出码、耗时和有限日志摘要。报告分别给出四类结果及总体判定。CI 保留当次报告。固定材料、场景数或类别覆盖未经声明发生变化时，在测试前拒绝。
 
-- Git revision 与 dirty 状态；
-- baseline manifest、Coding corpus、Reliability manifest 的 SHA-256；
-- 每个检查的 exact argv 摘要、timeout、exit、耗时、stdout/stderr 摘要；
-- 四条 Lane 的独立通过状态和总裁决。
+`provider-occurrence-evidence` 要求本次 Maven 生成的 Surefire 报告覆盖清单中的 14 个测试方法。报告缺失、过期、测试跳过或方法漏跑均不能通过。通过时 `surefireReports` 记录类、方法及原 XML 的 SHA-256。
 
-CI 保存该报告作为候选证据。任一冻结 artifact、场景数量或 Lane 覆盖发生未声明漂移，检查会在执行测试前失败。
-
-`provider-occurrence-evidence` 要求当前这次 Maven 运行生成的 Surefire 报告覆盖清单指定的 14 个测试方法。缺少报告、报告过期、测试跳过或漏跑方法都会使该检查失败。通过时，`surefireReports` 记录类名、方法和原始 XML 的 SHA-256。
-
-完整报告的 `failedChecks` 列出需要复跑的检查 ID。可靠性清单的 `openExternalScenarios` 列出仍需外部实证的场景。修改后可以指定单项复验，例如
+完整报告的 `failedChecks` 指明失败的检查 ID；报告中可靠性材料的 `openExternalScenarios` 列出需要外部验证的场景。修改后可单独重跑：
 
 ```bash
 python3 evals/evaluation_baseline.py --check provider-occurrence-evidence
 ```
 
-单项检查失败时进程返回非零。结果默认写入 `target/evaluation-baseline-check-report.json`，并将 `overallPassed` 和各 Lane 的判定保留为 `null`。只检查清单可使用 `--validate-only`，默认写入 `target/evaluation-baseline-validate-only-report.json`。完整验收继续使用不带模式参数的入口。
+单项失败返回非零退出码，结果默认写入 `target/evaluation-baseline-check-report.json`。它不提供全量结果，`overallPassed` 及各类别判定保持 `null`。仅检查清单时使用 `--validate-only`，默认写入 `target/evaluation-baseline-validate-only-report.json`。完整检查使用无模式参数的入口。
 
-## 2. Promotion 规则
+## 2. 优化方案的验收规则
 
-离线 baseline 通过只证明当前确定性机制没有回归，不能宣称模型质量或生产可靠性已经晋级。任何 Prompt、Context、
-工具披露、retry 或 Subagent 优化仍需满足：
+离线基线通过说明确定性测试未发现回归，不代表模型质量提高或生产可靠性已达标。调整提示词、上下文、工具可见性、重试或子 Agent 策略时，还需：
 
-1. 单一变量、同任务/模型/Provider/预算/执行环境；
-2. 执行顺序反平衡，冷缓存和热缓存分开；
-3. Coding 质量不退化且 UNKNOWN 不增加；
-4. token/cache/cost 的对应字段完整上报；
-5. development 与 private held-out 均达到既定样本门槛；
-6. 失败、缺数或不平衡结果保留为拒绝证据，不能包装为收益。
+1. 只改变一个变量，固定任务、模型服务、预算及执行环境。
+2. 平衡两组执行顺序，分别统计冷缓存及热缓存。
+3. 编码质量不退化，UNKNOWN 不增加。
+4. 对应 token、缓存及费用字段完整上报。
+5. 开发集与私有留出集均满足既定样本和准入条件。
+6. 保留全部失败、数据缺失及不平衡结果，不以部分成功样本证明收益。
 
-默认请求配置为 `canonical-v1`，上下文配置为 `capacity-v1`。可选配置见 [Product Host](PRODUCT_HOST.zh.md)。
+默认请求配置为 `canonical-v1`，上下文配置为 `capacity-v1`。其他配置见 [Product Host](PRODUCT_HOST.zh.md)。

@@ -39,6 +39,36 @@ class BuildContracts(unittest.TestCase):
         self.assertNotEqual(unrelated.returncode, 0)
         self.assertIn("POM has 0.1.0-alpha.1", unrelated.stderr)
 
+    def test_release_metadata_plugin_version_is_owned_by_the_root_model(self):
+        # Resolve the exact Maven plugin coordinate from the project's version
+        # management, without depending on a successful plugin-prefix lookup.
+        # Keep reading the effective Maven model rather than parsing a possibly
+        # indirect project version.
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        root = ElementTree.parse(ROOT / "pom.xml").getroot()
+        plugins = root.findall("m:build/m:pluginManagement/m:plugins/m:plugin", ns)
+        selected = [plugin for plugin in plugins
+                    if plugin.findtext("m:artifactId", namespaces=ns) == "maven-help-plugin"]
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0].findtext("m:groupId", namespaces=ns), "org.apache.maven.plugins")
+        self.assertEqual(selected[0].findtext("m:version", namespaces=ns), "${maven-help-plugin.version}")
+        version = root.findtext("m:properties/m:maven-help-plugin.version", namespaces=ns)
+        self.assertRegex(version or "", r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        goal = "org.apache.maven.plugins:maven-help-plugin:evaluate"
+        for script in (ROOT / "scripts").iterdir():
+            if script.is_file() and script.suffix in {".sh", ".ts"}:
+                source = script.read_text()
+                if "help:evaluate" in source:
+                    self.fail(f"Unqualified Maven help goal: {script.name}")
+        self.assertIn(goal, (ROOT / "scripts/check-release-version.sh").read_text())
+        self.assertEqual(
+            [line for line in (ROOT / ".mvn/maven.config").read_text().splitlines()
+             if line and not line.startswith("#")],
+            ["-Daether.connector.http.retryHandler.count=5",
+             "-Daether.connector.http.retryHandler.interval=15000",
+             "-Daether.connector.http.retryHandler.intervalMax=120000"],
+        )
+
     def test_failed_maven_version_lookup_preserves_diagnostics_and_exit_status(self):
         scripts = self.root / "scripts"
         scripts.mkdir()
@@ -56,7 +86,7 @@ class BuildContracts(unittest.TestCase):
         self.assertIn("first diagnostic\nsecond diagnostic\n", result.stderr)
         self.assertIn("Maven project version", result.stderr)
 
-    def dependency_gate(self, added_owner=None, added_artifact=None):
+    def dependency_gate(self, added_owner=None, added_artifact=None, added_group=None):
         owner = "io.github.ohyusu.longo"
         dependencies = {
             "pom.xml": [],
@@ -66,7 +96,7 @@ class BuildContracts(unittest.TestCase):
             "longo-protocol": [(owner, "longo-api"), ("tools.jackson.core", "jackson-core")],
         }
         if added_owner:
-            dependencies[added_owner].append((owner, added_artifact))
+            dependencies[added_owner].append((added_group or owner, added_artifact))
         paths = []
         for artifact, edges in dependencies.items():
             path = self.root / artifact if artifact == "pom.xml" else self.root / artifact / "pom.xml"
@@ -96,6 +126,16 @@ class BuildContracts(unittest.TestCase):
             with self.subTest(owner=owner, artifact=artifact):
                 result = self.dependency_gate(owner, artifact)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
+
+    def test_spring_dependencies_cannot_enter_kernel_or_harness(self):
+        for module in ["pom.xml", "longo-api", "longo-core", "longo-harness"]:
+            with self.subTest(module=module):
+                for group, artifact in [("org.springframework", "spring-core"),
+                                        ("org.springframework.ai", "spring-ai-model")]:
+                    result = self.dependency_gate(module, artifact, group)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Spring dependencies belong to explicit optional integration edges",
+                                  result.stderr)
 
     def source_scope_fixture(self):
         modules = ["longo-sample", "models/longo-profile"]

@@ -25,6 +25,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LongoCliTest {
     @Test
+    void failedRunsKeepStderrAnEventOnlyStream() {
+        var client = invocation();
+        assertThat(client.cli.execute(List.of("run", "--app", TestApplication.class.getName(),
+                "--events", "fail-fixture"))).isEqualTo(1);
+        assertThat(client.error()).contains("\"code\":\"run.failed\"");
+        assertThat(client.error().lines().toList()).allSatisfy(line ->
+                assertThat(line).startsWith("{").endsWith("}").contains("\"code\":"));
+        var human = invocation();
+        assertThat(human.cli.execute(List.of("run", "--app", TestApplication.class.getName(),
+                "fail-fixture"))).isEqualTo(1);
+        assertThat(human.error()).contains("termination=", "reasonCode=");
+    }
+
+    @Test
     void doctorReportsRuntimePackageVersionWithoutAStaleSnapshotLiteral() {
         Invocation invocation = invocation();
 
@@ -148,6 +162,9 @@ class LongoCliTest {
                 .reduce((first, second) -> second)
                 .orElseThrow()
                 .requireTextOnly();
+            if ("fail-fixture".equals(input)) {
+                return CompletableFuture.failedFuture(new IllegalStateException("fixture failure"));
+            }
             return CompletableFuture.completedFuture(ModelResponse.completed(AgentMessage.assistant(MessageId.of(
                             "answer_1"), "answer: " + input, List.of())));
         }

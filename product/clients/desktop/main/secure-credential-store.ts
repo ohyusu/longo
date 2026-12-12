@@ -84,6 +84,9 @@ export class SecureDesktopCredentialStore {
   }
 
   async read(provider: DesktopCredentialProvider): Promise<string | undefined> {
+    // No envelope means there is nothing to unlock. Read and validate the current
+    // file only after the backend settles so a removed key cannot be reused.
+    if (lstatSync(this.file, { throwIfNoEntry: false }) === undefined) return undefined;
     await this.requireAvailable();
     const envelope = readEnvelope(this.file);
     if (envelope === undefined) return undefined;

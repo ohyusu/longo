@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -815,6 +816,9 @@ public final class WorkspaceTools {
      */
     public static ToolResult restoreCheckpoint(CodeWorkspace workspace, ToolInvocation invocation,
             ToolExecutionContext context, CodeDeliveryRecoveryState checkpoint) {
+        if (!checkpoint.hasRestorationProof()) {
+            return ToolResult.failure("code.patch-rejected", "Task ownership or file metadata is unavailable");
+        }
         if (checkpoint.originalFiles().size() > MAX_PATCH_FILES) {
             return ToolResult.failure("code.patch-rejected", "Too many paths in restoration checkpoint");
         }
@@ -837,11 +841,16 @@ public final class WorkspaceTools {
             requests.add(new PatchRequest(create ? PatchOperation.CREATE : PatchOperation.UPDATE, path,
                     Optional.empty(), expected, Optional.of(image), List.of(), false));
         }
-        return applyPatches(workspace, invocation, context, requests);
+        return applyPatches(workspace, invocation, context, requests, checkpoint);
     }
 
     private static ToolResult applyPatches(CodeWorkspace workspace, ToolInvocation invocation,
             ToolExecutionContext context, List<PatchRequest> requests) {
+        return applyPatches(workspace, invocation, context, requests, null);
+    }
+
+    private static ToolResult applyPatches(CodeWorkspace workspace, ToolInvocation invocation,
+            ToolExecutionContext context, List<PatchRequest> requests, CodeDeliveryRecoveryState restoration) {
         synchronized (workspace.mutationLock()) {
             try {
                 workspace.requireMutationOpen();
@@ -854,7 +863,7 @@ public final class WorkspaceTools {
                             "An earlier patch has UNKNOWN recovery state; writes remain blocked");
                 }
                 checkActive(context, "Patch");
-                PreparedTransaction prepared = preparePatches(workspace, invocation, requests, context);
+                PreparedTransaction prepared = preparePatches(workspace, invocation, requests, context, restoration);
                 final PatchJournal.Operation operation;
                 try {
                     operation = workspace
@@ -894,6 +903,9 @@ public final class WorkspaceTools {
                 deleteTemps(prepared.states());
                 List<Map<String, Object>> changes = new ArrayList<>();
                 List<String> changedPaths = new ArrayList<>();
+                for (PreparedPatch patch : prepared.states()) {
+                    workspace.evidence().committedPatch(patch.relativePath(), patch.oldSha256(), patch.newSha256());
+                }
                 for (PreparedChange file : prepared.changes()) {
                     Map<String, Object> change = new LinkedHashMap<>();
                     change.put("path", file.path());
@@ -1032,7 +1044,8 @@ public final class WorkspaceTools {
     }
 
     private static PreparedTransaction preparePatches(CodeWorkspace workspace, ToolInvocation invocation,
-            List<PatchRequest> requests, ToolExecutionContext context) throws IOException, CharacterCodingException {
+            List<PatchRequest> requests, ToolExecutionContext context, CodeDeliveryRecoveryState restoration)
+            throws IOException, CharacterCodingException {
         List<PreparedPatch> states = new ArrayList<>(requests.size() * 2);
         List<PreparedChange> changes = new ArrayList<>(requests.size());
         Set<Path> missingDirectories = new LinkedHashSet<>();
@@ -1047,7 +1060,9 @@ public final class WorkspaceTools {
                     byte[] replacement = encodeUtf8(request.content().orElseThrow());
                     requireTextBytes(replacement);
                     String newSha = CodeDigests.sha256(replacement);
-                    Path temp = stage(target, replacement, Set.of());
+                    String mode = restoration == null ? "UNSUPPORTED" : restoration.originalModes().get(request.path());
+                    Path temp = stage(target, replacement, mode.equals("UNSUPPORTED")
+                            ? Set.of() : PosixFilePermissions.fromString(mode));
                     states.add(PreparedPatch.create(target, workspace.paths().relative(target), replacement, newSha,
                             temp, permissions(temp)));
                     changes.add(
@@ -1069,6 +1084,14 @@ public final class WorkspaceTools {
                             + request.expectedSha256() + " but found " + oldSha);
                 }
                 Set<PosixFilePermission> sourcePermissions = permissions(source);
+                if (restoration != null) {
+                    String mode = restoration.expectedModes().get(request.path());
+                    if ((!mode.equals("UNSUPPORTED") && !PosixFilePermissions.toString(sourcePermissions).equals(mode))
+                            || (request.operation() == PatchOperation.UPDATE
+                                && !mode.equals(restoration.originalModes().get(request.path())))) {
+                        throw new IllegalArgumentException("Restoration mode changed for " + request.path());
+                    }
+                }
                 String sourceRelative = workspace.paths().relative(source);
                 if (request.operation() == PatchOperation.DELETE) {
                     states.add(PreparedPatch.delete(source, sourceRelative, original, oldSha, sourcePermissions));

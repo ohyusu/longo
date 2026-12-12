@@ -92,7 +92,7 @@ public final class ContextHostMain {
             fields(JSON.readTree(call.input().raw()),Set.of());tools.incrementAndGet();reads.add(Map.of("runId",call.runId().value(),"callId",call.callId().value(),"textSha256",sha(DOCUMENT.getBytes(StandardCharsets.UTF_8)),"textUtf8Bytes",DOCUMENT.getBytes(StandardCharsets.UTF_8).length));return CompletableFuture.completedFuture(ToolResult.success(DOCUMENT));
         });}
         AgentModel measured(AgentModel delegate){return new AgentModel(){
-            public String id(){return delegate.id();}public ModelCapabilities capabilities(){return delegate.capabilities();}
+            public String id(){return delegate.id();}public java.util.Optional<String> executionScope(){return delegate.executionScope();}public ModelCapabilities capabilities(){return delegate.capabilities();}
             public CompletionStage<ModelResponse> generate(ModelRequest request,ModelCallContext context,Consumer<ModelStreamEvent> sink){
                 return delegate.generate(request,context,event->{
                     if(request.tools().isEmpty()&&event instanceof ModelStreamEvent.OutputTextDelta delta&&delta.text().contains("LATE_USAGE_PARTIAL"))try{write(control.resolve("summary-partial-observed.json"),Map.of("runId",context.runId().value(),"modelCallId",context.turnId().value(),"actualAdapterParsedDelta",true));}catch(Exception failure){throw new IllegalStateException(failure);}

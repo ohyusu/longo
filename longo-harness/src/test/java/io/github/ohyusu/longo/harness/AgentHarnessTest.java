@@ -617,6 +617,21 @@ class AgentHarnessTest {
     }
 
     @Test
+    void optionalProviderOverflowAfterProvenanceOmitsItsEntireContribution() {
+        for (int entries : List.of(126, 127, 128)) {
+            Map<String, String> metadata = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < entries; i++) metadata.put("key" + i, "value");
+            var contributor = contextResult("context", List.of(
+                    ContextItem.builder("small", "sibling", NOW).build(),
+                    ContextItem.builder("large", "many", NOW).metadata(metadata).build()));
+            var harness = AgentHarness.builder().clock(CLOCK).optionalContextContributor(contributor).build();
+            var snapshot = harness.materializeStep(agent(tool("read", "ok")), step()).toCompletableFuture().join();
+            assertThat(snapshot.contextItems()).hasSize(entries == 126 ? 2 : 0);
+            assertThat(snapshot.problems()).hasSize(entries == 126 ? 0 : 1);
+        }
+    }
+
+    @Test
     void optionalInvalidProviderCollectionsAreOmittedBeforeFreezingTheRequest() {
         Tool healthyTool = tool("healthy", "healthy result");
         ContextContributor healthyContext = contextContributor("healthy-context", "healthy", "healthy context");

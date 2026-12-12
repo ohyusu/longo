@@ -19,6 +19,8 @@ from typing import Any
 from harnessbench import (
     BenchError,
     agent_duration,
+    autonomous,
+    process_passed,
     canonical_json,
     expand_argv,
     minimal_environment,
@@ -330,6 +332,17 @@ def hidden_test_paths(test_patch: str) -> list[str]:
     return sorted(paths)
 
 
+def production_only(paths: list[str]) -> bool:
+    """Fixed Java source scope for this Maven benchmark, including nested modules."""
+    def allowed(name: str) -> bool:
+        path = PurePosixPath(name)
+        return (not path.is_absolute() and path.as_posix() == name and ".." not in path.parts
+                and path.suffix == ".java"
+                and not {"test", "tests", "target", "build", ".git", "generated-sources"}.intersection(path.parts)
+                and any(path.parts[i:i+3] == ("src", "main", "java") for i in range(len(path.parts) - 3)))
+    return bool(paths) and all(map(allowed, paths))
+
+
 def extract_candidate(
     workspace: Path,
     output: Path,
@@ -457,7 +470,8 @@ def extract_candidate(
         "paths": paths,
         "hiddenTestPaths": hidden,
         "hiddenTestOverlap": hidden_overlap,
-        "pathPolicyPassed": not hidden_overlap,
+        "productionSourcesOnly": production_only(paths),
+        "pathPolicyPassed": not hidden_overlap and production_only(paths),
         "bytes": len(patch),
         "sha256": sha256_bytes(patch) if patch else "",
     }
@@ -625,7 +639,8 @@ def run_trial(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
         "paths": [],
         "hiddenTestPaths": hidden_test_paths(verifier["testPatch"]),
         "hiddenTestOverlap": [],
-        "pathPolicyPassed": True,
+        "productionSourcesOnly": False,
+        "pathPolicyPassed": False,
         "gitMetadata": {
             "beforeSha256": git_metadata_before,
             "afterSha256": "",
@@ -685,11 +700,7 @@ def run_trial(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
         except EvaluationError as error:
             infrastructure_failure = str(error)
 
-    adapter_ok = (
-        adapter.get("startError") is None
-        and adapter.get("exitCode") == 0
-        and not adapter.get("timedOut")
-    )
+    adapter_ok = process_passed(adapter)
     completed = bool(
         trajectory_validation.get("valid")
         and events
@@ -722,6 +733,7 @@ def run_trial(arguments: argparse.Namespace) -> tuple[dict[str, Any], bool]:
         and completed
         and model_evidence_accepted
         and behavior_resolved
+        and autonomous(metrics)
     )
     experiment = (
         None

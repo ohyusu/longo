@@ -28,12 +28,14 @@ public final class ManagedAccountedModel implements AgentModel, ModelAttemptEvid
     }
 
     @Override public String id() { return accounted.id(); }
+    @Override public Optional<String> executionScope() { return accounted.executionScope(); }
+    @Override public Optional<String> modelExecutionScope() { return executionScope(); }
     @Override public String modelId() { return id(); }
     @Override public ModelCapabilities capabilities() { return accounted.capabilities(); }
     @Override public ModelAttemptPolicy policy() { return accounted.policy(); }
 
     @Override public Optional<AcceptedOutcome> acceptedOutcome(ModelRequest request, ModelCallContext context) {
-        String binding = ModelRequestIdentity.digest(id(), policy().identity(), request);
+        String binding = ModelRequestIdentity.digest(id(), executionScope(), policy().identity(), request);
         Optional<AcceptedOutcome> selected = store.selectedOutcome(binding, context);
         if (selected.isPresent()) return selected;
         return accounted.acceptedOutcome(request, context).map(physical -> store.selectOutcome(binding, context, physical));

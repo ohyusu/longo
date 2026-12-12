@@ -238,9 +238,10 @@ async function readBoundedJson(response: Response, signal: AbortSignal): Promise
 
 function inspectResponse(value: unknown): Omit<CompatibleResponsesConformanceResult["checks"], "usagePresent"> {
   const output = isRecord(value) && Array.isArray(value.output) ? value.output : [];
-  const call = output.find((candidate): candidate is Readonly<Record<string, unknown>> => (
+  const calls = output.filter((candidate): candidate is Readonly<Record<string, unknown>> => (
     isRecord(candidate) && candidate.type === "function_call"
   ));
+  const call = calls.length === 1 ? calls[0] : undefined;
   let argumentsValid = false;
   if (call !== undefined && typeof call.arguments === "string") {
     try {
@@ -253,7 +254,7 @@ function inspectResponse(value: unknown): Omit<CompatibleResponsesConformanceRes
     }
   }
   return Object.freeze({
-    completed: isRecord(value) && value.status === "completed",
+    completed: isRecord(value) && value.status === "completed" && call?.status === "completed",
     responseIdPresent: isRecord(value) && isBoundedIdentifier(value.id),
     functionCallItemIdPresent: call !== undefined && isBoundedIdentifier(call.id),
     callIdPresent: call !== undefined && isBoundedIdentifier(call.call_id),

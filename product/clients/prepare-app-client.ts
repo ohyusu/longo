@@ -57,7 +57,7 @@ async function readSnapshotInputs(root: string, files: readonly string[]): Promi
 
 async function inputs(): Promise<Input[]> {
   const files = [
-    ...["package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md"].map(name => join(sdk, name)),
+    ...["package.json", "bun.lock", "tsconfig.json", "tsconfig.build.json", "README.md", "README.zh.md"].map(name => join(sdk, name)),
     ...await regularFiles(join(sdk, "src")),
     ...await regularFiles(join(clients, "protocol/generated")),
   ].sort();
@@ -74,10 +74,22 @@ async function validSnapshot(directory: string, key: string): Promise<boolean> {
     const info = await lstat(directory);
     if (!info.isDirectory() || info.isSymbolicLink()) return false;
     const stamp = JSON.parse((await readBuildFile(join(directory, ".snapshot.json"))).toString("utf8"));
-    return stamp.source === key && stamp.artifact === await artifactKey(directory);
+    return stamp?.source === key && stamp.artifact === await artifactKey(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
+  }
+}
+async function acquireLock(lock: string): Promise<void> {
+  const deadline = Date.now() + 120_000;
+  while (true) {
+    try { await mkdir(lock); break; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() >= deadline) {
+        throw new Error("App Client preparation lock is busy; check that no preparation is running: " + lock, { cause: error });
+      }
+      await Bun.sleep(100);
+    }
   }
 }
 async function run(args: string[], cwd: string): Promise<void> {
@@ -118,7 +130,7 @@ if (!await validSnapshot(snapshot, source)) {
     const artifact = join(staging, "package");
     await mkdir(artifact);
     await cp(join(buildRoot, "dist"), join(artifact, "dist"), { recursive: true });
-    for (const name of ["package.json", "README.md"]) await cp(join(buildRoot, name), join(artifact, name));
+    for (const name of ["package.json", "README.md", "README.zh.md"]) await cp(join(buildRoot, name), join(artifact, name));
     const builtManifest = JSON.parse((await readBuildFile(join(artifact, "package.json"))).toString("utf8"));
     for (const conditions of Object.values(builtManifest.exports) as Record<string, string>[]) {
       for (const entry of Object.values(conditions)) {
@@ -129,11 +141,20 @@ if (!await validSnapshot(snapshot, source)) {
       }
     }
     await writeFile(join(artifact, ".snapshot.json"), JSON.stringify({ source, artifact: await artifactKey(artifact) }) + "\n");
+    // Re-check under a per-source publication lock. An invalid non-empty
+    // snapshot cannot be replaced by rename alone, and another builder may
+    // already have repaired it while this package was being built.
+    const publishLock = snapshot + ".publish.lock";
+    await acquireLock(publishLock);
     try {
-      await rename(artifact, snapshot);
-    } catch (error) {
-      // Another builder of the same exact source may have won publication.
-      if (!await validSnapshot(snapshot, source)) throw error;
+      if (!await validSnapshot(snapshot, source)) {
+        if (!await validSnapshot(artifact, source)) throw new Error("Invalid staged App Client snapshot");
+        try { await rename(snapshot, join(staging, "damaged")); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        await rename(artifact, snapshot);
+      }
+    } finally {
+      await rm(publishLock, { recursive: true, force: true });
     }
     console.log("App Client snapshot ready: " + source);
   } finally {
@@ -148,16 +169,7 @@ if (capturedKey !== inputKey(await inputs())) throw new Error("App Client source
 // Different consumers never share an installed package directory. Serialize
 // preparations of the same consumer, and fail rather than steal an active lock.
 const lock = join(consumer, ".app-client-prepare.lock");
-const deadline = Date.now() + 120_000;
-while (true) {
-  try { await mkdir(lock); break; }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() >= deadline) {
-      throw new Error("App Client preparation lock is busy; check that no preparation is running: " + lock, { cause: error });
-    }
-    await Bun.sleep(100);
-  }
-}
+await acquireLock(lock);
 try {
   // A preparation may have waited behind another consumer operation. Do not
   // replace a newer installation with a snapshot of now-obsolete source.

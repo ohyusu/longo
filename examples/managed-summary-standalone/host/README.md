@@ -1,8 +1,12 @@
 # Managed Summary Host and controlled peer
 
+English | [简体中文](README.zh.md)
+
 The factory publishes an immutable managed-model declaration with `ManagedApplications.prepareSummary`. On opening, the exact final executor/model/reader/store binding is retained. The registered Host uses the original strict PostgreSQL model store and `SummarySettings`; no detached accounting reader or extra workflow is created.
 
 `ManagedSummaryHost` provides `install CONFIG`, `prepare CONFIG`, and `serve CONFIG`. The runner provisions its own peer and Host processes, while the caller supplies an explicitly dedicated PostgreSQL database. Create a loopback database named `longo_summary_<run>` and connect as its identically named owner. The read-only observer uses `psql` from `PATH`. It never starts/stops PostgreSQL or changes database credentials.
+
+Use JDK 21+, Maven and Python 3.9+. From the Longo repository root, [build the paired CompileFlow dependencies](../../../integrations/compileflow/README.md), keep the same Maven repository selected, and install the matching artifacts with `./mvnw -B -ntp -Pcompileflow-durable -pl :longo-bom,:longo-client,:longo-service -am install`. Then [build both standalone applications](../README.md). For each classpath file, place the absolute application JAR path first, followed by the resolved dependency JAR paths from that application's `dependencies.txt`, on one line separated by the platform classpath separator. Do not include class directories, wildcards or test artifacts. Run the driver below from this Host directory.
 
 The runner configuration uses schema `example.summary-independent-run/1` and contains the fields `schema`, `java`, `hostClasspathFile`, `clientClasspathFile`, `jdbcUrl`, `jdbcUser`, and `jdbcPasswordFile`. Runtime paths must be absolute. The profile template is an explicit development declaration; it is not production qualification.
 

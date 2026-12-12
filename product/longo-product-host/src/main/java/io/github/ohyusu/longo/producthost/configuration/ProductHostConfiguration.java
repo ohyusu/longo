@@ -3,6 +3,10 @@ package io.github.ohyusu.longo.producthost.configuration;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import io.github.ohyusu.longo.code.execution.OciResourceLimits;
+import io.github.ohyusu.longo.code.execution.CommandRunner;
+import io.github.ohyusu.longo.appserver.task.CodeApprovalPolicy;
+import io.github.ohyusu.longo.appserver.task.CodeCollaborationMode;
+import io.github.ohyusu.longo.appserver.task.ProductHostStartupDiagnostic;
 import io.github.ohyusu.longo.deepseek.DeepSeekReasoningEffort;
 import io.github.ohyusu.longo.producthost.configuration.ProductModelProfile.OutputBudgetMode;
 import java.net.URI;
@@ -318,6 +322,25 @@ public final class ProductHostConfiguration {
         return commandContainer;
     }
 
+    /**
+     * Requires the configured or policy-selected command launcher before a new task is recorded.
+     * Read-only planning needs no local launcher; an explicitly configured OCI runner is always checked.
+     *
+     * @param approvalPolicy requested run approval policy
+     * @param collaborationMode requested run collaboration mode
+     * @throws IOException when the selected command mechanism is unavailable
+     */
+    public void requireCommandRuntime(CodeApprovalPolicy approvalPolicy, CodeCollaborationMode collaborationMode)
+            throws IOException {
+        Objects.requireNonNull(approvalPolicy, "approvalPolicy");
+        Objects.requireNonNull(collaborationMode, "collaborationMode");
+        if (commandContainer.isPresent()) {
+            CommandRunner.requireOciRuntimeExecutable(commandContainer.orElseThrow().runtime());
+        } else if (collaborationMode != CodeCollaborationMode.PLAN && approvalPolicy != CodeApprovalPolicy.FULL_ACCESS) {
+            CommandRunner.requireLocalSandboxLauncher();
+        }
+    }
+
     public ProductModelProfile modelProfile() {
         return ProductModelProfile.from(this);
     }
@@ -562,9 +585,9 @@ public final class ProductHostConfiguration {
             }
         }
         if (!available.contains(selected.id())) {
-            throw new IllegalArgumentException(
-                    "Provider pack is not installed: " + selected.id() + "; available: "
-                    + String.join(",", available.stream().sorted().toList()));
+            var diagnostic = ProductHostStartupDiagnostic.missingProviderPack(selected.id());
+            throw new IllegalArgumentException(diagnostic.getMessage() + "; available: "
+                    + String.join(",", available.stream().sorted().toList()), diagnostic);
         }
     }
 
@@ -645,7 +668,11 @@ public final class ProductHostConfiguration {
     }
 
     private static String required(Map<String, String> environment, String name) {
-        return requireText(environment.get(name), name, MAX_SECRET_CHARACTERS);
+        String value = environment.get(name);
+        if (value == null || value.isBlank()) {
+            throw ProductHostStartupDiagnostic.missingSetting(name);
+        }
+        return requireText(value, name, MAX_SECRET_CHARACTERS);
     }
 
     private static Optional<String> optional(Map<String, String> environment, String name) {

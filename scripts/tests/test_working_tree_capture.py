@@ -125,7 +125,7 @@ class WorkingTreeCaptureTest(unittest.TestCase):
         self.write('mvnw', b"""#!/bin/sh
 case "$*" in
   -v) echo 'Java version: 17.0.1, vendor: test fixture' ;;
-  *help:evaluate*) echo '1.0' ;;
+  *org.apache.maven.plugins:maven-help-plugin:evaluate*) echo '1.0' ;;
 esac
 """, 0o755)
         self.write('scripts/verify-release-candidate.sh', b"""#!/bin/sh
@@ -186,7 +186,7 @@ if [ "$*" != -v ]; then
 fi
 case "$*" in
   -v) printf 'Java version: 17.0.1, vendor: SYNTHETIC infrastructure fixture\\n' ;;
-  *help:evaluate*) printf '0.0.0-release-smoke\\n' ;;
+  *org.apache.maven.plugins:maven-help-plugin:evaluate*) printf '0.0.0-release-smoke\\n' ;;
   *) exit 0 ;;
 esac
 """, 0o755)

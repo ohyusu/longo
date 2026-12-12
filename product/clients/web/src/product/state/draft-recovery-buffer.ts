@@ -84,7 +84,7 @@ export function acknowledgeDraftRecovery(
   durableRevision: number,
 ): void {
   const envelope = readEnvelope(storage, sessionId);
-  if (envelope === undefined || envelope.sessionId !== sessionId) return;
+  if (envelope === undefined || envelope.sessionId !== sessionId || envelope.baseRevision > durableRevision) return;
   if (envelope.token === acknowledgedToken) {
     clear(storage, sessionId);
     return;

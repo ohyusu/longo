@@ -122,6 +122,37 @@ public final class CampaignConsumerTest {
         }
     }
 
+    @ParameterizedTest(name = "C09 draft content changed without refreshing revision or digest [{0}]")
+    @EnumSource(ProcessRuntimeMode.class)
+    void changedBodyCannotUseOriginalApproval(ProcessRuntimeMode mode) throws Exception {
+        try (Case c = new Case("C09", mode, false, 120)) {
+            c.initialize(); c.phase("prepare"); c.assertPrepared();
+            String changed = CONTENT + " updated";
+            try (Connection connection = dataSource(c.databaseUrl).getConnection();
+                 var update = connection.prepareStatement("UPDATE campaign_draft SET content_text=? WHERE scope=? AND campaign_id=?")) {
+                update.setString(1, changed); update.setString(2, c.scope); update.setString(3, c.campaign);
+                assertEquals(1, update.executeUpdate());
+            }
+            JsonNode rejected = c.phase("approve"); c.assertNativeApprovals(rejected);
+            JsonNode target = c.snapshot("changed-body-rejected");
+            JsonNode draft = target.path("draft");
+            assertEquals(changed, draft.path("content_text").asText());
+            assertEquals(DIGEST, draft.path("content_digest").asText());
+            assertEquals(REVISION, draft.path("revision").asLong());
+            assertEquals("DRAFT", draft.path("state").asText());
+            assertEquals(0, target.path("publications").size());
+            assertEquals(1, target.path("receipts").size());
+            JsonNode receipt = target.path("receipts").get(0);
+            c.assertReceiptIdentity(receipt);
+            JsonNode result = JSON.readTree(receipt.path("result_text").asText());
+            assertEquals("REJECTED", result.path("outcome").asText());
+            assertEquals("CONTENT_DIGEST_CONFLICT", result.path("reason").asText());
+            assertTrue(result.path("publicationId").isNull());
+            c.assertSuccessfulResult(rejected, receipt.path("result_text").asText());
+            c.completed();
+        }
+    }
+
     @ParameterizedTest(name = "C05 terminal cancel / original late fact only [{0}]")
     @EnumSource(ProcessRuntimeMode.class)
     void cancelledRunLateOriginalFact(ProcessRuntimeMode mode) throws Exception {

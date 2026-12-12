@@ -2,8 +2,12 @@ const messages = Object.freeze({
   eyebrow: { zh: "本地优先的智能编码工作台", en: "LOCAL-FIRST AGENT CODING WORKBENCH" },
   title: { zh: "连接模型服务", en: "Connect a model provider" },
   intro: {
-    zh: "选择模型服务并添加 API 密钥即可开始；之后可在设置或新任务中切换模型。",
+    zh: "在这台设备上配置模型服务。之后可在设置或新任务中切换模型。",
     en: "Choose a provider and add an API key. You can switch models later in Settings or for a new task.",
+  },
+  introWindows: {
+    zh: "Windows 支持规划模式，可读取项目并制定计划。默认审批策略下的编码任务需要在配有受支持命令沙箱的 macOS 或 Linux 上运行。",
+    en: "Windows supports Plan mode for reading projects and preparing plans. Coding tasks with the default approval policy need macOS or Linux with a supported command sandbox.",
   },
   provider: { zh: "模型服务", en: "Provider" },
   providerOpenAiCompatible: { zh: "OpenAI 兼容", en: "OpenAI Compatible" },

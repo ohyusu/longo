@@ -101,6 +101,17 @@ class MeterFinalityTest(unittest.TestCase):
                 self.assert_incomplete(value)
                 self.assertFalse(pair.provider_meter_usage_complete(value))
 
+    def test_final_usage_must_follow_all_output_and_precede_a_unique_done(self) -> None:
+        for trailing in (b'data: {"choices":[{}]}', b'data: {"usage":null}', b'data: [DONE]'):
+            payload = SSE_USAGE + trailing + b"\n\ndata: [DONE]\n\n"
+            value, forwarded, _ = self.exchange(payload, stream=True)
+            self.assertEqual(payload, forwarded)
+            self.assertEqual(20, value["outputTokens"])
+            self.assertEqual(0, value["responsesWithFinalUsage"])
+            self.assert_incomplete(value)
+        value, _, _ = self.exchange(SSE_USAGE + b'data: {"choices":[{}]}\n\n' + SSE_COMPLETE, stream=True)
+        self.assertTrue(value["usageComplete"])
+
     def test_complete_sse_and_json_are_final_only_after_response_close(self) -> None:
         cases = [
             (SSE_COMPLETE, {"stream": True}),

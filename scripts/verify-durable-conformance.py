@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed unless fresh PostgreSQL Durable contracts actually passed."""
+"""Verify fresh Durable and native Product conformance reports; fail closed on missing evidence."""
 
 import argparse
 import hashlib
@@ -134,6 +134,8 @@ REQUIRED.update({
     "ModelAttemptAccountingConformanceTest": {
         "concurrentReservationsCannotOverspendAndScopeDoesNotLeak": 1,
         "responseWindowAndResultRaceHaveOnePersistentWinner": 1,
+        "terminalModelEvidenceCommitsWhilePreviewDeliveryIsBlocked": 2,
+        "storeDeadlinePreventsStaleProviderDispatchDespiteWorkerClockSkew": 2,
         "lateUsageRefinesBillingWithoutReturningUnknownReservationOrReplacingConflictingCharge": 1,
         "rejectedUsageChargeDoesNotChangeThePersistentBillingView": 1,
         "committedModelResponseRecoversAcrossMissingCfaReceiptAfterRunDeadline": 1,
@@ -400,6 +402,7 @@ def verify_report(path, class_name, methods, not_before, *, allowed_skipped_meth
 LOCAL_SANDBOX_CLASS = "io.github.ohyusu.longo.code.execution.LocalSandboxCommandRunnerTest"
 LOCAL_SANDBOX_REPORTS = Path("product/longo-code/target/surefire-reports")
 LOCAL_SANDBOX_COMMON = {
+    "javaCommandsUsePrivateTemporaryAndPreferenceDirectoriesThroughSandbox": 1,
     "permitsWorkspaceWritesWhileDenyingOutsideAndRepositoryMetadataWrites": 1,
     "deniesLoopbackNetworkForDescendants": 1,
     "deniesWritesThroughWorkspaceSymlinkToOutside": 1,
@@ -432,6 +435,52 @@ def verify_local_sandbox(root, not_before, platform):
     return {"schema": "compileflow-agent-local-sandbox/v1", "platform": platform,
             "tests": report["tests"], "passed": len(report["passedCases"]), "failures": 0, "errors": 0,
             "skipped": len(report.get("skippedCases", [])), "reports": [report]}
+
+NATIVE_ADMISSION_PLATFORMS = ("Linux", "macOS", "Windows")
+NATIVE_ADMISSION_REPORTS = (
+    ("longo-web", "io.github.ohyusu.longo.web.ProductProviderRuntimeTest", {
+        "bothPacksLoadTogetherWithoutDuplicateFactories": 1,
+        "streamsTextOnTheCombinedClasspath": 2,
+        "explicitToolSchemasAndCallsRemainOwnedByCompileFlow": 2,
+        "zhipuPreservesTerminalCacheEvidenceThroughItsProductHandle": 1,
+        "explicitStructuredOutputDoesNotRequireSdkClassReflection": 2,
+        "accountedDispatchNeverFollowsOrReplaysProviderRequest": 6,
+    }),
+    ("longo-product-host", "io.github.ohyusu.longo.producthost.ProductCredentialAppProtocolTest", {
+        "unavailableLocalSandboxDoesNotCreateEmptyTasks": 1,
+        "unavailableConfiguredOciRuntimeDoesNotCreateEmptyTasks": 2,
+        "windowsPlanReadsWorkspaceWithoutCommandSandbox": 3,
+        "windowsPlanRejectsForgedMutationWithoutCommandSandbox": 6,
+        "planRunsReadWithoutASandboxAndRejectEffectsBeforeDispatch": 9,
+        "customHostRunPolicyRejectsBeforeTaskAdmission": 4,
+        "legacyProductHostPolicyHooksRequireMigrationBeforeAdmission": 8,
+    }),
+)
+
+
+def verify_native_admission(root, not_before, platform):
+    if platform not in NATIVE_ADMISSION_PLATFORMS:
+        raise ValueError(f"unsupported native admission platform: {platform}")
+    reports = []
+    for module, class_name, methods in NATIVE_ADMISSION_REPORTS:
+        path = root / "product" / module / "target/surefire-reports" / ("TEST-" + class_name + ".xml")
+        report, properties = verify_report(path, class_name, methods, not_before)
+        operating_system = properties.get("os.name", "").lower()
+        matches_platform = (operating_system == "linux" if platform == "Linux" else
+                            operating_system.startswith("mac") if platform == "macOS" else
+                            operating_system.startswith("windows"))
+        if not matches_platform:
+            raise ValueError(f"native admission report does not match platform {platform}: {path}")
+        if properties.get("java.specification.version") != "21":
+            raise ValueError(f"native admission report did not run on JDK 21: {path}")
+        if module == "longo-web" and properties.get("longo.test.productProviders") != "true":
+            raise ValueError(f"native admission report did not enable Product Provider tests: {path}")
+        reports.append(report)
+    tests = sum(report["tests"] for report in reports)
+    return {"schema": "longo-native-admission/v1", "platform": platform,
+            "tests": tests, "passed": tests, "failures": 0, "errors": 0, "skipped": 0,
+            "reports": reports}
+
 
 SESSION_CLASS = "io.github.ohyusu.longo.session.postgres.PostgresSessionStoreIT"
 SESSION_REPORTS = Path("sessions/longo-session-postgres/target/failsafe-reports")
@@ -540,18 +589,26 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--reports-not-before", type=float, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--local-sandbox-platform", choices=tuple(LOCAL_SANDBOX_PLATFORM_METHODS))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--local-sandbox-platform", choices=tuple(LOCAL_SANDBOX_PLATFORM_METHODS))
+    mode.add_argument("--native-admission-platform", choices=NATIVE_ADMISSION_PLATFORMS)
     args = parser.parse_args()
     try:
         if not (0 < args.reports_not_before < float("inf")):
             raise ValueError("reports-not-before must be a positive, finite build start")
-        result = (verify_local_sandbox(args.root, args.reports_not_before, args.local_sandbox_platform)
-                  if args.local_sandbox_platform else verify(args.root, args.reports_not_before))
+        if args.local_sandbox_platform:
+            result = verify_local_sandbox(args.root, args.reports_not_before, args.local_sandbox_platform)
+        elif args.native_admission_platform:
+            result = verify_native_admission(args.root, args.reports_not_before, args.native_admission_platform)
+        else:
+            result = verify(args.root, args.reports_not_before)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         if args.local_sandbox_platform:
             print(f"Local sandbox {args.local_sandbox_platform}: {result['passed']} passed, "
                   f"{result['skipped']} opposite-platform skips; {args.output}")
+        elif args.native_admission_platform:
+            print(f"Native admission {args.native_admission_platform}: {result['passed']} passed, no skips; {args.output}")
         else:
             print(f"Durable conformance: {result['databaseTests']} PostgreSQL and "
                   f"{result['sharedRequestTests']} shared request tests passed, no skips; {args.output}")

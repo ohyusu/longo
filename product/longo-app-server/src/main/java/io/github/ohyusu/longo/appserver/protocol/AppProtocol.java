@@ -51,6 +51,9 @@ public final class AppProtocol {
      */
     public static final String VERSION = "2";
 
+    /** A run/start request selected the unavailable native Windows local command sandbox. */
+    public static final int WINDOWS_LOCAL_SANDBOX_UNAVAILABLE_RPC_CODE = -32005;
+
     private AppProtocol() {
     }
 
@@ -3910,16 +3913,23 @@ public final class AppProtocol {
      * <p>Cursor zero selects one immutable Java-authoritative workspace snapshot. Every continuation cursor belongs
      * to that exact snapshot even when the active workspace changes between page requests.</p>
      */
-    public record WorkspaceDiffParams(String runId, int cursor, int maxEntries) {
+    public record WorkspaceDiffParams(String runId, int cursor, int maxEntries, Optional<String> snapshotId) {
+        public WorkspaceDiffParams(String runId, int cursor, int maxEntries) {
+            this(runId, cursor, maxEntries, Optional.empty());
+        }
+
         /**
          * Validates run identity and bounded page request.
          *
          * @param runId active or terminal run identity
          * @param cursor zero-based entry cursor within the cursor-zero snapshot
          * @param maxEntries maximum entries to return
+         * @param snapshotId snapshot returned by the first page, omitted for cursor zero
          */
         public WorkspaceDiffParams {
             runId = text(runId, "runId", 160);
+            snapshotId = Objects.requireNonNull(snapshotId).map(id -> text(id, "snapshotId", 160));
+            if (cursor == 0 && snapshotId.isPresent()) throw new IllegalArgumentException("Unexpected Diff snapshot");
             if (cursor < 0) {
                 throw new IllegalArgumentException("cursor must be non-negative");
             }
@@ -3994,7 +4004,12 @@ public final class AppProtocol {
      * One immutable page from the workspace snapshot selected by cursor zero.
      */
     public record WorkspaceDiffResult(String runId, int cursor, List<DiffEntry> entries, int nextCursor,
-            int totalEntries, boolean truncated) {
+            int totalEntries, boolean truncated, String snapshotId) {
+        public WorkspaceDiffResult(String runId, int cursor, List<DiffEntry> entries, int nextCursor,
+                int totalEntries, boolean truncated) {
+            this(runId, cursor, entries, nextCursor, totalEntries, truncated, "terminal");
+        }
+
         /**
          * Validates page continuity within one active-or-terminal Run snapshot.
          *
@@ -4004,21 +4019,13 @@ public final class AppProtocol {
          * @param nextCursor next cursor, or {@code -1} at the end
          * @param totalEntries complete changed-entry count
          * @param truncated whether source change evidence was truncated
+         * @param snapshotId snapshot to use for subsequent pages
          */
         public WorkspaceDiffResult {
             runId = text(runId, "runId", 160);
+            snapshotId = text(snapshotId, "snapshotId", 160);
             entries = List.copyOf(Objects.requireNonNull(entries, "entries"));
-            if (cursor < 0 || totalEntries < 0 || cursor > totalEntries || entries.size() > MAX_DIFF_ENTRIES
-                    || cursor + entries.size() > totalEntries) {
-                throw new IllegalArgumentException("Invalid workspace diff page");
-            }
-            int expectedNext = cursor + entries.size();
-            if (nextCursor != -1 && nextCursor != expectedNext) {
-                throw new IllegalArgumentException("nextCursor must advance by the returned entry count");
-            }
-            if ((expectedNext < totalEntries) != (nextCursor >= 0)) {
-                throw new IllegalArgumentException("nextCursor must exist exactly when entries remain");
-            }
+            AppProtocolValues.validatePage(cursor, entries.size(), nextCursor, totalEntries, MAX_DIFF_ENTRIES);
         }
     }
 
@@ -4134,17 +4141,10 @@ public final class AppProtocol {
             sessionId = optionalText(sessionId, "sessionId", 160);
             runId = optionalText(runId, "runId", 160);
             events = List.copyOf(Objects.requireNonNull(events, "events"));
-            if (snapshotSequence < 0 || cursor < 0 || totalEvents < 0 || cursor > totalEvents
-                    || events.size() > MAX_RUNTIME_SNAPSHOT_EVENTS || cursor + events.size() > totalEvents) {
-                throw new IllegalArgumentException("Invalid Runtime snapshot page");
+            if (snapshotSequence < 0) {
+                throw new IllegalArgumentException("Invalid Runtime snapshot sequence");
             }
-            int expectedNext = cursor + events.size();
-            if (nextCursor != -1 && nextCursor != expectedNext) {
-                throw new IllegalArgumentException("nextCursor must advance by the returned event count");
-            }
-            if ((expectedNext < totalEvents) != (nextCursor >= 0)) {
-                throw new IllegalArgumentException("nextCursor must exist exactly when snapshot events remain");
-            }
+            AppProtocolValues.validatePage(cursor, events.size(), nextCursor, totalEvents, MAX_RUNTIME_SNAPSHOT_EVENTS);
             if (lifecycle == RuntimeLifecycle.IDLE) {
                 if (!sessionId.isEmpty() || !runId.isEmpty() || snapshotSequence != 0 || !events.isEmpty()
                         || totalEvents != 0 || !complete) {

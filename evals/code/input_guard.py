@@ -586,7 +586,8 @@ def run_guarded(args, bench):
                     cwd = workspace if "cwd" not in command else bench.resolve_inside(workspace, command["cwd"], "verification.cwd")
                     phase = f"verification-{i+1:02d}"
                     commands[i] = dispatch_unknown(verifier_argv[i], cwd)
-                    commands[i] = bench.run_process(verifier_argv[i], cwd, verification_env, command["timeoutSeconds"], task["budgets"]["maxCapturedOutputBytes"], output, phase)
+                    commands[i] = bench.run_verifier(command, verifier_argv[i], cwd, verification_env,
+                                                     task["budgets"]["maxCapturedOutputBytes"], output, phase)
                 phase = "POST_VERIFIER"
                 guard.checkpoint("POST_VERIFIER")
             else:
@@ -612,8 +613,9 @@ def run_guarded(args, bench):
         result["verification"]["passed"] = bool(commands) and len(commands) == len(b["verificationArgv"]) and all(process_ok(x) for x in commands)
         result["productCompleted"] = bool(events and events[-1].get("type") == "run.completed")
         record["passed"] = guarded_success(record)
-        result["verifiedTaskSuccess"] = bool(process_ok(result["adapter"]) and result["verification"]["passed"] and result["change"]["pathPolicy"]["passed"]
-                                             and result["trajectory"]["valid"] and result["productCompleted"] and record["passed"])
+        result["verification"]["task"] = task
+        result["inputGuard"] = record
+        result["verifiedTaskSuccess"] = bench.verified_task(result, events)
     except (OSError, GuardError, bench.BenchError, ValueError, KeyError, TypeError) as error:
         failure = error_record(error)
         failure["objectId"] = phase

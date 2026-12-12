@@ -34,7 +34,10 @@ class ProtocolFrameEncodingTest {
                     .isEqualTo(AppProtocolLimits.MAX_FRAME_BYTES);
             assertThatThrownBy(() -> ProtocolJson.result(id, Map.of("text", text + "x")))
                     .isInstanceOfSatisfying(ProtocolJson.ProtocolFailure.class,
-                            failure -> assertThat(failure.reason()).isEqualTo(AppProtocol.AppErrorReason.FRAME_TOO_LARGE));
+                            failure -> {
+                                assertThat(failure.reason()).isEqualTo(AppProtocol.AppErrorReason.FRAME_TOO_LARGE);
+                                assertThat(failure.requestId()).isEqualTo(id);
+                            });
         }
     }
 }

@@ -14,6 +14,7 @@ import io.github.ohyusu.longo.api.wire.CommandIntentCodec;
 import io.github.ohyusu.longo.api.wire.CommandIntentInput;
 import io.github.ohyusu.longo.api.wire.CommandReceiptCodec;
 import io.github.ohyusu.longo.api.wire.PublicContentCodec;
+import io.github.ohyusu.longo.api.wire.SessionObservationCodec;
 import io.github.ohyusu.longo.protocol.decode.CommandReceiptReader;
 import io.github.ohyusu.longo.protocol.decode.ObservationReader;
 import com.sun.net.httpserver.HttpExchange;
@@ -45,6 +46,31 @@ class AgentClientContractTest {
     private static final String CUT =
             "{\"scope\":\"child-scope\",\"revision\":\"8\",\"viewRef\":\"view-1\","
             + "\"observedAt\":\"2026-10-25T00:00:00.000000Z\"}";
+
+    @Test
+    void recognizesMixedCaseHttpsSchemeForRemoteAuthorities() {
+        URI https = URI.create("HtTpS://agent.example");
+        assertThat(SessionHttpTransport.checkedAuthority(https)).isEqualTo(https);
+        assertThatThrownBy(() -> SessionHttpTransport.checkedAuthority(URI.create("HtTp://agent.example")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void readsSessionThroughMixedCaseLoopbackAuthority() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 8);
+        server.createContext("/v1/sessions/session-1/turns/turn-1", exchange ->
+                respond(exchange, 200, bytes(turnJson("RUNNING"))));
+        server.start();
+        URI authority = URI.create("HtTp://LoCaLhOsT:" + server.getAddress().getPort());
+        try (AgentClient client = AgentClient.open(ClientOptions.of(authority, () -> "credential",
+                "issuer", "alice", ClientOptions.ActorKind.HUMAN, Duration.ofSeconds(5), 4096, 4096));
+                SessionHandle handle = client.session(SESSION)) {
+            TurnRef turn = TurnRef.of(SESSION, "turn-1");
+            assertThat(await(handle.turn(turn)).turn().turnRef()).isEqualTo(turn);
+        } finally {
+            server.stop(0);
+        }
+    }
 
     @Test
     void updateReceiptMustMatchTheRequestedRevisionOverridesAndResets() throws Exception {
@@ -250,6 +276,65 @@ class AgentClientContractTest {
     }
 
     @Test
+    void closedParentRejectsBothCreationRoutesWhileSealedSessionDoesNotExplainCreate() throws Exception {
+        var code = new AtomicReference<>("SESSION_NEW_WORK_CLOSED");
+        HttpServer server = server(exchange -> respond(exchange, 409,
+                bytes(error(code.get(), "ADMIT", "NOT_ACCEPTED_THIS_ATTEMPT"))));
+        try (var client = client(server, () -> "credential")) {
+            var parent = ParentScopeRef.of("creation-scope");
+            var request = CreateSessionRequest.defaults();
+            var createKey = CommandKey.of("create");
+            var forkKey = CommandKey.of("fork");
+            var fork = new ForkSessionRequest(SESSION, new ForkSessionRequest.Prefix(7), request);
+            var created = await(client.createSession(parent, request, createKey));
+            var forked = await(client.forkSession(parent, fork, forkKey));
+            assertThat(created).isInstanceOf(CommandReply.Rejected.class);
+            assertThat(created.lookupRef()).isEqualTo(client.creationLookup(parent, createKey));
+            assertThat(forked).isInstanceOf(CommandReply.Rejected.class);
+            assertThat(forked.lookupRef()).isEqualTo(client.creationLookup(parent, forkKey));
+            code.set("SESSION_SEALED");
+            var unknown = await(client.createSession(parent, request, createKey));
+            assertThat(unknown).isInstanceOf(CommandReply.AcceptanceUnconfirmed.class);
+            assertThat(unknown.lookupRef()).isEqualTo(created.lookupRef());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void rejectionForAnotherOperationPreservesTheLookupAndRemainsUnconfirmed() throws Exception {
+        AtomicReference<String> code = new AtomicReference<>();
+        HttpServer server = server(exchange -> respond(exchange, 409,
+                bytes(error(code.get(), "ADMIT", "NOT_ACCEPTED_THIS_ATTEMPT"))));
+        try (var client = client(server, () -> "credential")) {
+            var session = client.session(SESSION);
+            for (String unrelated : List.of("INTERACTION_ALREADY_DECIDED", "INTERACTION_REVISION_CONFLICT",
+                    "INTERACTION_PREPARED_CALL_MISMATCH", "ALREADY_RELEASED", "ALREADY_NEW_WORK_CLOSED",
+                    "ALREADY_SEALED", "TARGET_TERMINAL", "TARGET_NOT_ACTIONABLE")) {
+                code.set(unrelated);
+                var key = CommandKey.of("original-" + unrelated);
+                var reply = await(session.submit(SubmitRequest.text("hello"), key));
+                assertThat(reply).isInstanceOf(CommandReply.AcceptanceUnconfirmed.class);
+                var unknown = (CommandReply.AcceptanceUnconfirmed<?>) reply;
+                assertThat(unknown.lookupRef()).isEqualTo(CommandLookupRef.of(SESSION.scope(), key));
+                assertThat(unknown.reason()).isEqualTo(CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY);
+                assertThat(unknown.errorDeclaration().orElseThrow().code()).isEqualTo(unrelated);
+            }
+            code.set("INTERACTION_PREPARED_CALL_MISMATCH");
+            var interaction = InteractionRef.of(TURN, "interaction-1");
+            assertThat(await(session.respond(interaction, RespondRequest.reject(1, "denied"), CommandKey.of("decline"))))
+                    .isInstanceOf(CommandReply.AcceptanceUnconfirmed.class);
+            code.set("SESSION_SEALED");
+            assertThat(await(session.submit(SubmitRequest.text("hello"), CommandKey.of("sealed"))))
+                    .isInstanceOf(CommandReply.Rejected.class);
+            code.set("ALREADY_SEALED");
+            assertThat(await(session.sealCommands(CommandKey.of("seal")))).isInstanceOf(CommandReply.Rejected.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void interactionRejectionsStayDefinitiveAndRetainTheOriginalLookup() throws Exception {
         AtomicInteger status = new AtomicInteger(409);
         AtomicReference<String> response = new AtomicReference<>();
@@ -449,6 +534,36 @@ class AgentClientContractTest {
                 .isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(ReadFailure.class);
             assertThat(calls).hasValue(3);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void itemLimitCanBeRaisedOnTheOriginalOutputAndEffectCursors() throws Exception {
+        var turn = ObservationReader.turn(bytes(turnJson("RUNNING")
+                .replace("\"count\":\"0\"", "\"count\":\"2\"")
+                .replace("\"unknown\":\"0\"", "\"unknown\":\"2\"")));
+        var ids = List.of("first", "second");
+        var outputs = OutputPage.of("outputs-1", turn.readCut(), ids.stream()
+                .map(id -> OutputRef.of(id, OutputRef.Kind.MESSAGE, "sha256:" + "a".repeat(64), 1, "application/json"))
+                .toList(), Optional.empty());
+        var effects = EffectPage.of("effects-1", turn.readCut(), ids.stream()
+                .map(id -> EffectObservation.of(OperationRef.of(SESSION.scope(), id), 8, EffectObservation.EffectKind.WRITE,
+                        EffectObservation.EffectKnowledge.UNKNOWN, EffectObservation.DispatchKnowledge.MAY_HAVE_DISPATCHED,
+                        List.of())).toList(), Optional.empty());
+        var replies = java.util.Map.of("cursor=outputs-1", SessionObservationCodec.encode(outputs).bytes(),
+                "cursor=effects-1", SessionObservationCodec.encode(effects).bytes());
+        HttpServer server = server(exchange -> respond(exchange, 200, replies.get(exchange.getRequestURI().getRawQuery())));
+        try (AgentClient client = client(server, () -> "credential"); SessionHandle handle = client.session(SESSION)) {
+            var outputCursor = OutputCursor.first(turn);
+            var effectCursor = EffectCursor.first(turn);
+            var one = PageReadLimits.of(1, 65_536);
+            var two = PageReadLimits.of(2, one.maxBytes());
+            assertReadReason(handle.outputs(outputCursor, one), ReadFailure.Reason.ITEM_LIMIT);
+            assertReadReason(handle.effects(effectCursor, one), ReadFailure.Reason.ITEM_LIMIT);
+            assertThat(await(handle.outputs(outputCursor, two))).isEqualTo(outputs);
+            assertThat(await(handle.effects(effectCursor, two))).isEqualTo(effects);
         } finally {
             server.stop(0);
         }

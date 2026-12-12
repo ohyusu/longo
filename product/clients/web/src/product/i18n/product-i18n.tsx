@@ -2,7 +2,7 @@ import type { ProjectionCopyRef } from "@ohyusu/longo-app-client/projection";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   productMessagesZh,
-  productSingularMessagesZh,
+  singularMessageKeys,
   type ProductMessageKey,
   type ProductSingularMessageKey,
 } from "./product-messages-zh";
@@ -28,7 +28,7 @@ interface ProductMessageCatalog {
 
 const catalogs = new Map<ProductLocale, ProductMessageCatalog>([["zh-CN", {
   messages: productMessagesZh,
-  singular: productSingularMessagesZh,
+  singular: productMessagesZh, // Chinese uses the same form for every count.
 }]]);
 const i18nInstances = new Map<ProductLocale, ProductI18n>();
 let englishCatalog: Promise<ProductMessageCatalog> | undefined;
@@ -171,7 +171,7 @@ export function productCopyCatalog(locale: ProductLocale): readonly string[] {
   const catalog = requireProductMessageCatalog(locale);
   return Object.freeze([
     ...Object.values(catalog.messages),
-    ...Object.values(catalog.singular),
+    ...singularMessageKeys.map(key => catalog.singular[key]),
   ]);
 }
 

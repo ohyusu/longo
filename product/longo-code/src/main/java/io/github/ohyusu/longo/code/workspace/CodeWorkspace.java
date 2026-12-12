@@ -135,8 +135,8 @@ public final class CodeWorkspace implements AutoCloseable {
             restoredEvidence = WorkspaceEvidenceCheckpoint.open(paths, artifactDirectory, faults,
                     builder.restoringExecution);
         }
-        this.commandRunner = switch (builder.commandBoundary) {
-            case UNCONFINED -> CommandRunner.unconfinedHost();
+        CommandRunner selectedRunner = switch (builder.commandBoundary) {
+            case UNCONFINED -> builder.commandsDisabled ? CommandRunner.disabled() : CommandRunner.unconfinedHost();
             case LOCAL_SANDBOX -> CommandRunner.localSandbox(paths.root(), executionHome, executionTemporaryDirectory,
                     executionControlDirectory);
             case OCI -> CommandRunner.oci(builder.containerRuntime, builder.containerImage, builder.containerPlatform,
@@ -144,6 +144,7 @@ public final class CodeWorkspace implements AutoCloseable {
                     executionControlDirectory, builder.containerResources);
             case PREPARED_OCI -> Objects.requireNonNull(preparedRunner);
         };
+        this.commandRunner = builder.commandsDisabled ? selectedRunner.withoutDispatch() : selectedRunner;
         if (builder.recoverableExecution) {
             commandRunner.requireRecoverableExecutionDomain();
             commandRunner.recoverExecutionDomains();
@@ -605,6 +606,34 @@ public final class CodeWorkspace implements AutoCloseable {
         return new CodeWorkspaceDiffEntry(path, baselineDigest, currentDigest, -1, -1, "", "", 0, false, reasonCode, reason);
     }
 
+    /** Preserve the oldest known mode and never infer ownership from a missing inventory entry. */
+    public CodeDeliveryRecoveryState recoveryState(WorkspaceEvidence.ProductSnapshot snapshot,
+            Map<String, String> originals, Map<String, String> expected, Map<String, String> texts,
+            CodeDeliveryRecoveryState opening) {
+        Map<String, String> before = new java.util.LinkedHashMap<>();
+        Map<String, String> after = new java.util.LinkedHashMap<>();
+        for (String path : originals.keySet()) {
+            if (opening != null && opening.originalFiles().containsKey(path)) {
+                String retained = opening.originalModes().get(path);
+                if (retained != null) before.put(path, retained);
+            } else if (originals.get(path).equals("absent")) {
+                if (evidence.created(path, expected.get(path))) before.put(path, "absent");
+            } else {
+                retainMode(before, path, openingTreeSnapshot());
+            }
+            if (expected.get(path).equals("absent")) after.put(path, "absent");
+            else retainMode(after, path, snapshot.currentTree());
+        }
+        return new CodeDeliveryRecoveryState(originals, expected, texts, snapshot.currentTree().digest(), before, after);
+    }
+
+    private static void retainMode(Map<String, String> modes, String path, WorkspaceEvidence.TreeSnapshot tree) {
+        var metadata = tree.fileMetadata().get(path);
+        if (metadata != null && metadata.kind() == WorkspaceEvidence.FileKind.REGULAR_FILE) {
+            modes.put(path, metadata.posixPermissions());
+        }
+    }
+
     /**
      * Publishes the exact current change set before a settled write effect is
      * acknowledged to Runtime. The callback is a synchronous durability
@@ -623,8 +652,7 @@ public final class CodeWorkspace implements AutoCloseable {
         Optional<CodeDeliveryRecoveryState> state = snapshot.changedFiles().isEmpty()
                 ? Optional.empty()
                 : Optional.of(
-                        new CodeDeliveryRecoveryState(originals, snapshot.changedFiles(),
-                                openingDisplayTexts(originals.keySet()), snapshot.currentTree().digest()));
+                        recoveryState(snapshot, originals, snapshot.changedFiles(), openingDisplayTexts(originals.keySet()), null));
         deliveryRecoveryCheckpoint.publish(state);
         // Publish the read model only after the owner-private checkpoint has
         // succeeded. A failed durability barrier must never appear as a
@@ -780,6 +808,7 @@ public final class CodeWorkspace implements AutoCloseable {
         private Duration maximumCommandDuration = Duration.ofMinutes(10);
         private Duration artifactRetention = DEFAULT_ARTIFACT_RETENTION;
         private boolean readOnly;
+        private boolean commandsDisabled;
         private boolean recoverableExecution;
         private boolean restoringExecution;
         private CommandBoundary commandBoundary = CommandBoundary.UNCONFINED;
@@ -918,6 +947,19 @@ public final class CodeWorkspace implements AutoCloseable {
          */
         public Builder readOnly() {
             this.readOnly = true;
+            return this;
+        }
+
+        /**
+         * Rejects command dispatch while preserving any explicitly configured execution
+         * boundary and its recovery obligations. With no configured boundary, no command
+         * runtime is required and persistent execution-domain recovery remains unavailable.
+         * File-edit authority is unchanged; the Host must enforce the task's tool policy.
+         *
+         * @return this builder
+         */
+        public Builder disableCommands() {
+            this.commandsDisabled = true;
             return this;
         }
 

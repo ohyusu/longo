@@ -4,7 +4,6 @@ import type { ProductMessageKey, ProductSingularMessageKey } from "./product-mes
 const switchProject = "Switch project";
 const unchangedTaskList = "The current task list is unchanged. Try again.";
 const newTask = "New task";
-const missingTaskMessage = "This task is no longer in the current project. The task list was refreshed.";
 const readyToReview = "Ready to review";
 const checksFailed = "Checks failed";
 const completed = "Completed";
@@ -61,8 +60,8 @@ export const productMessagesEn = {
   "session.rename.saving": "Saving…",
   "session.rename.failed": "The name was not saved. Check the connection and try again.",
   "notification.sessionRenameFailed": "Could not save the task name",
-  "notification.sessionRenameMissing": missingTaskMessage,
-  "notification.sessionRenameRetry": "The rename did not complete. The current name is unchanged; try again.",
+  "notification.sessionMissing": "This task could not be found. Check the project and its archived tasks.",
+  "notification.sessionRenameRetry": "Rename not confirmed. Refresh the task list before trying again.",
   "session.fork.action": "Branch task",
   "session.fork.detail": "Start an independent task from the confirmed history while leaving the original unchanged.",
   "session.fork.openSource": "Open source task",
@@ -90,11 +89,15 @@ export const productMessagesEn = {
   "session.delete.confirm": "Delete permanently",
   "session.delete.deleting": "Deleting…",
   "notification.sessionArchiveFailed": "Could not update the task archive",
-  "notification.sessionArchiveMissing": missingTaskMessage,
-  "notification.sessionArchiveRetry": "No task history was deleted. The archive state is unchanged; try again.",
+  "notification.sessionArchiveRetry": "Archive status not confirmed. Refresh the task list before trying again.",
   "notification.sessionDeleteFailed": "Could not delete the task",
-  "notification.sessionDeleteMissing": missingTaskMessage,
-  "notification.sessionDeleteRetry": "The task is still retained on this device; try again.",
+  "notification.activeHistoryUnavailable": "Run history is incomplete. You can cancel this run, but cannot add instructions.",
+  "notification.completedHistoryUnavailable": "Run finished. Some history is unavailable. Check the saved task evidence.",
+  "notification.sessionChangedRefreshPending": "Task updated. The list could not be refreshed. Try refreshing later.",
+  "timeline.withdrawnDraft": "Withdrawn draft · unconfirmed content",
+  "terminal.inputPaused": "Input paused. Some text may be missing. Check the terminal command. Subsequent keystrokes were discarded.",
+  "terminal.resumeInput": "Resume input without resending",
+  "notification.sessionDeleteRetry": "Deletion not confirmed. Refresh the task list before trying again.",
   "notification.sessionDeleteCleanupPending": "Task deleted; cleanup is still pending",
   "notification.sessionDeleteCleanupPendingDetail": "The task was permanently removed from the list. Longo will safely retry cleanup of remaining local files on the next operation.",
   "session.untitled": "Untitled task",
@@ -223,7 +226,7 @@ export const productMessagesEn = {
   "transcript.mode.normal": "Normal",
   "transcript.mode.normal.description": "Full responses with routine exploration compressed.",
   "transcript.mode.summary": "Summary",
-  "transcript.mode.summary.description": "Show goals, replies, changes, and attention items.",
+  "transcript.mode.summary.description": "Show goals, replies and attention items. Open Review for change details.",
   "transcript.mode.diagnostics": "Diagnostics",
   "transcript.mode.diagnostics.description": "Expand tool activity and settlement details for diagnosis.",
   "header.usage.open": "View model usage",
@@ -441,7 +444,7 @@ export const productMessagesEn = {
   "context.running.reasoning": "The model is reasoning",
   "context.running.finalizing": "Completing and verifying the task result",
   "context.running.retryBackoff": "The model service is temporarily unavailable; preparing to retry",
-  "context.running.retryAttempt": "Retrying the model request",
+  "context.running.retryAttempt": "Preparing to retry the model request",
   "context.running.retryAttemptDetail": "attempt {attempt}/{maxAttempts}",
   "context.running.rateLimited": "Model rate limit reached; retrying shortly",
   "context.running.retryCountdown": "Retry in about {seconds}s",
@@ -679,6 +682,9 @@ export const productMessagesEn = {
   "revert.description": "Only this task's recorded files are restored. Later edits are never overwritten, and task history is preserved.",
   "revert.loading": "Checking exact file state…",
   "revert.files": "Restore {count} files",
+  "revert.removeAdded": "Delete added file",
+  "revert.recreateDeleted": "Recreate deleted file",
+  "revert.restoreModified": "Restore previous content",
   "revert.confirm": "Undo changes",
   "revert.applying": "Restoring safely…",
   "revert.success": "Task changes were undone",
@@ -1148,14 +1154,10 @@ export const productMessagesEn = {
   "settings.saving": "Saving securely and reconnecting…",
   "settings.savingDeferred": "Saving securely while the current task keeps running…",
   "settings.saved": "Defaults for new tasks were saved securely. Reconnecting…",
-  "settings.savedPermissionUnverified": "The configuration and key were saved securely. Reconnecting; OpenAI's 403 permission result still needs verification with a real task.",
   "settings.savedRestartDeferred": "The configuration was saved securely. The current task keeps its existing profile; new tasks will use the new configuration after Longo Code restarts.",
   "settings.savedRestartFailed": "The configuration was saved securely, but Longo Code could not reconnect automatically. Restart the app to use the new configuration.",
   "settings.restartBlocked": "Configuration changes will not interrupt the current task. You can save now; the new configuration will apply to new tasks after Longo Code restarts.",
   "settings.saveFailed": "Secure configuration did not complete. Try again.",
-  "settings.validationRejected": "Connection validation failed, so the configuration was not saved. Check the key or selected model.",
-  "settings.validationRejectedNewKey": "The provider rejected the new key, so it was not saved and the current connection still uses the previous key. Copy the correct API key and save again.",
-  "settings.validationNotReady": "The connection is not ready, so neither the configuration nor key was changed. Check the network or try again later.",
   "settings.removeConfirm": "Remove the {provider} key saved on this device? You will need to enter it again to use this provider.",
   "settings.keyRemoved": "The {provider} key saved on this device was removed.",
   "settings.keyAccessFailed": secureStorageUnavailable,
@@ -1303,6 +1305,7 @@ export const productMessagesEn = {
   "notification.native.completed.body": "{count} tasks finished. Return to review the result.",
   "notification.protocolRejected": "Inconsistent local state was rejected",
   "notification.operationRejected": "The action did not start",
+  "notification.windowsLocalSandboxUnavailable": "This task needs a command sandbox that native Windows cannot provide. Use Plan mode to read the project, or run coding tasks on macOS or Linux with a supported sandbox.",
   "notification.historyLoadFailed": "Could not load earlier task history",
   "notification.historyLoadRetry": "The current history is unchanged. Try again later.",
   "notification.sessionDirectoryLoadFailed": "Could not load earlier tasks",
@@ -1412,6 +1415,8 @@ export const productMessagesEn = {
 } as const satisfies Readonly<Record<ProductMessageKey, string>>;
 
 export const productSingularMessagesEn = {
+  "review.feedback.pendingTitle": "{count} review comment to send",
+  "revert.files": "Restore {count} file",
   "session.time.minutes": "{count} minute ago",
   "session.time.hours": "{count} hour ago",
   "session.time.days": "{count} day ago",

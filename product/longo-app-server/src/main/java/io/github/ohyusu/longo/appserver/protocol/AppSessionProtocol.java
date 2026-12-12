@@ -80,7 +80,7 @@ public final class AppSessionProtocol {
         }
         @Override public String toString() { return "InteractionRespondParams[redacted]"; }
     }
-    public enum SessionWorkspaceReadinessState { READY, NOT_READY, UNKNOWN }
+    public enum SessionWorkspaceReadinessState { READY, NOT_READY, WAITING_FOR_CAPACITY, UNKNOWN }
     public enum SessionWorkspacePreparationFailureReason { VOLUME_SPACE_BUDGET_EXCEEDED, PREPARATION_FAILED }
     /** A current original preparation attempt was settled with a failed result; no retry permission is implied. */
     public record SessionWorkspacePreparationFailure(String operationId, String attemptId,

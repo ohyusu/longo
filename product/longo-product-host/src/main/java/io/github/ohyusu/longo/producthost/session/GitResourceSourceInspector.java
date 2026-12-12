@@ -41,6 +41,15 @@ final class GitResourceSourceInspector implements WorkspaceResourceAdmission.Sou
     }
 
     Snapshot inspect(Path root, Path workspace, Optional<String> fixedBase, WorkspaceResourcePlan.MaterializationBudget limits) throws IOException {
+        return inspect(root, workspace, fixedBase, limits, false);
+    }
+
+    Snapshot inspectDestination(Path root, Path workspace, WorkspaceResourcePlan.MaterializationBudget limits) throws IOException {
+        return inspect(root, workspace, Optional.empty(), limits, true);
+    }
+
+    private Snapshot inspect(Path root, Path workspace, Optional<String> fixedBase,
+            WorkspaceResourcePlan.MaterializationBudget limits, boolean preparingCheckout) throws IOException {
         GitResourceEnvironment.install();
         var budget = new GitResourceFiles.Budget(limits);
         GitResourceFiles.canonicalDirectory(root); GitResourceFiles.canonicalDirectory(workspace);
@@ -77,7 +86,10 @@ final class GitResourceSourceInspector implements WorkspaceResourceAdmission.Sou
             String tree;
             try (var reader = repository.newObjectReader()) {
                 tree = GitResourceObjects.baseTree(reader, base, budget).name();
-                GitResourceObjects.entries(reader, ObjectId.fromString(tree), budget, policy);
+                var files = GitResourceObjects.entries(reader, ObjectId.fromString(tree), budget, policy);
+                // Check the exact index, checkout bytes and paths the fast-forward will require.
+                // Ordinary source observations must still permit ignored build outputs after verification.
+                if (preparingCheckout) GitResourceObjects.requireClean(repository, files, policy, budget);
             }
             update(fingerprint, base.name()); update(fingerprint, tree);
             boolean dirty;

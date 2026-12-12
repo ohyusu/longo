@@ -853,6 +853,85 @@ def validate_provider_performance(value: Any, context: str) -> None:
         raise BenchError(f"{context} has inconsistent Provider retry evidence")
 
 
+def unknown_operations(events: list[dict[str, Any]]) -> int:
+    """Deduplicate two observations only when a shared causal identity is present."""
+    seen: set[tuple[str, str]] = set()
+    unlinked = 0
+    for event in events:
+        if not (event.get("type") == "operation.unknown"
+                or event.get("type") == "tool.finished" and event.get("outcome") == "UNKNOWN"):
+            continue
+        for field in ("operationId", "toolCallId"):
+            identity = event.get(field)
+            if isinstance(identity, str) and identity:
+                seen.add((field, identity))
+                break
+        else:
+            unlinked += 1
+    return len(seen) + unlinked
+
+
+def autonomous(metrics: dict[str, Any]) -> bool:
+    return all(type(metrics.get(k)) is int and metrics[k] == 0
+               for k in ("manualInterventions", "unknownOperations"))
+
+
+def process_passed(result: Any) -> bool:
+    return (isinstance(result, dict) and result.get("skipped", False) is False
+            and "startError" in result and result["startError"] is None
+            and type(result.get("exitCode")) is int and result["exitCode"] == 0
+            and result.get("timedOut") is False and result.get("completionState") != "UNKNOWN")
+
+
+def invocation_digest(plan, argv, cwd):
+    """Bind the original command template to its expansion on the execution host."""
+    return sha256_bytes(canonical_json({"plan": plan, "argv": argv, "cwd": str(cwd)}))
+
+
+def run_verifier(plan, argv, cwd, environment, capture_limit, output_dir, label):
+    expected = invocation_digest(plan, argv, cwd)
+    observed = run_process(argv, cwd, environment, plan["timeoutSeconds"], capture_limit, output_dir, label)
+    observed["invocationSha256"] = expected
+    return observed
+
+
+def verified_task(result: dict[str, Any], events: list[dict[str, Any]]) -> bool:
+    """Use the same frozen plan and observed facts at execution and archive admission."""
+    try:
+        task = result["verification"]["task"]
+        planned = task["verification"]["commands"]
+        observed = result["verification"]["commands"]
+        change = result["change"]
+        if "inputGuard" in result:
+            from input_guard import guarded_success
+            guard = result["inputGuard"]
+            if not guarded_success(guard) or guard["passed"] is not True:
+                return False
+        return (sha256_bytes(canonical_json(task)) == result["comparisonInput"]["taskContractSha256"]
+                and isinstance(planned, list) and bool(planned)
+                and isinstance(observed, list) and len(observed) == len(planned)
+                and all(process_passed(command) and command["invocationSha256"] ==
+                        invocation_digest(plan, command["argv"], command["cwd"])
+                        for plan, command in zip(planned, observed))
+                and result["verification"]["passed"] is True and process_passed(result["adapter"])
+                and change["pathPolicy"]["passed"] is True
+                and evaluate_path_policy(change["paths"], task["verification"]) == change["pathPolicy"]
+                and result["trajectory"]["valid"] is True and result["productCompleted"] is True
+                and bool(events) and events[-1]["type"] == "run.completed"
+                and autonomous(result["metrics"]) and not unknown_operations(events)
+                and all(event.get("type") != "manual.intervention" for event in events))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def archive_success(result: dict[str, Any], root: Path) -> bool:
+    run_id = result.get("runId")
+    if not isinstance(run_id, str) or not run_id:
+        return False
+    validation, events = validate_trajectory(root / "trajectory.jsonl", run_id, TRAJECTORY_LIMIT)
+    return validation["valid"] and validation == result.get("trajectory") and verified_task(result, events)
+
+
 def trajectory_metrics(events: list[dict[str, Any]], *, trajectory_valid: bool = True) -> dict[str, Any]:
     usage = {"inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "reasoningTokens": 0}
     reported = {
@@ -929,7 +1008,7 @@ def trajectory_metrics(events: list[dict[str, Any]], *, trajectory_valid: bool =
             event.get("type") == "tool.finished" and event.get("outcome") == "KNOWN_FAILURE"
             for event in events
         ),
-        "unknownOperations": sum(event.get("type") == "operation.unknown" for event in events),
+        "unknownOperations": unknown_operations(events),
         "manualInterventions": sum(event.get("type") == "manual.intervention" for event in events),
         "contextManifest": {
             "reportedResponses": len(manifests),
@@ -1442,9 +1521,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
         cwd = verification_workspace if "cwd" not in command else resolve_inside(
             verification_workspace, command["cwd"], "verification.cwd"
         )
-        verification_results.append(run_process(
-            expand_argv(command["argv"], verification_values), cwd, verification_environment,
-            command["timeoutSeconds"], task["budgets"]["maxCapturedOutputBytes"],
+        verification_results.append(run_verifier(
+            command, expand_argv(command["argv"], verification_values), cwd, verification_environment,
+            task["budgets"]["maxCapturedOutputBytes"],
             output_dir, f"verification-{index:02d}",
         ))
 
@@ -1452,22 +1531,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     agent_duration_ms, agent_duration_source = agent_duration(
         metrics, adapter_result["durationMs"],
     )
-    adapter_ok = (
-        adapter_result.get("startError") is None
-        and adapter_result.get("exitCode") == 0
-        and not adapter_result.get("timedOut")
-    )
-    verification_ok = all(
-        result.get("startError") is None and result.get("exitCode") == 0 and not result.get("timedOut")
-        for result in verification_results
-    )
-    verified_success = (
-        adapter_ok
-        and verification_ok
-        and path_policy["passed"]
-        and trajectory_validation["valid"]
-        and events[-1]["type"] == "run.completed"
-    )
+    verification_ok = bool(verification_results) and all(map(process_passed, verification_results))
     comparison_input = {
         "schemaVersion": 1,
         "candidateSnapshotPhase": "post-adapter",
@@ -1522,7 +1586,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
         "agentDurationSource": agent_duration_source,
         "durationMs": (time.monotonic() - started) * 1000,
         "adapter": adapter_result,
-        "verification": {"passed": verification_ok, "commands": verification_results},
+        "verification": {"task": task, "passed": verification_ok, "commands": verification_results},
         "trajectory": trajectory_validation,
         "metrics": metrics,
         "change": {
@@ -1535,8 +1599,8 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "lineChanges": line_changes,
         },
         "productCompleted": bool(events and events[-1].get("type") == "run.completed"),
-        "verifiedTaskSuccess": verified_success,
     }
+    verified_success = result["verifiedTaskSuccess"] = verified_task(result, events)
     (output_dir / "result.json").write_bytes(canonical_json(result) + b"\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if verified_success else 1
@@ -1560,6 +1624,10 @@ def collect_results(root: Path) -> dict[str, dict[str, Any]]:
         if not isinstance(comparison_input, dict) or sha256_bytes(canonical_json(comparison_input)) != fingerprint:
             raise BenchError(f"comparison fingerprint does not match comparisonInput in {path}")
         validate_result_metrics(result, str(path))
+        if result["verifiedTaskSuccess"] and not archive_success(result, path.parent):
+            # Never promote a contradictory or legacy row. Keep its time, usage and denominator.
+            result["verifiedTaskSuccess"] = False
+            result["successEvidenceUnverified"] = True
         results[fingerprint] = result
         # Project files and verifier reports may also be named result.json.
         children[:] = [name for name in children
@@ -1685,6 +1753,7 @@ def aggregate(results: list[dict[str, Any]]) -> dict[str, Any]:
         "productCompletedRuns": sum(result["productCompleted"] is True for result in results),
         "unverifiedCompletions": unverified_completion_outcomes(results),
         "verifiedSuccesses": solved,
+        "successEvidenceUnverified": sum(r.get("successEvidenceUnverified") is True for r in results),
         "verifiedSuccessRate": solved / count,
         "meanAgentDurationMs": sum(result["agentDurationMs"] for result in results) / count,
         "meanDurationMs": sum(result["durationMs"] for result in results) / count,
@@ -2363,6 +2432,8 @@ def compare_results(args: argparse.Namespace) -> int:
                 "comparisonFingerprint": key,
                 "baselineComparisonFingerprint": baseline[key]["comparisonFingerprint"],
                 "candidateComparisonFingerprint": candidate[key]["comparisonFingerprint"],
+                "baselineTrajectorySha256": baseline[key].get("trajectory", {}).get("sha256"),
+                "candidateTrajectorySha256": candidate[key].get("trajectory", {}).get("sha256"),
                 "configurationDifferences": {
                     field: {
                         "baseline": baseline[key]["comparisonInput"][field],

@@ -9,6 +9,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /** Original delivery's retained W spans fixed Git execution, independent settlement and target verification. */
@@ -29,17 +30,17 @@ final class WorkspaceDeliveryExecution {
     Result advance(WorkspaceResourcePreparation.CommittedResourcePlan committed, WorkspaceResourceDeliveryAuthority authority,
             AppProtocol.GitCommitReceipt receipt, ProductTargetVerifier.Prepared verifier) {
         Objects.requireNonNull(verifier);
-        return advance(committed, authority, receipt, verifier::prepareMechanism, verifier::executeOnce);
+        return advance(committed, authority, receipt, verifier::reviewedWorkspaceMatches, verifier::prepareMechanism, verifier::executeOnce);
     }
 
     // The package seam permits deterministic settlement-window tests; production passes only the prepared original verifier.
     Result advance(WorkspaceResourcePreparation.CommittedResourcePlan committed, WorkspaceResourceDeliveryAuthority authority,
             AppProtocol.GitCommitReceipt receipt, Function<AppProtocol.GitCommitReceipt, AppProtocol.GitTargetVerification> verifier) {
-        return advance(committed,authority,receipt,()->{},verifier);
+        return advance(committed,authority,receipt,()->true,()->{},verifier);
     }
 
     private Result advance(WorkspaceResourcePreparation.CommittedResourcePlan committed,WorkspaceResourceDeliveryAuthority authority,
-            AppProtocol.GitCommitReceipt receipt,Runnable prepareMechanism,
+            AppProtocol.GitCommitReceipt receipt,BooleanSupplier reviewedWorkspaceMatches,Runnable prepareMechanism,
             Function<AppProtocol.GitCommitReceipt,AppProtocol.GitTargetVerification> verifier) {
         Objects.requireNonNull(verifier); authority.validateAgainst(committed.plan()); requireReceipt(authority, receipt);
         requireCurrentDeliveryAccess.run();
@@ -70,7 +71,7 @@ final class WorkspaceDeliveryExecution {
                 if (group.phase() == WorkspaceResourceGroup.Phase.SETTLED_TERMINAL) {
                     var original = WorkspaceResourceGroup.requireAttempt(group.identity(), WorkspaceResourceAttempt.read(operation.resolve("attempt.json")));
                     if (original.phase() != WorkspaceResourceAttempt.Phase.SETTLED) throw invalid();
-                    settledKnown = true; handoff = checkedObservation(original, authority);
+                    settledKnown = true; handoff = checkedObservation(operation, original, authority);
                     verification = confirmed(handoff, authority) ? Optional.empty() : Optional.of(AppProtocol.GitTargetVerification.notStarted());
                     nativeGroup.release(group.identity()); retained = false;
                     return new Result(handoff, verification, true, false, Optional.empty());
@@ -83,9 +84,18 @@ final class WorkspaceDeliveryExecution {
                 }
                 // Mechanism setup has its own durable context before probe and shares this uninterrupted full W.
                 // Existing RUNNING/UNKNOWN verifier state permits only original-domain cleanup.
-                requireCurrentDeliveryAccess.run(); nativeGroup.requireHeld(group.identity()); prepareMechanism.run();
+                requireCurrentDeliveryAccess.run(); nativeGroup.requireHeld(group.identity());
                 Path attemptPath = operation.resolve("attempt.json");
                 boolean newAttempt = !Files.exists(attemptPath, LinkOption.NOFOLLOW_LINKS);
+                Path rejection = operation.resolve("reviewed-workspace-mismatch.json");
+                boolean rejected = GitResourceFiles.present(rejection);
+                if (newAttempt && (rejected || GitResourceFiles.present(rejection.resolveSibling(rejection.getFileName() + ".preparing"))
+                        || !reviewedWorkspaceMatches.getAsBoolean())) {
+                    // Bind this Host decision before publishing any executable attempt. Resume the same decision after a crash.
+                    WorkspaceResourcePreparation.writeExact(rejection, authority.canonicalBytes());
+                    rejected = true;
+                }
+                if (!rejected) prepareMechanism.run();
                 var exactGroup = group;
                 var attempt = store.withResourceControl(committed, () -> {
                     requireCurrentDeliveryAccess.run();
@@ -111,11 +121,14 @@ final class WorkspaceDeliveryExecution {
                 });
                 if (newAttempt) {
                     // W -> original gate only; no T/P remains while acquiring the worker's gate.
+                    var initial = rejected ? attempt.revoked() : attempt;
                     OwnerPrivateStateFiles.withExistingLock(operation.resolve("execution.lock"), "Original delivery gate", () -> {
-                        WorkspaceResourcePreparation.writeExact(attemptPath, WorkspaceResourceAttempt.encode(attempt)); return null;
+                        WorkspaceResourcePreparation.writeExact(attemptPath, WorkspaceResourceAttempt.encode(initial)); return null;
                     });
-                    try { worker.execute(attemptPath, attempt.binding().attemptId()); }
-                    catch (RuntimeException | Error failure) { diagnostic = failure; }
+                    if (!rejected) {
+                        try { worker.execute(attemptPath, attempt.binding().attemptId()); }
+                        catch (RuntimeException | Error failure) { diagnostic = failure; }
+                    }
                 }
                 // Existing PREPARED can have a late writer: revoke/settle it, never dispatch again.
                 try { worker.revokeAndSettle(attemptPath, attempt.binding().attemptId()); }
@@ -123,7 +136,7 @@ final class WorkspaceDeliveryExecution {
                 var settled = WorkspaceResourceGroup.requireAttempt(group.identity(), WorkspaceResourceAttempt.read(attemptPath));
                 if (settled.phase() != WorkspaceResourceAttempt.Phase.SETTLED)
                     return new Result(Optional.empty(), verification, false, true, Optional.ofNullable(diagnostic));
-                settledKnown = true; handoff = checkedObservation(settled, authority);
+                settledKnown = true; handoff = checkedObservation(operation, settled, authority);
                 boolean terminal = definitelyUnstarted(settled, handoff);
                 if (confirmed(handoff, authority)) {
                     // An exception may follow a persisted RUNNING attempt; absence must never be converted to NOT_STARTED.
@@ -170,7 +183,7 @@ final class WorkspaceDeliveryExecution {
             if (!Files.exists(operation.resolve("attempt.json"), LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
             var group = requireOriginalGroup(committed, authority, WorkspaceResourceGroup.read(operation.resolve("group.json")));
             var attempt = WorkspaceResourceGroup.requireAttempt(group.identity(), WorkspaceResourceAttempt.read(operation.resolve("attempt.json")));
-            return attempt.phase() == WorkspaceResourceAttempt.Phase.SETTLED ? checkedObservation(attempt, authority) : Optional.empty();
+            return attempt.phase() == WorkspaceResourceAttempt.Phase.SETTLED ? checkedObservation(operation, attempt, authority) : Optional.empty();
         } catch (IOException failure) { throw new IllegalStateException("delivery.original-observation-unavailable", failure); }
     }
 
@@ -186,8 +199,16 @@ final class WorkspaceDeliveryExecution {
                 && authority.reviewedCommitOid().equals(facts.get("destinationHead")) && authority.reviewedTreeOid().equals(facts.get("destinationTree"))
                 && Boolean.TRUE.equals(facts.get("destinationClean")) && Boolean.TRUE.equals(facts.get("refUpdated"));
     }
-    private static Optional<WorkspaceResourceAttempt.ObservedResult> checkedObservation(WorkspaceResourceAttempt.State attempt,
-            WorkspaceResourceDeliveryAuthority authority) {
+    private static Optional<WorkspaceResourceAttempt.ObservedResult> checkedObservation(Path operation, WorkspaceResourceAttempt.State attempt,
+            WorkspaceResourceDeliveryAuthority authority) throws IOException {
+        Path rejection = operation.resolve("reviewed-workspace-mismatch.json");
+        if (GitResourceFiles.present(rejection)) {
+            if (attempt.phase() != WorkspaceResourceAttempt.Phase.SETTLED || attempt.enteredDomainIdentity().isPresent()
+                    || attempt.observedResult().isPresent() || !Arrays.equals(authority.canonicalBytes(),
+                            ProductStoreLifecycle.read(rejection, WorkspaceResourceDeliveryAuthority.MAX_DOCUMENT_BYTES))) throw invalid();
+            return Optional.of(new WorkspaceResourceAttempt.ObservedResult("FAILED", Map.of("authorityDigest", authority.digest(),
+                    "phase", "NOT_STARTED", "objectImportStarted", false, "reason", "session.git-reviewed-workspace-mismatch")));
+        }
         var observed = attempt.observedResult();
         if (observed.isPresent() && !authority.digest().equals(observed.orElseThrow().facts().get("authorityDigest"))) throw invalid();
         return observed;

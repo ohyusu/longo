@@ -46,6 +46,41 @@ class WorkspaceEvidenceCheckpointTest {
     }
 
     @Test
+    void legacyCheckpointsNeverAcquireCreationProofOnRead() throws Exception {
+        Fixture fixture = fixture();
+        Path file = fixture.artifacts().resolve("workspace-evidence.checkpoint");
+        String saved = Files.readString(file);
+        var legacy = (ObjectNode) CodeJson.object(saved.substring(saved.indexOf('\n') + 1));
+        legacy.put("formatVersion", 2);
+        legacy.remove("creations");
+        ((ObjectNode) legacy.get("baselineTree")).remove("excluded");
+        rewrite(file, legacy.toString());
+        Files.writeString(fixture.root().resolve("appeared.txt"), "preexisting");
+        WorkspaceEvidence restored = WorkspaceEvidenceCheckpoint.open(fixture.paths(), fixture.artifacts(), FaultInjector.NONE);
+        var snapshot = restored.productSnapshot(fixture.paths());
+        assertThat(snapshot.changedFiles()).doesNotContainKey("appeared.txt");
+        assertThat(snapshot.changedFilesTruncated()).isTrue();
+    }
+
+    @Test
+    void newlyVisibleFilesAreNeverAdditionsEvenAcrossRestart() throws Exception {
+        Path root = Files.createDirectory(temporary.resolve("workspace"));
+        Path artifacts = Files.createDirectory(temporary.resolve("artifacts"));
+        Path notes = Files.createDirectories(root.resolve("local")).resolve("notes.txt");
+        Files.writeString(notes, "pre-existing notes");
+        Files.writeString(root.resolve(".gitignore"), "local/\n");
+        WorkspacePaths paths = WorkspacePaths.open(root);
+        WorkspaceEvidenceCheckpoint.open(paths, artifacts, FaultInjector.NONE);
+        Files.writeString(root.resolve(".gitignore"), "build/\n");
+        var restored = WorkspaceEvidenceCheckpoint.open(paths, artifacts, FaultInjector.NONE);
+        var snapshot = restored.productSnapshot(paths);
+        assertThat(snapshot.changedFiles()).containsOnlyKeys(".gitignore");
+        assertThat(snapshot.changedFilesTruncated()).isTrue();
+        assertThat(snapshot.unlistedChangeObserved()).isTrue();
+        assertThat(notes).hasContent("pre-existing notes");
+    }
+
+    @Test
     void missingCheckpointAfterInitializationNeverCreatesANewBaseline() throws Exception {
         Fixture fixture = fixture();
         Files.delete(fixture.artifacts().resolve("workspace-evidence.checkpoint"));
@@ -91,7 +126,7 @@ class WorkspaceEvidenceCheckpointTest {
         assertThatThrownBy(() -> WorkspaceEvidenceCheckpoint.open(fixture.paths(), fixture.artifacts(),
                 FaultInjector.NONE))
             .isInstanceOf(IOException.class);
-        rewrite(file, payload.replace("\"formatVersion\":2", "\"formatVersion\":2.5"));
+        rewrite(file, payload.replace("\"formatVersion\":3", "\"formatVersion\":3.5"));
         assertThatThrownBy(() -> WorkspaceEvidenceCheckpoint.open(fixture.paths(), fixture.artifacts(),
                 FaultInjector.NONE))
             .isInstanceOf(IOException.class);
@@ -156,8 +191,8 @@ class WorkspaceEvidenceCheckpointTest {
         String saved = Files.readString(file);
         assertThat(saved).startsWith("compileflow-workspace-evidence-v2 ");
         String payload = saved.substring(saved.indexOf('\n') + 1);
-        assertThat(payload).contains("\"formatVersion\":2");
-        String oldPayload = payload.replace("\"formatVersion\":2", "\"formatVersion\":1");
+        assertThat(payload).contains("\"formatVersion\":3");
+        String oldPayload = payload.replace("\"formatVersion\":3", "\"formatVersion\":1");
         String oldCheckpoint = "compileflow-workspace-evidence-v1 "
                 + CodeDigests.sha256(oldPayload.getBytes(StandardCharsets.UTF_8)) + "\n" + oldPayload;
         Files.writeString(file, oldCheckpoint);

@@ -14,6 +14,10 @@ export function productHostClass(mode: ProductExecutionMode): string {
 
 export const PRODUCT_STATUS_HOST_CLASS = "io.github.ohyusu.longo.producthost.LongoCodeProductHost";
 
+export function productRuntimeCdsDirectory(platform: string): string {
+  return platform === "win32" ? "bin/server" : "lib/server";
+}
+
 export function productRuntimeModules(mode: ProductExecutionMode): string {
   const common = "java.base,java.logging,java.management,java.naming,java.net.http,java.sql,java.xml,jdk.crypto.ec,jdk.unsupported,jdk.zipfs";
   return mode === "local" ? common : `${common},jdk.compiler`;

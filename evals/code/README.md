@@ -1,5 +1,7 @@
 # Longo Code HarnessBench
 
+English | [简体中文](README.zh.md)
+
 HarnessBench runs coding tasks against a frozen workspace, captures the adapter's trajectory and changes, and executes an independent verifier. The checked-in `smoke-v1` uses a deterministic adapter to test this workflow. Run it from the repository root with Python 3.10+ and a JDK.
 
 ```bash
@@ -240,7 +242,7 @@ Surefire XML. Success requires an observed pass for every declared fail-to-pass 
 `missingFailToPass` retains the complete list of F2P tests that still require a pass. An inapplicable patch or
 ordinary failing test is a settled unresolved result; engine/control failure is infrastructure failure.
 The root overlay remains writable because Maven/Gradle output and image-prepared caches require it.
-Every path ends with an acknowledged `rm --force --volumes`; missing deletion evidence cannot settle.
+Every created evaluator container requires an acknowledged `rm --force --volumes` before settlement; missing deletion evidence cannot settle. This rule is specific to the isolated verifier, not the Product command backend. The latter uses the [execution reliability contract](../../docs/reference/EXECUTION_RELIABILITY.md) for exit receipts, non-force removal and exact-ID absence.
 Each result also binds the materialized metadata, selected-record set and task contract by SHA-256.
 The external-corpus gate loads all 30 materialized contracts through this same strict evaluator parser,
 and loads every real test patch through the trial's hidden-test path parser, so corpus generation,
@@ -268,7 +270,7 @@ the independent minimal-shell baseline and the first-party App Protocol Candidat
 preparations of the same materialized task, OCI command envelope and fresh-container verifier. Before
 pairing it removes exactly the six arm identities (`harness`, `harnessRevision`, `variant`,
 `adapterCommandTemplateSha256`, `adapterProgramSha256`, and `adapterInputsSha256`) from each trial
-comparison input and requires every remaining mechanical fact to hash identically. Both trials must settle, bind the exact DeepSeek profile, report nonzero input and
+comparison input, normalizes the declared experiment arm and (for reasoning-effort experiments) the arm-specific provider fingerprint, and requires every remaining mechanical fact to hash identically. Both trials must settle, bind the exact DeepSeek profile, report nonzero input and
 output usage and retain `modelResults=1`; per-task trial digests are retained in the aggregate result.
 The public PolyBench lock remains development-only and explicitly benchmark-ineligible, so it cannot
 substitute for a reviewed private held-out corpus.
@@ -328,7 +330,7 @@ security find-generic-password -w -s longo-deepseek |
 both `DEEPSEEK_API_KEY` and `--credential-file`. Credential input still occurs only after offline
 admission and never enters argv, the public plan, or retained result evidence.
 
-Supply one raw `--offline-evidence` file per selected task. Before reading credentials, building adapters or calling the provider, `run-polybench` revalidates the task/image and runtime identities, preparation, offline Maven policy, Surefire test results and container cleanup. The planned and admitted task sets must match exactly. The public plan records the validated digests.
+Supply one raw `--offline-evidence` file per selected task. Before reading credentials, building adapters or calling the provider, `run-polybench` revalidates the task/image and runtime identities, preparation, offline Maven policy, Surefire test results and container cleanup. Each task’s baseline and any reference verification must use the CPU, memory and PID limits specified in the paid plan. The planned and admitted task sets must match exactly. The public plan records the validated digests.
 
 Run the synthetic OCI and Product gates without pulling an image.
 
@@ -340,13 +342,12 @@ scripts/verify-harnessbench-product-probe-stage.sh
 scripts/verify-harnessbench-trial.sh
 ```
 
-`polybench_offline_envelope.py` is the model-cost admission gate. It first prepares the frozen
-workspace/cache, then applies a fixed non-model marker patch in a fresh verifier. It admits a task only
-when preparation and verifier report that exact matching frozen-cache policy, XML is complete and
-retained with per-report digests and independently reparsed, every expected test is observed, at least
-one F2P test still fails so the baseline is genuinely unresolved, all P2P tests pass, cleanup
-settles and no build failure occurs. The probe never evaluates task success and
-always records `modelResults=0`.
+`polybench_offline_envelope.py` checks task readiness before a paid trial. It prepares a frozen workspace and Maven cache, then applies a non-model marker patch in a fresh verifier. Preparation and verification must use the same cache policy. The verifier must finish cleanup and retain complete XML evidence with checked digests and independently parsed results. The recorded `contractEvidenceMode` distinguishes two ways to qualify.
+
+- `baseline-failing-tests` requires every expected test to be observed, at least one F2P failure, all P2P tests passing and no build failure.
+- `baseline-compile-gap-plus-reference` requires a confirmed baseline compilation failure producing zero XML reports. The reference patch must build and pass all expected F2P and P2P tests with the same frozen cache.
+
+The probe records `modelResults=0` and does not evaluate task success.
 
 Evaluate a real candidate only after a reviewed Docker/Podman engine is available:
 

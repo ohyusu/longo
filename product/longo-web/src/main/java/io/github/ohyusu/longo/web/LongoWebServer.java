@@ -73,6 +73,11 @@ public final class LongoWebServer implements AutoCloseable {
             });
             configuration.routes.post("/_bootstrap", security::bootstrap);
             configuration.routes.post("/_session", security::session);
+            configuration.routes.post("/_idle-shutdown-status", context -> {
+                if (security.requireSession(context)) {
+                    context.status(websocket.idleShutdownStatus());
+                }
+            });
             configuration.routes.post("/_shutdown-if-idle", context -> {
                 if (!security.requireSession(context)) {
                     return;

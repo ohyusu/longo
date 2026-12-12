@@ -88,6 +88,15 @@ public final class PostgresSessionStore implements SessionStore {
              WHERE namespace_key = ? AND session_key = ?
             """;
     private static final String LOCK_HEADER = SELECT_HEADER + " FOR UPDATE";
+    /**
+     * Recomputes the logical session charge from the append-only entries. The
+     * header is a cached projection, so every operation verifies that it still
+     * agrees with the authoritative rows before using it for limits or cursors.
+     */
+    private static final String SELECT_SESSION_AGGREGATE =
+            "SELECT count(*) AS entry_count, COALESCE(max(sequence), 0) AS last_sequence, "
+                    + "COALESCE(sum(payload_bytes), 0) AS payload_bytes "
+                    + "FROM compileflow_agent_session_entry WHERE namespace_key = ? AND session_key = ?";
     private static final String INSERT_HEADER =
             """
             INSERT INTO compileflow_agent_session (
@@ -228,9 +237,11 @@ public final class PostgresSessionStore implements SessionStore {
         return transaction(false, connection -> {
             Header header = selectHeader(connection, sessionId, false);
             if (header == null) {
+                validateAbsentSession(connection, sessionId);
                 return SessionHead.empty(sessionId);
             }
             validateHeader(header);
+            validateSessionAggregate(connection, sessionId, header);
             return new SessionHead(sessionId, header.version());
         });
     }
@@ -242,7 +253,10 @@ public final class PostgresSessionStore implements SessionStore {
             long currentVersion = 0;
             if (header != null) {
                 validateHeader(header);
+                validateSessionAggregate(connection, sessionId, header);
                 currentVersion = header.version();
+            } else {
+                validateAbsentSession(connection, sessionId);
             }
             SessionCursor bound = cursor.bound() ? cursor : cursor.bind(currentVersion);
             if (bound.snapshotVersion() > currentVersion) {
@@ -270,6 +284,7 @@ public final class PostgresSessionStore implements SessionStore {
                 throw invalidData("Inserted session header could not be loaded");
             }
             validateHeader(header);
+            validateSessionAggregate(connection, sessionId, header);
             requireVersion(expectedVersion, header.version());
             validateSequences(expectedVersion, appended);
             long newVersion = boundedVersion(header.version(), appended.size());
@@ -383,6 +398,49 @@ public final class PostgresSessionStore implements SessionStore {
                     throw invalidData("Duplicate session header");
                 }
                 return result;
+            }
+        }
+    }
+
+    private void validateAbsentSession(Connection connection, SessionId sessionId) throws SQLException {
+        SessionAggregate aggregate = selectSessionAggregate(connection, sessionId);
+        if (aggregate.entryCount() != 0 || aggregate.payloadBytes() != 0) {
+            throw invalidData("Session entries exist without a session header");
+        }
+    }
+
+    private void validateSessionAggregate(Connection connection, SessionId sessionId, Header header)
+            throws SQLException {
+        SessionAggregate aggregate = selectSessionAggregate(connection, sessionId);
+        if (aggregate.entryCount() != header.version()
+                || aggregate.payloadBytes() != header.payloadBytes()) {
+            throw invalidData("Session header does not match persisted entry aggregate");
+        }
+    }
+
+    private SessionAggregate selectSessionAggregate(Connection connection, SessionId sessionId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(SELECT_SESSION_AGGREGATE)) {
+            bindIdentity(statement, sessionId);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    throw invalidData("Session entry aggregate is unavailable");
+                }
+                long count = rows.getLong("entry_count");
+                if (rows.wasNull()) {
+                    throw invalidData("Session entry aggregate count is absent");
+                }
+                // Sequences are positive and unique within a session. Count alone misses a moved row.
+                if (rows.getLong("last_sequence") != count || rows.wasNull()) {
+                    throw invalidData("Session entry sequence is not contiguous");
+                }
+                long payloadBytes = rows.getLong("payload_bytes");
+                if (rows.wasNull()) {
+                    throw invalidData("Session entry aggregate charge is absent");
+                }
+                if (rows.next()) {
+                    throw invalidData("Duplicate session entry aggregate");
+                }
+                return new SessionAggregate(count, payloadBytes);
             }
         }
     }
@@ -708,6 +766,8 @@ public final class PostgresSessionStore implements SessionStore {
     }
 
     private record Header(long version, long payloadBytes) {}
+
+    private record SessionAggregate(long entryCount, long payloadBytes) {}
 
     private record PreparedEntry(SessionEntry entry, byte[] messageKey, byte[] payload) {
         long payloadBytes() {

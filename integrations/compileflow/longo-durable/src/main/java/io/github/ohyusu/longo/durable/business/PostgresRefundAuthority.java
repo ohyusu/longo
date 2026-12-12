@@ -357,6 +357,8 @@ public final class PostgresRefundAuthority {
             guard(c, false);
             permission(c, executor, Action.TARGET_REGISTER_APPROVAL, null);
             permission(c, verified.approverTrust().actor(), Action.REFUND_APPROVE, p.finalParameters().amountMinor());
+            // Replaying the exact retained approval cannot extend its lifetime or authorize dispatch.
+            if (registeredApproval(c, verified)) return af.digest();
             requireBefore(now(c), p.source().expiresAt(), af.expiresAt());
             try (var s = statement(c,
                     "INSERT INTO cfa_refund.approval_registry(authority_id,tenant_id,application_id,"
@@ -678,6 +680,10 @@ public final class PostgresRefundAuthority {
     }
 
     private void requireApproval(Connection c, VerifiedAppliedApproval verified) throws SQLException {
+        if (!registeredApproval(c, verified)) throw reject(Status.DENIED, "APPROVAL_NOT_REGISTERED");
+    }
+
+    private boolean registeredApproval(Connection c, VerifiedAppliedApproval verified) throws SQLException {
         ApprovalFact af = verified.approvalFact();
         ActorRef b = verified.approverTrust().actor();
         try (var s = statement(c,
@@ -686,9 +692,7 @@ public final class PostgresRefundAuthority {
                 + "WHERE authority_id=? AND tenant_id=? AND application_id=? AND approval_ref=?")) {
             bind(s, domain.authorityId(), domain.tenantId(), domain.applicationId(), af.digest());
             try (var r = s.executeQuery()) {
-                if (!r.next()) {
-                    throw reject(Status.DENIED, "APPROVAL_NOT_REGISTERED");
-                }
+                if (!r.next()) return false;
                 if (r.getTimestamp(7) != null) {
                     throw reject(Status.DENIED, "APPROVAL_REVOKED");
                 }
@@ -702,6 +706,7 @@ public final class PostgresRefundAuthority {
                         || !Arrays.equals(af.bytes(), open(r.getBytes(11), af.digest(), ApprovalFact.SCHEMA))) {
                     throw reject(Status.CONFLICT, "ORIGINAL_APPROVAL_CONFLICT");
                 }
+                return true;
             }
         }
     }

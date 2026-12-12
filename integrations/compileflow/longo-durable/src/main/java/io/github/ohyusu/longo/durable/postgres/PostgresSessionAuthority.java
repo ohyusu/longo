@@ -20,7 +20,6 @@ import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.co
 import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.digest;
 import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.kind;
 import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.match;
-import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.publicBasis;
 import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.receipt;
 import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.scope;
 import static io.github.ohyusu.longo.durable.postgres.PostgresSessionCommands.session;
@@ -685,7 +684,7 @@ public final class PostgresSessionAuthority {
             Row authority = lockScope(c, owner, scope);
             requireRetainedCommandScope(c, authority, scope);
             Row command = commandRow(c, scope, key);
-            Optional<ControlView> control = controlView(command);
+            Optional<ControlView> control = controlView(c, settings, command);
             return new CommandLookup(scope, authority.number("revision"),
                     command == null ? Optional.empty() : Optional.of(receipt(command)), control,
                     cut(c, owner, scope, authority.number("revision"), authority.numberOr("visibility_revision", 0)),
@@ -710,7 +709,7 @@ public final class PostgresSessionAuthority {
             head = one(c, "SELECT * FROM cfa_durable_session_head WHERE scope_id=? AND session_id=?",
                     protocol.scope(), target.sessionId());
             Row command = commandRow(c, target.scope(), key);
-            Optional<ControlView> control = controlView(command);
+            Optional<ControlView> control = controlView(c, settings, command);
             return new CommandLookup(target.scope(), head.number("revision"),
                     command == null ? Optional.empty() : Optional.of(receipt(command)), control,
                     cut(c, owner, target.scope(), head.number("revision"), head.number("visibility_revision")), "FULL");
@@ -1098,16 +1097,7 @@ public final class PostgresSessionAuthority {
                         Row row = one(c,
                                 "SELECT * FROM cfa_durable_command WHERE command_id=? AND scope_id=? AND owner_session_id=?",
                                 commandId, protocol.scope(), target.sessionId());
-                        Optional<ControlView> control = row.text("application") == null
-                        ? Optional.empty()
-                        : Optional.of(
-                                new ControlView(ControlView.Application.valueOf(row.text("application")),
-                                        row.text("disposition_code"), row.number("disposition_revision"),
-                                        Optional.ofNullable(publicBasis(row.text("ack_basis"))),
-                                        Optional.ofNullable(row.instant("claim_closed_at")),
-                                        Optional
-                                            .ofNullable(row.text("ack_evidence_ref"))
-                                            .map(v -> "sha256:" + v)));
+                        Optional<ControlView> control = controlView(c, settings, row);
                         return SessionViewCodec.commandValue(receipt(row), control);
                     }, (turn, parent) -> SessionViewCodec.turnValue(turnView(c, owner, turn, observed, parent, read)),
                     interaction -> interactions.viewValue(c, interaction));

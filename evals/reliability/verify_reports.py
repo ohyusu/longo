@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-MODULE_ROOTS = (".", "models", "product", "testing", "integrations/compileflow", "services")
+MODULE_ROOTS = (".", "models", "product", "testing", "integrations/compileflow", "services", "sessions")
 
 
 def verify_reports(project_root, manifest, not_before):
@@ -19,7 +19,7 @@ def verify_reports(project_root, manifest, not_before):
     return sum(len(report["methods"]) for report in reports), len(reports)
 
 
-def verify_evidence(project_root, entries, not_before):
+def verify_evidence(project_root, entries, not_before, *, execution_id=None):
     if not math.isfinite(not_before) or not_before < 0:
         raise ValueError("Report freshness boundary must be a finite non-negative timestamp")
     project_root = Path(project_root)
@@ -46,6 +46,11 @@ def verify_evidence(project_root, entries, not_before):
             raise ValueError(f"Missing, ambiguous or stale test report: {module}/{test}")
         xml = reports[0].read_bytes()
         suite = ET.fromstring(xml)
+        if execution_id is not None:
+            ids = [item.get("value") for item in suite.findall("properties/property")
+                   if item.get("name") == "longo.reliability.execution"]
+            if ids != [execution_id]:
+                raise ValueError(f"Report belongs to a different execution: {module}/{test}")
         suite_name = suite.get("name", "")
         if (suite.tag != "testsuite" or suite_name.rsplit(".", 1)[-1] != test
                 or reports[0].name != f"TEST-{suite_name}.xml"):

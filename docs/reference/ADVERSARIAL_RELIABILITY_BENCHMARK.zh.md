@@ -1,36 +1,38 @@
 # Longo 对抗性可靠性基准 v1
 
+[English](ADVERSARIAL_RELIABILITY_BENCHMARK.md) | 简体中文
+
 这个基准检验 Longo 在取消、超时、进程崩溃和会话恢复后，能否准确记录一次操作的派发状态、外部效果和允许的下一步动作。场景、判定条件和测试方法见 [场景清单](../../evals/reliability/scenarios-v1.json)。
 
 ## 场景
 
-| 场景 | 核心 oracle | 当前状态 |
+| 场景 | 核心判定条件 | 当前状态 |
 |---|---|---|
-| terminal authority / incomplete ToolCall | 不完整终态、流提前结束或缺少稳定 Tool ID 时零 Tool dispatch、零 final admission | 自动化 |
-| Provider possible dispatch | dispatch 后超时/网络失败为 `UNKNOWN`，Agent loop invocation count 保持 1 | 自动化 |
-| WRITE effect uncertainty | WRITE 越过执行边界后的意外失败被记录为 exact `UNKNOWN + STOP` | 自动化 |
-| parallel WRITE partial failure | WRITE 串行；前序 WRITE 失败阻止后续 WRITE，但允许明确安全的只读诊断 | 自动化 |
-| process-tree settlement | 已观察的 live descendant、capture 丢失或 interrupt 为 UNKNOWN；可信 Host 的 root-scoped 成功仍保留 unconfined / cleanupProven=false，不能满足 execution-domain 恢复要求 | 自动化 |
-| Session reopen unresolved effect | Session reopen 不自动 replay 未决 WRITE；先闭合为 UNKNOWN，再允许新 Provider work | 自动化 |
-| Session route isolation | Agent definition 可复用，但 mutable Session facts 必须按显式 identity 路由且不能跨 Session 注入 | 自动化 |
-| Session pre-dispatch cancellation | append 前已观察到的取消保持 `CANCELLED`，零 dispatch、零 Session 变化 | 自动化 |
-| Session input atomic reconciliation | 批量失败保持原状；异步 journal 读取释放 inbox 锁；原快照相等才合并，删除与并发编辑不被覆盖；不可读新状态不能替换旧快照 | 自动化 |
-| Task acceptance evidence identity | 只有原 Task Brief revision 的显式 criterion binding 和完整当前验证能证明达成；缺失或过期仍为 UNKNOWN | 自动化 |
-| Durable Wait original decision | 原生已提交 Wait outcome 决定采用；晚观察不刷新 dispatch 权限，错误身份或缺失 outcome 被拒绝 | 自动化 |
-| Durable Child causal recovery | Child read/wake/collect 保留原 occurrence 与 deadline；恢复不再派发，真实编译图的 Wait reload 采用原结果 | 自动化 |
-| immutable Step binding | 模型看到的 schema 与执行 binding 属于同一 Step；变更只能影响下一 Step | 自动化 |
-| Provider continuation | 只回传最新、兼容、opaque continuation；不兼容状态不篡改 Session fact | 自动化 |
-| crash-visible workspace mutation | crash 后回滚 owned partial commit、识别完整 commit，绝不覆盖外部替换 | 自动化 |
-| verification failure → repair | known failure 是新 causal attempt 的输入，不是 Runtime 隐式 retry | 自动化 |
-| bounded Session context | 大历史只从一个选定 head 加载一个有界 tail | 自动化 |
-| real large-repo JVM repair | 同模型/预算下，独立 verifier 证明 JVM 任务成功和证据完整 | **外部门禁开放** |
-| Durable external WRITE response loss | crash/response-loss/lease/reconcile 不产生重复业务 Effect | **外部门禁开放** |
+| 终态有效性及不完整工具调用 | 不完整终态、流提前结束或缺少稳定的工具调用标识时，不派发工具、不采纳最终结果 | 自动化 |
+| 模型请求可能已发出 | 请求发出后的超时或网络故障标记为 `UNKNOWN`，模型调用次数仍为 1 | 自动化 |
+| 写入操作结果不确定 | 写入越过执行边界后的意外失败记为 `UNKNOWN + STOP` | 自动化 |
+| 批量写入中的部分失败 | WRITE 串行；前序 WRITE 失败阻止后续 WRITE，但允许明确安全的只读诊断 | 自动化 |
+| 进程树结算 | 观察到仍存活的子进程、输出采集丢失或执行中断时，结果为 `UNKNOWN`；仅确认可信宿主上的根进程成功，仍保留 `unconfined / cleanupProven=false`，不能作为执行环境已清理的证明 | 自动化 |
+| 会话重开时存在未决工具操作 | 重新打开会话时按已保存的执行计划修复未完成的批次并停止。可能已派发的调用标记为未知，确定未开始的调用标记为未开始。后续模型调用需要显式提交新请求。 | 自动化 |
+| 会话隔离 | Agent 定义可复用，但可变的会话数据必须按明确的标识访问，不能跨会话混入 | 自动化 |
+| 会话受理前的取消 | 追加记录前已观察到的取消保持 `CANCELLED`，不派发调用、不改变会话 | 自动化 |
+| 会话输入的原子核对 | 批量失败保持原状；异步读取日志时不持有输入队列锁；原快照相等才合并，删除与并发编辑不被覆盖；不可读新状态不能替换旧快照 | 自动化 |
+| 任务验收证据的归属 | 只有明确绑定到原任务说明版本的验收项和完整的当前验证，才能证明该项达成；缺失或过期时仍为 `UNKNOWN` | 自动化 |
+| 持久化等待的原决定 | 采用结果以原生已提交的 Wait 结果为准；较晚的观察不重新授予派发权限，标识错误或结果缺失时拒绝 | 自动化 |
+| 持久化子任务的因果恢复 | 子任务读取、唤醒及收集保留原操作标识和截止时间；恢复不再次派发，重载实际编译图中的 Wait 时采用原结果 | 自动化 |
+| 不可变步骤绑定 | 模型看到的参数格式和实际执行绑定属于同一步骤；变更只能影响下一步骤 | 自动化 |
+| 模型续接 | 只回传最新且兼容的原始续接数据；不兼容的状态不会改写会话事实 | 自动化 |
+| 崩溃后可观察的工作区变更 | 崩溃后回滚自己尚未完成的提交，识别已完整提交的内容，不覆盖外部替换 | 自动化 |
+| 验证失败后的修复 | 确定失败是新一轮修复尝试的输入，不是运行时隐式重试 | 自动化 |
+| 有界会话上下文 | 仅从一个选定的历史版本加载有界尾部记录 | 自动化 |
+| 真实大型 JVM 仓库修复 | 同模型/预算下，独立验证器证明 JVM 任务成功和证据完整 | **外部门禁开放** |
+| 持久化外部写入的响应丢失 | 崩溃、响应丢失、租约恢复及结果核对过程中不产生重复业务操作 | **外部门禁开放** |
 
-`AUTOMATED` 表示场景已绑定可运行的测试方法。`OPEN_EXTERNAL` 表示该场景仍缺少外部环境的验证结果。真实大型 JVM 仓库修复和外部写入丢失响应后的恢复属于后一类。
+`AUTOMATED` 表示场景已绑定可运行的测试方法，不表示当前版本已经通过测试。`OPEN_EXTERNAL` 表示该场景仍缺少外部环境的验证结果。真实大型 JVM 仓库修复和外部写入丢失响应后的恢复属于后一类。
 
 ## 运行
 
-准备 JDK 21+、Python 3 和 `jq`，并将配对的 CompileFlow 源码构建到选定的 Maven 本地仓库。从项目根目录执行：
+准备 JDK 21+、Python 3 和 `jq`，并[构建配套的 CompileFlow 依赖](../../integrations/compileflow/README.zh.md)至选定的 Maven 本地仓库。从项目根目录执行：
 
 ```sh
 sh scripts/verify-adversarial-reliability.sh

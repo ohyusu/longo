@@ -1,10 +1,12 @@
-# Independent campaign publication consumer
+# Embedded campaign publication example
 
-For the current public `ManagedApplicationFactory` READ + WRITE entry point, original Managed approval, typed permanent receipt, and installed-package verification driver, see [Managed business WRITE consumer](MANAGED.md). The sections below document the separate embedded `CampaignConsumer` entry point and its bounded evidence.
+English | [简体中文](README.zh.md)
+
+For READ, approval, business WRITE and typed permanent receipts through the Managed application interface, see [Managed campaign publication](MANAGED.md). This guide describes the separate embedded `CampaignConsumer` entry point.
 
 This standalone application consumes the documented low-level Durable APIs. It publishes one exact campaign draft using a conditional version and a permanent business receipt. Its package is `example.campaign`; its Maven POM has no repository parent and is not a reactor module.
 
-The `CampaignConsumer` entry point's supported scope is **embedded Durable / PREVIEW, publication contract NONE**. The controlled model produces one fixed Tool call. The example exercises actual PostgreSQL transactions, native approval Waits and fresh JVM recovery. It makes no provider request and does not establish model quality, a Managed route, production qualification or a full FINAL profile.
+The `CampaignConsumer` entry point's supported scope is **embedded Durable / PREVIEW, `DurableAgentPublication.NONE`**. The controlled model produces one fixed Tool call. The example exercises actual PostgreSQL transactions, native approval Waits and fresh JVM recovery. It makes no provider request and does not establish model quality, a Managed route, production qualification or a full FINAL profile.
 
 ## Business contract
 
@@ -28,12 +30,12 @@ Business intent uses the existing exact, length-framed identity. JSON property o
 
 ## Prerequisites
 
-- JDK 17 and Maven.
-- The Longo Durable and CompileFlow artifacts declared in the example POM, available in the Maven repository used for the build.
+- JDK 17 and Maven. The separate Managed example requires a JDK 21+ runtime.
+- The Longo Durable and CompileFlow artifacts declared in the example POM, available in the Maven repository used for the build. Follow the [paired dependency build guide](../../integrations/compileflow/README.md).
 - A dedicated, empty PostgreSQL database owned by this test/application run. `init` installs the existing CF, Longo evidence and business receipt migrations, then creates this example's two business tables and one draft. Do not run `init` against a shared application database.
 - A local file containing exactly 32 random bytes for the native Inbox AES key. Keep the original key and the original consumer JAR for every phase of a Run.
 
-Set `JAVA_HOME` to the actual JDK directory and prepend its `bin` directory to `PATH`. Set `CAMPAIGN_M2` to the prepared Maven repository. This POM requires neither a repository `.mvn` configuration nor a `-Dcompileflow.version` override.
+Run the following build and application commands from this example directory. Set `JAVA_HOME` to the actual JDK directory and prepend its `bin` directory to `PATH`. Set `CAMPAIGN_M2` to the prepared Maven repository. This POM requires neither a repository `.mvn` configuration nor a `-Dcompileflow.version` override.
 
 Build the executable application JAR and a runtime dependency classpath:
 
@@ -158,7 +160,7 @@ init → prepare → approve-loss → inspect-unknown → recover
 
 Every arrow is a completed process boundary. `approve-loss` performs the actual target commit and then injects JDBC SQLState `08006`. It is an acknowledgement-loss fixture, not a SIGKILL experiment. The first process must exit with the original Effect still requiring review. The new process checks that condition before reading the original invocation and original business proof and confirming the original Effect revision.
 
-Recovery has no new target WRITE permission and no model permission. `CampaignOperations` mounts the public `DurableOperationsHttpHandler` over the original Host and business receipt query; the gate uses `host.recovery()` and the original CF operator protocol, with no second scheduler or receipt authority. Its loopback tokens, mutable proof modes and owned response-loss controls are explicit verification fixtures, not enterprise SSO. See the [operations integration guide](../../docs/reference/DURABLE_OPERATIONS.zh.md) for the formal mounting and authorization contract.
+Recovery has no new target WRITE permission and no model permission. `CampaignOperations` mounts the public `DurableOperationsHttpHandler` over the original Host and business receipt query; the gate uses `host.recovery()` and the original CF operator protocol, with no second scheduler or receipt authority. Its loopback tokens, mutable proof modes and owned response-loss controls are explicit verification fixtures, not enterprise SSO. See the [operations integration guide](../../docs/reference/DURABLE_OPERATIONS.md) for the formal mounting and authorization contract.
 
 The recovery phase verifies independent inspection/result permissions, current identity rotation and revocation, exact original binding, unknown/conflicting proof, strict closed request bodies and same-origin enforcement. It drops the actual HTTP response after original result submission, then retries the exact original command after the Effect has disappeared from ActiveWork. The retry must not enter the target executor. For a known business rejection, Tool success must retain the rejected business receipt and create no publication.
 
@@ -176,7 +178,9 @@ For a cancelled Run, public observations cover the retained cancellation/termina
 
 ## Acceptance evidence
 
-### Execute the real JUnit carrier
+### Execute the JUnit tests against the packaged application
+
+The evidence filesystem must support POSIX file permissions for the key file and have at least 12 GiB free before each case and each phase process. A failed space check stops the test before that stage runs.
 
 Set `CAMPAIGN_TEST_DB_URL` to the plain JDBC URL of the admin database in a dedicated PostgreSQL cluster. The test user must be able to create databases. Each scenario creates a fresh UUID-named database, exports its SQL observations and drops that database.
 
@@ -197,6 +201,6 @@ mvn -Dmaven.repo.local="$CAMPAIGN_M2" \
 
 The first package step compiles the test carrier while skipping its execution; the second command executes the already compiled carrier against the packaged application JAR. Original Surefire XML is written under `target/surefire-reports`. Child process logs, exact phase results and SQL observations are retained under the evidence directory. Keep private Inbox keys, credentials and raw database exports out of public evidence bundles.
 
-The eight database scenarios run in both INTERPRETED and COMPILED mode. Separate tests cover process cleanup and the SQL environment.
+The nine database scenarios (including content changed without updating the approved digest or revision) run in both INTERPRETED and COMPILED mode. Separate tests cover process cleanup and the SQL environment.
 
 The independent oracle compares the actual draft content/digest/revision/state, publication ID/key/count and the retained receipt fields and bytes. In-memory callback and insertion counters are diagnostic observations taken before commit; they cannot replace the SQL oracle.
