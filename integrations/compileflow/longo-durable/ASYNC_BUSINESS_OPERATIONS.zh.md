@@ -17,6 +17,8 @@
 - 在 Effect 中睡眠轮询或无限等待 Future。
 - 另建执行队列、租约及重试机制，或直接修改内部 Frame 状态绕过流程。
 
+[CI 作业示例](../../../testing/conformance/longo-durable-conformance/CI_JOB_EXAMPLE.zh.md)是受限例外。服务能按原操作键查询和取消同一作业，且取消遵循原停止意图，所以作业仍为 `RUNNING`、最终结果尚未确认时，工具返回 `UNKNOWN`。核验预算耗尽后转人工。可回调的长任务优先使用显式 Wait。
+
 ## 独立业务 Run 示例
 
 [独立异步业务示例](../../../examples/durable-async-operation-standalone/README.zh.md)直接使用公开的 CompileFlow 制品，演示如何提交异步业务请求、等待结果并恢复原 Run，而不在等待期间占用工作线程：

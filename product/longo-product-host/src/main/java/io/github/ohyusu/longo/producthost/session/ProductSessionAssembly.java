@@ -11,6 +11,8 @@ public final class ProductSessionAssembly {
     public enum Mode { MANAGED, EPHEMERAL_DEVELOPMENT }
     @FunctionalInterface public interface CurrentResourceAccess {
         void requireSubmit(SessionRef session);
+        /** A creation waiting for a slot has no published workspace to authorize for submission. */
+        default void requireQueueRead(SessionRef session) { requireSubmit(session); }
     }
     @FunctionalInterface interface CreationAccepted {
         void accepted(CommandLookupRef lookup, SessionRef session, CommandReceipt.Kind kind);

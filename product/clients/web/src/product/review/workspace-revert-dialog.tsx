@@ -119,8 +119,8 @@ function WorkspaceRevertTargetDialog({
           <p className="text-sm font-medium">{t("revert.files", { count: preview.files.length })}</p>
           <ul className="max-h-52 space-y-1 overflow-y-auto rounded-lg border p-2">
             {preview.files.map((file) => <li key={file.path} className="flex gap-2 rounded px-2 py-1.5 text-xs">
-              <span className="shrink-0 text-[0.68rem] font-medium text-[var(--muted-foreground)]">{revertFileStatusLabel(file.status, t)}</span>
-              <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
+              <span className="shrink-0 text-[0.68rem] font-medium">{revertFileStatusLabel(file.status, t)}</span>
+              <span className="min-w-0 flex-1 break-all whitespace-pre-wrap font-mono">{file.path}</span>
             </li>)}
           </ul>
           <div className="flex justify-end gap-2">
@@ -163,9 +163,9 @@ function revertFileStatusLabel(
   t: ReturnType<typeof useProductI18n>["t"],
 ): string {
   switch (status) {
-    case "ADDED": return t("review.file.status.added");
-    case "DELETED": return t("review.file.status.deleted");
-    case "MODIFIED": return t("review.file.status.modified");
+    case "ADDED": return t("revert.removeAdded");
+    case "DELETED": return t("revert.recreateDeleted");
+    case "MODIFIED": return t("revert.restoreModified");
   }
 }
 

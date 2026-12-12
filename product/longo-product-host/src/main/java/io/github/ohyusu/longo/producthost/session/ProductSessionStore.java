@@ -484,6 +484,20 @@ public final class ProductSessionStore implements SessionStore {
                 if (completed) {
                     throw new IllegalStateException("Recovery requires an incomplete committed Session tip");
                 }
+                // A recovery consumes the sole delivery checkpoint of this exact tip. Retries for
+                // the same target returned above. Enforce ownership under the catalog lock.
+                List<Candidate> catalog;
+                try {
+                    catalog = candidates();
+                } catch (IOException failed) {
+                    throw failure("session.recovery-catalog-unavailable", "Cannot verify recovery ownership", failed);
+                }
+                if (catalog.stream().map(Candidate::metadata)
+                        .anyMatch(branch -> branch.sessionPurpose() == SessionPurpose.RECOVERY
+                                && branch.forkedFromSessionId().equals(source.sessionId())
+                                && branch.forkedFromVersion() == sourceVersion)) {
+                    throw new IllegalStateException("This Session tip already has a recovery target");
+                }
             } else if (requestedSourceVersion == -1 && !completed) {
                 throw new IllegalStateException(
                         "An incomplete latest Session tip cannot be forked normally; use session/recover");
@@ -1269,11 +1283,24 @@ public final class ProductSessionStore implements SessionStore {
     }
 
     private List<RetiredTask> retiredTasks() {
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(stagingDirectory, "delete-*")) {
+        try (DirectoryStream<Path> purging = Files.newDirectoryStream(stagingDirectory, "purge-*");
+                DirectoryStream<Path> entries = Files.newDirectoryStream(stagingDirectory, "delete-*")) {
+            for (Path path : purging) {
+                if (path.getFileName().toString().matches("purge-[a-f0-9-]{36}")
+                        && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                    removePurgedPackage(path);
+                }
+            }
             List<RetiredTask> retired = new ArrayList<>();
             for (Path path : entries) {
                 if (Files.isSymbolicLink(path) || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
                     throw failure("session.delete-cleanup-invalid", "A task cleanup tombstone is not a real directory");
+                }
+                // Older versions removed files in place. An incomplete package no longer
+                // identifies its workspace. Keep the storage-key fence, but do not let it
+                // prevent unrelated sessions from completing cleanup.
+                if (Files.notExists(path.resolve(METADATA_FILE), LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
                 }
                 CatalogMetadata rawMetadata = readMetadata(path);
                 if (!rawMetadata.workspace().equals(workspace)) {
@@ -1296,6 +1323,17 @@ public final class ProductSessionStore implements SessionStore {
         if (!retired.normalize().startsWith(stagingDirectory) || Files.isSymbolicLink(retired)) {
             throw failure("session.delete-cleanup-invalid", "Task cleanup tombstone escaped its private directory");
         }
+        Path purging = stagingDirectory.resolve("purge-" + UUID.randomUUID());
+        try {
+            Files.move(retired, purging, StandardCopyOption.ATOMIC_MOVE);
+            forcePublishedDirectory(stagingDirectory, "Task sidecar cleanup completion");
+            removePurgedPackage(purging);
+        } catch (IOException cause) {
+            throw failure("session.delete-cleanup-failed", "Could not retire completed cleanup", cause);
+        }
+    }
+
+    private void removePurgedPackage(Path retired) {
         try (Stream<Path> paths = Files.walk(retired)) {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(path);
@@ -1850,7 +1888,7 @@ public final class ProductSessionStore implements SessionStore {
                 throw failure("session.fork-target-incomplete", "Published fork does not contain its declared snapshot");
             }
             if (purpose == SessionPurpose.RECOVERY && targetPrefix.head().version() != copiedEntries) {
-                throw new IllegalStateException("Recovery target was already consumed; choose a fresh target Session");
+                throw new IllegalStateException("Recovery target was already consumed; continue from that Session");
             }
             // Existing forks may retain the original prefix. New forks of legacy history omit final reasoning.
             if (!sourcePrefix.entries().equals(targetPrefix.entries())

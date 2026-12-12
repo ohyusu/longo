@@ -42,6 +42,59 @@ class MaterialContractTest {
     }
 
     @Test
+    void missingBusinessKeyIsDistinctFromMismatchedRequestEvidence() throws Exception {
+        var f = new Fixture();
+        var old = f.submit;
+        var descriptor = old.requestContent();
+        for (var metadata : List.of(Optional.<Map<String, String>>empty(), Optional.of(Map.of("other", "value")),
+                Optional.of(Map.of("refundRequestId", "not/opaque")))) {
+            var original = new CommandIntentInput.Submit(f.binding.sessionRef(), f.originalSubmit().actor(),
+                    new CommandIntentInput.SubmitRequest(new CommandIntentInput.UserInput(
+                            List.of(MessageContent.text("Refund O17")), metadata),
+                            Optional.empty(), OptionalLong.empty(), Optional.empty()), Optional.empty());
+            var body = CommandIntentCodec.encodeRequest(original);
+            var request = new SchemaContent(descriptor.schemaId(), descriptor.schemaRevision(), descriptor.codecId(),
+                    new Blob(body.digest(), body.bytes().length, descriptor.content().mediaType()));
+            var command = new CommandMaterial(old.commandRef(), old.kind(), CommandIntentCodec.encode(original).digest(),
+                    old.trustRef(), old.sessionBindingRef(), request, old.acceptedAt(), old.sourceVisibilityRevision());
+            assertThat(MaterialJoins.findRefundRequestId(command, original)).isEmpty();
+            assertThatThrownBy(() -> MaterialJoins.findRefundRequestId(old, original))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void readSlotMustDeclareResourceAccessEvenWhenItsIdentityAndAudienceMatch() throws Exception {
+        var release = new Fixture().release;
+        var template = (PgWriteToolBinding) release.toolBindings().values().iterator().next();
+        var original = (PgResourceContract) release.resourceContracts().get(template.resourceSlot());
+        var reader = new ReadToolBinding(template.contract(), template.implementation(),
+                template.prepareImplementation(), template.inputSchema(), template.outputSchema(),
+                template.resourceSlot(), template.credentialSlot(), original.contract(), new ReadRecovery(1));
+        var resource = new ReadResourceContract(original.resolver(), original.contract(), template.credentialSlot());
+        var slot = release.credentialSlots().get(template.credentialSlot());
+        for (var action : List.of(CredentialSlot.RequiredActions.READ_RESOURCE,
+                CredentialSlot.RequiredActions.MODEL_INFER)) {
+            var credentials = new LinkedHashMap<>(release.credentialSlots());
+            credentials.put(template.credentialSlot(), new CredentialSlot(slot.resolverContract(), slot.audience(), List.of(action)));
+            var read = new ReleaseManifest(release.definition(), release.executionArtifacts(), release.modelBindings(),
+                    Map.of("reader", reader), release.policies(), release.codecs(), release.runtimeContract(),
+                    Map.of(template.resourceSlot(), resource), credentials);
+            if (action == CredentialSlot.RequiredActions.READ_RESOURCE) MaterialJoins.release(read);
+            else assertThatThrownBy(() -> MaterialJoins.release(read)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void modelSlotMustDeclareInference() throws Exception {
+        String source = new String(bytes("release"), StandardCharsets.UTF_8);
+        MaterialJoins.release(ReleaseManifest.read(bytes("release")));
+        byte[] wrong = source.replace("MODEL_INFER", "READ_RESOURCE").getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> MaterialJoins.release(ReleaseManifest.read(wrong)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void completeRefundChainKeepsDistinctRealPreparationAndDispatchOccurrences() throws Exception {
         Fixture f = new Fixture();
         assertThat(f.profile.value().id()).isEqualTo("pg-trusted-write");

@@ -121,6 +121,7 @@ public final class SessionAgentRunner implements AgentRunner {
     }
 
     interface LocalObserver {
+        default Instant absoluteDeadline() { return Instant.MAX; }
         default void bound(RunId runId, Instant deadline) {}
         default void modelCalls(RunModelCallScope scope) {}
         default Agent stepAgent(Agent base){return base;}
@@ -169,7 +170,8 @@ public final class SessionAgentRunner implements AgentRunner {
                 observer.bound(runId, deadline);
                 return new SessionCausalCommitter(sessionId, store, runId, deadline, cancellation, clock, boundaries,
                         observer.summarySourcePrefix());
-            }, observed, runId -> new SessionRunControlInbox(sessionId, runId, inputInbox, observer), observer::modelCalls);
+            }, observed, runId -> new SessionRunControlInbox(sessionId, runId, inputInbox, observer), observer::modelCalls,
+                    observer.absoluteDeadline());
         } catch (RuntimeException | Error failure) {
             synchronized (activeRunLock) {
                 startingRun = false;

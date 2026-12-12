@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.core.model;
 
+import io.github.ohyusu.longo.api.model.ModelAttemptStore.UsageObservation;
 import io.github.ohyusu.longo.api.model.ModelAttemptStore.AttemptEvidence;
 import io.github.ohyusu.longo.api.model.ModelAttemptStore.Identity;
 import io.github.ohyusu.longo.api.model.ModelUsage;
@@ -42,19 +43,42 @@ public final class ModelAttemptUsage {
         if (facts.size() > 16) throw new IllegalArgumentException("Physical attempt projection bound exceeded");
         List<AttemptEvidence> copy = List.copyOf(facts);
         var seen = new HashSet<Identity>();
+        for (AttemptEvidence fact : copy) {
+            if (!seen.add(fact.attempt().reservation().identity())) {
+                throw new IllegalArgumentException("Duplicate physical attempt identity");
+            }
+        }
+        return projectObservations(copy.stream().map(AttemptEvidence::usageObservations).toList());
+    }
+
+    /**
+     * Projects usage-only rows without loading response payloads. The caller
+     * must authenticate distinct attempt identities before grouping the rows.
+     * @param observationsByAttempt one list per physical attempt, including empty lists
+     * @return the same usage projection as for complete attempt observations
+     * @hidden
+     */
+    public static Projection projectObservations(List<List<UsageObservation>> observationsByAttempt) {
+        if (observationsByAttempt.size() > 16) {
+            throw new IllegalArgumentException("Physical attempt projection bound exceeded");
+        }
+        var copy = List.copyOf(observationsByAttempt);
         long input = 0, output = 0;
         BigDecimal cost = BigDecimal.ZERO;
         boolean inputReported = !copy.isEmpty(), outputReported = !copy.isEmpty(), costReported = !copy.isEmpty();
         boolean overflow = false, conflicting = false, unreported = copy.isEmpty();
         int observations = 0;
-        for (AttemptEvidence fact : copy) {
-            if (!seen.add(fact.attempt().reservation().identity())) {
-                throw new IllegalArgumentException("Duplicate physical attempt identity");
-            }
-            observations = Math.addExact(observations, fact.usageObservations().size());
+        for (List<UsageObservation> values : copy) {
+            if (values.size() > 4096) throw new IllegalArgumentException("Attempt usage evidence bound exceeded");
+            observations = Math.addExact(observations, values.size());
             var charges = new LinkedHashMap<String, Charge>();
-            for (var observation : fact.usageObservations()) {
-                charges.computeIfAbsent(observation.chargeId(), ignored -> new Charge()).add(observation.usage());
+            for (var observation : values) {
+                // Usage-only readers must enforce the same bounds as AttemptEvidence.
+                Charge charge = charges.computeIfAbsent(observation.chargeId(), ignored -> new Charge());
+                if (charges.size() > 256 || ++charge.versions > 16) {
+                    throw new IllegalArgumentException("Attempt usage evidence bound exceeded");
+                }
+                charge.add(observation.usage());
             }
             if (charges.isEmpty()) {
                 inputReported = outputReported = costReported = false;
@@ -99,7 +123,31 @@ public final class ModelAttemptUsage {
     public record Projection(ModelUsage usage, boolean overflow, boolean conflicting, boolean unreported,
             int attempts, int observations) {}
 
+    /**
+     * Reconciles independently observed versions of a single charge for a ledger.
+     * An incomplete cost is a lower bound, even if a smaller total arrives later.
+     * @param versions observations of the same attempt and charge
+     * @return largest known amount, with conflict and completeness distinguished
+     * @hidden
+     */
+    public static ChargeCost chargeCost(List<ModelUsage> versions) {
+        Charge charge = new Charge();
+        versions.forEach(charge::add);
+        boolean conflict = charge.costConflict || charge.reportedCost != null
+                && charge.cost.compareTo(charge.reportedCost) > 0;
+        return new ChargeCost(charge.cost, charge.reportedCost != null && !conflict, conflict);
+    }
+
+    /**
+     * Amount retained for one original charge. @hidden
+     * @param amount known lower bound
+     * @param complete whether the charge is fully reported and consistent
+     * @param conflict whether charge reports disagree
+     */
+    public record ChargeCost(BigDecimal amount, boolean complete, boolean conflict) {}
+
     private static final class Charge {
+        int versions;
         long input, output;
         BigDecimal cost = BigDecimal.ZERO;
         Long reportedInput, reportedOutput;

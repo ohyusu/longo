@@ -136,6 +136,26 @@ class ModelAttemptUsageTest {
     }
 
     @Test
+    void usageOnlyProjectionAppliesChargeAndVersionLimitsPerAttempt() {
+        var charges = new java.util.ArrayList<ModelAttemptStore.UsageObservation>();
+        for (int i = 0; i < 256; i++) {
+            charges.add(new ModelAttemptStore.UsageObservation("charge-" + i, ModelUsage.tokens(1, 0)));
+        }
+        var versions = new java.util.ArrayList<ModelAttemptStore.UsageObservation>();
+        for (int i = 1; i <= 16; i++) {
+            versions.add(new ModelAttemptStore.UsageObservation("charge-0", ModelUsage.tokens(i, 0)));
+        }
+        var projection = ModelAttemptUsage.projectObservations(List.of(charges, versions));
+        assertThat(projection.usage().inputTokens()).isEqualTo(256 + 16);
+        charges.add(new ModelAttemptStore.UsageObservation("extra", ModelUsage.tokens(1, 0)));
+        versions.add(new ModelAttemptStore.UsageObservation("charge-0", ModelUsage.tokens(17, 0)));
+        assertThatThrownBy(() -> ModelAttemptUsage.projectObservations(List.of(charges)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("bound");
+        assertThatThrownBy(() -> ModelAttemptUsage.projectObservations(List.of(versions)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("bound");
+    }
+
+    @Test
     void duplicatePhysicalIdentityAndOversizedAttemptSetAreRejected() {
         var fixture = new Fixture();
         fixture.reserve(1);

@@ -466,3 +466,26 @@ class JournalWire implements AppByteTransport {
     }
   }
 }
+test("a locally unsendable message must not permanently consume the work journal", async () => {
+  const wire = new JournalWire();
+  const connection = new LongoAppClient(wire, { clientVersion: "session-journal-budget" });
+  await connection.initialize();
+  const client = new LongoSessionClient(connection);
+  const selection = { scope: turnTarget.scope, sessionId: turnTarget.sessionId };
+  window.localStorage.clear();
+  const storage = window.localStorage;
+  const store = new SessionControlStore(client, sessionAuthority, "parent", storage, () => {});
+  try {
+    await store.select(selection);
+    const overhead = new TextEncoder().encode(JSON.stringify([{original: next}])).length - nextText.length;
+    const pastedLog = "x".repeat(workBytes - overhead - 60);
+    store.editInstruction(pastedLog);
+    await store.submit(pastedLog);
+    expect(wire.offers).toHaveLength(0);
+    const reopened = new SessionControlStore(client, sessionAuthority, "parent", storage, () => {});
+    await reopened.select(selection);
+    await reopened.recoverCommands();
+    await reopened.submit("short");
+    expect(wire.offers).toHaveLength(1);
+  } finally { await connection.close(); window.localStorage.clear(); }
+});

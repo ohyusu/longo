@@ -674,7 +674,7 @@ See [provider conformance](../reference/PROVIDER_CONFORMANCE.md).
 
 ### 9.1 Responsibilities
 
-Governance checks an exact tool invocation against policy, actor, tenant, grant scope and approval expiry. Deployment admission can check the Agent contract against an admission manifest. Step attestation records the canonical Agent contract and `HarnessStepSnapshot.digest()`. The module also supplies finalization decisions and retains relevant audit and failure records.
+Governance checks an exact tool invocation against policy, actor, tenant, grant scope and approval expiry. Deployment admission can check the Agent contract against an admission manifest. Step attestation records the canonical Agent contract and `HarnessStepSnapshot.digest()`. The module retains relevant audit and failure records. The Host configures the API `FinalizationGate` through `AgentRunnerOptions`. For example, missing evidence may trigger `FinalizationDecision.reject("missing.evidence", "Evidence required")`. Without a gate the kernel accepts candidates that passed the preceding checks.
 
 The model-facing `ToolSpec` contains the tool declaration, not the application's risk or approval policy.
 
@@ -751,7 +751,7 @@ The Durable module is a preview outside the default SDK release reactor. Validat
 | ACP | `longo-acp` | Maps supported protocol operations to the shared Session API |
 | Sandbox and commands | Code-owned backends | Select and verify a concrete command execution mechanism |
 | Code | `longo-code` | Workspace tools and context |
-| Governance | `longo-governance` | Tool and finalization decisions, audit |
+| Governance | `longo-governance` | Tool policies, step attestations and audit |
 | Durable | CompileFlow integration | Alternative persistent execution and recovery |
 | Telemetry | OpenTelemetry adapter | Observes bounded events |
 | Identity and credentials | Application host | Supplies authenticated access and authorized resources |

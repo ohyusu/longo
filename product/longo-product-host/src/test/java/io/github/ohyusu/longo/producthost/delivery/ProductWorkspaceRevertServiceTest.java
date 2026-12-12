@@ -197,6 +197,8 @@ class ProductWorkspaceRevertServiceTest {
                         deleted.runId.value(), deletedPreview.previewDigest()));
         assertThat(deletedResult.outcome()).isEqualTo(AppProtocol.WorkspaceRevertOutcome.REVERTED);
         assertThat(Files.readString(deleted.workspace.resolve("src/value.txt"))).isEqualTo("original\n");
+        assertThat(Files.getPosixFilePermissions(deleted.workspace.resolve("src/value.txt")))
+                .isEqualTo(PosixFilePermissions.fromString("rwxr-xr-x"));
     }
 
     @Test
@@ -366,6 +368,33 @@ class ProductWorkspaceRevertServiceTest {
         return original;
     }
 
+    @Test
+    void missingCreationProofCannotDeleteExistingFileEvenWithAnEarlierPreview() throws Exception {
+        Fixture f = fixture(null, "private note");
+        var preview = f.service.preview(f.previewParams());
+        var state = f.recoveryStore.read(f.sessionId).orElseThrow();
+        f.recoveryStore.write(f.sessionId, new CodeDeliveryRecoveryState(
+                state.originalFiles(), state.expectedFiles(), state.expectedWorkspaceDigest()));
+        assertThat(f.service.preview(f.previewParams()).outcome()).isEqualTo(AppProtocol.WorkspaceRevertPreviewOutcome.UNAVAILABLE);
+        var request = new AppProtocol.WorkspaceRevertParams(UUID.randomUUID().toString(), f.sessionId.value(),
+                f.runId.value(), preview.previewDigest());
+        assertThat(f.service.apply(request).outcome()).isEqualTo(AppProtocol.WorkspaceRevertOutcome.STALE);
+        assertThat(Files.readString(f.workspace.resolve("src/value.txt"))).isEqualTo("private note");
+        assertThat(f.recoveryStore.read(f.sessionId)).isPresent();
+    }
+
+    @Test
+    void modeDriftAfterPreviewRefusesUndo() throws Exception {
+        Fixture f = fixture("before", "after");
+        var preview = f.service.preview(f.previewParams());
+        Path file = f.workspace.resolve("src/value.txt");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+        var request = new AppProtocol.WorkspaceRevertParams(UUID.randomUUID().toString(), f.sessionId.value(),
+                f.runId.value(), preview.previewDigest());
+        assertThat(f.service.apply(request).outcome()).isEqualTo(AppProtocol.WorkspaceRevertOutcome.STALE);
+        assertThat(Files.readString(file)).isEqualTo("after");
+    }
+
     private Fixture fixture(String before, String after) throws Exception {
         return fixture(before == null ? Map.of() : Map.of("src/value.txt", before),
                 after == null ? Map.of() : Map.of("src/value.txt", after));
@@ -404,7 +433,15 @@ class ProductWorkspaceRevertServiceTest {
                 new CodeSessionRunEvidence(sessionId, 2, runId, Instant.now(),
                         CodeSessionRunEvidence.TerminalType.COMPLETED, data, entries));
         ProductDeliveryRecoveryStore recoveryStore = new ProductDeliveryRecoveryStore(state, workspace);
-        recoveryStore.write(sessionId, new CodeDeliveryRecoveryState(originals, expected, before, "f".repeat(64)));
+        Map<String, String> originalModes = new LinkedHashMap<>(), expectedModes = new LinkedHashMap<>();
+        for (String path : paths) {
+            String mode = after.containsKey(path)
+                    ? PosixFilePermissions.toString(Files.getPosixFilePermissions(workspace.resolve(path))) : "absent";
+            originalModes.put(path, !before.containsKey(path) ? "absent" : after.containsKey(path) ? mode : "rwxr-xr-x");
+            expectedModes.put(path, mode);
+        }
+        recoveryStore.write(sessionId, new CodeDeliveryRecoveryState(originals, expected, before, "f".repeat(64),
+                originalModes, expectedModes));
         return new Fixture(workspace, state, evidenceStore, recoveryStore, sessionId, runId,
                 new ProductWorkspaceRevertService(workspace, state, evidenceStore, recoveryStore));
     }

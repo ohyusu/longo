@@ -68,5 +68,5 @@ See [Local lifecycle, budgets and ownership](../local-session-standalone/README.
 Local retains facts of the current process incarnation, not cross-process recovery, approval Interaction or dynamic Release.
 After this example, use the [independent Research application](../managed-application-standalone/README.md) to implement your own fixed-document READ Tool. Its default Local POM has no CF, Service or database dependency.
 For HTTP use the [Local v1 entry point](../../services/longo-http/README.md); for durable execution prepare the service using Research's explicit Managed path.
-The general Managed READ authoring API does not offer strong-approval WRITE; dedicated Refund / Workspace runtimes currently handle strong approval.
+Managed READ authoring does not grant strong-approval WRITE. Refund and Workspace have dedicated runtimes. For an independent target, follow the [BusinessWrite example](../managed-application-standalone/README.md). It requires `BUSINESS_OPERATIONS`, separate ACTIVE qualification and an atomic commit of the business change and permanent receipt.
 A shared interface does not establish identical persistence guarantees, and controlled examples do not measure real task quality or first integration cost.

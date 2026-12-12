@@ -30,10 +30,15 @@ final class BusinessReceiptResults {
         expected = switch (observed.admission()) {
             case NOT_APPLICABLE -> expected;
             case ACCEPTED -> ToolResult.accepted(expected);
-            // Result rejection intentionally replaces model-visible payload; target effect evidence remains original.
-            case REJECTED -> ToolResult.rejected(expected, observed.admissionCode(), observed.requireTextOnly());
+            case REJECTED -> ToolResult.rejected(expected, observed.admissionCode(), rejectionExplanation(observed));
         };
         if (!AgentObservationCodec.encodeToolResult(expected).equals(AgentObservationCodec.encodeToolResult(observed)))
             throw new IllegalArgumentException("Observed Tool result differs from the retained target receipt");
+    }
+
+    private static String rejectionExplanation(ToolResult observed) {
+        String explanation = observed.metadata().get("runtime.result-admission.explanation");
+        if (explanation != null && !explanation.isBlank()) return explanation;
+        return observed.requireTextOnly();
     }
 }

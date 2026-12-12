@@ -160,6 +160,15 @@ public final class CommandRunner {
         return dispatcher.dispatch(command, cwd, environment);
     }
 
+    CommandOccurrence dispatch(List<String> command, Path cwd, Map<String, String> environment,
+            java.util.function.BooleanSupplier admitted) throws IOException {
+        if (!admitted.getAsBoolean()) throw new IOException("Command admission expired before dispatch");
+        if (dispatcher instanceof OciContainerCommandRunner container) {
+            return container.dispatch(command, cwd, environment, admitted);
+        }
+        return dispatcher.dispatch(command, cwd, environment);
+    }
+
     /**
      * Pure projection of the environment passed to this mechanism. This starts no process and
      * performs no filesystem observation. Prepared commands retain this exact, idempotent map;

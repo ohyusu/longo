@@ -151,7 +151,7 @@ CompileFlow 默认关闭自动清理。显式启用后，可清理已消费且�
 
 ```sh
 export LONGO_PROTOCOL_TEST_URL=jdbc:postgresql://127.0.0.1:53336/isolated_protocol_database
-./mvnw -Pcompileflow-integration,compileflow-durable-conformance \
+./mvnw -Pcompileflow-durable,compileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
   -Dtest=AtomicAdmissionProjectionConformanceTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```

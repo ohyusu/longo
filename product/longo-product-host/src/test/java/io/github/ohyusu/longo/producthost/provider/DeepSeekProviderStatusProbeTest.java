@@ -118,6 +118,17 @@ class DeepSeekProviderStatusProbeTest {
     }
 
     @Test
+    void rejectsUnrelatedOrErrorObjectsOnTheFilesEndpoint() throws Exception {
+        try (MockWebServer provider = new MockWebServer()) {
+            for (String body : new String[]{"{}", "{\"error\":{}}", "{\"object\":\"list\",\"data\":{}}"}) {
+                provider.enqueue(json(200, body));
+                var result = DeepSeekProviderStatusProbe.check(zhipuConfiguration(provider, "glm-5.2"));
+                assertThat(result.status()).isEqualTo(AppProtocol.ProviderConnectionStatus.INVALID_RESPONSE);
+            }
+        }
+    }
+
+    @Test
     void checksZhipuThroughItsDocumentedZeroGenerationCredentialBoundary() throws Exception {
         try (MockWebServer provider = new MockWebServer()) {
             provider.enqueue(json(200, """

@@ -43,9 +43,18 @@ import java.util.UUID;
  * publication all fail closed.</p>
  */
 public final class ProductDeliveryRecoveryStore {
-    private static final int SCHEMA_VERSION = 2;
-    private static final int MAX_STATE_BYTES = 6 * 1_024 * 1_024;
+    private static final int SCHEMA_VERSION = 3;
+    // One path per changed file, at most six JSON bytes per UTF-16 unit. A row also
+    // contains two digests, two modes, field names, separators and Base64 padding.
+    private static final int MAX_PATH_UNITS = 4_096;
+    private static final int MAX_STATE_BYTES = 65_536
+            + CodeDeliveryRecoveryState.MAX_FILES * (6 * MAX_PATH_UNITS + 320)
+            + 4 * ((CodeDeliveryRecoveryState.MAX_DISPLAY_TEXT_BYTES + 2) / 3);
     private static final Set<String> ROOT_FIELDS = Set.of("schemaVersion", "workspace", "sessionId",
+            "expectedWorkspaceDigest", "files");
+    private static final Set<String> FILE_FIELDS = Set.of("path", "before", "after", "originalMode",
+            "expectedMode", "display");
+    private static final Set<String> LEGACY_FIELDS = Set.of("schemaVersion", "workspace", "sessionId",
             "expectedWorkspaceDigest", "originalFiles", "expectedFiles", "originalDisplayTexts");
     private static final JsonFactory JSON = JsonFactory
         .builder()
@@ -54,9 +63,9 @@ public final class ProductDeliveryRecoveryStore {
             .builder()
             .maxNestingDepth(5)
             .maxDocumentLength(MAX_STATE_BYTES)
-            .maxTokenCount(25_000)
+            .maxTokenCount(16 * CodeDeliveryRecoveryState.MAX_FILES + 128)
             .maxNumberLength(16)
-            .maxStringLength(CodeDeliveryRecoveryState.MAX_DISPLAY_TEXT_BYTES)
+            .maxStringLength(6 * 1_024 * 1_024)
             .maxNameLength(4_096)
             .build())
         .build();
@@ -166,18 +175,23 @@ public final class ProductDeliveryRecoveryStore {
             try (InputStream input = Files.newInputStream(stateFile, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
                 root = MAPPER.readTree(input);
             }
-            if (root == null || !root.isObject() || !fieldNames(root).equals(ROOT_FIELDS)
-                    || !root.path("schemaVersion").isInt() || root.path("schemaVersion").intValue() != SCHEMA_VERSION
+            boolean legacy = root != null && root.path("schemaVersion").isInt()
+                    && root.path("schemaVersion").intValue() == 2;
+            if (root == null || !root.isObject() || !fieldNames(root).equals(legacy ? LEGACY_FIELDS : ROOT_FIELDS)
+                    || !root.path("schemaVersion").isInt() || (!legacy && root.path("schemaVersion").intValue() != SCHEMA_VERSION)
                     || !root.path("workspace").isString() || !root.path("workspace").stringValue().equals(workspace)
                     || !root.path("sessionId").isString()
                     || !root.path("sessionId").stringValue().equals(sessionId.value())
                     || !root.path("expectedWorkspaceDigest").isString()) {
                 throw failure("Delivery-recovery state failed schema or ownership binding", null);
             }
-            return Optional.of(
-                    new CodeDeliveryRecoveryState(fileStates(root.path("originalFiles")),
-                            fileStates(root.path("expectedFiles")), displayTexts(root.path("originalDisplayTexts")),
-                            root.path("expectedWorkspaceDigest").stringValue()));
+            String digest = root.path("expectedWorkspaceDigest").stringValue();
+            if (legacy) {
+                return Optional.of(new CodeDeliveryRecoveryState(fileStates(root.path("originalFiles")),
+                        fileStates(root.path("expectedFiles")), optionalStrings(root.path("originalDisplayTexts")),
+                        digest));
+            }
+            return Optional.of(readFiles(root.path("files"), digest));
         } catch (JacksonException | IOException | IllegalArgumentException cause) {
             throw failure("Could not read delivery-recovery state", cause);
         }
@@ -191,10 +205,21 @@ public final class ProductDeliveryRecoveryStore {
             root.put("workspace", workspace);
             root.put("sessionId", sessionId.value());
             root.put("expectedWorkspaceDigest", state.expectedWorkspaceDigest());
-            writeFileStates(root.putObject("originalFiles"), state.originalFiles());
-            writeFileStates(root.putObject("expectedFiles"), state.expectedFiles());
-            writeFileStates(root.putObject("originalDisplayTexts"), state.originalDisplayTexts());
-            byte[] payload = (MAPPER.writeValueAsString(root) + "\n").getBytes(StandardCharsets.UTF_8);
+            var files = root.putArray("files");
+            for (var entry : state.originalFiles().entrySet()) {
+                String path = checkedPath(entry.getKey());
+                ObjectNode row = files.addObject();
+                row.put("path", path);
+                row.put("before", entry.getValue());
+                row.put("after", state.expectedFiles().get(path));
+                if (state.originalModes().containsKey(path)) row.put("originalMode", state.originalModes().get(path));
+                if (state.expectedModes().containsKey(path)) row.put("expectedMode", state.expectedModes().get(path));
+                String text = state.originalDisplayTexts().get(path);
+                if (text != null) {
+                    row.put("display", java.util.Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)));
+                }
+            }
+            byte[] payload = MAPPER.writeValueAsBytes(root);
             if (payload.length > MAX_STATE_BYTES) {
                 throw failure("Delivery-recovery state exceeds its byte bound", null);
             }
@@ -244,7 +269,45 @@ public final class ProductDeliveryRecoveryStore {
         return Map.copyOf(result);
     }
 
-    private static Map<String, String> displayTexts(JsonNode node) {
+    private static String checkedPath(String path) {
+        if (path.length() > MAX_PATH_UNITS) throw failure("Recovery path exceeds its bound", null);
+        return path;
+    }
+
+    private static CodeDeliveryRecoveryState readFiles(JsonNode rows, String digest) throws IOException {
+        if (!rows.isArray() || rows.isEmpty() || rows.size() > CodeDeliveryRecoveryState.MAX_FILES) {
+            throw failure("Delivery-recovery file count is invalid", null);
+        }
+        var originals = new LinkedHashMap<String, String>();
+        var expected = new LinkedHashMap<String, String>();
+        var beforeModes = new LinkedHashMap<String, String>();
+        var afterModes = new LinkedHashMap<String, String>();
+        var texts = new LinkedHashMap<String, String>();
+        int remaining = CodeDeliveryRecoveryState.MAX_DISPLAY_TEXT_BYTES;
+        for (JsonNode row : rows) {
+            if (!row.isObject() || !FILE_FIELDS.containsAll(fieldNames(row))
+                    || !row.path("path").isString() || !row.path("before").isString() || !row.path("after").isString()
+                    || row.properties().stream().anyMatch(field -> !field.getValue().isString())) {
+                throw failure("Delivery-recovery file row is malformed", null);
+            }
+            String path = checkedPath(row.get("path").stringValue());
+            if (originals.putIfAbsent(path, row.get("before").stringValue()) != null) {
+                throw failure("Duplicate delivery-recovery path", null);
+            }
+            expected.put(path, row.get("after").stringValue());
+            if (row.has("originalMode")) beforeModes.put(path, row.get("originalMode").stringValue());
+            if (row.has("expectedMode")) afterModes.put(path, row.get("expectedMode").stringValue());
+            if (row.has("display")) {
+                byte[] bytes = java.util.Base64.getDecoder().decode(row.get("display").stringValue());
+                remaining -= bytes.length;
+                if (remaining < 0) throw failure("Delivery-recovery texts exceed their bound", null);
+                texts.put(path, StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString());
+            }
+        }
+        return new CodeDeliveryRecoveryState(originals, expected, texts, digest, beforeModes, afterModes);
+    }
+
+    private static Map<String, String> optionalStrings(JsonNode node) {
         if (!node.isObject() || node.size() > CodeDeliveryRecoveryState.MAX_FILES) {
             throw failure("Delivery-recovery display texts are malformed", null);
         }
@@ -256,10 +319,6 @@ public final class ProductDeliveryRecoveryStore {
             result.put(entry.getKey(), entry.getValue().stringValue());
         });
         return Map.copyOf(result);
-    }
-
-    private static void writeFileStates(ObjectNode target, Map<String, String> states) {
-        states.forEach(target::put);
     }
 
     private <T> T withLock(LockedOperation<T> operation) {

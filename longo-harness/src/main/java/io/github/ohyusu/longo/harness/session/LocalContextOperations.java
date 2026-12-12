@@ -1,5 +1,8 @@
 package io.github.ohyusu.longo.harness.session;
 
+import io.github.ohyusu.longo.api.tool.ToolResultPayload;
+import io.github.ohyusu.longo.api.content.MessageContent;
+import io.github.ohyusu.longo.api.model.projection.ToolResultFactProjection;
 import io.github.ohyusu.longo.api.runtime.CancellationToken;
 import io.github.ohyusu.longo.api.RunLimits;
 import io.github.ohyusu.longo.core.causal.AgentTranscript;
@@ -615,8 +618,28 @@ final class LocalContextOperations {
     private static String code(Throwable failure){if(failure instanceof SessionAppendRejectedException e)return e.reasonCode();if(failure instanceof SessionCommandRejectedException e)return e.code();return "context.preparation-failed";}
     private static AdmissionDecision denied(RuntimeException failure){return AdmissionDecision.reject(code(failure),"Original Context authority or source is unavailable");}
 
+    // This becomes ordinary USER text. A journal codec would expose opaque
+    // continuations, host metadata and private resource identifiers to a model.
+    private static Map<String, Object> summaryMessage(AgentMessage original) {
+        AgentMessage message = ToolResultFactProjection.forProvider(original);
+        Map<String, Object> visible = new LinkedHashMap<>();
+        visible.put("role", message.role().name());
+        visible.put("content", message.content().stream().map(part ->
+                part instanceof MessageContent.Text text ? text.value() : "[non-text content omitted]").toList());
+        visible.put("toolCalls", message.toolCalls().stream().map(call ->
+                Map.of("id", call.id().value(), "toolName", call.toolName(), "input", call.input().raw())).toList());
+        message.inResponseTo().ifPresent(id -> visible.put("inResponseTo", id.value()));
+        message.toolResult().ifPresent(fact -> visible.put("toolResult", ToolResultFactProjection.header(fact)));
+        message.toolResultPayload().ifPresent(payload -> {
+            visible.put("output", payload.parts().stream().map(part ->
+                    part instanceof ToolResultPayload.Text text ? text.value() : "[non-text output omitted]").toList());
+            payload.structuredJson().ifPresent(json -> visible.put("structuredJson", json));
+        });
+        return Map.copyOf(visible);
+    }
+
     private ModelRequest summaryRequest(Work value){
-        var source=InternalMaterialCodec.encode(Map.of("messages",AgentObservationCodec.encodeMessages(value.prefix)),16_777_216);
+        var source=InternalMaterialCodec.encode(Map.of("messages",value.prefix.stream().map(LocalContextOperations::summaryMessage).toList()),16_777_216);
         return new ModelRequest(List.of(AgentMessage.system(MessageId.of("context_instructions_"+value.receipt.commandRef().commandId()),value.summaryPolicy.instructions()),AgentMessage.user(MessageId.of("context_source_"+value.receipt.commandRef().commandId()),new String(source.bytes(),StandardCharsets.UTF_8))),List.of(),value.origin.currentStep.modelRequest().options());
     }
     private List<ContextWorkResponse.ModelAttempt> attempts(AttemptRead read){

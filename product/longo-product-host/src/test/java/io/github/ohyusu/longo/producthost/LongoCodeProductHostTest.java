@@ -1466,6 +1466,57 @@ class LongoCodeProductHostTest {
     }
 
     @Test
+    void missingInterruptedWorktreeDoesNotHideOtherTasksOrAuthorizeRecovery() throws Exception {
+        Files.writeString(workspace.resolve("Main.java"), "final class Main {}\n");
+        git(workspace, "init");
+        git(workspace, "add", "Main.java");
+        git(workspace, "-c", "user.name=Longo Test", "-c", "user.email=longo@example.invalid", "commit", "-m", "initial");
+        Path sessions = runtimeRoot.resolve("sessions-missing-worktree");
+        var config = ProductHostConfiguration.fromEnvironment(Map.of("LONGO_PROVIDER", "openai",
+                "LONGO_MODEL", "fixture-model", "OPENAI_API_KEY", "fixture-secret",
+                "LONGO_WORKSPACE", workspace.toString(), "LONGO_SESSION_DIRECTORY", sessions.toString()), workspace);
+        var host = new LongoCodeProductHost(config, new ScriptedModel("unused"));
+        var interrupted = SessionId.of("interrupted-worktree");
+        var normal = SessionId.of("completed-local");
+        var originalRun = RunId.of("original-worktree-run");
+        var normalRun = RunId.of("completed-local-run");
+        var at = Instant.parse("2026-08-26T01:00:00Z");
+        Path checkout = Path.of(host.createManagedWorktree(interrupted).orElseThrow().workspacePath());
+        var catalog = new ProductSessionStore(sessions, workspace, ProductModelProfile.from(config));
+        catalog.append(normal, 0, List.of(
+                new SessionEntry(1, normalRun, AgentMessage.user(MessageId.of("question"), "Hello"), at, Map.of()),
+                new SessionEntry(2, normalRun, AgentMessage.assistant(MessageId.of("answer"), "Hello", List.of()), at, Map.of())))
+                .toCompletableFuture().join();
+        catalog.append(interrupted, 0, List.of(new SessionEntry(1, originalRun,
+                AgentMessage.user(MessageId.of("edit"), "Add a file"), at.plusSeconds(1), Map.of())))
+                .toCompletableFuture().join();
+        Path changed = checkout.resolve("Added.java");
+        Files.writeString(changed, "final class Added {}\n");
+        var recoveries = new ProductDeliveryRecoveryStore(sessions, workspace);
+        CodeDeliveryRecoveryState pending;
+        try (var observed = CodeWorkspace.builder(checkout).build()) {
+            pending = new CodeDeliveryRecoveryState(Map.of("Added.java", "absent"),
+                    Map.of("Added.java", sha256(Files.readAllBytes(changed))), observed.productSnapshot().currentTree().digest());
+        }
+        recoveries.write(interrupted, pending);
+        Path moved = Files.move(checkout, checkout.resolveSibling("temporarily-unavailable"));
+        try {
+            var restarted = new LongoCodeProductHost(config, new ScriptedModel("unused"));
+            assertThat(restarted.sessions(10)).extracting(s -> s.sessionId(), s -> s.continuation())
+                    .containsExactlyInAnyOrder(org.assertj.core.api.Assertions.tuple(interrupted, CodeSessionContinuation.RECOVERY_REQUIRED),
+                            org.assertj.core.api.Assertions.tuple(normal, CodeSessionContinuation.NORMAL));
+            assertThat(restarted.exactRunEvidence(interrupted, originalRun)).isEmpty();
+            assertThatThrownBy(() -> restarted.recoverSession(interrupted, SessionId.of("must-not-branch"),
+                    CodeSessionForkModelProfile.INHERIT)).isInstanceOf(IllegalStateException.class);
+            assertThat(recoveries.read(interrupted)).contains(pending);
+        } finally {
+            Files.move(moved, checkout);
+        }
+        assertThat(host.sessions(10)).hasSize(2);
+        assertThat(host.exactRunEvidence(interrupted, originalRun)).isPresent();
+    }
+
+    @Test
     void restoresReviewableInterruptedEvidenceAfterAStoppedHostCommittedAWrite() throws Exception {
         Path sessions = runtimeRoot.resolve("sessions-stopped-host-evidence");
         ProductHostConfiguration configuration = ProductHostConfiguration.fromEnvironment(Map.of("LONGO_"
@@ -1503,6 +1554,10 @@ class LongoCodeProductHostTest {
 
         LongoCodeProductHost restarted =
                 new LongoCodeProductHost(configuration, new ScriptedModel("stopped-host-unused"));
+        Files.writeString(changed, "edited by another process");
+        assertThat(restarted.sessions(100)).hasSize(1);
+        assertThat(restarted.sessionRunEvidence(sessionId, -1, 0, 10).orElseThrow().items()).isEmpty();
+        Files.writeString(changed, "final class Interrupted {}\n");
         assertThat(restarted.sessions(100))
             .singleElement()
             .satisfies(summary -> assertThat(summary.taskOutcome()).isEqualTo(CodeTaskOutcome.INCOMPLETE));
@@ -1528,7 +1583,13 @@ class LongoCodeProductHostTest {
             });
 
         SessionId recoverySession = SessionId.of("stopped-host-recovery-branch");
-        restarted.recoverSession(sessionId, recoverySession, CodeSessionForkModelProfile.INHERIT);
+        var recovered = restarted.recoverSession(sessionId, recoverySession, CodeSessionForkModelProfile.INHERIT);
+        assertThat(restarted.recoverSession(sessionId, recoverySession, CodeSessionForkModelProfile.INHERIT))
+            .isEqualTo(recovered);
+        assertThatThrownBy(() -> restarted.recoverSession(sessionId, SessionId.of("other-recovery"),
+                CodeSessionForkModelProfile.INHERIT)).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("already has a recovery target");
+        assertThat(new ProductDeliveryRecoveryStore(sessions, workspace).read(recoverySession)).isPresent();
         assertThat(restarted.sessions(100))
             .filteredOn(summary -> summary.sessionId().equals(recoverySession))
             .singleElement()

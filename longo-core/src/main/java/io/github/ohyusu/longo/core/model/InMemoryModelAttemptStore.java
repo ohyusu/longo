@@ -114,7 +114,8 @@ public final class InMemoryModelAttemptStore implements ModelAttemptStore {
         Attempt current = required(identity);
         recordUsage(identity, response.providerResponseId().orElse("response"), response.usage());
         if (current.outcome() == Outcome.OPEN) {
-            BigDecimal charged = response.usage().costReported() ? response.usage().cost() : current.decisionCost();
+            BigDecimal charged = response.usage().costReported() ? response.usage().cost()
+                : current.decisionCost().max(response.usage().cost());
             Attempt next = new Attempt(current.reservation(), Outcome.KNOWN_RESPONSE, Optional.of(response), charged,
                     Optional.of(clock.instant()), Optional.empty());
             attempts.put(identity, next);
@@ -165,7 +166,8 @@ public final class InMemoryModelAttemptStore implements ModelAttemptStore {
                         providerResponseId, usage))
                 : ModelAttemptStore.failureDecision(current.reservation(), knownFailureCode, retryAfter,
                         observedAt, providerResponseId, usage);
-        BigDecimal charged = decision.isPresent() && usage.costReported() ? usage.cost() : current.decisionCost();
+        BigDecimal charged = decision.isPresent() && usage.costReported() ? usage.cost()
+                : current.decisionCost().max(usage.cost());
         Attempt next = new Attempt(current.reservation(), decision.isPresent() ? Outcome.KNOWN_FAILURE : Outcome.UNKNOWN,
                 Optional.empty(), charged, Optional.empty(), decision);
         attempts.put(identity, next);
@@ -209,22 +211,10 @@ public final class InMemoryModelAttemptStore implements ModelAttemptStore {
             limit = attempt.reservation().runCostLimit();
             boolean complete = !charges.getOrDefault(id, Map.of()).isEmpty();
             for (List<ModelUsage> values : charges.getOrDefault(id, Map.of()).values()) {
-                BigDecimal first = null;
-                for (ModelUsage charge : values) {
-                    if (charge.costReported()) {
-                        if (first == null) {
-                            first = charge.cost();
-                        } else if (first.compareTo(charge.cost()) != 0) {
-                            conflict = true;
-                            first = first.max(charge.cost());
-                        }
-                    }
-                }
-                if (first == null) {
-                    complete = false;
-                } else {
-                    observed = observed.add(first);
-                }
+                var charge = ModelAttemptUsage.chargeCost(values);
+                observed = observed.add(charge.amount());
+                complete &= charge.complete();
+                conflict |= charge.conflict();
             }
             if (!complete) {
                 unknown.add(id);

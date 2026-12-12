@@ -20,10 +20,37 @@ import java.util.TreeMap;
  * @param expectedFiles current SHA-256 or {@code absent} by the same paths
  * @param originalDisplayTexts bounded original UTF-8 text retained only when
  *        it is safe to render an exact cumulative Diff
+ * @param originalModes original regular-file mode, or absent only for a proven task creation
+ * @param expectedModes regular-file mode expected at undo, or absent after deletion
  * @param expectedWorkspaceDigest complete workspace-tree SHA-256 at publication
  */
 public record CodeDeliveryRecoveryState(Map<String, String> originalFiles, Map<String, String> expectedFiles,
-        Map<String, String> originalDisplayTexts, String expectedWorkspaceDigest) {
+        Map<String, String> originalDisplayTexts, String expectedWorkspaceDigest,
+        Map<String, String> originalModes, Map<String, String> expectedModes) {
+
+    /** Legacy evidence is readable but cannot authorize destructive restoration. */
+    public CodeDeliveryRecoveryState(Map<String, String> originalFiles, Map<String, String> expectedFiles,
+            Map<String, String> originalDisplayTexts, String expectedWorkspaceDigest) {
+        this(originalFiles, expectedFiles, originalDisplayTexts, expectedWorkspaceDigest, Map.of(), Map.of());
+    }
+
+    public boolean hasRestorationProof() {
+        return originalModes.keySet().equals(originalFiles.keySet())
+                && expectedModes.keySet().equals(expectedFiles.keySet());
+    }
+
+    private static Map<String, String> modes(Map<String, String> source, Map<String, String> files) {
+        source.forEach((path, mode) -> {
+            if (!files.containsKey(path) || mode.equals("absent") != files.get(path).equals("absent")
+                    || (!mode.equals("absent") && !mode.equals("UNSUPPORTED")
+                        && !java.nio.file.attribute.PosixFilePermissions.toString(
+                                java.nio.file.attribute.PosixFilePermissions.fromString(mode)).equals(mode))) {
+                throw new IllegalArgumentException("Inconsistent recovery mode");
+            }
+        });
+        return Map.copyOf(source);
+    }
+
     /**
      * Maximum number of exact path facts retained by workspace evidence.
      */
@@ -62,8 +89,16 @@ public record CodeDeliveryRecoveryState(Map<String, String> originalFiles, Map<S
         }
         Map<String, String> originalTexts = mergeDisplayTexts(opening.originalDisplayTexts(),
                 local.originalDisplayTexts(), originals);
-        return Optional.of(
-                new CodeDeliveryRecoveryState(originals, expected, originalTexts, local.expectedWorkspaceDigest()));
+        Map<String, String> originalModes = new LinkedHashMap<>(local.originalModes());
+        opening.originalFiles().keySet().forEach(originalModes::remove);
+        originalModes.putAll(opening.originalModes());
+        originalModes.keySet().retainAll(originals.keySet());
+        Map<String, String> expectedModes = new LinkedHashMap<>(opening.expectedModes());
+        local.expectedFiles().keySet().forEach(expectedModes::remove);
+        expectedModes.putAll(local.expectedModes());
+        expectedModes.keySet().retainAll(expected.keySet());
+        return Optional.of(new CodeDeliveryRecoveryState(originals, expected, originalTexts,
+                local.expectedWorkspaceDigest(), originalModes, expectedModes));
     }
 
     /**
@@ -114,6 +149,8 @@ public record CodeDeliveryRecoveryState(Map<String, String> originalFiles, Map<S
     public CodeDeliveryRecoveryState {
         originalFiles = validatedFiles(originalFiles, "originalFiles");
         expectedFiles = validatedFiles(expectedFiles, "expectedFiles");
+        originalModes = modes(originalModes, originalFiles);
+        expectedModes = modes(expectedModes, expectedFiles);
         originalDisplayTexts = validatedDisplayTexts(originalDisplayTexts, originalFiles);
         expectedWorkspaceDigest = Objects.requireNonNull(expectedWorkspaceDigest, "expectedWorkspaceDigest");
         if (originalFiles.isEmpty() || !originalFiles.keySet().equals(expectedFiles.keySet())) {

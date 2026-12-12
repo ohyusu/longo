@@ -22,16 +22,19 @@ import time
 from http.client import RemoteDisconnected
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlparse
-from verify_managed_package import ProtocolFixture, ServiceProcess, canonical, http, require, run, write_json, accepted, found, libpq_dbname
-from orders_prepared_stage import load_prepared_stage, require_unstarted_facts, borrow_prepared_content, file_hash
+from verify_managed_package import verify_public_outputs, ProtocolFixture, ServiceProcess, canonical, http, require, run, write_json, accepted, found, libpq_dbname
+from orders_prepared_stage import save_stage_sources, load_prepared_stage, require_unstarted_facts, borrow_prepared_content, file_hash
 from orders_failure_diagnostics import capture_admission, exact_uuid, require_fresh_databases
 
 SCOPE = {"authorityId": "orders-package-source", "tenantId": "orders-package-tenant", "applicationId": "orders-app"}
-TARGET = {"authorityId": "orders-package-target", "tenantId": "orders-package-tenant", "applicationId": "orders-store"}
+TARGET = {"authorityId": "orders-package-target", "tenantId": "orders-package-tenant", "applicationId": SCOPE["applicationId"]}
 EXECUTION = "orders-package-execution"
 REQUEST = "orders-original-request"
 ORDER = "original-order"
 ACCOUNT = "orders-account"
+REFUND_MINOR = 100
+REFUND_AMOUNT = f"CNY {REFUND_MINOR // 100}.{REFUND_MINOR % 100:02d}"
+ORIGINAL_READ = {"orderId": ORDER, "refundableMinor": "500", "version": "7", "currency": "CNY"}
 IDENTITY = {"targetAuthorityId": TARGET["authorityId"], "tenantId": TARGET["tenantId"],
             "applicationId": TARGET["applicationId"], "namespace": "refund", "businessKey": REQUEST}
 SYSTEM_ENV = {"PATH", "JAVA_HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "HOME"}
@@ -116,7 +119,8 @@ class OrdersProtocol(ProtocolFixture):
         inputs = request.get("input")
         require(isinstance(inputs, list), "PROVIDER_INPUT_REQUIRED")
         users = [i for i, item in enumerate(inputs) if item.get("role") == "user"]
-        require(bool(users) and "ORDERS_PACKAGE" in " ".join(self.strings(inputs[users[-1]])), "ORIGINAL_INPUT_REQUIRED")
+        require(bool(users) and f"ORDERS_PACKAGE Read original-order and refund {REFUND_AMOUNT} after approval."
+                in self.strings(inputs[users[-1]]), "ORIGINAL_INPUT_REQUIRED")
         outputs = [item for item in inputs[users[-1]+1:] if item.get("type") == "function_call_output"]
         step = len(outputs)
         require(step <= 2, "UNEXPECTED_TOOL_ROUND")
@@ -126,16 +130,16 @@ class OrdersProtocol(ProtocolFixture):
             reads = [value for value in json_outputs(outputs[0]) if value.get("orderId") == ORDER]
             require(bool(reads), "REAL_READ_RESULT_REQUIRED")
             read = reads[0]
-            require(read == {"orderId": ORDER, "refundableMinor": "500", "version": "7", "currency": "CNY"},
+            require(read == ORIGINAL_READ,
                     "ORIGINAL_SQL_ORDER_REQUIRED")
             parameters = {"orderId": read["orderId"], "currency": read["currency"],
-                          "amountMinor": "100", "expectedOrderVersion": read["version"]}
+                          "amountMinor": str(REFUND_MINOR), "expectedOrderVersion": read["version"]}
         if step == 2:
             require(outputs[1].get("call_id") == "orders_refund", "WRITE_CALL_ID_CHANGED")
             results = [value for value in json_outputs(outputs[1]) if "receiptRef" in value]
             require(bool(results), "REAL_REFUND_RESULT_REQUIRED")
             self.write_result = results[0]
-            require(self.write_result["amountMinor"] == "100" and self.write_result["orderVersionAfter"] == "8"
+            require(self.write_result["amountMinor"] == str(REFUND_MINOR) and self.write_result["orderVersionAfter"] == "8"
                     and self.write_result["currency"] == "CNY", "REFUND_RESULT_CHANGED")
         with self.lock:
             require(step not in self.steps, "UNEXPECTED_PROVIDER_RETRY")
@@ -364,7 +368,7 @@ def material(base, ref, token, scope, evidence):
 
 def check_outputs(base, path, turn, token, scope, expected_result, evidence):
     cursor = turn["outputs"]["collectionRef"]
-    tools, final, pages = 0, False, 0
+    outputs, pages = [], 0
     while cursor is not None:
         value = read_json(base, path + "/outputs?cursor=" + quote(cursor, safe=""), token, scope,
                           evidence=evidence / ("output-page-" + str(pages) + ".json"))
@@ -372,15 +376,22 @@ def check_outputs(base, path, turn, token, scope, expected_result, evidence):
             content = material(base, item["contentRef"], token, scope, evidence)
             encoded = canonical(content)
             require(len(encoded) == int(item["byteLength"]), "OUTPUT_BYTE_LENGTH_CHANGED")
-            if item["kind"] == "TOOL_RESULT":
-                tools += 1
-            final |= b"ORDERS_PACKAGE_REFUND_VERIFIED" in encoded
+            outputs.append((item, content))
         cursor = value.get("nextPageRef")
         pages += 1
         require(pages <= 10, "OUTPUT_PAGE_BOUND")
-    require(tools == 2 and final and expected_result is not None, "ORIGINAL_READ_WRITE_RESULTS_REQUIRED")
+    require(expected_result is not None, "REFUND_RESULT_REQUIRED")
+    verify_public_outputs(outputs, [ORIGINAL_READ, expected_result], "ORDERS_PACKAGE_REFUND_VERIFIED")
     require(turn["progress"]["termination"]["reason"] == "COMPLETED" and int(turn["effects"]["knownApplied"]) == 2,
             "TERMINAL_EFFECT_FACTS_REQUIRED")
+
+
+def save_service_checkpoint(work, config, state, required):
+    # Recovery reads this file even if the preflight prevents the first launch.
+    config_path = work / "serve.json"
+    write_json(config_path, config)
+    require(shutil.disk_usage(state).free >= required, "INSUFFICIENT_SPACE_FOR_SERVICE_RETENTION")
+    return config_path
 
 
 def package_hashes(runtime):
@@ -414,7 +425,7 @@ def main():
         SCOPE = {"authorityId": "orders-diagnostic-source-" + tag,
                  "tenantId": "orders-diagnostic-tenant-" + tag, "applicationId": "orders-diagnostic-app"}
         TARGET = {"authorityId": "orders-diagnostic-target-" + tag,
-                  "tenantId": SCOPE["tenantId"], "applicationId": "orders-diagnostic-store"}
+                  "tenantId": SCOPE["tenantId"], "applicationId": SCOPE["applicationId"]}
         EXECUTION = "orders-diagnostic-" + tag
         IDENTITY = {"targetAuthorityId": TARGET["authorityId"], "tenantId": TARGET["tenantId"],
                     "applicationId": TARGET["applicationId"], "namespace": "refund", "businessKey": REQUEST}
@@ -436,6 +447,7 @@ def main():
         output.chmod(0o700)
     work, evidence = output / "consumer", output / "evidence"
     work.mkdir(); evidence.mkdir()
+    save_stage_sources(output, repo)
     java_home = Path(environment["JAVA_HOME"]).resolve(strict=True)
     version = re.search(r'^JAVA_VERSION="([0-9]+)', (java_home / "release").read_text(), re.MULTILINE)
     require(version is not None and int(version.group(1)) >= 21, "ACTUAL_JDK_21_REQUIRED")
@@ -483,7 +495,7 @@ def main():
         classpath = os.pathsep.join(str(runtime / x) for x in entries)
         require(not any("test" in x.lower() or "conformance" in x.lower() for x in entries), "TEST_CODE_IN_SERVICE_PACKAGE")
         java, javac = str(java_home / "bin/java"), str(java_home / "bin/javac")
-        fixture_source = Path(__file__).resolve().parent / "fixtures/OrdersPackageFixture.java"
+        fixture_source = output / "input/scripts/fixtures/OrdersPackageFixture.java"
         classes = work / "fixture-classes"; classes.mkdir()
         run([javac, "-cp", classpath, "-d", str(classes), str(fixture_source)], work,
             {k:v for k,v in environment.items() if k in SYSTEM_ENV}, evidence / "fixture-compile.log")
@@ -507,7 +519,7 @@ def main():
             write_json(evidence / "borrowed-runtime-archive.json", borrowed_archive)
         if stage is None:
             spec = {"schema": "cfa.example.orders-release-spec/v1", "definitionVersion": "orders-package-v1",
-                "instructions": "Read the original order, then propose a CNY 100 refund of that exact version. Await approval.",
+                "instructions": f"Read the original order, then propose a {REFUND_AMOUNT} refund of that exact version. Await approval.",
                 "source": SCOPE, "target": TARGET, "accountId": ACCOUNT, "operationNamespace": "refund",
                 "model": {"endpointUri": fixture.uri + "/v1", "modelId": "orders-package-model", "endpointAuthorityId": "package-provider",
                           "accountId": "protocol-fixture", "credential": {"authorityId": "package-credentials", "logicalId": "orders-model"}},
@@ -602,7 +614,6 @@ def main():
                    "runtimeDistributionRef": q["runtimeDistributionRef"],
                    "runtimeDistributionBytes": q["runtimeDistributionBytes"],
                    "runtimeMode": "VERIFY_EXISTING_ARCHIVE_WITHOUT_TEMP_COPY"})
-        require(shutil.disk_usage(state).free >= required, "INSUFFICIENT_SPACE_FOR_SERVICE_RETENTION")
         def protection(namespace, authority, secret):
             return {"namespace": namespace, "keyAuthorityId": authority, "writeKeyId": "v1", "keys": [{"keyId": "v1", "secret": {"env": secret}}]}
         def principal(subject, permissions, token):
@@ -620,7 +631,7 @@ def main():
                 principal("approver", ["RESPOND", "READ"], "LONGO_ORDERS_B_TOKEN")], "approvers": [actor("approver")],
                 "management": [{"actor": actor("operator"), "permissions": ["READ_OPERATIONS", "UPDATE_PUBLICATION_POLICY"], "tokens": [{"env": "LONGO_ORDERS_ADMIN_TOKEN"}]}]},
             "listen": {"host": "127.0.0.1", "port": 0}}
-        config_path = work / "serve.json"; write_json(config_path, config)
+        config_path = save_service_checkpoint(work, config, state, required)
         service_env = {k:v for k,v in environment.items() if k in SYSTEM_ENV | SECRET_ENV | {
             "LONGO_PACKAGE_TEST_PASSWORD", "LONGO_PACKAGE_TARGET_PASSWORD"}}
         def start(number):
@@ -650,7 +661,7 @@ def main():
         require(status == 202, "CREATE_NOT_ACCEPTED")
         (evidence / "create-accepted.json").write_bytes(raw); created = accepted(raw, "CREATE_SESSION")
         session = created["result"]["sessionRef"]; scope = session["scope"]; session_path = "/v1/sessions/" + session["sessionId"]
-        body = canonical({"input": {"content": [{"type": "text", "text": "ORDERS_PACKAGE Read original-order and refund CNY 100 after approval."}], "metadata": {"refundRequestId": REQUEST}}})
+        body = canonical({"input": {"content": [{"type": "text", "text": f"ORDERS_PACKAGE Read original-order and refund {REFUND_AMOUNT} after approval."}], "metadata": {"refundRequestId": REQUEST}}})
         status, raw = http("POST", serving.uri + session_path + "/turns", a, scope, "orders-submit", body)
         require(status == 202, "SUBMIT_NOT_ACCEPTED")
         (evidence / "submit-accepted.json").write_bytes(raw); submitted = accepted(raw, "SUBMIT")
@@ -686,7 +697,7 @@ def main():
         view = read_json(serving.uri, interaction_path, b, scope, evidence=evidence / "b-interaction.json")["interaction"]
         display = material(serving.uri, view["preparedCallViewRef"], b, scope, evidence)
         require(display["preparedCallRef"] == view["preparedCallRef"] and display["operation"]["identity"] == IDENTITY
-                and display["finalParameters"] == {"orderId": ORDER, "amountMinor": "100", "currency": "CNY", "expectedOrderVersion": "7"}, "EXACT_PVIEW_REQUIRED")
+                and display["finalParameters"] == {"orderId": ORDER, "amountMinor": str(REFUND_MINOR), "currency": "CNY", "expectedOrderVersion": "7"}, "EXACT_PVIEW_REQUIRED")
         require(http("GET", serving.uri + path, b, scope)[0] in (403, 404), "B_INHERITED_A_OWNER")
         require(http("GET", serving.uri + "/v1/materials/" + quote(view["preparedCallRef"], safe=""), b, scope)[0] == 404,
                 "PRIVATE_P_DISCLOSED_TO_B")
@@ -731,7 +742,7 @@ def main():
         native = source_final["interactions"][0]
         require(native["nativeRef"] and native["approvalRef"] and native["closeBasis"] == "ADOPTED", "NATIVE_AF_REQUIRED")
         require(target_final["refunds"] == 1 and target_final["requests"] == 1
-                and target_final["orders"] == [{"orderId": ORDER, "balance": 400, "version": 8}]
+                and target_final["orders"] == [{"orderId": ORDER, "balance": int(ORIGINAL_READ["refundableMinor"]) - REFUND_MINOR, "version": 8}]
                 and len(target_final["receipts"]) == len(target_final["approvals"]) == 1, "EXACT_ONE_TARGET_MUTATION_REQUIRED")
         target_receipt = target_final["receipts"][0]; target_approval = target_final["approvals"][0]
         require(target_receipt["preparedRef"] == view["preparedCallRef"] and target_receipt["approvalRef"] == "sha256:" + native["approvalRef"]

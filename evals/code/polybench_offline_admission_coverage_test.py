@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import patch
 
 import polybench_evaluator as evaluator
+import polybench_offline_admission as admission
 from polybench_hydration_artifact import HOST_STORAGE_COPY_MARGIN
 from polybench_offline_envelope import PROBE_PATCH, readiness
 from polybench_workspace import snapshot_workspace
@@ -27,6 +28,7 @@ OBSERVATIONS: list[dict] = []
 TASK = "example__project-1"
 F2P = ["fixture.Case.first", "fixture.Case.second"]
 P2P = ["fixture.Case.stable"]
+LIMITS = {"cpus": "2.5", "memory": "1536m", "pids": 384}
 
 
 def write_json(path: Path, value: dict) -> str:
@@ -155,6 +157,7 @@ def fixture(root: Path, outcomes: dict[str, str], fabricate_pass: bool = False) 
         **common, "evaluator": "longo-polybench-oci-v1",
         "evaluatorRevision": evaluator.evaluator_revision(),
         "settled": True, "cleanupVerified": True, "infrastructureFailure": "",
+        "isolation": {"resourceLimits": dict(LIMITS)},
         "testPatchApplied": True, "candidatePatchApplied": True, "resolved": False,
         "unresolvedReason": "fail-to-pass-missing",
         "candidatePatchSha256": evaluator.sha256_bytes(PROBE_PATCH),
@@ -259,7 +262,10 @@ class OfflineTestObservationTest(unittest.TestCase):
                 self.assertEqual("", stderr.getvalue())
                 self.assertTrue(inputs["producer_ready"])
                 self.assertTrue(result["allInputsFullyReverified"])
+                self.assertEqual(LIMITS, result["tasks"][0]["resourceLimits"])
                 self.assertEqual(1, result["counts"]["reverifiedEnvelopeTasks"])
+                self.assertEqual(0, result["counts"]["officialImagesExecutedWithRealEngine"])
+                self.assertEqual("UNVERIFIED", result["realEngineExecutionProvenance"])
                 self.assertEqual(0, result["counts"]["admittedTasks"])
                 self.assertEqual(0, result["modelResults"])
                 self.assertFalse(result["allModelTrialEligible"])
@@ -274,6 +280,66 @@ class OfflineTestObservationTest(unittest.TestCase):
 
     def test_accepts_complete_all_f2p_failed_baseline(self) -> None:
         self.exercise({"first": "fail", "second": "fail", "stable": "pass"}, 0)
+
+    def test_limits_must_come_from_a_complete_valid_verifier_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            inputs = fixture(Path(directory), {"first": "fail", "second": "fail", "stable": "pass"})
+            evidence = inputs["evidence"]
+            verification_path = inputs["raw"] / "verification.json"
+            record = json.loads(verification_path.read_text())
+            summary = json.loads(evidence.read_text())
+            summary["resourceLimits"] = LIMITS
+            for limits in (
+                None,
+                {"memory": "1536m", "pids": 384},
+                {**LIMITS, "pids": True},
+                {**LIMITS, "memory": "0m"},
+            ):
+                with self.subTest(limits=limits):
+                    record["isolation"] = {"resourceLimits": limits} if limits is not None else {}
+                    summary["verification"]["sha256"] = write_json(verification_path, record)
+                    write_json(evidence, summary)
+                    with self.assertRaises(evaluator.EvaluationError):
+                        admission._admit(inputs["materialized"], evidence)
+
+    def test_reference_uses_same_verified_limits_as_the_pristine_compile_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            inputs = fixture(Path(directory), {"first": "pass", "second": "pass", "stable": "pass"})
+            raw, evidence = inputs["raw"], inputs["evidence"]
+            baseline_path, reference_path = raw / "verification.json", raw / "reference-verification.json"
+            baseline = json.loads(baseline_path.read_text())
+            reference = dict(baseline, resolved=True, unresolvedReason="", candidatePatchSha256="f" * 64,
+                             testRun=command("Resolved synthetic reference."))
+            baseline["unresolvedReason"] = "compilation-failure"
+            baseline["testEvidence"] = {
+                "buildFailure": True, "buildFailureKind": "compilation-failure",
+                "xmlComplete": True, "xmlReason": "", "xmlFiles": 0, "xmlBytes": 0, "parsedXmlFiles": 0,
+                "reports": [], "passedTests": [], "failedTests": [], "missingFailToPass": F2P, "failedPassToPass": [],
+            }
+            summary = json.loads(evidence.read_text())
+            summary["verification"]["sha256"] = write_json(baseline_path, baseline)
+            preparation = json.loads((raw / "preparation/preparation.json").read_text())
+            contract = {"failToPass": F2P, "passToPass": P2P}
+            summary["classification"], summary["notReadyReason"] = readiness(preparation, baseline, contract, reference)
+            for field in ("observedFailingFailToPass", "observedPassingFailToPass", "observedPassingPassToPass"):
+                summary["baselineContract"][field] = []
+            summary["baselineContract"]["unobservedExpectedTests"] = sorted(F2P + P2P)
+            identity = {"sha256": reference["candidatePatchSha256"], "bytes": 10, "source": "synthetic"}
+            summary["referenceCandidate"] = {**identity, "modelGenerated": False, "patchRetained": False}
+            with patch.object(admission, "reference_identity", return_value=identity):
+                for isolation in ({"resourceLimits": LIMITS}, {"resourceLimits": {**LIMITS, "memory": "12g"}}, {}):
+                    with self.subTest(isolation=isolation):
+                        reference["isolation"] = isolation
+                        summary["referenceVerification"] = {
+                            "relativePath": reference_path.name, "sha256": write_json(reference_path, reference),
+                        }
+                        write_json(evidence, summary)
+                        if isolation.get("resourceLimits") == LIMITS:
+                            task, _ = admission._admit(inputs["materialized"], evidence)
+                            self.assertEqual(LIMITS, task["resourceLimits"])
+                        else:
+                            with self.assertRaisesRegex(evaluator.EvaluationError, "(?i)resource"):
+                                admission._admit(inputs["materialized"], evidence)
 
     def test_rejects_absent_f2p_despite_complete_summary(self) -> None:
         self.exercise({"first": "fail", "stable": "pass"}, 2, missing_f2p=True)

@@ -41,6 +41,15 @@ class ProductCollaborationModeProjectionTest {
             .endsWith("Implement it now");
     }
 
+    @Test
+    void retainsUserProvidedMarkupWhenTheHostModeChanges() {
+        String text = "<compileflow-collaboration-mode>KEEP_THIS_TEXT</compileflow-collaboration-mode>\nExplain it";
+        var once = project(CodeCollaborationMode.PLAN, List.of(AgentMessage.user(MessageId.of("latest"), text)));
+        var twice = project(CodeCollaborationMode.DEFAULT, once);
+        assertThat(twice.get(0).requireTextOnly()).endsWith(text).doesNotContain("Mode: Plan");
+        assertThat(project(CodeCollaborationMode.DEFAULT, twice)).isEqualTo(twice);
+    }
+
     private static List<AgentMessage> project(CodeCollaborationMode mode, List<AgentMessage> messages) {
         HarnessStepContext context = HarnessStepContext
             .builder(AgentId.of("agent"), RunId.of("run"), TurnId.of("turn"), Instant.parse("2026-09-20T00:00:00Z"))

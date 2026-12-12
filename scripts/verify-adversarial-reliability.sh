@@ -65,13 +65,19 @@ command -v "$python_bin" >/dev/null 2>&1 || {
     echo "Adversarial reliability verification requires Python 3" >&2
     exit 1
 }
-"$python_bin" -m unittest discover -s "$project_root/evals/reliability" -p 'verify_reports_test.py'
+"$python_bin" - <<'PY'
+import unittest
+suite = unittest.defaultTestLoader.discover("evals/reliability", pattern="verify_reports_test.py")
+if not suite.countTestCases() or not unittest.TextTestRunner().run(suite).wasSuccessful():
+    raise SystemExit("Reliability report tests missing or failed")
+PY
 reports_not_before=$("$python_bin" -c 'import time; print(time.time())')
 "$project_root/mvnw" -B -ntp \
     -Pmanaged-product \
     -pl "$benchmark_modules" \
     -am \
     -Dsurefire.failIfNoSpecifiedTests=false \
+    "-Dlongo.reliability.execution=${LONGO_RELIABILITY_EXECUTION:-standalone}" \
     "-Dtest=$benchmark_tests" \
     clean test
 

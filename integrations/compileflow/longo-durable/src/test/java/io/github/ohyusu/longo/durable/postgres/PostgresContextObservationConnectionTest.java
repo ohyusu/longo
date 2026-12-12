@@ -121,6 +121,7 @@ class PostgresContextObservationConnectionTest {
 
     private static final class Fixture implements AutoCloseable {
         final int capacity;
+        final FirstReservationScans scans = new FirstReservationScans(NAMESPACE, RUN);
         final SessionRef session = SessionRef.of("summary-scope", "summary-session");
         final TurnRef turn = TurnRef.of(session, "turn1");
         final RunLimits limits = RunLimits.defaults();
@@ -315,6 +316,11 @@ class PostgresContextObservationConnectionTest {
                     arguments.put((Integer) args[0], args[1]); yield null;
                 }
                 case "setQueryTimeout", "close" -> null;
+                case "setFetchSize" -> {
+                    assertTrue(producing, "A context observation must not project the Run budget");
+                    scans.fetchSize(preparedSql, (int) args[0]);
+                    yield null;
+                }
                 case "execute" -> {
                     String sql = preparedSql == null ? (String) args[0] : preparedSql;
                     if (!sql.contains("set_config(") && !sql.startsWith("SET LOCAL ")
@@ -334,6 +340,7 @@ class PostgresContextObservationConnectionTest {
             if (sql.startsWith("INSERT INTO cfa_model_run_budget")) {
                 budget = row("admission_ref", args.get(3), "limits", args.get(4), "limits_digest", args.get(5), "deadline", args.get(6));
             } else if (sql.startsWith("INSERT INTO cfa_model_attempt")) {
+                scans.assertComplete();
                 attempt = row("reservation", args.get(5), "outcome", "OPEN", "response", null,
                         "decision_cost", args.get(6), "accepted_at", null, "failure_code", null, "retry_not_before", null,
                         "failure_observed_at", null, "failure_provider_response_id", null, "failure_usage", null, "attempt_no", args.get(4));
@@ -390,7 +397,12 @@ class PostgresContextObservationConnectionTest {
                 return result(row("count", 0L, "decision", BigDecimal.ZERO, "min", null, "max", null));
             if (sql.startsWith("SELECT count(*),count(DISTINCT charge_id)"))
                 return result(row("count", 0L, "charges", 0L, "versions", 0L, "matching", 0L));
-            if (sql.startsWith("SELECT DISTINCT call_id") || sql.startsWith("SELECT call_id,output_characters")) return result(null);
+            if (scans.matches(sql, args)) {
+                assertNull(attempt);
+                assertTrue(usageRows.isEmpty());
+                return result(null);
+            }
+            if (sql.startsWith("SELECT call_id,output_characters")) return result(null);
             throw new AssertionError("Unexpected query " + sql);
         }
 

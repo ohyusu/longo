@@ -1,3 +1,4 @@
+import { hasSuccessfulToolReceipt } from "./smoke-tool-receipt.js";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -352,7 +353,7 @@ provider = Bun.serve({
       );
     }
     if (providerRequests === 11) {
-      if (!JSON.stringify(body).includes(QUESTION_ANSWER)) {
+      if (!hasSuccessfulToolReceipt(body, "call_desktop_second_task_question", "ask_user", QUESTION_ANSWER)) {
         return new Response("question answer did not return through the exact Tool result", { status: 422 });
       }
       return eventStreamResponse([

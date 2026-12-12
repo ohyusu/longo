@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ReferencePickerDialog } from "@/product/composer/reference-picker-dialog";
 
 describe("ReferencePickerDialog", () => {
-  test("keeps the last useful results visible while a refined query loads", async () => {
+  test("removes results from the previous query while the next one loads", async () => {
     const first = {
       id: `workspace-ref:${"1".repeat(64)}`,
       type: "file" as const,
@@ -52,7 +52,7 @@ describe("ReferencePickerDialog", () => {
     await userEvent.type(input, "S");
     await waitFor(() => expect(search).toHaveBeenLastCalledWith("OrderS"));
 
-    expect(screen.getByText(first.path)).toBeTruthy();
+    expect(screen.queryByText(first.path)).toBeNull();
     expect(screen.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
 
     release({

@@ -95,7 +95,6 @@ import io.github.ohyusu.longo.appserver.session.CodeProjectTaskSearchResult;
 import io.github.ohyusu.longo.appserver.session.CodeSessionSummary;
 import io.github.ohyusu.longo.appserver.session.CodeProjectSummary;
 import io.github.ohyusu.longo.appserver.session.CodeSessionTranscriptPage;
-import io.github.ohyusu.longo.appserver.session.CodeSessionTranscriptItem;
 import io.github.ohyusu.longo.appserver.session.CodeSessionRunEvidencePage;
 import io.github.ohyusu.longo.appserver.session.CodeSessionRunDiffPage;
 import io.github.ohyusu.longo.appserver.session.CodeSessionRunEvidence;
@@ -160,7 +159,6 @@ import java.util.function.Supplier;
  * Provider credentials remain outside the CodeWorkspace environment.</p>
  */
 public class LongoCodeProductHost implements CodeProductHost {
-    static final String TASK_BRIEF_REVISION_METADATA = "compileflow.task-brief-revision";
     private static final RunLimits PRODUCT_RUN_LIMITS = RunLimits
         .defaults()
         .toBuilder()
@@ -828,6 +826,11 @@ public class LongoCodeProductHost implements CodeProductHost {
     }
 
     @Override
+    public List<CodeSessionInputBinding> sessionInputSnapshot(SessionId sessionId) {
+        return sessionInputInboxIfSafe(Clock.systemUTC()).orElseThrow().bindings(sessionId);
+    }
+
+    @Override
     public Optional<CodeSessionInputBinding> sessionInputBinding(SessionId sessionId, MessageId inputId) {
         return sessionInputInboxIfSafe(Clock.systemUTC()).flatMap(inbox -> inbox.binding(sessionId, inputId));
     }
@@ -835,12 +838,18 @@ public class LongoCodeProductHost implements CodeProductHost {
     @Override
     public SessionInputMutationResult replaceSessionInput(SessionId sessionId, MessageId inputId, long expectedRevision,
             AppProtocol.ProductPromptSubmission prompt) {
-        CodePromptResolution resolved = resolvePrompt(prompt, sessionId.value());
+        CodePromptResolution resolved = resolvePrompt(prompt, sessionId.value(), CodeRunIntent.NORMAL, false);
         AgentMessage replacement = resolved.controlMessage(inputId, prompt);
         return sessionInputInboxIfSafe(Clock.systemUTC())
             .orElseThrow(() -> new UnsupportedOperationException(
                     "Restart-safe retained inputs require owner-private Product state"))
-            .replacePrompt(sessionId, inputId, expectedRevision, prompt, replacement);
+            .replacePrompt(sessionId, inputId, expectedRevision, prompt, replacement, () -> {
+                String bindings = resolved.messageMetadata().get(ProductArtifactIngressStore.CONTEXT_METADATA);
+                if (bindings != null && !bindings.isEmpty()) {
+                    productArtifactIngressIfSafe().orElseThrow().retainForSubmission(
+                            java.util.Set.of(bindings.split(",")), sessionId.value());
+                }
+            });
     }
 
     @Override
@@ -886,12 +895,17 @@ public class LongoCodeProductHost implements CodeProductHost {
     @Override
     public CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission, String targetSessionId,
             CodeRunIntent intent) {
+        return resolvePrompt(submission, targetSessionId, intent, true);
+    }
+
+    private CodePromptResolution resolvePrompt(AppProtocol.ProductPromptSubmission submission, String targetSessionId,
+            CodeRunIntent intent, boolean retainArtifacts) {
         Objects.requireNonNull(intent, "intent");
         Optional<ProductRunEvidenceStore> evidence = runEvidenceStoreIfSafe();
         ProductPromptResolver current = new ProductPromptResolver(workspaceReferences(targetSessionId),
                 productArtifactIngressIfSafe(), productSkillRegistryIfSafe(),
                 evidence.map(ProductReviewReferenceResolver::new));
-        CodePromptResolution resolved = current.resolve(submission, targetSessionId);
+        CodePromptResolution resolved = current.resolve(submission, targetSessionId, retainArtifacts);
         if (targetSessionId.isEmpty()) {
             return resolved;
         }
@@ -902,7 +916,8 @@ public class LongoCodeProductHost implements CodeProductHost {
             .map(ProductTaskBriefStore.class::cast)
             .ifPresent(store -> store.inherit(target.value(), source.value())));
         return taskBriefStore()
-            .map(store -> withTaskBrief(resolved, store.read(targetSessionId), intent != CodeRunIntent.NORMAL))
+            .map(store -> ProductTaskMetadata.withTaskBrief(resolved, store.read(targetSessionId),
+                    intent != CodeRunIntent.NORMAL))
             .orElse(resolved);
     }
 
@@ -999,37 +1014,6 @@ public class LongoCodeProductHost implements CodeProductHost {
             }
             return Optional.of(current);
         }
-    }
-
-    private static CodePromptResolution withTaskBrief(CodePromptResolution prompt, AppProtocol.TaskBriefReadResult brief,
-            boolean recovery) {
-        boolean automaticSeed =
-                brief.revision() == 1 && brief.successCriteria().isEmpty() && brief.constraints().isEmpty();
-        if (brief.revision() == 0 || automaticSeed && !recovery) {
-            return prompt;
-        }
-        StringBuilder context = new StringBuilder("\n\n<compileflow_task_brief revision=\"")
-            .append(brief.revision())
-            .append("\">\nObjective:\n")
-            .append(brief.objective());
-        if (!brief.successCriteria().isEmpty()) {
-            context.append("\nSuccess criteria:");
-            brief
-                .successCriteria()
-                .forEach(item -> context.append("\n- ").append(item.text()));
-        }
-        if (!brief.constraints().isEmpty()) {
-            context.append("\nConstraints:");
-            brief
-                .constraints()
-                .forEach(item -> context.append("\n- ").append(item.text()));
-        }
-        context.append("\n</compileflow_task_brief>");
-        Map<String, String> metadata = new LinkedHashMap<>(prompt.messageMetadata());
-        if (metadata.putIfAbsent(TASK_BRIEF_REVISION_METADATA, Long.toString(brief.revision())) != null) {
-            throw new IllegalStateException("Prompt metadata already contains the reserved Task Brief revision");
-        }
-        return new CodePromptResolution(prompt.text() + context, metadata);
     }
 
     @Override
@@ -1163,9 +1147,19 @@ public class LongoCodeProductHost implements CodeProductHost {
     @Override
     public CodeSessionFork recoverSession(SessionId sourceSessionId, SessionId targetSessionId,
             CodeSessionForkModelProfile profile) {
-        CodeSessionFork fork = sessionStore().recover(sourceSessionId, targetSessionId, profile);
-        deliveryRecoveryStoreIfSafe().ifPresent(store -> store.transfer(sourceSessionId, targetSessionId));
-        return fork;
+        ProductSessionStore sessions = sessionStore();
+        WorkspaceRunLeases.RunLease lease = WorkspaceRunLeases
+            .tryAcquireRunLease(executionEnvironment(sourceSessionId).workspace())
+            .orElseThrow(() -> new IllegalStateException("Recovery requires a stopped workspace"));
+        try {
+            sessionInputInboxIfSafe(Clock.systemUTC())
+                .ifPresent(inbox -> reconcileStoppedInputs(inbox, sourceSessionId, sessions));
+            CodeSessionFork fork = sessions.recover(sourceSessionId, targetSessionId, profile);
+            deliveryRecoveryStoreIfSafe().ifPresent(store -> store.transfer(sourceSessionId, targetSessionId));
+            return fork;
+        } finally {
+            lease.close();
+        }
     }
 
     @Override
@@ -1363,36 +1357,13 @@ public class LongoCodeProductHost implements CodeProductHost {
             return;
         }
         for (SessionId sessionId : sessionIds.stream().distinct().toList()) {
-            ProductExecutionEnvironment environment = executionEnvironment(sessionId);
-            Optional<WorkspaceRunLeases.RunLease> stopped = WorkspaceRunLeases.tryAcquireRunLease(environment.workspace());
-            if (stopped.isEmpty()) {
-                continue;
-            }
-            WorkspaceRunLeases.RunLease lease = stopped.orElseThrow();
             try {
-                Optional<CodeDeliveryRecoveryState> recovery = recoveries.orElseThrow().read(sessionId);
-                if (recovery.isEmpty()) {
-                    continue;
-                }
-                Optional<CodeSessionTranscriptPage> transcript = sessions.transcript(sessionId, -1, 0, 1);
-                if (transcript.isEmpty() || transcript.orElseThrow().items().isEmpty()) {
-                    continue;
-                }
-                CodeSessionTranscriptItem tail =
-                        transcript.orElseThrow().items().get(transcript.orElseThrow().items().size() - 1);
-                ProductRunEvidenceStore exactStore = evidence.orElseThrow();
-                if (exactStore.exactRun(sessionId, tail.runId()).isPresent()) {
-                    continue;
-                }
-                CodeSessionInputOccurrence input = sessions
-                    .committedRunInput(sessionId, tail.runId())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Interrupted Run is missing its exact committed USER input"));
-                ProductInterruptedRunEvidence.publish(configuration, exactStore, sessionId, environment.workspace(),
-                        transcript.orElseThrow().snapshotVersion(), tail.runId(), tail.createdAt(),
-                        recovery.orElseThrow(), ProductCodeTask.taskBriefRevision(input.message().metadata()));
-            } finally {
-                lease.close();
+                ProductInterruptedRunEvidence.reconcile(configuration, sessions, recoveries.orElseThrow(),
+                        evidence.orElseThrow(), sessionId, executionEnvironment(sessionId).workspace());
+            } catch (IllegalStateException | IllegalArgumentException | UncheckedIOException unavailable) {
+                // This optional projection needs the original checkout. Leave an unavailable task
+                // pending and continue listing the others. Explicit recovery still validates the binding.
+                continue;
             }
         }
     }

@@ -186,7 +186,7 @@ public final class RegisteredManagedWorkspaceHost implements ManagedWorkspaceHos
                     requireReadResource(matches.get(0).getValue());
                     if (!read.resourceSlot().equals(ManagedWorkspaceReadAdapter.RESOURCE)
                             || !read.credentialSlot().equals(ManagedWorkspaceReadAdapter.CREDENTIAL)) throw invalid();
-                    reads.put(actual.toolName(), new ManagedWorkspaceReadAdapter(resources, actual.toolName()));
+                    reads.put(actual.toolName(), new ManagedWorkspaceReadAdapter(resources, actual.toolName(), Clock.systemUTC()));
                 }
                 route = new ExecutionRegistration.ReadRoute(actual.toolName(), actual.tool().provider(),
                         "sha256:" + actual.implementationDigest(), matches.get(0).getKey());

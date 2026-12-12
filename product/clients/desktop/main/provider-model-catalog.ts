@@ -14,7 +14,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { readBoundedStateFile } from "./bounded-state-file.js";
 import { dirname, join } from "node:path";
 
-const CACHE_SCHEMA_VERSION = 3;
+const CACHE_SCHEMA_VERSION = 4;
 const CACHE_TTL_MILLISECONDS = 5 * 60_000;
 const REQUEST_TIMEOUT_MILLISECONDS = 10_000;
 const MAX_RESPONSE_BYTES = 256 * 1_024;
@@ -28,6 +28,8 @@ const fetchIdentities = new WeakMap<object, number>();
 let nextFetchIdentity = 1;
 
 interface CachedProviderModels {
+  /** Process-keyed, one-way account identity. A cold start must revalidate. */
+  readonly accountTag: string;
   readonly fetchedAt: string;
   readonly models: readonly string[];
   /** Empty for official providers; the normalized endpoint for compatible ones. */
@@ -35,7 +37,7 @@ interface CachedProviderModels {
 }
 
 interface CatalogCache {
-  readonly schemaVersion: 3;
+  readonly schemaVersion: 4;
   readonly providers: Partial<Record<ProductProvider, CachedProviderModels>>;
 }
 
@@ -43,7 +45,7 @@ export interface DiscoverProductModelsInput {
   readonly provider: ProductProvider;
   readonly baseUrl?: string;
   readonly apiKey?: string;
-  /** Electron-main-only lazy credential access, invoked only after a usable cache misses. */
+  /** Electron-main-only lazy credential access, required before trusting an account-specific directory. */
   readonly resolveApiKey?: () => Promise<string | undefined>;
   readonly forceRefresh: boolean;
   readonly cacheFile: string;
@@ -69,15 +71,10 @@ export async function discoverProductModels(
     : "";
   const cached = await readCache(input.cacheFile);
   const candidateCache = cached.providers[input.provider];
-  const providerCache = candidateCache?.baseUrl === cacheBaseUrl ? candidateCache : undefined;
   const builtin = builtinModels(input.provider);
 
   if (input.provider === "zhipu") {
     return catalog(input.provider, builtin, "builtin", now.toISOString(), false, "");
-  }
-  if (!input.forceRefresh && providerCache !== undefined && isFresh(providerCache.fetchedAt, now)) {
-    return catalog(input.provider, orderModels(input.provider, providerCache.models, builtin),
-      "cache", providerCache.fetchedAt, false, "");
   }
   let apiKey = input.apiKey;
   if ((apiKey === undefined || apiKey.length === 0) && input.resolveApiKey !== undefined) {
@@ -96,11 +93,15 @@ export async function discoverProductModels(
     }
   }
   if (apiKey === undefined || apiKey.length === 0) {
-    if (providerCache !== undefined) {
-      return catalog(input.provider, orderModels(input.provider, providerCache.models, builtin),
-        "cache", providerCache.fetchedAt, true, "credential-required");
-    }
     return catalog(input.provider, builtin, "builtin", "", false, "credential-required");
+  }
+  const accountTag = createHmac("sha256", directoryRequestKey)
+    .update(JSON.stringify([input.provider, cacheBaseUrl, apiKey]), "utf8").digest("hex");
+  const providerCache = candidateCache?.baseUrl === cacheBaseUrl && candidateCache.accountTag === accountTag
+    ? candidateCache : undefined;
+  if (!input.forceRefresh && providerCache !== undefined && isFresh(providerCache.fetchedAt, now)) {
+    return catalog(input.provider, orderModels(input.provider, providerCache.models, builtin),
+      "cache", providerCache.fetchedAt, false, "");
   }
 
   try {
@@ -115,7 +116,7 @@ export async function discoverProductModels(
     await updateProviderCache(
       input.cacheFile,
       input.provider,
-      { fetchedAt, models: visible, baseUrl: cacheBaseUrl },
+      { fetchedAt, models: visible, accountTag, baseUrl: cacheBaseUrl },
     ).catch(() => undefined);
     return catalog(input.provider, visible, "live", fetchedAt, false, "");
   } catch {
@@ -137,7 +138,7 @@ async function resolveApiKeyCoalesced(
   // in the process-local key prevents isolated smoke profiles from sharing a
   // credential read while never persisting the credential or exposing it to
   // the Renderer.
-  const key = [provider, baseUrl, cacheFile].join("\u0000");
+  const key = [provider, baseUrl, cacheFile, fetchIdentity(resolver)].join("\u0000");
   const existing = inFlightCredentials.get(key);
   if (existing !== undefined) return existing;
   const request = resolver();
@@ -232,7 +233,7 @@ function providerEndpoint(
     : provider === "openai" ? "https://api.openai.com/v1" : "https://api.deepseek.com";
 }
 
-function fetchIdentity(fetchImplementation: typeof fetch): string {
+function fetchIdentity(fetchImplementation: object): string {
   const object = fetchImplementation as unknown as object;
   const existing = fetchIdentities.get(object);
   if (existing !== undefined) return String(existing);
@@ -332,7 +333,8 @@ async function readCache(cacheFile: string): Promise<CatalogCache> {
     const providers: Partial<Record<ProductProvider, CachedProviderModels>> = {};
     for (const provider of ["deepseek", "openai", "openai-compatible", "zhipu"] as const) {
       const candidate = decoded.providers[provider];
-      if (!isRecord(candidate) || typeof candidate.fetchedAt !== "string" || typeof candidate.baseUrl !== "string"
+      if (!isRecord(candidate) || typeof candidate.accountTag !== "string" || !/^[a-f0-9]{64}$/u.test(candidate.accountTag)
+        || typeof candidate.fetchedAt !== "string" || typeof candidate.baseUrl !== "string"
         || !Array.isArray(candidate.models)
         || candidate.models.length > MAX_MODELS || candidate.models.some((model) => typeof model !== "string"
           || !isProductModelId(model))) continue;
@@ -347,6 +349,7 @@ async function readCache(cacheFile: string): Promise<CatalogCache> {
         : candidate.baseUrl === "" ? "" : undefined;
       if (baseUrl === undefined) continue;
       providers[provider] = {
+        accountTag: candidate.accountTag,
         fetchedAt: candidate.fetchedAt,
         models: candidate.models as string[],
         baseUrl,

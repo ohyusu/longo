@@ -82,6 +82,29 @@ class OpenAiResponsesModelTest {
     }
 
     @Test
+    void completedEnvelopeCannotOverrideAnUnfinishedOutputItem() throws Exception {
+        for (boolean streaming : new boolean[]{true,false}) {
+            for (boolean function : new boolean[]{true,false}) {
+                ObjectNode root = (ObjectNode) JSON.readTree(function
+                    ? functionResponse("resp_order", "call_order", "lookup", "{}")
+                    : textResponse("resp_text", "msg_text", "partial", 4, 2));
+                ((ObjectNode) root.path("output").get(0)).put("status","incomplete");
+                server.enqueue(streaming ? terminalEvents("completed", root.toString()) : jsonResponse(root.toString()));
+                var adapter = OpenAiResponsesModel.builder(client,"gpt-native").continuationScope(ROUTE).streaming(streaming).build();
+                var response = adapter.generate(orderLookupRequest(),context(), ignored -> {}).toCompletableFuture().join();
+                assertThat(response.status()).isEqualTo(ModelResponseStatus.UNKNOWN);
+                assertThat(response.providerResponseId()).contains(function ? "resp_order" : "resp_text");
+                if (function) {
+                    assertThat(response.message().toolCalls()).hasSize(1);
+                } else {
+                    assertThat(response.usage().inputTokens()).isEqualTo(4);
+                    assertThat(response.message().requireTextOnly()).isEqualTo("partial");
+                }
+            }
+        }
+    }
+
+    @Test
     void rejectsContentAfterTerminalResponse() throws Exception {
         String terminal = JSON.writeValueAsString(JSON.readTree(
                 textResponse("resp_terminal", "msg_terminal", "answer", 7, 3)));

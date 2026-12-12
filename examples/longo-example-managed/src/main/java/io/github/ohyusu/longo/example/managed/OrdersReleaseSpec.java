@@ -27,6 +27,9 @@ public record OrdersReleaseSpec(String definitionVersion, String instructions, S
         instructions = text(instructions, 32_768);
         source = Objects.requireNonNull(source);
         target = Objects.requireNonNull(target);
+        if (!source.tenantId().equals(target.tenantId()) || !source.applicationId().equals(target.applicationId())) {
+            throw new IllegalArgumentException("Source and target must share the same tenant and application");
+        }
         accountId = WireScalars.opaqueRef(accountId, "accountId");
         operationNamespace = WireScalars.opaqueRef(operationNamespace, "operationNamespace");
         model = Objects.requireNonNull(model);

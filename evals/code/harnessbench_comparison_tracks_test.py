@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 import harnessbench
-from harnessbench_result_admission_test import result as retained_result
+from harnessbench_result_admission_test import result as retained_result, retain_evidence, contract_digest
 
 
 class ComparisonTracksTest(unittest.TestCase):
@@ -23,7 +23,7 @@ class ComparisonTracksTest(unittest.TestCase):
               experiment=None, directory=None):
         comparison = {
             "schemaVersion": 1, "corpusId": "offline-comparison-contract",
-            "taskId": task, "taskContractSha256": "a" * 64,
+            "taskId": task, "taskContractSha256": contract_digest(),
             "fixtureTreeSha256": "b" * 64, "promptSha256": "c" * 64,
             "modelId": model, "providerFingerprint": provider,
             "toolchainFingerprint": "fixture-toolchain", "seed": 0,
@@ -47,6 +47,7 @@ class ComparisonTracksTest(unittest.TestCase):
             value["harness"]["experiment"] = experiment
         path = self.root / arm / (directory or task) / "result.json"
         path.parent.mkdir(parents=True, exist_ok=True)
+        retain_evidence(path, value)
         path.write_bytes(harnessbench.canonical_json(value) + b"\n")
         return value
 

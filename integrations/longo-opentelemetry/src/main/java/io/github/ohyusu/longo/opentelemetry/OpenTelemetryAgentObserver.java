@@ -353,6 +353,16 @@ public final class OpenTelemetryAgentObserver {
             String outcome;
             boolean error;
             RunTermination termination;
+            // Older producers omit the flag. An explicit false is a valid but
+            // incomplete projection, independent of whether child pairs line up.
+            boolean truncated = event.attributes().containsKey("eventProjectionComplete")
+                    && !requiredBoolean(event, "eventProjectionComplete");
+            if (truncated) {
+                models.values().forEach(span -> endWithoutMetric(span, event.occurredAt(), "projection_truncated"));
+                tools.values().forEach(tool -> endWithoutMetric(tool.timed(), event.occurredAt(), "projection_truncated"));
+                models.clear();
+                tools.clear();
+            }
             if (event.code().equals(AgentEventCodes.RUN_COMPLETED)) {
                 if (!models.isEmpty() || !tools.isEmpty()) {
                     throw invalid("completed run has unfinished child operations");
@@ -384,6 +394,9 @@ public final class OpenTelemetryAgentObserver {
             root.end(endedAt);
             runDuration.record(secondsBetween(rootStartedAt, endedAt), outcomeAttributes(outcome));
             terminal = true;
+            if (truncated) {
+                completion.completeExceptionally(new IllegalStateException("Agent event projection was truncated"));
+            }
         }
 
         private void addRunCounters(AgentEvent event) {

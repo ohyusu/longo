@@ -180,6 +180,8 @@ For a cancelled Run, public observations cover the retained cancellation/termina
 
 ### Execute the JUnit tests against the packaged application
 
+The evidence filesystem must support POSIX file permissions for the key file and have at least 12 GiB free before each case and each phase process. A failed space check stops the test before that stage runs.
+
 Set `CAMPAIGN_TEST_DB_URL` to the plain JDBC URL of the admin database in a dedicated PostgreSQL cluster. The test user must be able to create databases. Each scenario creates a fresh UUID-named database, exports its SQL observations and drops that database.
 
 After the package and runtime-classpath steps above, set `CAMPAIGN_EVIDENCE_DIR` to a new absolute directory outside the source tree and `CAMPAIGN_PG_BIN` to the PostgreSQL binary directory. Then run:
@@ -199,6 +201,6 @@ mvn -Dmaven.repo.local="$CAMPAIGN_M2" \
 
 The first package step compiles the test carrier while skipping its execution; the second command executes the already compiled carrier against the packaged application JAR. Original Surefire XML is written under `target/surefire-reports`. Child process logs, exact phase results and SQL observations are retained under the evidence directory. Keep private Inbox keys, credentials and raw database exports out of public evidence bundles.
 
-The eight database scenarios run in both INTERPRETED and COMPILED mode. Separate tests cover process cleanup and the SQL environment.
+The nine database scenarios (including content changed without updating the approved digest or revision) run in both INTERPRETED and COMPILED mode. Separate tests cover process cleanup and the SQL environment.
 
 The independent oracle compares the actual draft content/digest/revision/state, publication ID/key/count and the retained receipt fields and bytes. In-memory callback and insertion counters are diagnostic observations taken before commit; they cannot replace the SQL oracle.

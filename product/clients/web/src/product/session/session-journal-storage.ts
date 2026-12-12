@@ -1,3 +1,23 @@
+import { sessionObject, sessionOpaque, type SessionTargetParams, type TurnTargetParams } from "@ohyusu/longo-app-client/client";
+
+/** Desktop has exactly one owned renderer per profile. Every mutation completes
+ * synchronously before offer() and uses the original authenticated parent scope. */
+export function desktopSessionStorage(parentScope: string, exchange: (key: string, value?: string) => string | null) {
+  const key = "compileflow.original-session-selection.v1." + sessionOpaque(parentScope);
+  return {
+    getItem: (name: string) => exchange(name),
+    setItem: (name: string, value: string) => { exchange(name, value); },
+    remember(ref: TurnTargetParams | SessionTargetParams) { exchange(key, JSON.stringify(ref)); },
+    selection(): TurnTargetParams | SessionTargetParams | undefined {
+      const saved = exchange(key);
+      if (saved === null) return undefined;
+      const ref = sessionObject(JSON.parse(saved));
+      return { scope: sessionOpaque(ref.scope), sessionId: sessionOpaque(ref.sessionId),
+        ...("turnId" in ref ? { turnId: sessionOpaque(ref.turnId) } : {}) };
+    },
+  };
+}
+
 export interface SessionIntentStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

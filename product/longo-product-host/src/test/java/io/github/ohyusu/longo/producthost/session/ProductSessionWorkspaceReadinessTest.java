@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.producthost.session;
 
+import io.github.ohyusu.longo.appserver.protocol.AppSessionProtocol;
 import io.github.ohyusu.longo.api.session.*;
 import io.github.ohyusu.longo.api.wire.CommandIntentInput;
 import io.github.ohyusu.longo.producthost.statefile.OwnerPrivateStateFiles;
@@ -21,6 +22,62 @@ class ProductSessionWorkspaceReadinessTest {
     @TempDir Path temporary;
     private static final CommandIntentInput.IntentActor ACTOR = new CommandIntentInput.IntentActor(
             "local-resource-test", "actor", CommandIntentInput.ActorKind.SERVICE);
+
+    @Test void acceptedCreationWaitingForCapacityIsObservableUntilItsOriginalPlanCanProceed() throws Exception {
+        try (var f = fixture()) {
+            var root = f.original.data().resolve("catalog-v10/sessions");
+            var held = WorkspaceResourceDocuments.encode(
+                    Map.of("resourceRelation", Map.of("workspacePreparation", "PREPARING")), 4096);
+            for (int i = 0; i < 32; i++) {
+                var path = OwnerPrivateStateFiles.privateDirectory(root.resolve("other-" + i), "busy preparation fixture");
+                OwnerPrivateStateFiles.atomicCreate(path.resolve("metadata.json"), "fixture", output -> output.write(held));
+            }
+            var plan = f.plan();
+            assertThrows(WorkspacePreparationQueue.Full.class, () -> f.prepare(plan));
+            var before = snapshot(f.original.data());
+            try (var reopened = new ProductSessionCodeHost(f.assembly)) {
+                var params = new AppSessionProtocol.SessionTargetParams(f.session.scope(), f.session.sessionId());
+                var result = reopened.workspaceReadiness(params).toCompletableFuture().join();
+                assertEquals(AppSessionProtocol.SessionWorkspaceReadinessState.WAITING_FOR_CAPACITY, result.state());
+                assertTrue(result.preparationFailure().isEmpty(), "No worker attempt has begun");
+            }
+            assertEquals(before, snapshot(f.original.data()));
+            f.allowed.set(false);
+            assertEquals(UNKNOWN, f.observe().state());
+            f.allowed.set(true);
+            f.original.readAllowed().set(false);
+            assertEquals(UNKNOWN, f.observe().state());
+            f.original.readAllowed().set(true);
+            assertEquals(WAITING_FOR_CAPACITY, f.observe().state());
+            var timers = new java.util.ArrayDeque<Runnable>();
+            var tasks = new java.util.ArrayDeque<Runnable>();
+            var closed = new AtomicBoolean();
+            var wakeup = new WorkspacePreparationQueue.Wakeup(f.original.store(), timers::add, tasks::add,
+                    closed::get, () -> f.prepare(plan));
+            wakeup.request();
+            wakeup.request();
+            assertEquals(1, timers.size());
+            timers.remove().run();
+            assertEquals(1, tasks.size());
+            tasks.remove().run();
+            assertNull(f.committed);
+            assertEquals(1, timers.size(), "Full queue must retry without an extra user command");
+            Files.write(root.resolve("other-31/metadata.json"), WorkspaceResourceDocuments.encode(
+                    Map.of("resourceRelation", Map.of("workspacePreparation", "READY")), 4096));
+            timers.remove().run();
+            tasks.remove().run();
+            assertTrue(timers.isEmpty());
+            wakeup.request();
+            closed.set(true);
+            timers.remove().run();
+            assertTrue(tasks.isEmpty());
+            assertEquals(plan.resourceOperationId(), f.committed.plan().resourceOperationId());
+            assertEquals(NOT_READY, f.observe().state());
+            f.preparation("READY");
+            assertEquals(READY, f.observe().state());
+            assertEquals(0, f.original.models().get());
+        }
+    }
 
     @Test void originalOpenSessionWithoutResourcesAndPreparingResourcesAreNotReady() throws Exception {
         try (var f = fixture()) {
@@ -260,14 +317,19 @@ class ProductSessionWorkspaceReadinessTest {
             session = created.result().sessionRef();
         }
 
-        void prepare() {
+        void prepare() { prepare(plan()); }
+
+        WorkspaceResourcePlan plan() {
             var p = original.plan(); var alias = ProductSessionIdentity.alias(session);
             var storage = ProductSessionIdentity.storageKey(session); var target = p.targetRepositoryRoot().resolveSibling(storage);
-            var plan = new WorkspaceResourcePlan(p.storeId(), p.layoutVersion(), alias, storage, UUID.randomUUID(),
+            return new WorkspaceResourcePlan(p.storeId(), p.layoutVersion(), alias, storage, UUID.randomUUID(),
                     p.sourceRepositoryRoot(), p.sourceGitCommonDirectory(), p.sourceWorkspaceRelative(),
                     p.sourceBaseBranch(), p.sourceBaseCommit(), p.sourceDirty(), p.sourceCapabilityDigest(),
                     p.checkoutPolicySnapshot(), target, target.resolve(".git"), target.resolve(p.sourceWorkspaceRelative()),
                     p.taskRef(), p.materializationBudget(), p.createdAt());
+        }
+
+        void prepare(WorkspaceResourcePlan plan) {
             committed = original.admission((s, resource) -> {}, resource -> {}).prepare(created.lookupRef(), session, plan, "");
         }
 

@@ -24,6 +24,7 @@ import java.util.Set;
  */
 final class WebSocketEnvelopeCodec {
     static final int VERSION = 1;
+    static final int MAX_REPLAY_FRAMES = 2_048;
     static final int MAX_MESSAGE_BYTES = 2 * AppProtocolLimits.MAX_FRAME_BYTES + 4_096;
     private static final JsonFactory JSON = JsonFactory
         .builder()
@@ -74,7 +75,7 @@ final class WebSocketEnvelopeCodec {
         capabilities.put("resyncSnapshots", true);
         capabilities.put("volatileBatching", true);
         capabilities.put("maxInboundFrameBytes", AppProtocolLimits.MAX_FRAME_BYTES);
-        capabilities.put("maxReplayFrames", 2_048);
+        capabilities.put("maxReplayFrames", MAX_REPLAY_FRAMES);
         Map<String, Object> result = base("server_hello", epoch);
         result.put("connectionId", connectionId);
         result.put("nextSeq", nextSequence);

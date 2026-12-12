@@ -136,6 +136,8 @@ export function isSessionNavigationId(value: unknown): value is string {
 }
 
 export interface PlatformBridge {
+  /** One private, owner-scoped Desktop journal. Throws if it cannot be durably replaced. */
+  sessionJournal?(key: string, value?: string): string | null;
   readonly host: "browser" | "desktop";
   selectWorkspace(): Promise<PlatformResult<string | null>>;
   listRecentWorkspaces(): Promise<PlatformResult<readonly RecentWorkspaceView[]>>;

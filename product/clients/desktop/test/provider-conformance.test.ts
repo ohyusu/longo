@@ -47,7 +47,7 @@ describe("OpenAI-compatible Responses conformance", () => {
           id: "resp_fixture",
           status: "completed",
           output: [{
-            id: "fc_fixture",
+            id: "fc_fixture", status: "completed",
             type: "function_call",
             call_id: "call_fixture",
             name: "longo_conformance_probe",
@@ -100,6 +100,18 @@ describe("OpenAI-compatible Responses conformance", () => {
       totalTokens: 108,
     });
     assert.doesNotMatch(JSON.stringify(result), /fixture-secret/u);
+  });
+
+  test("rejects incomplete and duplicate function calls", async () => {
+    const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "longo_conformance_probe",
+      status: "completed", arguments: JSON.stringify({ ok: true }) };
+    for (const output of [[{ ...call, status: "incomplete" }], [call, { ...call, id: "fc_2", call_id: "call_2" }]]) {
+      const result = await runCompatibleResponsesConformance(configuration, "fixture", {
+        fetch: async () => new Response(JSON.stringify({ id: "resp", status: "completed", output,
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } })),
+      });
+      assert.equal(result.passed, false);
+    }
   });
 
   test("reports a missing function-call id instead of accepting a partial stream-shaped object", async () => {

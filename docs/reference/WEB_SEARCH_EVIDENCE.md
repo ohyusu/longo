@@ -59,7 +59,7 @@ contentAvailable
 
 URL is the only mandatory source field across Providers. Leave title/snippet absent when unavailable; only the display layer may use hostname. An Adapter must not invent `Untitled` or fabricate summaries. Execution mode describes whether this request permits external access, not page publication time or index freshness. Usage retains only search request/token dimensions actually reported by the Provider. Pricing depends on account, region, contract and time and belongs to the Product billing plane.
 
-The core rechecks result count, domains, publication time and declared content capability. `PARTIAL` exposes `web_open`, but each result still expresses actual readability through `contentAvailable`. If an Adapter declares complete content yet omits it, or returns a source outside the filter, the Tool stops with terminal contract failure rather than silently accepting approximate results.
+The core rechecks result count, domains, publication time and declared content capability. `PARTIAL` exposes `web_open`. A true `contentAvailable` indicates inline content or an available fetcher. Fetching can still fail. Cite only content actually read, with its digest and excerpt. If an Adapter declares complete content yet omits it, or returns a source outside the filter, the Tool stops with terminal contract failure rather than silently accepting approximate results.
 
 ### `web_open`
 
@@ -74,7 +74,7 @@ The first successful snapshot becomes authoritative. A second concurrent result 
 
 ### `web_find`
 
-Performs UTF-8 exact literal search only in retained content, without network calls. Output contains match offset, pattern/content digest and bounded slices. If content has not been opened, explicitly require `web_open` first.
+Performs UTF-8 exact literal search only in retained content, without network calls. Output contains match offset, pattern/content digest and bounded slices. Inline content can be retained directly. If the search supplied only a URL, call `web_open` first.
 
 ## 4. Authority and security boundary
 

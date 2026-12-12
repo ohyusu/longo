@@ -731,6 +731,35 @@ class ProductSessionStoreTest {
     }
 
     @Test
+    void interruptedCleanupDoesNotBlockOtherTasksOrReleaseAnUnidentifiedGeneration() throws Exception {
+        Path workspace = Files.createDirectory(root.resolve("cleanup-workspace"));
+        Path sessions = root.resolve("cleanup-sessions");
+        ProductSessionStore catalog = catalog(sessions, workspace);
+        SessionId old = SessionId.of("legacy-deletion");
+        SessionId sibling = SessionId.of("other-deletion");
+        appendConversation(catalog, old, "Legacy cleanup");
+        appendConversation(catalog, sibling, "New cleanup");
+        catalog.deleteTask(old);
+        Path staging = sessions.resolve("catalog-v" + ProductSessionCatalogMetadata.FORMAT_VERSION + "/staging");
+        Path legacy;
+        try (var paths = Files.newDirectoryStream(staging, "delete-*")) {
+            legacy = paths.iterator().next();
+        }
+        Files.delete(legacy.resolve("metadata.json"));
+        Path partial = Files.createDirectory(staging.resolve("purge-" + java.util.UUID.randomUUID()));
+        Files.writeString(partial.resolve("remaining"), "interrupted");
+        ProductSessionStore restarted = catalog(sessions, workspace);
+        restarted.deleteTask(sibling);
+        assertThat(restarted.pendingTaskDeletions().sessionIds()).containsExactly(sibling);
+        restarted.completeTaskDeletion(restarted.pendingTaskDeletions());
+        assertThat(restarted.pendingTaskDeletions().sessionIds()).isEmpty();
+        assertThat(partial).doesNotExist();
+        assertThat(legacy).isDirectory();
+        assertThatThrownBy(() -> appendConversation(restarted, old, "Another generation"))
+                .hasMessageContaining("cleanup");
+    }
+
+    @Test
     void retainsAndCompletesDeletionCleanupAcrossStoreRestart() throws Exception {
         Path workspace = Files.createDirectory(root.resolve("delete-cleanup-workspace"));
         Path sessions = root.resolve("delete-cleanup-sessions");
@@ -993,11 +1022,10 @@ class ProductSessionStoreTest {
         assertThat(preservedSource.continuation()).isEqualTo(CodeSessionContinuation.RECOVERY_REQUIRED);
 
         SessionId replacement = SessionId.of("interrupted-recovery-replacement");
-        catalog.recover(source, replacement, CodeSessionForkModelProfile.INHERIT);
-        Files.setLastModifiedTime(dataPath(sessions, recovery), FileTime.from(Instant.parse("2026-08-09T10:00:00Z")));
-        Files.setLastModifiedTime(dataPath(sessions, replacement), FileTime.from(Instant.parse("2026-08-09T11:00:00Z")));
-
-        assertThat(catalog.sessions(100)).extracting(CodeSessionSummary::sessionId).containsExactly(replacement);
+        assertThatThrownBy(() -> catalog.recover(source, replacement, CodeSessionForkModelProfile.INHERIT))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("already has a recovery target");
+        assertThat(catalog.sessions(100)).extracting(CodeSessionSummary::sessionId).containsExactly(recovery);
     }
 
     @ParameterizedTest

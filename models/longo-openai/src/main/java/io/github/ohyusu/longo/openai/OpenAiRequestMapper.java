@@ -287,7 +287,7 @@ final class OpenAiRequestMapper {
 
     private static void addToolOutput(List<ResponseInputItem> inputs, AgentMessage message, boolean custom, Instant now) {
         String callId = message.inResponseTo().orElseThrow().value();
-        ToolResultPayload payload = message.toolResultPayload().orElseThrow();
+        ToolResultPayload payload = ToolResultFactProjection.forProvider(message).toolResultPayload().orElseThrow();
         String facts = ToolResultFactProjection.header(message.toolResult().orElseThrow());
         if (custom) {
             List<ResponseCustomToolCallOutput.Output.FunctionAndCustomToolCallOutput> parts = new ArrayList<>();

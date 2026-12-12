@@ -255,18 +255,15 @@ class RunPhysicalUsageBudgetTest {
         var scope = scope(RunLimits.builder().maxCost(BigDecimal.TEN).build());
         var store = new InMemoryModelAttemptStore(Clock.systemUTC());
         var first = new CompletableFuture<ModelResponse>();
-        var second = new CompletableFuture<ModelResponse>();
-        var secondEntered = new CountDownLatch(1);
         var entries = new AtomicInteger();
         var model = accounted(raw(context -> {
             if (entries.incrementAndGet() == 1) return first;
-            secondEntered.countDown();
-            return second;
+            // The retry itself releases the expired attempt. No test thread needs
+            // to win a race against the second response window.
+            first.complete(answer("late-first", 7, 1, "0.02"));
+            return CompletableFuture.completedFuture(answer("winner", 5, 2, "0.03"));
         }), store, true, 2);
         var call = submit(scope, "frozen-retry", model);
-        assertThat(secondEntered.await(5, TimeUnit.SECONDS)).isTrue();
-        first.complete(answer("late-first", 7, 1, "0.02"));
-        second.complete(answer("winner", 5, 2, "0.03"));
         call.result().toCompletableFuture().get(5, TimeUnit.SECONDS);
 
         var frozen = scope.freeze();

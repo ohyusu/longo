@@ -38,6 +38,7 @@ import {
 } from "electron";
 import type { OpenDialogOptions } from "electron";
 import type { AppUpdater } from "electron-updater";
+import { sessionJournal } from "./session-journal.js";
 import { DESKTOP_CHANNELS } from "../bridge/channels.js";
 import { bundledProductHostArguments } from "./product-execution-mode.js";
 import { runBoundedCommand } from "./bounded-command.js";
@@ -263,6 +264,7 @@ function configureApplicationMenu(): void {
     nativeProductLocale,
     process.platform,
     sendMenuCommand,
+    process.env.LONGO_EXECUTION_MODE === "managed",
   )));
 }
 
@@ -318,6 +320,17 @@ async function startDesktop(): Promise<void> {
   configureApplicationMenu();
   activeRendererOrigin = developmentRenderer?.origin;
   registerDesktopBridge();
+  // Only the one owned top-level frame may access its workspace. A pre-dispatch
+  // write must complete before Java can see the command, including on renderer exit.
+  ipcMain.on(DESKTOP_CHANNELS.sessionJournal, (event, key: unknown, value: unknown) => {
+    try {
+      if (!trustedSender(event) || developmentRenderer !== undefined || activeWorkspace === undefined) {
+        event.returnValue = false;
+        return;
+      }
+      event.returnValue = sessionJournal(app.getPath("userData"), activeWorkspace, key, value);
+    } catch { event.returnValue = false; }
+  });
   app.on("second-instance", () => {
     if (mainWindow === undefined) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -1131,7 +1144,9 @@ async function switchWorkspace(workspace: string, initialSessionId?: string): Pr
     if (ownedHost !== undefined) {
       const endpoint = javaHostEndpoints.get(ownedHost);
       if (endpoint === undefined || mainWindow === undefined) throw new Error(desktopCopy("workspaceSwitchUnavailable"));
-      const permit = await requestIdleHostShutdown(endpoint, mainWindow.webContents.session.fetch.bind(mainWindow.webContents.session));
+      const permit = await requestIdleHostShutdown(endpoint, mainWindow.webContents.session.fetch.bind(mainWindow.webContents.session), async () => {
+        if (javaHost === ownedHost) await terminateOwnedJavaHost(ownedHost);
+      });
       if (!permit.supported) throw new Error(desktopCopy(permit.reason === "desktop.productRestartBusy"
         ? "workspaceSwitchBusy" : "workspaceSwitchUnavailable"));
       if (javaHost !== ownedHost) throw new Error(desktopCopy("workspaceSwitchUnavailable"));
@@ -1187,7 +1202,9 @@ async function restartProduct(
         if (ownedHost !== undefined) {
           const endpoint = javaHostEndpoints.get(ownedHost);
           if (endpoint === undefined) return unsupported("desktop.productRestartUnavailable");
-          const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session));
+          const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session), async () => {
+            if (javaHost === ownedHost) await terminateOwnedJavaHost(ownedHost);
+          });
           if (!permit.supported) return permit;
           if (javaHost !== ownedHost) return unsupported("desktop.productRestartBusy");
         }
@@ -1271,7 +1288,9 @@ async function installAvailableUpdate(): Promise<PlatformResult<void>> {
     hostTransitioning = true;
     ownsTransition = true;
     cancelHostRestart();
-    const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session));
+    const permit = await requestIdleHostShutdown(endpoint, window.webContents.session.fetch.bind(window.webContents.session), async () => {
+      if (javaHost === ownedHost) await terminateOwnedJavaHost(ownedHost);
+    });
     if (!permit.supported) return permit;
     if (javaHost !== ownedHost) return unsupported("desktop.productRestartBusy");
     await terminateOwnedJavaHost(ownedHost);
@@ -2422,7 +2441,7 @@ function getDesktopUpdater(): AppUpdater {
   return autoUpdater;
 }
 
-function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
+function trustedSender(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
   const window = mainWindow;
   const senderFrame = event.senderFrame;
   if (window === undefined || senderFrame === null) return false;
@@ -2848,9 +2867,6 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   await waitForSmokeText("The current javac verification posture remains unchanged.", 20_000);
   smokeTrace("daily-second-task-question-complete");
 
-  process.stdout.write("[desktop-probe] reset-long-tasks:start\n");
-  await resetSmokeLongTasks(window);
-  process.stdout.write("[desktop-probe] reset-long-tasks:complete\n");
   // Establish both completed projections and let the first revisit settle
   // before measuring. Rapidly revisiting the first task can otherwise overlap
   // the preceding authoritative navigation receipt and measure that one-time
@@ -2859,6 +2875,9 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   await settleSmokeSessionSelection(secondSessionId, "materialize second task before warm switching");
   await settleSmokeSessionSelection(deliveredSessionId, "settle second task persistence before warm switching");
   await settleSmokeSessionSelection(secondSessionId, "settle delivered task persistence before warm switching");
+  process.stdout.write("[desktop-probe] reset-long-tasks:start\n");
+  await resetSmokeLongTasks(window);
+  process.stdout.write("[desktop-probe] reset-long-tasks:complete\n");
   const switchDurations: number[] = [];
   const switchDriverDurations: number[] = [];
   // A nearest-rank p95 needs at least twenty samples; with nine samples p95
@@ -2881,6 +2900,7 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
     switchDurations.push(rendererDuration);
     switchDriverDurations.push(performance.now() - switchStartedAt);
   }
+  const longTasks = await readSmokeLongTasks(window);
   await waitForSmokeCopy(/Task delivered|任务已交付/u, "returned task delivery after repeated switching", 15_000);
   await waitForSmokeRenderer(() => window.webContents.executeJavaScript(
     `document.querySelectorAll('[data-session-id]').length === 2`,
@@ -2949,7 +2969,6 @@ async function driveDailyWorkflowSmoke(): Promise<void> {
   })()`), "complete Review overview after deep Diff return", 10_000);
   for (const duration of switchDurations) smokeMetric("task-switch-ms", duration);
   for (const duration of switchDriverDurations) smokeMetric("task-switch-driver-ms", duration);
-  const longTasks = await readSmokeLongTasks(window);
   smokeMetric("task-switch-long-task-count", longTasks.length);
   smokeMetric("task-switch-long-task-max-ms", Math.max(0, ...longTasks));
   await recordSmokeMemory(window, app.getAppMetrics(), smokeMetric);

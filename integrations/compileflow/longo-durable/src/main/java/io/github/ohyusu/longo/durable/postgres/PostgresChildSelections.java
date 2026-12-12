@@ -72,7 +72,7 @@ final class PostgresChildSelections {
                 sources.add(new Source(source.prepared(),source.request(),source.collected(),source.acceptEffectId(),source.message(),position,collected.resultRef(),source.work()));
         });
         if(input.invocationHistory()!=null&&input.invocationHistory().snapshotHead()>0) {
-            var history=PostgresForkHistory.capture(c,protocol.scope(),settings,parent.parent().sessionRef(),input.invocationHistory().snapshotHead());
+            var history=PostgresForkHistory.readPrefix(c,protocol.scope(),settings,parent.parent().sessionRef(),input.invocationHistory().snapshotHead());
             for(Source source:historical(c,history,messages(input)))
                 if(sources.stream().noneMatch(old->old.request().work().equals(source.request().work())))sources.add(source);
         }
@@ -124,7 +124,7 @@ final class PostgresChildSelections {
     }
 
     /** Original collect/Tool proof owns history provenance; a Step selection is additional evidence. */
-    private List<Source> historical(Connection c,PostgresForkHistory.Snapshot history,List<AgentMessage> selected)throws SQLException {
+    private List<Source> historical(Connection c,PostgresForkHistory.History history,List<AgentMessage> selected)throws SQLException {
         var result=new ArrayList<Source>();var runs=new HashSet<String>();
         for(var fact:history.facts())if(runs.add(fact.runId())) {
             var parent=originalOrigin(c,fact.runId());

@@ -18,7 +18,7 @@ export LONGO_MANAGED_OBSERVATION_TEST_URL=jdbc:postgresql://127.0.0.1:5432/cfa_m
 export LONGO_PROTOCOL_TEST_USER=postgres
 # Set LONGO_PROTOCOL_TEST_PASSWORD for the local test database.
 export LONGO_MANAGED_TEST_EVIDENCE=/absolute/path/to/test-evidence
-./mvnw -Pcompileflow-durable-conformance \
+./mvnw -Pcompileflow-durable,compileflow-durable-conformance \
   -pl :longo-durable-conformance -am \
   -Dtest=ManagedV1ConsumerConformanceTest,ManagedControlRecoveryConformanceTest,ManagedObservationConformanceTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
@@ -45,8 +45,11 @@ A, B, CONTROL and OBSERVATION must be four distinct dedicated databases. Without
 
 Managed conformance uses independent database, controlled model and real service/worker. Run the test orchestrator from Longo repository root:
 
+Follow the [paired dependency guide](../../../integrations/compileflow/README.md) first and keep the same shell. The orchestrator clears `MAVEN_ARGS`, so pass its repository explicitly.
+
 ```sh
 python3 scripts/verify_managed_v2.py \
+  --local-repository "$pair_dir/repository" \
   --java-home "$JAVA_HOME" \
   --postgres-bin /path/to/postgresql/bin \
   --with-v1 \

@@ -7,7 +7,7 @@ English | [简体中文](APP_SERVER_PROTOCOL.zh.md)
 > Scope: App Protocol between first-party Coding Agent clients and Hosts, carried over stdio or WebSocket transport.\
 > Non-goals: general RPC framework, MCP/A2A replacement, multi-tenant service, Durable Session Server or OS sandbox.
 
-Current AppProtocol 2 returns the required `preparationFailure` empty or single-element array from `session/workspaceReadiness`. Only `NOT_READY` may carry a verified failure of the current preparation attempt. The element binds original `operationId` and `attemptId`; reasons are limited to `VOLUME_SPACE_BUDGET_EXCEEDED` and `PREPARATION_FAILED`. This adds no Session terminal state, grants no retry permission and does not establish observability of all preparation failures. A mismatch between the `initialize` version and the server returns `VERSION_MISMATCH`. Command intent, WebSocket transport and Desktop startup frame are versioned independently.
+Current AppProtocol 2 returns the required `preparationFailure` empty or single-element array from `session/workspaceReadiness`. `WAITING_FOR_CAPACITY` means that the host has retained the creation request for a preparation slot. It retries the same request when capacity is available. Refresh readiness and wait for `READY` before submitting. A queued request has no failed worker attempt. Only `NOT_READY` may carry a verified failure of the current preparation attempt. The element binds original `operationId` and `attemptId`; reasons are limited to `VOLUME_SPACE_BUDGET_EXCEEDED` and `PREPARATION_FAILED`. This adds no Session terminal state, grants no retry permission and does not establish observability of all preparation failures. A mismatch between the `initialize` version and the server returns `VERSION_MISMATCH`. Command intent, WebSocket transport and Desktop startup frame are versioned independently.
 
 ## 1. Product boundary
 
@@ -74,10 +74,10 @@ Each line must be one strict JSON object; newline is the only frame boundary. Re
 | JSON nesting | 32 |
 | JSON token | 100,000 |
 | request id | 1–160 chars |
-| retained legacy request identities | 4,096 / process; except `terminal/read` cursor queries in `read_` namespace |
-| retained replay responses | 4 MiB; identity facts are not forgotten with response bytes |
+| retained legacy request identities | 4,096 total. Ordinary requests may use 3,840. Reads for observation and reconnect may use 128 more. The final 128 remain available for control requests. This excludes `terminal/read` cursor queries in `read_` namespace |
+| retained replay responses | 4 MiB. Eviction of a response preserves the identity while its ledger entry remains |
 | ordinary requests in flight | 32; covers queued, invoking, awaiting results and responses before Writer takes ownership |
-| control requests in flight | 8; shared by `turn/cancel`, `interaction/respond`, `run/cancel`, `approval/respond`, `question/answer` |
+| control requests in flight | 8 shared by `turn/pause`, `turn/resume`, `turn/cancel`, `interaction/respond`, `run/cancel`, `approval/respond`, `question/answer` |
 | writer queue | 128 frames / 4 MiB; wait at most 5 seconds when full |
 | artifact page | 64 KiB decoded bytes |
 | Product artifact object | 16 MiB; total workspace budget 256 MiB, at most 256 committed objects / 16 active uploads |
@@ -97,7 +97,7 @@ Each line must be one strict JSON object; newline is the only frame boundary. Re
 
 Requests use a JSON-RPC-shaped envelope: `jsonrpc` is fixed to `2.0`, `id` is a nonempty opaque string with length checked but preserved verbatim, never trimmed/normalized. Except for `initialize`, `method` uses `namespace/name`; `params` must be an object. Unknown fields, duplicate JSON keys, unknown methods, missing fields and illegal enums fail closed.
 
-Product Host methods use a bounded connection ledger. A repeated request with the same `id`, method and canonical params precisely replays the retained response. Different content under the same `id` returns `protocol.request-id-reused`. After response bytes are evicted by budget, return `protocol.duplicate-not-replayable`, never execute the request again.
+Product Host methods use a bounded connection ledger. A repeated request with the same `id`, method and canonical params precisely replays the retained response. Different content under the same `id` returns `protocol.request-id-reused`. While a request identity remains, a duplicate with evicted response bytes yields `protocol.duplicate-not-replayable`. At capacity the ledger can retire completed repeatable reads such as `runtime/snapshot`, `runtime/list` and `session/list`. Use a fresh ID for each poll. Effect identities and unfinished reads remain protected. When no slot is available the server refuses new IDs.
 
 Native Session/Turn/Interaction methods use the original authority. Business idempotency belongs to original `CommandKey` and complete intent; connection response cache does not replace authority rechecks. All asynchronous requests share in-flight correlation checks in the connection. Before the original response is accepted into the sole Writer's queue, different method/params under the same `id` reject before authority invocation; a canonical-exact repeat coalesces with the original in-flight request, invokes authority once and sends one response.
 Ordinary and control requests have 32 / 8 admission slots respectively. When the sole Writer successfully admits a response under queue lock, a short handoff first returns original in-flight ID and slot before the response can become externally visible.
@@ -111,7 +111,7 @@ Clients should use a new RPC id for every offer/explicit retry while retaining o
 | `initialize` | NEW | Negotiate protocol version and client capabilities; then emit `initialized` |
 | `runtime/attach` | INITIALIZED | Empty params; after original initialization publication and original retained-Run recovery, return first frozen `InitializeResult`; do not renegotiate or reset request identity |
 | `runtime/list` | INITIALIZED | Read Runs whose projections remain retained, to reconstruct membership during attachment |
-| `runtime/snapshot` | INITIALIZED | Read projection pages by exact Run identity and stable snapshot watermark; then continue live events above that watermark |
+| `runtime/snapshot` | INITIALIZED | Read projection pages by exact Run identity and stable snapshot watermark; then continue live events above that watermark. A terminal snapshot with `complete=false` may contain just the terminal event. Earlier history remains incomplete |
 | `session/list` | INITIALIZED/TERMINAL | Select active or archived collection exactly by `archived`; read at most 100 persistent Session summaries from Host in descending update order, immutable provider/model/reasoning/output profile, `COMPLETED/INCOMPLETE` committed tail and most recently retained `taskOutcome` product projection. These fields display Task/Work Thread in clients, without second Task storage or opening Provider/task |
 | `session/rename` | INITIALIZED/TERMINAL | Atomically update user-visible task title of a persistent Session; transcript, execution profile, evidence and task state remain unchanged |
 | `session/archive` | INITIALIZED/TERMINAL | Reversibly move a Session with committed history into/out of archived collection; archival neither rewrites, moves nor deletes transcript, task results or evidence; restore before reentering task |
@@ -139,7 +139,7 @@ Clients should use a new RPC id for every offer/explicit retry while retaining o
 | `approval/grant/list` | INITIALIZED/TERMINAL | List process-local grants for specified logical Session and persistent grants for current canonical workspace; no Session Store read or task opening |
 | `approval/grant/revoke` | INITIALIZED/TERMINAL | Revoke one exact grant by Runtime-issued opaque scope and return echo receipt |
 | `artifact/read` | TERMINAL | Read opaque artifact range advertised by terminal outcome |
-| `workspace/diff` | TERMINAL | Read terminal immutable change page |
+| `workspace/diff` | TERMINAL | Read a terminal change page. Omit `snapshotId` at cursor zero, then use the returned `snapshotId` with each `nextCursor` |
 | `runtime/shutdown` | INITIALIZED/RUNNING/TERMINAL | Stop process lifecycle after response is written |
 
 The sole server notification is `run/event`. `sequence` and `eventId` uniqueness are validated separately within process scope (currently only `initialized`) and each `runId` scope. Sequence strictly increases from 1; Runtime and Run sequences are not one global sequence. `runId` cannot be reused in a process. Event enqueue is serialized under one lock and Writer FIFO preserves physical write order. `authoritative=false` delta/progress is presentation only; clients use authoritative marker, terminal `CodeRunOutcome` and digest.
@@ -191,7 +191,7 @@ Complete text first emits multiple `assistant/final-chunk` frames, then authorit
 
 Terminal cumulative usage comes from `AgentResult`, not client guesses from incomplete streams. TypeScript client fails closed on field sets, canonical decimal values and reported/complete relationships. HarnessBench App Protocol adapter additionally requires terminal input/output to equal summed per-turn `assistant/end` when `eventProjectionComplete=true`. Missing Provider cost or token report retains known lower bound and explicitly marks incompleteness, never pretending missing facts are verified zero.
 
-Every `run/start` explicitly carries only execution intent and approval policy. Normal request may answer directly or modify workspace into `COMPLETED` code delivery; no-change answer closes as `ANSWERED/code.answered`. Writes remain under the same approval policy; recovery still follows Host-issued one-time admission. TypeScript/Terminal independently recheck these relationships.
+Every `run/start` supplies all eight fields in [RunStartParams](../../product/clients/protocol/generated/app-protocol.ts), including `prompt`, `inputId`, `sessionId`, `intent`, `approvalPolicy`, `collaborationMode`, `modelProfileId` and `metadata`. Normal request may answer directly or modify workspace into `COMPLETED` code delivery; no-change answer closes as `ANSWERED/code.answered`. Writes remain under the same approval policy; recovery still follows Host-issued one-time admission. TypeScript/Terminal independently recheck these relationships.
 
 ## 6. Exact-call approval, Runtime Session and Project grant
 

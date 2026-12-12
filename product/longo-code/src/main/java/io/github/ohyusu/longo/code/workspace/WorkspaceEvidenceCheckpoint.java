@@ -165,7 +165,17 @@ public final class WorkspaceEvidenceCheckpoint {
             throw new IOException("Workspace evidence checkpoint checksum does not match");
         }
         try {
-            State state = JSON.readValue(payload, State.class);
+            var document = JSON.readTree(payload);
+            // Older checkpoints never recorded exclusions or creation provenance.
+            if (document instanceof tools.jackson.databind.node.ObjectNode object
+                    && object.path("formatVersion").isInt() && object.path("formatVersion").intValue() == 2
+                    && !object.has("creations") && !object.path("baselineTree").has("excluded")
+                    && object.path("baselineTree") instanceof tools.jackson.databind.node.ObjectNode tree) {
+                object.put("formatVersion", 3);
+                object.putObject("creations");
+                tree.putArray("excluded").add(".");
+            }
+            State state = JSON.treeToValue(document, State.class);
             validate(state, root);
             return state;
         } catch (RuntimeException invalid) {
@@ -194,12 +204,14 @@ public final class WorkspaceEvidenceCheckpoint {
     }
 
     private static void validate(State state, String root) {
-        if (state.formatVersion() != 2 || !root.equals(state.root()) || state.baseline() == null
+        if (state.formatVersion() != 3 || state.creations() == null || state.creations().size() > 4096
+                || !root.equals(state.root()) || state.baseline() == null
                 || state.ownership() == null || state.baselineTree() == null || state.project() == null
                 || state.baselineText() == null || state.observedFiles() == null
                 || state.explicitlyChangedFiles() == null || state.commands() == null || state.patchRecovery() == null
                 || state.verifiedScopePaths() == null || state.observedFiles().size() > 4096
                 || state.commands().size() > 256 || state.baselineTree().fileDigests() == null
+                || state.baselineTree().excluded() == null || state.baselineTree().excluded().size() > 20_001
                 || state.baselineTree().fileMetadata() == null
                 || !state.baselineTree().fileDigests().keySet().equals(state.baselineTree().fileMetadata().keySet())
                 || state.baselineTree().files() < 0 || state.baselineTree().files() > 20_000
@@ -273,13 +285,13 @@ public final class WorkspaceEvidenceCheckpoint {
             List<String> explicitlyChangedFiles, List<Map<String, Object>> commands,
             List<Map<String, Object>> patchRecovery, boolean observedFilesTruncated, boolean commandsTruncated,
             String verifiedWorkspaceDigest, String verifiedCommandDigest, String verifiedKind,
-            List<String> verifiedScopePaths) {}
+            List<String> verifiedScopePaths, Map<String, String> creations) {}
 
     record Git(boolean repository, String head, List<String> dirtyPaths, boolean dirtyPathsTruncated, boolean dirtyKnown,
             String unavailableReason) {}
 
     record Tree(String digest, boolean complete, int files, long bytes, String unavailableReason, String capturedAt,
-            Map<String, String> fileDigests, Map<String, WorkspaceEvidence.FileMetadata> fileMetadata) {}
+            Map<String, String> fileDigests, Map<String, WorkspaceEvidence.FileMetadata> fileMetadata, Set<String> excluded) {}
 
     record Ownership(boolean repository, boolean complete, List<String> tracked) {}
 }

@@ -116,3 +116,36 @@ test("retains an edit made after navigation saves the draft while the next task 
   expect((screen.getByRole("textbox", { name: "Task draft" }) as HTMLTextAreaElement).value)
     .toBe("later edit");
 });
+test("an acknowledged autosave must leave a later edit recoverable on remount", async () => {
+  const runtime = await createAppRuntime({ host: "browser" });
+  const source = runtime.projection.getSnapshot().selectedSessionId;
+  const firstSave = gate();
+  const saveProductState = vi.fn(async (...args: Parameters<typeof runtime.actions.saveProductState>) => {
+    await firstSave.promise;
+    return await runtime.actions.saveProductState(...args);
+  });
+  const actions = { ...runtime.actions, saveProductState };
+  const mountWorkbench = () => render(<ProjectionProvider store={runtime.projection}>
+    <Workbench platform={resolvePlatformBridge()} actions={actions} notices={runtime.notices} />
+  </ProjectionProvider>);
+  const isReady = () => waitFor(() => expect(document.querySelector("main")?.getAttribute("data-product-state-ready")).toBe("true"));
+  const input = () => screen.getByRole("textbox", {name: "Task draft"}) as HTMLTextAreaElement;
+  const original = mountWorkbench();
+  await isReady();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.change(input(), { target: {value: "first edit"} });
+  await act(async () => { await vi.advanceTimersByTimeAsync(351); });
+  expect(saveProductState).toHaveBeenCalledTimes(1);
+  fireEvent.change(input(), { target: {value: "later edit"} });
+  await act(async () => {
+    firstSave.resolve();
+    await saveProductState.mock.results[0]!.value;
+  });
+  expect(input().value).toBe("later edit");
+  expect((await runtime.actions.loadProductState(source)).draft.parts).toEqual([{type: "text", text: "first edit"}]);
+  original.unmount();
+  vi.useRealTimers();
+  mountWorkbench();
+  await isReady();
+  expect(input().value).toBe("later edit");
+});

@@ -13,7 +13,7 @@ import io.github.ohyusu.longo.api.tool.ToolSpec;
 import io.github.ohyusu.longo.protocol.json.StrictJsonReader;
 import io.github.ohyusu.longo.protocol.json.WireDecodeException;
 import com.networknt.schema.Error;
-import com.networknt.schema.InputFormat;
+import tools.jackson.databind.DeserializationFeature;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaRegistry;
@@ -53,6 +53,12 @@ public final class OfflineJsonSchemaValidator {
             .maxNameLength(8_192)
             .build())
         .build();
+    // Never send a raw JSON string to the evaluator's default binary-float parser.
+    // The same exact representation is required on both sides of every comparison.
+    private static final JsonMapper EXACT_JSON = JsonMapper.builder(JSON)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
     private final SchemaRegistry registry;
     private final Schema metaSchema;
     private final Map<String, Schema> schemas = new LinkedHashMap<>(64, 0.75f, true) {
@@ -197,7 +203,7 @@ public final class OfflineJsonSchemaValidator {
     private Validation validateSchema(String schemaText, JsonSchemaDialect dialect, String json, String schemaSubject,
             String valueSubject) {
         try {
-            List<Error> errors = schema(schemaText, dialect, schemaSubject).validate(json, InputFormat.JSON);
+            List<Error> errors = schema(schemaText, dialect, schemaSubject).validate(EXACT_JSON.readTree(json));
             if (errors.isEmpty()) {
                 return Validation.accepted();
             }
@@ -291,11 +297,12 @@ public final class OfflineJsonSchemaValidator {
                 return existing;
             }
             try {
-                List<Error> schemaErrors = metaSchema.validate(schemaText, InputFormat.JSON);
+                JsonNode declaration = EXACT_JSON.readTree(schemaText);
+                List<Error> schemaErrors = metaSchema.validate(declaration);
                 if (!schemaErrors.isEmpty()) {
                     throw new IllegalArgumentException("JSON Schema does not conform to Draft 2020-12");
                 }
-                Schema compiled = registry.getSchema(schemaText, InputFormat.JSON);
+                Schema compiled = registry.getSchema(declaration);
                 // Force lazy keyword/ref initialization before dispatch.
                 compiled.initializeValidators();
                 schemas.put(schemaText, compiled);
@@ -360,6 +367,11 @@ public final class OfflineJsonSchemaValidator {
         }
 
         private static Validation rejected(String explanation) {
+            // Schema paths and field names may be longer than a terminal diagnostic.
+            if (explanation.length() > 2_048) {
+                int end = Character.isHighSurrogate(explanation.charAt(2_047)) ? 2_047 : 2_048;
+                explanation = explanation.substring(0, end);
+            }
             return new Validation(false, explanation);
         }
     }

@@ -674,7 +674,7 @@ Longo 通过 `AgentModel` 接收模型请求、响应及流式观察。应用可
 
 ### 9.1 主要职责
 
-Governance 根据策略、操作者、租户、授权范围及审批有效期，检查一次具体工具调用。部署准入可以通过清单检查 Agent 契约。步骤证明记录规范 Agent 契约及 `HarnessStepSnapshot.digest()`。治理模块还提供最终结果决策，并保留必要的审计和失败记录。
+Governance 根据策略、操作者、租户、授权范围及审批有效期，检查一次具体工具调用。部署准入可以通过清单检查 Agent 契约。步骤证明记录规范 Agent 契约及 `HarnessStepSnapshot.digest()`。治理模块保留相应的审计和失败记录。宿主通过 `AgentRunnerOptions` 接入 API 的 `FinalizationGate`，例如证据缺失时返回 `FinalizationDecision.reject("missing.evidence", "Evidence required")`。若未配置，内核在该关口接受已通过既有校验的候选。
 
 面向模型的 `ToolSpec` 只描述工具，不包含应用的风险或审批策略。
 
@@ -751,7 +751,7 @@ Durable 是预览能力，不属于默认 SDK 发布构建。使用前应验证�
 | ACP | `longo-acp` | 将受支持协议操作映射到共同 Session API |
 | 沙箱及命令 | Code 的具体执行后端 | 选择并验证具体命令执行机制 |
 | Code | `longo-code` | 工作区工具及上下文 |
-| Governance | `longo-governance` | 工具及最终结果接纳、审计 |
+| Governance | `longo-governance` | 工具策略、步骤证明、审计 |
 | Durable | CompileFlow 集成 | 持久执行及恢复 |
 | 遥测 | OpenTelemetry 适配器 | 观察有上限的事件 |
 | 身份与凭据 | 应用宿主 | 提供认证、授权及资源 |

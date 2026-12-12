@@ -567,10 +567,11 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
     }
 
     private static boolean canRetryBefore(Attempt attempt, Instant deadline) {
-        return attempt
-            .failure()
-            .orElseThrow()
-            .retryNotBefore()
+        var failure = attempt.failure().orElseThrow();
+        if (attempt.reservation().exceedsStrictCostBound(failure.usage())) {
+            return false;
+        }
+        return failure.retryNotBefore()
             .filter(time -> time.isBefore(deadline))
             .isPresent();
     }

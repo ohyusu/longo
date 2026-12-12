@@ -103,6 +103,9 @@ public final class ManagedMemoryClient {
         require(text(saved, "schema").equals("example.managed-memory-original/1"), "ORIGINAL_SCHEMA");
         String prefix = text(saved, "commandPrefix"); require(prefix.equals(text(config, "commandPrefix")), "ORIGINAL_KEYS_REQUIRED");
         Path controls = Path.of(text(config, "controlDirectory")); var before = providerSnapshot(controls);
+        var exercise = JSON.readTree(read(original.resolve("result.json"), 65536));
+        verifyProviderFiles(exercise, before);
+        var prior = JSON.readTree(read(original.resolve("after-revocation.json"), SessionObservationCodec.MAX_BYTES));
         for (String name : List.of("create-source", "create-consumer")) originalReceipt(await(client.creationCommand(
                 CommandLookupRef.of(text(saved, "parentScope"), key(prefix, name)))), original.resolve(name + "-receipt.json"));
         var sRef = SessionRef.of(text(saved, "sourceScope"), text(saved, "sourceSessionId"));
@@ -113,10 +116,13 @@ public final class ManagedMemoryClient {
             require(await(t.command(key(prefix, "late-derived"))).status() == CommandLookup.Status.ABSENT_AT_READ, "REJECTED_KEY_RECOVERED_AS_ACCEPTED");
             var memory = await(t.memory()); require(memory.scope().equals(await(s.memory()).scope()), "RECOVERED_SCOPE_CHANGED");
             require(memory.claims().size() == 2 && memory.claims().stream().noneMatch(MemoryScopeResponse.ClaimState::usable), "RECOVERED_REVOCATION_CHANGED");
+            var restored = JSON.readTree(MemoryCodec.encode(memory).bytes());
+            for (String field : List.of("schema", "sessionRef", "memoryScope", "claims", "sources"))
+                require(restored.path(field).equals(prior.path(field)), "RECOVERED_REVOCATION_CHANGED:" + field);
             unchanged(s, original, "seed"); for (String name : List.of("use-a", "history-b", "clean")) unchanged(t, original, name);
             require(before.equals(providerSnapshot(controls)), "RECOVERY_DISPATCHED_NEW_PROVIDER_CALL");
             json(result, Map.of("schema", "example.managed-memory-recovery/1", "passed", true, "originalCommands", 9,
-                    "replacementCommands", 0, "memory", JSON.readTree(MemoryCodec.encode(memory).bytes())));
+                    "replacementCommands", 0, "memory", restored));
         }
     }
     private static MemoryClaim contribute(SessionHandle session, String prefix, String name, MemoryWriteRequest request, Path evidence) throws Exception {
@@ -165,6 +171,13 @@ public final class ManagedMemoryClient {
     private static MemoryScopeResponse.ClaimState state(MemoryScopeResponse response, MemoryClaimVersion version) {
         return response.claims().stream().filter(value -> value.claim().version().equals(version)).findFirst().orElseThrow();
     }
+    static void verifyProviderFiles(JsonNode exercise, Map<String, String> before) {
+        require("example.managed-memory-result/1".equals(text(exercise, "schema"))
+                && exercise.path("passed").isBoolean() && exercise.path("passed").asBoolean()
+                && before.size() == 8 && exercise.path("providerFiles").equals(JSON.valueToTree(before)),
+                "PROVIDER_FILES_CHANGED_DURING_RESTART");
+    }
+
     private static Map<String, String> providerSnapshot(Path controls) throws Exception {
         var result = new TreeMap<String, String>();
         try (var files = Files.list(controls.resolve("provider-entries"))) {

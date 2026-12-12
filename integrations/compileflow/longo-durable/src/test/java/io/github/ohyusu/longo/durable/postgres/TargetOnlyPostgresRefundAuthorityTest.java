@@ -176,6 +176,28 @@ class TargetOnlyPostgresRefundAuthorityTest {
     }
 
     @Test
+    void expiredApprovalAllowsOnlyExactRegistrationReplayAndNeverNewDispatch() throws Exception {
+        // Move only the authority's database clock forward. Registry reads and mutations use actual PG.
+        DataSource later = proxyDataSource(database, c -> (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    if ("prepareStatement".equals(method.getName()) && "SELECT clock_timestamp()".equals(args[0]))
+                        return c.prepareStatement("SELECT clock_timestamp() + interval '1 hour'");
+                    return invoke(c, method, args);
+                }));
+        var existing = new Fixture();
+        var authority = existing.authority(later);
+        assertThat(confirmed(authority.registerAppliedApproval(H, existing.verified)))
+                .isEqualTo(existing.verified.approvalFact().digest());
+        assertThat(authority.executeRefund(existing.verified, existing.attempt()).status()).isEqualTo(Status.DENIED);
+        assertThat(existing.count("approval_registry")).isOne();
+        existing.assertUnchanged();
+        var fresh = new Fixture(false);
+        assertThat(fresh.authority(later).registerAppliedApproval(H, fresh.verified).status()).isEqualTo(Status.DENIED);
+        assertThat(fresh.count("approval_registry")).isZero();
+        fresh.assertUnchanged();
+    }
+
+    @Test
     void approvalRegistrationCommitAckLossRetainsExactlyTheOriginalApproval() throws Exception {
         Fixture f = new Fixture(false);
         var faults = new ConnectionFaults();

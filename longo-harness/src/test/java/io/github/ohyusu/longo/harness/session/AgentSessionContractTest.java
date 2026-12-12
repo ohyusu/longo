@@ -188,6 +188,69 @@ class AgentSessionContractTest {
     }
 
     @Test
+    void fatalProviderErrorIsPublishedAsUncaughtAfterSessionCleanup() throws Exception {
+        var uncaught = new AtomicReference<Throwable>();
+        var reported = new CountDownLatch(1);
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> {
+            uncaught.compareAndSet(null, failure);
+            reported.countDown();
+        });
+        try (HarnessAgent harness = simple((request, context) -> {
+            throw new AssertionError("fatal-provider");
+        }); AgentSession session = harness.openSession()) {
+            CommandReceipt receipt = session.submit("fatal", "fatal-key");
+            TurnOutcome outcome = await(session, receipt);
+            assertThat(outcome.status()).isEqualTo(TurnStatus.UNKNOWN);
+            assertThat(reported.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(uncaught).hasValueSatisfying(value -> assertThat(value)
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessage("fatal-provider"));
+            assertThat(session.snapshot().turns()).allMatch(turn -> turn.status() == TurnStatus.UNKNOWN);
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous);
+        }
+    }
+
+    @Test
+    void bindingHookFailureCancelsTheAdmittedRunBeforeSessionCleanup() throws Exception {
+        var queued = new java.util.concurrent.ArrayBlockingQueue<Runnable>(1);
+        var hookEntered = new CountDownLatch(1);
+        var bound = new AtomicReference<AgentRunHandle>();
+        var calls = new AtomicInteger();
+        Agent agent = Agent.builder().id("binding-hook-failure").instructions("Answer")
+                .model(model((request, context) -> {
+                    calls.incrementAndGet();
+                    return CompletableFuture.completedFuture(answer("unexpected-model-call"));
+                })).build();
+        AgentSession.ControlHooks hooks = new AgentSession.ControlHooks() {
+            @Override
+            public void beforeHandleBinding(AgentRunHandle handle) {
+                bound.set(handle);
+                hookEntered.countDown();
+                throw new IllegalStateException("binding-hook-failed");
+            }
+        };
+        try (AgentSession session = new AgentSession(agent, AgentHarness.builder().build(),
+                AgentRunnerOptions.builder().executor(queued::add).build(), 1, hooks)) {
+            CommandReceipt receipt = session.submit("input", "binding-hook");
+            assertThat(hookEntered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(await(session, receipt).status()).isEqualTo(TurnStatus.UNKNOWN);
+            queued.remove().run();
+            assertThat(bound).hasValueSatisfying(handle -> {
+                try {
+                    handle.result().toCompletableFuture().get(5, TimeUnit.SECONDS);
+                } catch (Exception ignored) {
+                    // Binding-hook failure is expected to make the admitted Run
+                    // complete exceptionally after cancellation.
+                }
+                assertThat(handle.state().terminal()).isTrue();
+            });
+            assertThat(calls).hasValue(0);
+        }
+    }
+
+    @Test
     void closeSettlesQueuedCommandsAndPreservesReceiptsAndBorrowedExecutor() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();

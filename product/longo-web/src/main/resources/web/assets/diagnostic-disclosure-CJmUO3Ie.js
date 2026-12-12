@@ -1,0 +1,1 @@
+import{m as e}from"./product-i18n-DV3fuOV2.js";import{n as t}from"../bootstrap.js";import{t as n}from"./diagnostic-copy-action-CdUgaV5_.js";var r=e();function i({evidence:e,className:i}){let a=t(e);return a.length===0?null:(0,r.jsx)(n,{evidence:a,...i===void 0?{}:{className:i}})}export{i as t};

@@ -12,6 +12,24 @@ from polybench_workspace import snapshot_workspace
 
 
 class PolyBenchTrialTest(unittest.TestCase):
+    def test_only_production_source_is_admissible(self):
+        source = "module/src/main/java/example/Parser.java"
+        self.assertTrue(trial.production_only([source]))
+        for other in ("src/test/java/Other.java", "pom.xml", "target/src/main/java/Code.java", ".git/config"):
+            self.assertFalse(trial.production_only([source, other]))
+
+    def test_mode_changes_affect_workspace_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "mvnw"
+            script.write_text("echo fixture")
+            script.chmod(0o644)
+            first = snapshot_workspace(root)
+            script.chmod(0o755)
+            self.assertNotEqual(first, snapshot_workspace(root))
+            script.chmod(0o644)
+            self.assertEqual(first, snapshot_workspace(root))
+
     def test_agent_resources_require_executor_receipt_matching_actual_oci_flags(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             artifacts = Path(directory)

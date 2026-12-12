@@ -44,6 +44,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LocalSessionHttpV1Test {
+    @Test
+    void unresolvedChildBarrierIsAnExplicitHttpPreconditionFailure() {
+        var error = io.github.ohyusu.longo.api.error.ErrorInfo.of("TURN_BARRIER_PENDING",
+                io.github.ohyusu.longo.api.error.ErrorInfo.Phase.ADMIT,
+                io.github.ohyusu.longo.api.error.ErrorInfo.AdmissionKnowledge.NOT_ACCEPTED_THIS_ATTEMPT,
+                java.util.List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty());
+        var response = LocalSessionEndpoint.declared(error);
+        assertThat(response.status()).isEqualTo(409);
+        var wire = io.github.ohyusu.longo.protocol.decode.ErrorEnvelopeReader.read(response.body(), 16_384);
+        assertThat(wire.error().code()).isEqualTo("PRECONDITION_FAILED");
+        assertThat(wire.error().admissionKnowledge()).isEqualTo(error.admissionKnowledge());
+    }
+
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private static final CommandIntentInput.IntentActor ALICE = actor("alice");
     private static final String OWNER = "sha256:" + "a".repeat(64);

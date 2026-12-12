@@ -70,10 +70,12 @@ python3 examples/campaign-publish-consumer/verify-managed.py \
   --package "$MANAGED_PACKAGE" \
   --compiler-home "$JDK17_HOME" --java-home "$JAVA_HOME" \
   --output "$PWD/target/campaign-verification" \
-  --database-map "$DATABASE_MAP"
+  --case exact --database-map "$DATABASE_MAP"
 ```
 
 重复 `--case` 选择场景；`--compile-only` 只构建独立应用 JAR，无须数据库分配文件。`--retained-root` 可跨场景共享不可变 JDK 和制品。
+
+上面的单库映射只验证 `exact` 正常路径。执行全部场景时去掉 `--case exact`，在 `cases` 下分别为 `exact`、`lost_ack`、`cancelled`、`revoke_target`、`revoke_dispatch`、`stale_revision`、`digest_conflict`、`untyped` 和 `tampered_original` 配置独立的数据库。
 
 ## 独立空 PostgreSQL 集群
 

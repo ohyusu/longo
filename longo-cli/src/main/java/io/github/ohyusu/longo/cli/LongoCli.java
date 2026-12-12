@@ -74,6 +74,7 @@ public final class LongoCli {
             usage();
             return 0;
         }
+        boolean eventMode = arguments.get(0).equals("run") && arguments.contains("--events");
         try {
             return switch (arguments.get(0)) {
                 case "doctor" -> doctor();
@@ -87,11 +88,11 @@ public final class LongoCli {
             };
         } catch (IllegalArgumentException invalid) {
             rethrowFatal(invalid);
-            error.println("error: " + invalid.getMessage());
+            if (!eventMode) error.println("error: " + invalid.getMessage());
             return 2;
         } catch (RuntimeException failure) {
             rethrowFatal(failure);
-            error.println("failure: " + safeMessage(failure));
+            if (!eventMode) error.println("failure: " + safeMessage(failure));
             return 1;
         }
     }
@@ -164,11 +165,12 @@ public final class LongoCli {
             if (!result.text().isEmpty()) {
                 output.println(result.text());
                 if (output.checkError()) {
-                    error.println("failure: could not write the Agent result");
+                    if (events == null) error.println("failure: could not write the Agent result");
                     return 1;
                 }
             }
             if (result.termination() != RunTermination.COMPLETED) {
+                if (events != null) return 1;
                 error.println("termination=" + result.termination());
                 error.println(
                         "reasonCode=" + result
@@ -231,7 +233,7 @@ public final class LongoCli {
         output.println("  doctor");
         output.println("  explain [--app <AgentApplication class>]");
         output.println("  run [--app <class>] [--session <id>] [--events] <prompt>");
-        output.println("    --events writes one AgentEvent JSON object per stderr line");
+        output.println("    --events writes one AgentEvent JSON object per stderr line. Check the exit code for failure.");
     }
 
     private static String safeMessage(Throwable failure) {
@@ -304,7 +306,6 @@ public final class LongoCli {
         @Override
         public void onError(Throwable throwable) {
             failure.compareAndSet(null, throwable);
-            output.println("event-stream-failure=" + safeMessage(throwable));
             complete.countDown();
         }
 
@@ -316,13 +317,11 @@ public final class LongoCli {
         private boolean awaitCompletion() {
             try {
                 if (!complete.await(5, TimeUnit.SECONDS)) {
-                    output.println("event-stream-failure=completion timed out");
                     return false;
                 }
                 return failure.get() == null && !output.checkError();
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                output.println("event-stream-failure=interrupted");
                 return false;
             }
         }

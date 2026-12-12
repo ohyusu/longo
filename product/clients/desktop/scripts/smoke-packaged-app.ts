@@ -1029,7 +1029,10 @@ function packagedElectronExecutable(): string {
     if (!isAbsolute(override)) {
       throw new Error("LONGO_DESKTOP_EXECUTABLE must be an absolute path");
     }
-    return override;
+    if (resolve(override) !== resolve(layout.electronExecutable)) {
+      throw new Error("LONGO_DESKTOP_EXECUTABLE must identify the same candidate as the packaged Java Host");
+    }
+    return layout.electronExecutable;
   }
   return layout.electronExecutable;
 }

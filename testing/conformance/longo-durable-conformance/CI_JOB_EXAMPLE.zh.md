@@ -27,6 +27,8 @@ var binding = CiJobToolExample.bind(
 
 这个封装集中处理了每个作者原本需要重复书写的 execute/reconcile 结果映射与取消检查。它仍是可复制的业务参考代码，并未成为通用挂起工具 API。
 
+本例可以按原操作键查询并取消作业，所以对 `RUNNING` 作业采用有上限的核验。最终结果未确认时返回 `UNKNOWN`，核验预算耗尽后转人工。可回调的长任务优先选择[显式 Wait](../../../integrations/compileflow/longo-durable/ASYNC_BUSINESS_OPERATIONS.zh.md)。
+
 ## 事实与生命周期
 
 | 事实 | 权威归属及处理 |
@@ -51,12 +53,14 @@ var binding = CiJobToolExample.bind(
 使用 JDK 21 或更高版本，从 Longo 根目录运行以下命令。`CF_SOURCE` 必须指向 [upstream.ref](../../../integrations/compileflow/upstream.ref) 固定提交的 CompileFlow 工作区，不能使用任意 SNAPSHOT。具体见[配套依赖指南](../../../integrations/compileflow/README.zh.md)；各项目使用自己的 Maven Wrapper。`LONGO_DURABLE_TEST_URL` 必须指向明确隔离的测试 PostgreSQL，测试角色需要 `CREATEDB`；每个用例创建随机数据库，保留现场供失败诊断，不清理其他数据库。
 
 ```bash
+set -eu
 export TEST_M2="$PWD/target/ci-job-example-maven-cache"
 export CF_SOURCE="$PWD/../compileflow"
 export CF_REV="$(cat integrations/compileflow/upstream.ref)"
 mkdir -p "$TEST_M2"
 
 (
+  set -eu
   cd "$CF_SOURCE"
   test "$(git rev-parse HEAD)" = "$CF_REV"
   ./mvnw -B -ntp -Dmaven.repo.local="$TEST_M2" \

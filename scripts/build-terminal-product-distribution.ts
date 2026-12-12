@@ -334,7 +334,7 @@ async function verifyJavaSbom(path: string): Promise<void> {
 }
 
 async function writeChecksums(root: string): Promise<void> {
-  const files = (await regularFiles(root)).filter((path) => basename(path) !== "SHA256SUMS")
+  const files = (await regularFiles(root)).filter((path) => path !== join(root, "SHA256SUMS"))
     .sort((left, right) => portable(relative(root, left)).localeCompare(portable(relative(root, right)), "en"));
   const lines: string[] = [];
   for (const file of files) {

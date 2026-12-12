@@ -1,5 +1,6 @@
 package io.github.ohyusu.longo.governance.attestation;
 
+import java.util.Map;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
 import io.github.ohyusu.longo.governance.attestation.StepAttestation;
@@ -153,7 +154,8 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
             this.channel = opened;
             this.lock = acquired;
             this.fileKey = readFileAttributes().fileKey();
-            initializeAndVerify();
+            var restored = snapshots.recoveryBuffer();
+            initializeAndVerify(restored);
             // Readable contents and an existing name do not prove a previous force succeeded.
             // Confirm both boundaries on every open before recovered records can be acknowledged.
             channel.force(true);
@@ -161,6 +163,11 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
                 directory.force(true);
             }
             verifyCommittedFile();
+            try {
+                snapshots.mergeVerified(restored);
+            } catch (IllegalStateException conflict) {
+                throw new IOException("Audit identity authority is inconsistent", conflict);
+            }
         } catch (IOException | RuntimeException | Error failure) {
             if (acquired != null) {
                 try {
@@ -310,7 +317,7 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
         previousRecordDigest = recordDigest;
     }
 
-    private void initializeAndVerify() throws IOException {
+    private void initializeAndVerify(GovernanceSnapshotRecorder restored) throws IOException {
         verifyPathIdentity();
         long size = channel.size();
         if (size > maxBytes) {
@@ -332,7 +339,7 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
             }
             String line;
             while ((line = readBoundedLine(reader)) != null) {
-                verifyRecord(line);
+                verifyRecord(line, restored);
             }
         }
         verifyPathIdentity();
@@ -372,7 +379,27 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
         }
     }
 
-    private void verifyRecord(String line) throws IOException {
+    // Version 1 canonical metadata is a fixed string map of digests and generation.
+    // Check the canonical encoding again, including lengths, order and uniqueness.
+    private static Map<String, String> decodeMetadata(String encoded) {
+        var result = new TreeMap<String, String>();
+        var field = java.util.regex.Pattern.compile("[0-9]+:([a-zA-Z]+)=[0-9]+:s:[0-9]+:([a-f0-9]+)\n")
+                .matcher(encoded);
+        while (field.find()) {
+            result.put(field.group(1), field.group(2));
+        }
+        if (!result.keySet().equals(Set.of("manifestDigest", "agentContractDigest", "harnessStepDigest",
+                "runtimeGeneration")) || !CanonicalDigests.encode(result).equals(encoded)
+                || Long.parseLong(result.get("runtimeGeneration")) < 1) {
+            throw new IllegalArgumentException("Invalid Step attestation metadata");
+        }
+        for (String key : Set.of("manifestDigest", "agentContractDigest", "harnessStepDigest")) {
+            CanonicalDigests.requireSha256(result.get(key), key);
+        }
+        return Map.copyOf(result);
+    }
+
+    private void verifyRecord(String line, GovernanceSnapshotRecorder restored) throws IOException {
         String[] fields = line.split("\t", -1);
         if (fields.length != 9) {
             throw new IOException("Audit record has an invalid field count");
@@ -398,7 +425,7 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
         } catch (DateTimeParseException invalid) {
             throw new IOException("Audit createdAt is invalid", invalid);
         }
-        requireDecodedText(fields[6], "metadata");
+        String metadata = requireDecodedText(fields[6], "metadata");
         if (!previousRecordDigest.equals(fields[7])) {
             throw new IOException("Audit hash chain is broken");
         }
@@ -411,8 +438,8 @@ public final class FileStepAttestor implements StepAttestor, AutoCloseable {
         }
         StepAuditIdentity identity = parseStepEntityId(entityId);
         try {
-            snapshots.restoreStep(identity.runId(), identity.turnId(), identity.runIdentity(), attestationKind,
-                    fields[4]);
+            restored.restoreStep(identity.runId(), identity.turnId(), identity.runIdentity(),
+                    new StepAttestation(attestationKind, fields[4], decodeMetadata(metadata)));
         } catch (RuntimeException conflict) {
             throw new IOException("Audit identity authority is inconsistent", conflict);
         }

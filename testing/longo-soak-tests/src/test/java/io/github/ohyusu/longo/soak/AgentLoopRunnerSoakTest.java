@@ -55,6 +55,10 @@ class AgentLoopRunnerSoakTest {
 
     @Test
     void sustainsConcurrentTextAndToolRunsWithoutRetainingWorkers() throws Exception {
+        Path report = Path.of("target", "longo-soak-report.json");
+        Files.createDirectories(report.getParent());
+        // A failed or interrupted invocation must not leave a previous success for CI to collect.
+        Files.writeString(report, "{\"schemaVersion\":1,\"status\":\"INCOMPLETE\"}\n", StandardCharsets.UTF_8);
         int textRuns = boundedInt("longo.soak.textRuns", 5_000, 1, 10_000_000);
         int toolRuns = boundedInt("longo.soak.toolRuns", 1_000, 1, 10_000_000);
         int concurrency = boundedInt("longo.soak.concurrency", 32, 1, 1_024);
@@ -184,17 +188,21 @@ class AgentLoopRunnerSoakTest {
     }
 
     private static Agent toolAgent() {
+        var calls = java.util.concurrent.ConcurrentHashMap.<ToolCallId>newKeySet();
         Tool tool = Tool
             .builder("observe")
             .description("Return a deterministic observation")
             .effect(EffectKind.READ_ONLY)
-            .synchronous((invocation, context) -> ToolResult.success("observed"))
+            .synchronous((invocation, context) -> {
+                if (!calls.add(invocation.callId())) return ToolResult.failure("soak.duplicate", "duplicate");
+                return ToolResult.success("observed");
+            })
             .build();
         return Agent
             .builder()
             .id("soak-tool")
             .instructions("Call the observation tool once.")
-            .model(new ImmediateToolModel())
+            .model(new ImmediateToolModel(calls))
             .tool(tool)
             .build();
     }
@@ -228,7 +236,7 @@ class AgentLoopRunnerSoakTest {
     }
 
     private static int boundedInt(String property, int defaultValue, int minimum, int maximum) {
-        int value = Integer.getInteger(property, defaultValue);
+        int value = Integer.parseInt(System.getProperty(property, Integer.toString(defaultValue)));
         if (value < minimum || value > maximum) {
             throw new IllegalArgumentException(property + " must be between " + minimum + " and " + maximum);
         }
@@ -236,7 +244,7 @@ class AgentLoopRunnerSoakTest {
     }
 
     private static long positiveLong(String property, long defaultValue) {
-        long value = Long.getLong(property, defaultValue);
+        long value = Long.parseLong(System.getProperty(property, Long.toString(defaultValue)));
         if (value < 1L) {
             throw new IllegalArgumentException(property + " must be positive");
         }
@@ -373,7 +381,25 @@ class AgentLoopRunnerSoakTest {
         }
     }
 
-    private static final class ImmediateToolModel implements AgentModel {
+    @Test
+    void recoverableToolFailureIsNotAnObservation() {
+        var call = ToolCallId.of("failed-call");
+        AgentMessage failed = AgentMessage.tool(MessageId.of("failed-message"), call, "observed",
+                new io.github.ohyusu.longo.api.tool.ToolResultFact("observe", ToolResult.Outcome.KNOWN_FAILURE,
+                        ToolResult.Disposition.CONTINUE, "soak.failed"), java.util.Map.of());
+        assertFalse(observed(List.of(failed), call));
+    }
+
+    private static boolean observed(List<AgentMessage> results, ToolCallId expected) {
+        if (results.size() != 1) return false;
+        var result = results.get(0);
+        return result.inResponseTo().filter(expected::equals).isPresent()
+                && result.toolResult().filter(fact -> fact.toolName().equals("observe")
+                        && fact.outcome() == ToolResult.Outcome.SUCCEEDED).isPresent()
+                && result.toolResultPayload().orElseThrow().requireTextOnly().equals("observed");
+    }
+
+    private record ImmediateToolModel(java.util.Set<ToolCallId> calls) implements AgentModel {
         @Override
         public String id() {
             return "soak-immediate-tool";
@@ -387,12 +413,13 @@ class AgentLoopRunnerSoakTest {
         @Override
         public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
                 Consumer<ModelStreamEvent> eventSink) {
-            boolean observed = request
-                .messages()
-                .stream()
-                .anyMatch(message -> message.role() == MessageRole.TOOL);
+            var results = request.messages().stream().filter(message -> message.role() == MessageRole.TOOL).toList();
             AgentMessage message;
-            if (observed) {
+            if (!results.isEmpty()) {
+                ToolCallId expected = ToolCallId.of("call_" + context.runId().value());
+                if (!observed(results, expected) || !calls.remove(expected)) {
+                    throw new IllegalStateException("Missing or failed observation in the tool scenario");
+                }
                 message = AgentMessage.assistant(MessageId.of("msg_final_" + context.runId().value()), "tool-ok",
                         List.of());
             } else {

@@ -222,7 +222,7 @@ describe("Longo TypeScript app client", () => {
     await client.close();
   });
 
-  test("fails the reattachment transaction when Java cannot provide a complete snapshot", async () => {
+  test("isolates unavailable Run history and accepts only the independent terminal identity", async () => {
     const firstTransport = new MemoryTransport(async (request) => {
       if (request.method !== "initialize") throw new Error("Unexpected fixture request");
       respondInitialize(firstTransport, request);
@@ -237,9 +237,26 @@ describe("Longo TypeScript app client", () => {
           jsonrpc: "2.0",
           id: request.id,
           result: {
-            runs: [{ sessionId: "session-incomplete", runId: "run-incomplete", lifecycle: "RUNNING" }],
+            runs: [
+              { sessionId: "session-incomplete", runId: "run-incomplete", lifecycle: "RUNNING" },
+              { sessionId: "old", runId: "finished", lifecycle: "TERMINAL" },
+              { sessionId: "other", runId: "normal", lifecycle: "RUNNING" },
+            ],
           },
         });
+        return;
+      }
+      const target = (request.params as { runId: string }).runId;
+      if (target === "normal" || target === "finished") {
+        const normal = target === "normal";
+        const sessionId = normal ? "other" : "old";
+        const snapshotSequence = normal ? 1 : 80;
+        const retained = eventParams(normal ? "run/started" : "run/completed", target, snapshotSequence,
+          normal ? { state: "RUNNING" } : { finalTextChunks: 2 }, !normal);
+        transport.send({ jsonrpc: "2.0", id: request.id, result: {
+          lifecycle: normal ? "RUNNING" : "TERMINAL", sessionId, runId: target, snapshotSequence, cursor: 0,
+          events: [{ ...retained, sessionId }], nextCursor: -1, totalEvents: 1, complete: normal,
+        } });
         return;
       }
       if (request.method !== "runtime/snapshot") {
@@ -263,12 +280,20 @@ describe("Longo TypeScript app client", () => {
     });
     const client = new LongoAppClient(transport, { clientVersion: "typescript-test" });
     client.resumeInitialization(structuredClone(authoritative));
-    await expect(client.reattachRuntime()).rejects.toMatchObject({
-      reasonCode: "client.runtime-snapshot-incomplete",
-    });
-    expect(() => client.listSessions({ limit: 1, archived: false, cursor: "" })).toThrow(expect.objectContaining({
-      reasonCode: "client.invalid-state",
-    }));
+    const observed: AppEvent[] = [];
+    client.onEvent((event) => observed.push(event));
+    const snapshots = await client.reattachRuntime();
+    expect(snapshots.map((page) => page.complete)).toEqual([false, false, true]);
+    expect(client.runningWithoutHistory("run-incomplete")).toBeTrue();
+    expect(client.runningWithoutHistory("finished")).toBeFalse();
+    expect(await client.waitForTerminal("finished")).toMatchObject({ historyComplete: false });
+    expect(observed.map((event) => event.runId)).toEqual(["finished", "normal"]);
+    await expect(client.steer({ runId: "run-incomplete", inputId: "blocked", prompt: plainPromptSubmission("stop") }))
+      .rejects.toMatchObject({ reasonCode: "client.runtime-snapshot-incomplete" });
+    const settled = event("run/failed", "run-incomplete", 5, {}, true);
+    transport.send({ ...settled, params: { ...(settled.params as object), sessionId: "session-incomplete" } });
+    expect(await client.waitForTerminal("run-incomplete")).toMatchObject({ historyComplete: false });
+    expect(client.runningWithoutHistory("run-incomplete")).toBeFalse();
     await client.close();
   });
 
@@ -669,13 +694,16 @@ describe("Longo TypeScript app client", () => {
   for (const method of ["commit", "reconcile"] as const) {
     for (const scenario of [
       { outcome: "ALREADY_COMMITTED", originalReceipt: true, headObserved: true, accepted: true },
+      ...(["parentOid", "treeOid", "message"] as const).map((mismatch) => ({
+        outcome: "COMMITTED", originalReceipt: false, headObserved: true, accepted: false, mismatch,
+      })),
       { outcome: "COMMITTED", originalReceipt: false, headObserved: true, accepted: true },
       { outcome: "COMMITTED", originalReceipt: true, headObserved: true, accepted: false },
       { outcome: "ALREADY_COMMITTED", originalReceipt: true, headObserved: false, accepted: true },
       { outcome: "COMMITTED", originalReceipt: false, headObserved: false, accepted: true },
       { outcome: "COMMITTED", originalReceipt: true, headObserved: false, accepted: false },
     ] as const) {
-      test(`keeps Git receipt occurrence identity for ${method}: ${scenario.outcome}, original=${scenario.originalReceipt}, head=${scenario.headObserved}`, async () => {
+      test(`keeps Git receipt occurrence identity for ${method}: ${scenario.outcome}, original=${scenario.originalReceipt}, head=${scenario.headObserved}, mismatch=${"mismatch" in scenario ? scenario.mismatch : "none"}`, async () => {
         const operationId = "123e4567-e89b-42d3-a456-426614174000";
         const originalOperationId = "123e4567-e89b-42d3-a456-426614174001";
         const sessionId = "session-receipt-identity";
@@ -700,6 +728,7 @@ describe("Longo TypeScript app client", () => {
           branch: "main",
           message: params.message,
           committedAt: "2026-10-25T01:00:00.123456789Z",
+          ...("mismatch" in scenario ? { [scenario.mismatch]: "e".repeat(40) } : {}),
         };
         const transport = new MemoryTransport(async (request) => {
           if (request.method === "initialize") {
@@ -2142,18 +2171,18 @@ describe("Longo TypeScript app client", () => {
     })).rejects.toMatchObject({ reasonCode: "client.result-invalid" });
   });
 
-  test("binds reversible Session archive to the exact requested collection state", async () => {
+  test.each(["session_recent", "\u00a0session_recent\u00a0"])("binds archive to exact Session %s", async (sessionId) => {
     const transport = new MemoryTransport(async (request) => {
       if (request.method === "initialize") {
         respondInitialize(transport, request);
         return;
       }
       if (request.method === "session/archive") {
-        expect(request.params).toEqual({ sessionId: "session_recent", archived: true });
+        expect(request.params).toEqual({ sessionId, archived: true });
         transport.send({
           jsonrpc: "2.0",
           id: request.id,
-          result: { found: true, sessionId: "session_recent", archived: true },
+          result: { found: true, sessionId, archived: true },
         });
         return;
       }
@@ -2164,10 +2193,14 @@ describe("Longo TypeScript app client", () => {
     });
     await client.initialize();
 
+    for (const sessionId of [" session_recent", "session_recent\u0000", "\tsession_recent"]) {
+      expect(() => client.archiveSession({ sessionId, archived: true })).toThrow();
+      expect(() => client.deleteSession({ sessionId })).toThrow();
+    }
     await expect(client.archiveSession({
-      sessionId: "session_recent",
+      sessionId,
       archived: true,
-    })).resolves.toEqual({ found: true, sessionId: "session_recent", archived: true });
+    })).resolves.toEqual({ found: true, sessionId, archived: true });
   });
 
   test("binds irreversible Session deletion to the exact requested identity", async () => {
@@ -3338,8 +3371,8 @@ describe("Longo TypeScript app client", () => {
     await client.shutdown();
   });
 
-  test("validates restart-safe terminal evidence at the transcript snapshot", async () => {
-    const data = {
+  function retainedEvidenceData() {
+    return {
       taskBriefRevision: 0,
       provider: "deepseek",
       model: "deepseek-v4-flash",
@@ -3538,6 +3571,10 @@ describe("Longo TypeScript app client", () => {
       artifacts: [],
       approvalReceipts: [],
     };
+  }
+
+  test("validates restart-safe terminal evidence at the transcript snapshot", async () => {
+    const data = retainedEvidenceData();
     const parsedUsage = parseTerminalUsageEvidence(data.usage);
     expect(parsedUsage).toMatchObject({
       pricingRateBand: "peak",
@@ -3852,7 +3889,8 @@ describe("Longo TypeScript app client", () => {
               found: true,
               snapshotVersion: 4,
               beforeVersion: 5,
-              items: [],
+              items: [{ sessionVersion: 4, runId: "run_restored", occurredAt: "2026-08-09T11:00:03Z",
+                terminalType: "COMPLETED", data: retainedEvidenceData() }],
               hasMore: false,
               nextBeforeVersion: 0,
             },
@@ -3876,6 +3914,8 @@ describe("Longo TypeScript app client", () => {
     expect(result.transcript.snapshotVersion).toBe(4);
     expect(result.evidence.snapshotVersion).toBe(4);
     expect(result.transcript.items[0]?.content).toBe("Ready for review");
+    expect(result.evidence.items[0]?.runId).toBe("run_restored");
+    expect(result.criterionEvidence.runId).toBe("");
     expect(methods).toEqual(["initialize", "session/open"]);
     await client.close();
   });
@@ -4179,7 +4219,11 @@ describe("Longo TypeScript app client", () => {
           approvalPolicy: "REQUEST_APPROVAL",
           metadata: {},
         });
-        expect((await client.waitForTerminal(run.runId)).finalText).toBe(text);
+        const completed = await client.waitForTerminal(run.runId);
+        expect(completed.finalText).toBe(text);
+        expect(await client.waitForTerminal(run.runId)).toBe(completed);
+        expect(client["terminalValues"].size).toBe(0);
+        expect(client["terminalWaiters"].size).toBe(0);
       } finally {
         await client.close();
       }
@@ -5002,6 +5046,17 @@ describe("Longo TypeScript app client", () => {
         testFiles: 1,
         hiddenFiles: 0,
       },
+    });
+
+    const moved = JSON.stringify({ files: [
+      { path: "src/Main.java", operation: "move", destination: "src/test/MainTest.java" },
+      { path: "src/Main.java", operation: "create" },
+    ] });
+    const moveEvent = JSON.parse(JSON.stringify(freeform).replace(JSON.stringify(freeformPatch), JSON.stringify(moved))
+      .replace(freeformDigest, createHash("sha256").update(moved).digest("hex"))) as AppEvent;
+    expect(parseApprovalEvidence(moveEvent)).toMatchObject({
+      targets: ["src/Main.java", "src/test/MainTest.java"],
+      presentation: { kind: "apply-patch", affectedFiles: 2, testFiles: 1, hiddenFiles: 0 },
     });
 
     const unsafePatch = freeformPatch.replace("src/Main.java", "/etc/hosts");

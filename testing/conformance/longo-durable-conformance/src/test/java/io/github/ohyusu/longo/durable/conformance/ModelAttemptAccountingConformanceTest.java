@@ -683,6 +683,13 @@ class ModelAttemptAccountingConformanceTest {
 
     private void workerReplacementWaitsForTheOriginalOpenWindowWithoutRedispatchingItsReservation(boolean decorated)
             throws Exception {
+        try (var pool = DurablePostgresFixture.faultConnections(DurablePostgresFixture.fromEnvironment())) {
+            workerReplacement(pool, decorated);
+        }
+    }
+
+    // Count the original 150 ms response window on established connections, independent of login latency.
+    private void workerReplacement(DataSource database, boolean decorated) throws Exception {
         String tenant = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
         var ledger = new PostgresModelAttemptStore(database, tenant, 5);
         var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("input"), "go")), List.of(), Map.of());
@@ -857,6 +864,12 @@ class ModelAttemptAccountingConformanceTest {
     @EnumSource(ProcessRuntimeMode.class)
     void nativeDurableRunCompletesWithUnknownCostAndReopenDoesNotRepeatPhysicalAttempts(ProcessRuntimeMode mode)
             throws Exception {
+        try (var pool = DurablePostgresFixture.faultConnections(DurablePostgresFixture.fromEnvironment())) {
+            nativeRunWithUnknownCost(pool, mode);
+        }
+    }
+
+    private void nativeRunWithUnknownCost(DataSource database, ProcessRuntimeMode mode) throws Exception {
         String tenant = UUID.randomUUID().toString();
         var store = new PostgresModelAttemptStore(database, tenant, 5);
         var first = new CompletableFuture<ModelResponse>();

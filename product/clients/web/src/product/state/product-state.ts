@@ -34,6 +34,7 @@ const PRODUCT_SUBMISSION_ID_KEY = "compileflow.product.submissionId";
 const PRODUCT_SUBMISSION_SESSION_ID_KEY = "compileflow.product.submissionSessionId";
 const PRODUCT_SUBMISSION_MODEL_PROFILE_ID_KEY = "compileflow.product.submissionModelProfileId";
 const PRODUCT_SUBMISSION_CONTENT_DIGEST_KEY = "compileflow.product.submissionContentDigest";
+const REVIEW_INSTRUCTION_KEY = "compileflow.product.reviewInstruction";
 const PRODUCT_DRAFT_MODEL_PROFILE_ID_KEY = "compileflow.product.draftModelProfileId";
 const PRODUCT_DRAFT_EXECUTION_ENVIRONMENT_KEY = "compileflow.product.draftExecutionEnvironment";
 const PRODUCT_DRAFT_EXECUTION_SESSION_ID_KEY = "compileflow.product.draftExecutionSessionId";
@@ -254,10 +255,9 @@ export function withProductSubmissionId(
   draft: PromptDraft,
   inputId: string,
 ): PromptDraft {
-  const metadata: Record<string, string> = {
-    ...draft.metadata,
-    [PRODUCT_SUBMISSION_ID_KEY]: inputId,
-  };
+  const metadata: Record<string, string> = { ...draft.metadata };
+  if (inputId) metadata[PRODUCT_SUBMISSION_ID_KEY] = inputId;
+  else delete metadata[PRODUCT_SUBMISSION_ID_KEY];
   delete metadata[PRODUCT_SUBMISSION_SESSION_ID_KEY];
   delete metadata[PRODUCT_SUBMISSION_MODEL_PROFILE_ID_KEY];
   delete metadata[PRODUCT_SUBMISSION_CONTENT_DIGEST_KEY];
@@ -339,6 +339,7 @@ export function withoutProductDraftControls(draft: PromptDraft): PromptDraft {
   delete metadata[PRODUCT_DRAFT_MODEL_PROFILE_ID_KEY];
   delete metadata[PRODUCT_DRAFT_EXECUTION_ENVIRONMENT_KEY];
   delete metadata[PRODUCT_DRAFT_EXECUTION_SESSION_ID_KEY];
+  delete metadata[REVIEW_INSTRUCTION_KEY];
   delete metadata[PRODUCT_PREPARED_VERIFICATION_KEY];
   delete metadata[PRODUCT_APPROVAL_POLICY_KEY];
   delete metadata[PRODUCT_COLLABORATION_MODE_KEY];
@@ -369,6 +370,7 @@ export function appendReviewCommentToDraft(
   }
   return {
     ...draft,
+    metadata: existing.length === 0 ? { ...draft.metadata, [REVIEW_INSTRUCTION_KEY]: prompt } : draft.metadata,
     parts: [
       ...draft.parts,
       ...(draft.parts.length > 0 && existing.length === 0
@@ -395,8 +397,13 @@ export function removeReviewCommentFromDraft(
   const parts = draft.parts.filter((part) => !(part.type === "reference"
     && part.reference.type === "review-comment"
     && part.reference.id === commentId));
+  if (reviewCommentsInDraft({ ...draft, parts }).length > 0) return { ...draft, parts };
+  const metadata = { ...draft.metadata };
+  prompt = metadata[REVIEW_INSTRUCTION_KEY] ?? prompt;
+  delete metadata[REVIEW_INSTRUCTION_KEY];
+  draft = { ...draft, metadata };
   const next = { ...draft, parts };
-  if (reviewCommentsInDraft(next).length > 0 || prompt.length === 0) return next;
+  if (prompt.length === 0) return next;
 
   const previousIndex = Math.min(removedIndex - 1, parts.length - 1);
   const previous = parts[previousIndex];

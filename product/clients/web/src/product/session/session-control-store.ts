@@ -1,5 +1,5 @@
 import {
-  LongoSessionClient, requireSessionObservation, secureRandomUuid, acceptedSessionLookup, readSessionOutputs,
+  AppProtocolViolation, LongoSessionClient, assertSessionOfferFits, requireSessionObservation, secureRandomUuid, acceptedSessionLookup, readSessionOutputs,
   sessionObject, sessionText, sessionOpaque, readSessionModelProgressPreview, readSessionPauseState, readSessionPauseSupport,
   type OriginalSessionCommand, type SessionAuthorityInfo, type SessionCommandResult,
   type SessionDocument, type SessionTargetParams, type TurnTargetParams, type SessionModelProgressPreview,
@@ -8,7 +8,7 @@ import {
 } from "@ohyusu/longo-app-client/client";
 
 import { withSessionJournalLock, type SessionIntentStorage } from "./session-journal-storage";
-import { parseDeliveries, parseTaskReference, mergeDeliveries, taskReference } from "./session-task-reference";
+import { parseDeliveries, parseTaskReference, mergeDeliveries, sameDelivery, taskReference } from "./session-task-reference";
 export type { SessionIntentStorage } from "./session-journal-storage";
 
 /** Per-browser outstanding offer bound; it does not replace authority command admission. */
@@ -28,7 +28,7 @@ export interface SessionOperationReview { readonly interaction: SessionDocument;
 export interface SessionControlState {
   readonly authority: SessionAuthorityInfo;
   readonly parentScope: string;
-  readonly submissionReadiness: "UNAVAILABLE" | "READY" | "NOT_READY" | "UNKNOWN";
+  readonly submissionReadiness: "UNAVAILABLE" | "READY" | "NOT_READY" | "WAITING_FOR_CAPACITY" | "UNKNOWN";
   readonly commands: readonly SessionCommandCard[];
   readonly instructionDraft: string;
   readonly selection?: TurnTargetParams | SessionTargetParams;
@@ -73,7 +73,7 @@ export class SessionControlStore {
   private state: SessionControlState;
   private readonly listeners = new Set<() => void>();
   // Unsent edits live only in this workbench. The command journal retains offered originals.
-  private readonly instructionDrafts = new Map<string, { text: string; commandKey?: string }>();
+  private readonly instructionDrafts = new Map<string, { owner: SessionTargetParams | TurnTargetParams; text: string; commandKey?: string }>();
   private readonly storageKey: string;
   private storedCommandJournal: string | null;
   private readonly deliveryStorageKey: string;
@@ -123,8 +123,8 @@ export class SessionControlStore {
   private refreshDeliveryJournal = (): boolean => {
     try {
       const deliveryIntents = this.readOriginalDeliveries();
-      // Deliveries are append-only. The reader checks existing identities for conflicts.
-      if (deliveryIntents.length !== this.state.deliveryIntents.length) this.publish({ deliveryIntents });
+      if (deliveryIntents.length !== this.state.deliveryIntents.length
+        || deliveryIntents.some((item, index) => item !== this.state.deliveryIntents[index])) this.publish({ deliveryIntents });
       return true;
     } catch (cause) {
       this.publish({ diagnostic: message(cause) });
@@ -139,10 +139,10 @@ export class SessionControlStore {
       if (this.state.busy) throw new Error("Wait for the current Session operation");
       const { ref, deliveryIntents: incoming } = parseTaskReference(text);
       const inspect = () => {
-        const stored = this.readStoredDeliveries();
+        const stored = this.readOriginalDeliveries();
         const merged = mergeDeliveries(stored, incoming);
         return { needsWrite: merged.length !== stored.length,
-          deliveryIntents: mergeDeliveries(this.state.deliveryIntents, merged) };
+          deliveryIntents: merged };
       };
       let observed = inspect();
       generation = ++this.referenceOpenGeneration;
@@ -245,7 +245,9 @@ export class SessionControlStore {
         const readiness = await this.client.workspaceReadiness({ scope: selected.scope, sessionId: selected.sessionId });
         if (!current()) return;
         const failure = readiness.preparationFailure[0];
-        let diagnostic = failure === undefined ? undefined : failure.reasonCode === "VOLUME_SPACE_BUDGET_EXCEEDED"
+        let diagnostic = readiness.state === "WAITING_FOR_CAPACITY"
+          ? "Workspace preparation is queued until a slot becomes available. Refresh to check progress. No submission was sent."
+          : failure === undefined ? undefined : failure.reasonCode === "VOLUME_SPACE_BUDGET_EXCEEDED"
           ? "Workspace preparation failed because available disk space is below the required reserve. No submission was sent."
           : "Workspace preparation failed. Review the recorded preparation failure before continuing. No submission was sent.";
         let observed: SessionDocument | undefined;
@@ -440,13 +442,23 @@ export class SessionControlStore {
       const preview = this.state.deliveryPreview;
       if (preview?.outcome !== "READY" || preview.reviewRef !== this.state.workspaceReview?.reviewRef)
         throw new Error("Preview the current reviewed workspace first");
+      // Only the original authority can establish which retained operations
+      // are complete. Observation never retries a delivery. Do it outside the
+      // browser lock, then compare the immutable original again under lock.
+      const before = this.readOriginalDeliveries();
+      const retired = before.length < 128 || before.some(p => p.scope === preview.scope
+        && p.sessionId === preview.sessionId && p.reviewRef === preview.reviewRef)
+        ? undefined : await this.completedDelivery(before);
       const { deliveryIntents, params } = await withSessionJournalLock(this.storage, this.deliveryStorageKey, () => {
         if (this.state.deliveryPreview !== preview || preview.reviewRef !== this.state.workspaceReview?.reviewRef)
           throw new Error("Preview the current reviewed workspace first");
-        const originals = this.readOriginalDeliveries();
+        let originals = this.readOriginalDeliveries();
         if (originals.some(p => p.scope === preview.scope && p.sessionId === preview.sessionId && p.reviewRef === preview.reviewRef))
           return { deliveryIntents: originals, params: undefined };
-        if (originals.length >= 128) throw new Error("Retained delivery capacity reached");
+        if (originals.length >= 128 && retired !== undefined) {
+          originals = originals.filter((item) => !sameDelivery(item, retired));
+        }
+        if (originals.length >= 128) throw new Error("No confirmed delivery can be retired. Retained operations were kept.");
         const params = parseDeliveries(JSON.stringify([{ scope: preview.scope, sessionId: preview.sessionId, reviewRef: preview.reviewRef,
           operationId: secureRandomUuid(), expectedHeadOid: preview.headOid, expectedTreeOid: preview.treeOid,
           previewDigest: preview.previewDigest, message: message.trim() }]))[0]!;
@@ -465,8 +477,29 @@ export class SessionControlStore {
     return stored === null ? [] : parseDeliveries(stored);
   }
   private readOriginalDeliveries(): readonly SessionDeliveryCommitParams[] {
-    // Existing controls keep their exact immutable object when another tab appends an original.
-    return mergeDeliveries(this.state.deliveryIntents, this.readStoredDeliveries());
+    // Preserve object identity for active controls without resurrecting a
+    // settled original retired by another tab while this page was asleep.
+    const stored = this.readStoredDeliveries();
+    const previous = this.state.deliveryIntents.filter((item) => stored.some((saved) =>
+      saved.operationId === item.operationId || (item.scope === saved.scope && item.sessionId === saved.sessionId
+        && item.reviewRef === saved.reviewRef)));
+    return mergeDeliveries(previous, stored);
+  }
+  private async completedDelivery(originals: readonly SessionDeliveryCommitParams[]) {
+    for (const original of originals) {
+      try {
+        const result = await this.client.deliveryReconcile(original);
+        const receipt = result.receipt[0];
+        if (result.deliveryComplete && receipt && result.operationId === original.operationId
+          && result.scope === original.scope && result.sessionId === original.sessionId
+          && result.reviewRef === original.reviewRef && receipt.operationId === original.operationId
+          && receipt.parentOid === original.expectedHeadOid && receipt.treeOid === original.expectedTreeOid
+          && receipt.message === original.message) return original;
+      } catch {
+        // Unavailable originals are never candidates for retirement.
+      }
+    }
+    return undefined;
   }
   async reconcileDelivery(original: SessionDeliveryCommitParams): Promise<void> {
     await this.action(async () => {
@@ -497,12 +530,16 @@ export class SessionControlStore {
     await this.send({ method: "session/create", params: { parentScope: this.state.parentScope, commandKey: secureRandomUuid(),
       intentVersion: "cfa.command-intent/1", request: this.state.authority.defaultCreateRequest, retryOriginal: false } });
   }
+  /** Include hidden Sessions. The command journal cannot restore unsent edits. */
+  instructionDraftOwner(): SessionTargetParams | TurnTargetParams | undefined {
+    return this.instructionDrafts.values().next().value?.owner;
+  }
   editInstruction(text: string): void {
     const selection = this.state.selection;
     if (selection === undefined) return;
     const slot = instructionSlot(selection);
     if (text.length === 0) this.instructionDrafts.delete(slot);
-    else this.instructionDrafts.set(slot, { text });
+    else this.instructionDrafts.set(slot, { owner: selection, text });
     this.publish({ instructionDraft: text });
   }
   async submit(text: string): Promise<void> {
@@ -657,8 +694,8 @@ export class SessionControlStore {
       const slot = instructionSlot(original.params);
       if (this.instructionDrafts.get(slot)?.commandKey === original.params.commandKey) {
         this.instructionDrafts.delete(slot);
-        if (this.state.selection !== undefined && instructionSlot(this.state.selection) === slot)
-          this.publish({ instructionDraft: "" });
+        const visible = this.state.selection !== undefined && instructionSlot(this.state.selection) === slot;
+        this.publish(visible ? { instructionDraft: "" } : {});
       }
     }
     const target = commandTarget(accepted);
@@ -731,7 +768,7 @@ export class SessionControlStore {
     if (previous !== undefined) { original = previous.original; retryOriginal = true; }
     const work = async () => {
       // Work already queued from a current snapshot may append after another renderer releases the lock.
-      if (!retryOriginal && this.storage.getItem(this.storageKey) !== this.storedCommandJournal) {
+      if (!retryOriginal && !isControl(command) && this.storage.getItem(this.storageKey) !== this.storedCommandJournal) {
         throw new Error("Another workbench changed the retained commands. Reopen this task before sending new work.");
       }
       const offeredCard = await this.editCommandJournal(() => {
@@ -752,6 +789,11 @@ export class SessionControlStore {
           ? "Unconfirmed control capacity reached; look up or retry the original control"
           : "Unconfirmed or active work capacity reached; control commands remain available");
         original = parseRetained(JSON.stringify([command]))[0]!;
+        try { assertSessionOfferFits(original); }
+        catch (cause) {
+          if (!(cause instanceof AppProtocolViolation) || cause.reasonCode !== "client.request-too-large") throw cause;
+          throw new Error("This request is too large to send. Shorten the input and try again.");
+        }
         const card: SessionCommandCard = { original };
         this.saveCommands([...this.state.commands, card]);
         return card;
@@ -990,7 +1032,7 @@ function parseJournal(text: string): SessionCommandCard[] {
   if (text.length > 4_194_304) throw new Error("Retained command size exceeded");
   const entries: unknown = JSON.parse(text);
   if (!Array.isArray(entries) || entries.length > 288) throw new Error("Invalid original command journal");
-  return entries.map(raw => {
+  return entries.map((raw): SessionCommandCard => {
     const entry = sessionObject(raw);
     const original = parseRetained(JSON.stringify([entry.original ?? entry]))[0]!;
     if (entry.accepted === undefined) return { original };
@@ -999,6 +1041,16 @@ function parseJournal(text: string): SessionCommandCard[] {
       commandView: { receipt: sessionObject(saved.declaration).receipt! } }, saved as unknown as SessionCommandResult)!;
     const accepted = { ...observed, projectionFailure: sessionText(saved.projectionFailure) };
     return { original, accepted, ...(entry.retired === true && !accepted.projectionFailure ? { retired: true } : {}) };
+  }).filter(card => {
+    // Older clients journaled a submission before validating the wire size. Only
+    // discard originals that could not fit even the shorter retry frame. A missing
+    // receipt by itself never proves a command was not sent.
+    if (card.accepted !== undefined || card.original.method !== "session/submit") return true;
+    try { assertSessionOfferFits(card.original, true); return true; }
+    catch (cause) {
+      if (cause instanceof AppProtocolViolation && cause.reasonCode === "client.request-too-large") return false;
+      throw cause;
+    }
   });
 }
 

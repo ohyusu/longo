@@ -42,6 +42,15 @@ describe("native Windows mock Provider Tool evidence", () => {
     role: "tool", tool_call_id: "list-1",
     content: "[CompileFlow tool result facts v1]\n" + JSON.stringify({ ...fact, ...fields }) + "\n[Tool-owned output follows]\n{}",
   });
+  test("matches the question answer only in the exact successful result", () => {
+    const question = { role: "assistant", content: "Option A or Option B" };
+    const original = message({ toolName: "ask_user" });
+    for (const answer of ["Option A", "Option B"]) {
+      const tool = { ...original, content: original.content.slice(0, -2) + JSON.stringify({ answer }) };
+      assert.equal(hasSuccessfulToolReceipt({ messages: [question, tool] }, "list-1", "ask_user", "Option A"),
+        answer === "Option A");
+    }
+  });
   test("requires one original successful Tool receipt", () => {
     assert.equal(hasSuccessfulToolReceipt({ messages: [message()] }, "list-1", "list_files"), true);
     for (const messages of [

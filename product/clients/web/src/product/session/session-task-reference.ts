@@ -54,13 +54,17 @@ export function parseTaskReference(text: string): {
   return { ref, deliveryIntents };
 }
 
+export function sameDelivery(left: SessionDeliveryCommitParams, right: SessionDeliveryCommitParams): boolean {
+  return deliveryFields.every(key => left[key] === right[key]);
+}
+
 export function mergeDeliveries(retained: readonly SessionDeliveryCommitParams[], incoming: readonly SessionDeliveryCommitParams[]): readonly SessionDeliveryCommitParams[] {
   const merged = [...retained];
   for (const p of incoming) {
     const existing = merged.find(item => item.operationId === p.operationId
       || (item.scope === p.scope && item.sessionId === p.sessionId && item.reviewRef === p.reviewRef));
     if (existing === undefined) merged.push(p);
-    else if (!deliveryFields.every(key => existing[key] === p[key])) throw new Error("Conflicting original delivery reference");
+    else if (!sameDelivery(existing, p)) throw new Error("Conflicting original delivery reference");
   }
   parseDeliveries(JSON.stringify(merged));
   return Object.freeze(merged);

@@ -407,7 +407,7 @@ public final class AppServerRuntime {
                     "The read_ identity namespace is reserved for terminal cursor reads");
         }
         RequestLedger.Lookup lookup = cursorRead ? new RequestLedger.Lookup(null, false)
-                : ledger.lookup(request.id(), fingerprint);
+                : ledger.lookup(request.id(), fingerprint, request.method());
         if (lookup.response() != null) {
             return new Dispatch(lookup.response(), () -> {});
         }
@@ -569,7 +569,7 @@ public final class AppServerRuntime {
         AppProtocol.RuntimeSnapshotParams params = ProtocolJson.params(request, AppProtocol.RuntimeSnapshotParams.class);
         AppServerRunContext context = requireRun(request, params.runId());
         RunEventProjector current = context.projection();
-        RunEventProjector.SnapshotPage page =
+        RunEventHistory.SnapshotPage page =
                 current.snapshot(params.snapshotSequence(), params.cursor(), params.maxEvents());
         AppProtocol.RuntimeLifecycle state =
                 page.terminal() ? AppProtocol.RuntimeLifecycle.TERMINAL : AppProtocol.RuntimeLifecycle.RUNNING;
@@ -1161,19 +1161,24 @@ public final class AppServerRuntime {
                 AppProtocol.AppErrorReason.CAPABILITY_NOT_NEGOTIATED,
                 "The host does not advertise retained Session inputs"));
         SessionId sessionId = SessionId.of(params.sessionId());
-        List<SessionInputItem> actionable = inbox
-            .snapshot(sessionId)
-            .stream()
-            .filter(item -> item.status().active() || item.status() == SessionInputStatus.NOT_APPLIED)
+        var actionable = host.sessionInputSnapshot(sessionId).stream()
+            .filter(binding -> binding.item().status().active() || binding.item().status() == SessionInputStatus.NOT_APPLIED)
             .toList();
         if (actionable.size() > AppProtocolLimits.MAX_SESSION_INPUT_ITEMS) {
             throw new IllegalStateException("Session input inbox exceeded the protocol bound");
         }
-        List<AppProtocol.SessionInputItem> items =
-                actionable
-            .stream()
-            .map(item -> projectSessionInput(sessionId, item))
-            .toList();
+        // Reserve space for identities, status, timestamps and session/open. Each safe UTF-16
+        // unit consumes at most six bytes in escaped JSON. Full inputs remain available by ID.
+        int perInput = Math.min(4_096, 65_536 / Math.max(1, actionable.size()));
+        var items = actionable.stream().map(binding -> {
+            Optional<CodeSessionInputPrompt> prompt;
+            try {
+                prompt = binding.editablePrompt();
+            } catch (CodeSessionInputPrompt.UnsupportedProjectionException unsupported) {
+                prompt = Optional.empty();
+            }
+            return projectSessionInput(binding.item(), prompt, perInput);
+        }).toList();
         return new AppProtocol.SessionInputListResult(params.sessionId(), items);
     }
 
@@ -1248,11 +1253,16 @@ public final class AppServerRuntime {
         } catch (CodeSessionInputPrompt.UnsupportedProjectionException unsupported) {
             prompt = Optional.empty();
         }
+        return projectSessionInput(item, prompt, 4_096);
+    }
+
+    private static AppProtocol.SessionInputItem projectSessionInput(SessionInputItem item,
+            Optional<CodeSessionInputPrompt> prompt, int maxChars) {
         String displayText = prompt
             .map(CodeSessionInputPrompt::prompt)
             .map(CodePromptResolution::displayObjective)
             .orElseGet(item.message()::requireTextOnly);
-        InputPreview preview = InputPreview.from(displayText.isEmpty() ? "[No visible text]" : displayText);
+        InputPreview preview = InputPreview.from(displayText.isEmpty() ? "[No visible text]" : displayText, maxChars);
         return new AppProtocol.SessionInputItem(item.message().id().value(), item.targetRunId().value(),
                 AppProtocol.SessionInputPlacement.valueOf(item.placement().name()),
                 AppProtocol.SessionInputStatus.valueOf(item.status().name()), item.revision(), preview.text(),

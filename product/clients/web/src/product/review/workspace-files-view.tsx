@@ -83,6 +83,8 @@ export function WorkspaceFilesView({
       setSearchState("idle");
       return;
     }
+    resetPreview();
+    setResult(emptySearch);
     setSearchState("loading");
     const timer = window.setTimeout(() => {
       void search(exact, "workspace").then((found) => {
@@ -103,7 +105,7 @@ export function WorkspaceFilesView({
       window.clearTimeout(timer);
       searchGeneration.current++;
     };
-  }, [query, search]);
+  }, [query, resetPreview, search]);
 
   const openTarget = useCallback((target: WorkspaceFileLink) => {
     if (openFile === undefined) return;

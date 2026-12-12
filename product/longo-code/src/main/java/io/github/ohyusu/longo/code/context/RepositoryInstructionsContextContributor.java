@@ -114,7 +114,12 @@ public final class RepositoryInstructionsContextContributor implements ContextCo
             .filter(instruction -> instruction.directory().isEmpty())
             .mapToInt(LoadedInstruction::bytes)
             .sum();
-        return instructionItems(applicable, Math.max(0, MAX_PROJECTED_BYTES - rootBytes), "scoped", capturedAt, digest);
+        int available = Math.max(0, MAX_PROJECTED_BYTES - rootBytes);
+        if (applicable.stream().mapToLong(LoadedInstruction::bytes).sum() > available) {
+            applicable = applicable.stream().sorted(java.util.Comparator
+                    .comparingInt(LoadedInstruction::precedence).reversed()).toList();
+        }
+        return instructionItems(applicable, available, "scoped", capturedAt, digest);
     }
 
     private static boolean appliesTo(String directory, String target) {
@@ -153,6 +158,15 @@ public final class RepositoryInstructionsContextContributor implements ContextCo
                 .metadata(metadata)
                 .build());
             remaining -= projectedBytes;
+        }
+        if ("scoped".equals(phase) && result.size() < instructions.size()) {
+            String firstOmitted = instructions.get(result.size()).path();
+            result.add(ContextItem.builder("scope-incomplete",
+                    "Nested instructions were omitted by the context limit. Read the applicable AGENTS.md files "
+                            + "before editing, starting with " + firstOmitted, observedAt)
+                .metadata(Map.of("projection.phase", phase, "projected.truncated", "true",
+                        "path", firstOmitted, "projected.bytes", "0", "snapshot.sha256", snapshotDigest))
+                .build());
         }
         return List.copyOf(result);
     }

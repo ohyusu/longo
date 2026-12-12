@@ -25,6 +25,11 @@ public sealed interface ModelStreamEvent
                 throw new IllegalArgumentException("text delta must not be empty");
             }
         }
+
+        @Override
+        public final String toString() {
+            return "OutputTextDelta[characters=" + text.length() + "]";
+        }
     }
 
     /**
@@ -68,6 +73,11 @@ public sealed interface ModelStreamEvent
                 throw new IllegalArgumentException("complete tool call deltas require callId and toolName");
             }
         }
+
+        @Override
+        public final String toString() {
+            return "ToolCallDelta[index=" + index + ", characters=" + argumentsDelta.length() + ", complete=" + complete + "]";
+        }
     }
 
     /**
@@ -90,6 +100,11 @@ public sealed interface ModelStreamEvent
         public ProviderEvent {
             code = ApiValues.requireText(code, "code", 128);
             attributes = ApiValues.immutableStringMap(attributes, "attributes", 127, 256, 8_192, 65_000);
+        }
+
+        @Override
+        public final String toString() {
+            return "ProviderEvent[attributes=" + attributes.size() + "]";
         }
     }
 }

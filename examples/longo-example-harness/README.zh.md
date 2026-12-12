@@ -76,5 +76,5 @@ Local 保存的是当前进程 incarnation 的事实，不支持跨进程恢复�
 完成此例后，可用 [独立 Research 应用](../managed-application-standalone/README.zh.md) 编写自己的固定资料 READ 工具；
 其默认 Local POM 不引入 CF、Service 或数据库。需要 HTTP 时使用
 [Local v1 入口](../../services/longo-http/README.zh.md)；需要持久执行时按 Research 的显式 Managed 路径准备服务。
-通用 Managed READ 作者不提供强审批 WRITE；当前强审批由 Refund / Workspace 专门运行时承接。
+通用 Managed READ 作者不提供强审批 WRITE。退款和工作区分别有专门的运行时。独立业务写入可参考 [BusinessWrite 示例](../managed-application-standalone/README.zh.md)，需要 `BUSINESS_OPERATIONS`、独立的 ACTIVE 资格，以及在同一事务中原子提交业务变更与永久回执。
 共同接口不代表相同持久保证，受控示例也不测量真实任务质量或首次集成成本。

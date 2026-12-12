@@ -224,6 +224,20 @@ describe("product onboarding", () => {
     expect(await configuration.read()).toBeUndefined();
   });
 
+  test("offline doctor never validates Managed as a local runtime", async () => {
+    const fixture = await doctorFixture();
+    const output = new TextOutput();
+    let probed = false;
+    const result = await runProductManagementCommand({ kind: "doctor", json: true, checkCredential: false }, {
+      environment: { LONGO_WORKSPACE: fixture.root, LONGO_EXECUTION_MODE: "managed" },
+      configurationStore: fixture.configuration, runtimePath: fixture.runtime, output, interactive: false,
+      runtimeProbe: async () => { probed = true; throw new Error("unexpected runtime"); },
+    });
+    expect(result).toBe(1);
+    expect(output.text).toContain("Offline doctor cannot validate");
+    expect(probed).toBeFalse();
+  });
+
   test("doctor uses a placeholder for the real Runtime preflight and never forwards the secret", async () => {
     const fixture = await doctorFixture();
     const output = new TextOutput();

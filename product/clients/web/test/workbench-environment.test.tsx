@@ -421,6 +421,8 @@ describe("New-task execution environment", () => {
     const first = render(tree());
     await waitFor(() => expect(screen.getByTestId("composer").dataset.environment).toBe("local"));
     fireEvent.click(screen.getByText("Choose Worktree"));
+    fireEvent.click(screen.getByText(/开始实施|Build a change/u));
+    expect(screen.getByTestId("composer").dataset.environment).toBe("worktree");
     fireEvent.click(screen.getByText("Edit draft"));
     fireEvent.click(screen.getByText("Submit draft"));
     await waitFor(() => expect(createManagedWorktree).toHaveBeenCalledOnce());

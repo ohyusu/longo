@@ -250,9 +250,9 @@ if admission["counts"] != {
     "reverifiedEnvelopeTasks": 2,
     "admittedTasks": 0,
     "repositories": 1,
-    "officialImagesExecutedWithRealEngine": 2,
-    "officialImagesProvenPreparationReady": 2,
-    "officialImagesProvenOfflineTestReady": 2,
+    "officialImagesExecutedWithRealEngine": 0,
+    "officialImagesProvenPreparationReady": 0,
+    "officialImagesProvenOfflineTestReady": 0,
     "promptVerifierContractsReviewed": 0,
     "officialImagesEligibleForModelTrial": 0,
 }:

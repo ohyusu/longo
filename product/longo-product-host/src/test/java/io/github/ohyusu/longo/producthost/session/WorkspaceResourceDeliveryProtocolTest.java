@@ -31,6 +31,38 @@ class WorkspaceResourceDeliveryProtocolTest {
         }
     }
 
+    @Test void restartReusesOnlyTheCompletePreparingGroupForEachOriginalAuthority() throws Exception {
+        try (var f = fixture()) {
+            var plan = cleanPlan(f.plan());
+            var delivery = group(f.data(), plan, authority(plan, "restart-delivery"));
+            var action = WorkspaceResourceAttempt.Action.SNAPSHOT_IMPORT;
+            var resource = new WorkspaceResourceGroup.Identity(f.data(), plan.storeId(), plan.ownerSessionId(),
+                    plan.ownerKey(), plan.resourceOperationId(), delivery.planDigest(), UUID.randomUUID(), UUID.randomUUID(),
+                    action, WorkspaceResourceGroup.required(plan, action));
+            for (var identity : List.of(resource, delivery)) {
+                OwnerPrivateStateFiles.privateDirectory(identity.operationDirectory(), "restart fixture");
+                var original = WorkspaceResourceGroup.begin(identity);
+                var path = identity.groupPath();
+                byte[] expected = Files.readAllBytes(path);
+                Path pending = path.resolveSibling("group.json.preparing");
+                Files.move(path, pending, StandardCopyOption.ATOMIC_MOVE);
+                var restarted = new WorkspaceResourceGroup.Identity(identity.dataDirectory(), identity.storeId(),
+                        identity.ownerSessionId(), identity.ownerKey(), identity.resourceOperationId(), identity.planDigest(),
+                        UUID.randomUUID(), UUID.randomUUID(), identity.action(), identity.requiredWorkspaces(), identity.deliveryAuthority());
+                var foreign = new WorkspaceResourceGroup.Identity(identity.dataDirectory(), UUID.randomUUID(),
+                        identity.ownerSessionId(), identity.ownerKey(), identity.resourceOperationId(), identity.planDigest(),
+                        UUID.randomUUID(), UUID.randomUUID(), identity.action(), identity.requiredWorkspaces(), identity.deliveryAuthority());
+                assertThrows(IllegalStateException.class, () -> WorkspaceResourceGroup.begin(foreign));
+                assertFalse(Files.exists(path));
+                assertArrayEquals(expected, Files.readAllBytes(pending));
+                assertEquals(original, WorkspaceResourceGroup.begin(restarted));
+                assertArrayEquals(expected, Files.readAllBytes(path));
+                assertFalse(Files.exists(pending));
+                assertEquals(original, WorkspaceResourceGroup.read(path));
+            }
+        }
+    }
+
     @Test void originalReadyMetadataAndDeliveryAuthorityAreBothRequiredWhileFullUnionRemainsRetained() throws Exception {
         try (var f = fixture()) {
             var plan = cleanPlan(f.plan());

@@ -7,7 +7,7 @@
 > 适用范围：第一方 Coding Agent 客户端与宿主之间的 App Protocol 边界，由 stdio 或 WebSocket transport 承载。\
 > 非目标：通用 RPC 框架、MCP/A2A 替代品、多租户服务、Durable Session Server 或 OS sandbox。
 
-App Protocol 2 的 `session/workspaceReadiness` 返回必填字段 `preparationFailure`，为空数组或仅含一项。只有 `NOT_READY` 可以包含已核实的本次准备失败，记录原 `operationId` 和 `attemptId`，原因限于 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。它不表示会话已经结束，不允许据此重试，也不代表所有准备失败都能观察到。`initialize` 请求版本不匹配时返回 `VERSION_MISMATCH`。命令意图、WebSocket 传输和 Desktop 启动消息分别管理版本。
+App Protocol 2 的 `session/workspaceReadiness` 返回必填字段 `preparationFailure`，为空数组或仅含一项。`WAITING_FOR_CAPACITY` 表示主机已保留创建请求，正在等待工作区准备名额。名额空出后，主机会重新处理原请求。请刷新状态，等到 `READY` 再提交。排队期间没有失败的工作进程记录。只有 `NOT_READY` 可以包含已核实的本次准备失败，记录原 `operationId` 和 `attemptId`，原因限于 `VOLUME_SPACE_BUDGET_EXCEEDED` 或 `PREPARATION_FAILED`。它不表示会话已经结束，不允许据此重试，也不代表所有准备失败都能观察到。`initialize` 请求版本不匹配时返回 `VERSION_MISMATCH`。命令意图、WebSocket 传输和 Desktop 启动消息分别管理版本。
 
 ## 1. 产品边界
 
@@ -84,10 +84,10 @@ stateDiagram-v2
 | JSON nesting | 32 |
 | JSON token | 100,000 |
 | request id | 1–160 chars |
-| retained legacy request identities | 4,096 / process；`read_` 命名空间的 `terminal/read` 游标查询除外 |
-| retained replay responses | 4 MiB；身份事实不会随 response bytes 一起遗忘 |
+| retained legacy request identities | 共 4,096 个。普通请求可用 3,840 个，观察和重连可再用 128 个，最后 128 个保留给控制请求。`read_` 命名空间的 `terminal/read` 游标查询除外 |
+| retained replay responses | 4 MiB。响应字节被淘汰后，仍在账本内的身份继续有效 |
 | ordinary requests in flight | 32；覆盖排队、调用、等待结果及 Writer 接管前的响应 |
-| control requests in flight | 8；`turn/cancel`、`interaction/respond`、`run/cancel`、`approval/respond`、`question/answer` 共用 |
+| control requests in flight | 8；`turn/pause`、`turn/resume`、`turn/cancel`、`interaction/respond`、`run/cancel`、`approval/respond`、`question/answer` 共用 |
 | writer queue | 128 frames / 4 MiB；满队列最多等待 5 秒 |
 | artifact page | 64 KiB decoded bytes |
 | Product artifact object | 16 MiB；workspace 总预算 256 MiB，最多 256 个 committed object / 16 个 active upload |
@@ -111,7 +111,7 @@ stateDiagram-v2
 
 产品 Host 方法使用有界连接账本：同一 `id`、method 与 canonical params 的重复请求精确重放已保留
 response；同一 `id` 的不同内容返回 `protocol.request-id-reused`；response bytes 因预算被淘汰后返回
-`protocol.duplicate-not-replayable`，绝不重新执行请求。
+`protocol.duplicate-not-replayable`，前提是账本仍保留该请求身份。容量紧张时，账本可回收已完成的可重复读取请求，例如 `runtime/snapshot`、`runtime/list` 和 `session/list`。每次轮询应使用新 ID。产生效果的请求身份与未完成的读取仍保留。没有可用名额时拒绝新身份。
 
 原生 Session/Turn/Interaction 方法沿原 authority 处理，其业务幂等由原 `CommandKey` 与完整 intent
 负责，不使用连接 response cache 替代 authority 复查。所有异步请求共享连接内的在途关联检查：
@@ -129,7 +129,7 @@ canonical 内容完全相同的重发合并为原在途请求，只调用一次 
 | `initialize` | NEW | 协议版本与客户端 capability 协商；随后发 `initialized` |
 | `runtime/attach` | INITIALIZED | 空参数；等待原初始化发布与原保留 Run 恢复结束后，返回首次冻结的 `InitializeResult`；不重新协商或重置请求身份 |
 | `runtime/list` | INITIALIZED | 读取当前仍保留投影的 Run 清单，供接入时重建成员身份 |
-| `runtime/snapshot` | INITIALIZED | 按精确 Run 身份与稳定快照水位读取投影页，随后接续更高水位的实时事件 |
+| `runtime/snapshot` | INITIALIZED | 按精确 Run 身份与稳定快照水位读取投影页，随后接续更高水位的实时事件。终态快照在 `complete=false` 时可以只返回一条终态事件，此前历史仍不完整 |
 | `session/list` | INITIALIZED/TERMINAL | 按 `archived` 精确选择 active 或 archived 集合，从 Host 读取最多 100 条、按更新时间倒序的持久 Session 摘要、不可变 provider/model/reasoning/output 档案、`COMPLETED/INCOMPLETE` committed-tail，以及最近保留的 `taskOutcome` 产品投影；这些字段供客户端显示 Task/Work Thread，不创建第二套 Task 存储，也不打开 Provider/任务 |
 | `session/rename` | INITIALIZED/TERMINAL | 原子更新一条持久 Session 的用户可见任务标题；不改变 transcript、执行档案、证据或任务状态 |
 | `session/archive` | INITIALIZED/TERMINAL | 将一条已有 committed history 的 Session 可逆地移入或移出 archived 集合；归档不改写、不移动、不删除 transcript、任务结果和证据，恢复后才能再次进入任务 |
@@ -157,7 +157,7 @@ canonical 内容完全相同的重发合并为原在途请求，只调用一次 
 | `approval/grant/list` | INITIALIZED/TERMINAL | 列出指定逻辑 Session 的 process-local grant 与当前 canonical workspace 的持久 grant；不读 Session Store，不打开任务 |
 | `approval/grant/revoke` | INITIALIZED/TERMINAL | 按 Runtime-issued opaque scope 精确撤销一个授权并返回 echo receipt |
 | `artifact/read` | TERMINAL | 读取 terminal outcome 已公开的 opaque artifact range |
-| `workspace/diff` | TERMINAL | 读取 terminal immutable change page |
+| `workspace/diff` | TERMINAL | 读取终态变更页。游标为零时省略 `snapshotId`，后续每页携带首次返回的 `snapshotId` 和上一页的 `nextCursor` |
 | `runtime/shutdown` | INITIALIZED/RUNNING/TERMINAL | response 写出后停止进程生命周期 |
 
 唯一 server notification 是 `run/event`。`sequence` 与 `eventId` 唯一性在 process-scope（当前仅
@@ -276,7 +276,7 @@ Delivery Evidence 中显示真正的 verification admission，并对 `ANSWERED` 
 `eventProjectionComplete=true` 时还要求终态 input/output 与逐轮 `assistant/end` 累加完全一致。Provider
 没有上报 cost 或 token 时保留已知下界并明确标记不完整，绝不把缺失事实伪装为已验证的零。
 
-每个 `run/start` 只显式携带运行意图与审批策略。普通请求可以直接回答，也可以修改并形成
+每个 `run/start` 都需携带 [RunStartParams](../../product/clients/protocol/generated/app-protocol.ts) 定义的八个字段，包括 `prompt`、`inputId`、`sessionId`、`intent`、`approvalPolicy`、`collaborationMode`、`modelProfileId` 和 `metadata`。普通请求可以直接回答，也可以修改并形成
 `COMPLETED` 代码交付；无变更回答以 `ANSWERED/code.answered` 闭合。写操作始终由同一审批策略控制，
 恢复请求继续由 Host-issued 一次性 admission 约束。TypeScript/Terminal 独立复核这些关系。
 

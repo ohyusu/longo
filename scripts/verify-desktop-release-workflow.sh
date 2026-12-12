@@ -137,6 +137,7 @@ require_once "release attestation authority" "      attestations: write"
 require_once "pinned Desktop provenance action" "        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1"
 require_once "complete Desktop provenance subject" "          subject-path: release-assets/*"
 
+require_once "updater payload verification" "        run: bun product/clients/desktop/scripts/verify-update-manifests.ts release-assets"
 require_once "macOS updater manifest" "          test -f release-assets/latest-mac.yml"
 require_once "Windows updater manifest" "          test -f release-assets/latest.yml"
 require_once "Linux updater manifest" "          test -f release-assets/latest-linux.yml"

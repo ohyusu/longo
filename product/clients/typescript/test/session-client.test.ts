@@ -96,7 +96,7 @@ test("typed workspace READY is bound to the whole Session and is not inferred fr
 });
 
 
-test("workspace preparation failure is one settled original attempt, never a fourth state or retry grant", () => {
+test("workspace preparation failure is one settled original attempt, never a queue entry or retry grant", () => {
   const params = { scope: "scope", sessionId: "session" };
   const failure = { operationId: "11111111-1111-1111-1111-111111111111",
     attemptId: "22222222-2222-2222-2222-222222222222", reasonCode: "VOLUME_SPACE_BUDGET_EXCEEDED" };
@@ -104,7 +104,7 @@ test("workspace preparation failure is one settled original attempt, never a fou
     const result = { ...params, state: "NOT_READY", preparationFailure: [{ ...failure, reasonCode }] };
     expect(validateSessionResult("session/workspaceReadiness", params, result)).toBe(result);
   }
-  for (const state of ["READY", "NOT_READY", "UNKNOWN"]) {
+  for (const state of ["READY", "NOT_READY", "WAITING_FOR_CAPACITY", "UNKNOWN"]) {
     const value = { ...params, state, preparationFailure: [] };
     expect(validateSessionResult("session/workspaceReadiness", params, value)).toBe(value);
   }
@@ -112,7 +112,7 @@ test("workspace preparation failure is one settled original attempt, never a fou
     { ...params, state: "NOT_READY" }, // A V1 three-field result is not a valid V2 response.
     { ...params, state: "NOT_READY", preparationFailure: null },
     { ...params, state: "NOT_READY", preparationFailure: [failure, failure] },
-    ...["READY", "UNKNOWN", "FAILED"].map(state => ({ ...params, state, preparationFailure: [failure] })),
+    ...["READY", "WAITING_FOR_CAPACITY", "UNKNOWN", "FAILED"].map(state => ({ ...params, state, preparationFailure: [failure] })),
     ...[{ operationId: "1-1-1-1-1" }, { attemptId: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA" },
       { reasonCode: "arbitrary worker exception" }, { message: "secret exception" }]
       .map(delta => ({ ...params, state: "NOT_READY", preparationFailure: [{ ...failure, ...delta }] })),

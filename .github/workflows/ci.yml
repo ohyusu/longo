@@ -196,7 +196,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s evals/code -p 'polybench_utf8_integrity_test.py'
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s evals/code -p 'pinned_bundle_publication_test.py'
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_validation_resources*.py'
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.test_managed_package_admission scripts.test_managed_provider_lifecycle scripts.test_managed_orders_admission scripts.test_managed_provider_tool_facts scripts.test_local_application_consumption
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tests.test_product_package scripts.tests.test_orders_prepared_stage scripts.tests.test_managed_review_contracts scripts.test_managed_package_admission scripts.test_managed_provider_lifecycle scripts.test_managed_orders_admission scripts.test_managed_provider_tool_facts scripts.test_local_application_consumption
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'verify_skill_promotion_group_ownership_test.py'
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'verify_provider_tool_result_view_test.py'
       - name: Verify campaign failure reporting

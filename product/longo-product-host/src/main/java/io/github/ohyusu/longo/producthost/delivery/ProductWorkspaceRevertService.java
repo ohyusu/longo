@@ -156,7 +156,7 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
         if (intent.isPresent() && !intent.orElseThrow().params().previewDigest().equals(exact.previewDigest())) {
             return unavailable(params, "workspace.revert-preview-stale", "The original restoration context changed");
         }
-        if (!matches(exact.state().expectedFiles())) {
+        if (!matches(exact.state().expectedFiles(), exact.state().expectedModes())) {
             return unavailable(params, "workspace.revert-stale",
                     "A reviewed path changed after this task settled; no files were overwritten");
         }
@@ -188,7 +188,7 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
                     "The retained task change set no longer matches the confirmed preview");
         }
         Prepared exact = prepared.orElseThrow();
-        if (exact.refusal().isPresent() || !matches(exact.state().expectedFiles())) {
+        if (exact.refusal().isPresent() || !matches(exact.state().expectedFiles(), exact.state().expectedModes())) {
             return unsettled(params, AppProtocol.WorkspaceRevertOutcome.STALE, "workspace.revert-path-drift",
                     "A reviewed path changed after confirmation; no files were overwritten");
         }
@@ -222,14 +222,14 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
                     "Restoration could not prove rollback or completion; reconcile before continuing");
         }
         if (result.outcome() != ToolResult.Outcome.SUCCEEDED) {
-            if (!matches(exact.state().expectedFiles())) {
+            if (!matches(exact.state().expectedFiles(), exact.state().expectedModes())) {
                 return unsettled(params, AppProtocol.WorkspaceRevertOutcome.UNKNOWN, "workspace.revert-state-unknown",
                         "The original task changes could not be proven after the refused restoration");
             }
             return rememberNotReverted(params, result.errorCode(),
                     "No complete restoration was accepted; the original task changes remain intact");
         }
-        if (!matches(exact.state().originalFiles())) {
+        if (!matches(exact.state().originalFiles(), exact.state().originalModes())) {
             return unsettled(params, AppProtocol.WorkspaceRevertOutcome.UNKNOWN, "workspace.revert-verify-unknown",
                     "The restoration returned but its complete pre-task path state could not be proven");
         }
@@ -265,10 +265,10 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
             return unsettled(params, AppProtocol.WorkspaceRevertOutcome.UNKNOWN, "workspace.revert-recovery-unknown",
                     "The restoration journal could not prove a settled workspace state");
         }
-        if (matches(exact.state().expectedFiles())) {
+        if (matches(exact.state().expectedFiles(), exact.state().expectedModes())) {
             return rememberNotReverted(params, "workspace.revert-not-dispatched", "The original task changes remain intact");
         }
-        if (!matches(exact.state().originalFiles())) {
+        if (!matches(exact.state().originalFiles(), exact.state().originalModes())) {
             return unsettled(params, AppProtocol.WorkspaceRevertOutcome.UNKNOWN, "workspace.revert-state-unknown",
                     "Reviewed paths are neither wholly before nor wholly after restoration");
         }
@@ -348,6 +348,10 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
                 return new AppProtocol.WorkspaceRevertFile(path, status);
             })
             .toList();
+        if (!state.hasRestorationProof()) {
+            return Optional.of(new Prepared(state, files, "",
+                    Optional.of("The task cannot prove original file modes or creation of every added path")));
+        }
         if (files.isEmpty() || files.size() > MAX_FILES) {
             return Optional.of(
                     new Prepared(state, files, "",
@@ -395,13 +399,17 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
         }
     }
 
-    private boolean matches(Map<String, String> states) {
+    private boolean matches(Map<String, String> states, Map<String, String> modes) {
         for (Map.Entry<String, String> entry : states.entrySet()) {
             try {
+                String mode = modes.get(entry.getKey());
                 if (!currentState(entry.getKey()).equals(entry.getValue())) {
                     return false;
                 }
-            } catch (IOException | IllegalArgumentException failure) {
+                if (!mode.equals("absent") && !mode.equals("UNSUPPORTED")
+                        && !java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(
+                                paths.resolve(entry.getKey()), LinkOption.NOFOLLOW_LINKS)).equals(mode)) return false;
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException failure) {
                 return false;
             }
         }
@@ -432,7 +440,7 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
     }
 
     static String previewDigest(String sessionId, String runId, CodeDeliveryRecoveryState state) {
-        StringBuilder canonical = new StringBuilder("workspace-revert-v1\n")
+        StringBuilder canonical = new StringBuilder("workspace-revert-v2\n")
             .append(sessionId)
             .append('\n')
             .append(runId)
@@ -450,6 +458,8 @@ public final class ProductWorkspaceRevertService implements WorkspaceChangeRever
                 .append(state.originalFiles().get(path))
                 .append('\0')
                 .append(state.expectedFiles().get(path))
+                .append('\0').append(state.originalModes().get(path))
+                .append('\0').append(state.expectedModes().get(path))
                 .append('\n'));
         return CodeDigests.sha256(canonical.toString());
     }

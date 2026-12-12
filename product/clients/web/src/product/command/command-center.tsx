@@ -91,7 +91,7 @@ export function CommandCenter({
       return;
     }
     const current = ++generation.current;
-    setSearch((current) => ({ ...current, query: exactQuery, status: "loading" }));
+    setSearch({ ...EMPTY_SEARCH, query: exactQuery, status: "loading" });
     const timer = window.setTimeout(() => {
       const taskRequest = scope === "files"
         ? Promise.resolve<ProjectTaskSearchPageView>({ matches: [], totalMatches: 0, truncated: false })

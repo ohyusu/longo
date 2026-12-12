@@ -376,6 +376,21 @@ public final class PatchJournal {
             persistUnknown(document, report.reason());
             return Optional.of(report);
         }
+        // Journal publication follows each individual move. Only the very next move may have
+        // reached disk without its marker. Later matches can be independent user edits.
+        boolean unmarked = false;
+        for (FileRecord file : document.files()) {
+            boolean reached = file.newSha256().equals(actual.get(file.path())) && permissionsMatch(file, true)
+                    && (!file.oldSha256().equals(file.newSha256()) || !permissionsMatch(file, false));
+            if (reached && (unmarked || !file.committed() && file.stagedPath()
+                    .filter(staged -> Files.exists(privateTarget(staged), LinkOption.NOFOLLOW_LINKS)).isPresent())) {
+                RecoveryReport report = RecoveryReport.unknown(document.id(), document.lastKnownStep(), affected,
+                        actual, "workspace state lies outside the journaled commit prefix");
+                persistUnknown(document, report.reason());
+                return Optional.of(report.withExpected(expected(document.files())));
+            }
+            unmarked |= !file.committed();
+        }
         boolean allNew = document
                     .files()
                     .stream()

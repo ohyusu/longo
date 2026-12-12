@@ -733,8 +733,13 @@ describe("TerminalController text controls", () => {
     expect(await controller.forkSession()).toBeTrue();
     const branch = controller.getSnapshot();
     expect(branch.sessionId).not.toBe(sourceSession);
-    expect(branch.authoritativeFinal).toBe("verified answer 2");
-    expect(branch.conversation).toEqual(snapshot.conversation);
+    expect(branch.authoritativeFinal).toBe("");
+    expect(branch.runId).toBe("");
+    expect(branch.terminalReason).toBe("");
+    expect(branch.deliveryEvidence).toBeUndefined();
+    expect(branch.usage).toBeUndefined();
+    expect(await controller.openArtifact(1)).toBeFalse();
+    expect(client.artifactReads).toHaveLength(0);
     expect(client.forks[0]).toEqual({
       sourceSessionId: sourceSession,
       targetSessionId: branch.sessionId,
@@ -1344,6 +1349,17 @@ describe("TerminalController late presentation replies", () => {
   });
 });
 
+test("unconfirmed process exit fails terminal shutdown", async () => {
+  for (const exit of [{ code: 2, signal: null }, { code: null, signal: "SIGTERM" }]) {
+    const client = Object.assign(new FakeClient(), {
+      async shutdown() { return { exit }; }, async close() { return exit; },
+    });
+    const controller = terminalController(client);
+    await controller.initialize();
+    await expect(controller.close()).rejects.toThrow("Runtime shutdown failed");
+  }
+});
+
 function terminalController(client: FakeClient, sessionId = ""): TerminalController {
   return new TerminalController(client as unknown as LongoAppClient, {
     actor: "terminal-test",
@@ -1740,6 +1756,7 @@ class FakeClient {
   readWorkspaceDiff(params: WorkspaceDiffParams): Promise<WorkspaceDiffResult> {
     this.diffReads.push(params);
     return Promise.resolve({
+      snapshotId: "diff-fixture",
       runId: params.runId,
       cursor: params.cursor,
       entries: [{

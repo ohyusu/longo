@@ -17,6 +17,8 @@ Avoid these alternatives:
 - Sleeping or waiting indefinitely for a future inside an Effect.
 - Maintaining a second execution queue, lease or retry mechanism, or editing internal frame state to bypass the process.
 
+The [CI example](../../../testing/conformance/longo-durable-conformance/CI_JOB_EXAMPLE.md) is a limited exception. It maps `RUNNING` to `UNKNOWN` for an unconfirmed final result because the service can look up and cancel the same job by its original operation key. It follows the original stop intent and hands off to manual review when its reconciliation budget expires. Prefer an explicit Wait for long jobs that support callbacks.
+
 ## Standalone business Run example
 
 The [standalone asynchronous operation example](../../../examples/durable-async-operation-standalone/README.md) uses public CompileFlow artifacts. It shows how to submit an asynchronous business request and resume the original Run without holding a worker while waiting:

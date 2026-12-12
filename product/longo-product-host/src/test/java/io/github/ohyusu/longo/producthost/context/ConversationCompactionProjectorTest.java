@@ -18,6 +18,10 @@ import io.github.ohyusu.longo.api.identity.AgentId;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
+import io.github.ohyusu.longo.api.identity.ToolCallId;
+import io.github.ohyusu.longo.api.tool.ToolCall;
+import io.github.ohyusu.longo.api.tool.ToolResult;
+import io.github.ohyusu.longo.api.tool.ToolResultFact;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.message.MessageRole;
 import io.github.ohyusu.longo.api.model.ModelExecutionException;
@@ -87,6 +91,29 @@ class ConversationCompactionProjectorTest {
     void capsRecentHistoryBelowTheCompactionTarget() {
         assertThat(ConversationCompactionProjector.autoRetainRecent(1_000_000, 131_072)).isEqualTo(160_000);
         assertThat(ConversationCompactionProjector.autoRetainRecent(256_000, 131_072)).isEqualTo(37_463);
+    }
+
+    @Test
+    void keepsUncertainToolCallsAndTheirResultsAcrossSummaryAndReload() {
+        List<AgentMessage> canonical = new ArrayList<>(transcript(8, 320));
+        var id = ToolCallId.of("call-unknown");
+        var call = AgentMessage.assistant(MessageId.of("uncertain-call"), "",
+                List.of(new ToolCall(id, "test_probe", "{}")));
+        var result = AgentMessage.tool(MessageId.of("uncertain-result"), id, "Cleanup is UNKNOWN",
+                new ToolResultFact("test_probe", ToolResult.Outcome.UNKNOWN, ToolResult.Disposition.STOP,
+                        "probe.outcome-unknown"), Map.of());
+        canonical.addAll(2, List.of(call, result));
+        ScriptedModel model = new ScriptedModel("summary-model").enqueue(ModelResponse.completed(
+                AgentMessage.assistant(MessageId.of("summary-response"), "Continue the task.", List.of())));
+        var store = RevisionedProjectionStateStore.<ProductConversationCompactionState>inMemory(
+                ProductConversationCompactionState::revision);
+        for (int i = 0; i < 2; i++) {
+            var projector = new ConversationCompactionProjector(1_300, 950, 200, model, store, receipt -> {});
+            var visible = transform(projector, canonical);
+            AgentTranscript.effectiveModelContext(visible);
+            assertThat(visible).containsSequence(call, result);
+        }
+        assertThat(model.requests()).hasSize(1);
     }
 
     @Test

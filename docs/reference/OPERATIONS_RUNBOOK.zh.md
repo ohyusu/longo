@@ -61,7 +61,7 @@ Longo 提供嵌入式运行时及可选的 Managed 服务。部署方负责数�
 | audit/hash/provenance validation failure | 任意 1 次 | SEV-1 | 隔离 artifact/记录；禁止发布和自动恢复 |
 | OSV/CodeQL Critical/High | 任意未处置 | SEV-1 release blocker | 判断可达性、修复/缓解、发布 advisory |
 
-可选的 OpenTelemetry 适配器提供 `longo.run.duration`、`longo.model.duration` 和 `longo.tool.duration`，指标属性仅有 `longo.outcome`。模型和工具耗时指标只覆盖已派发的调用，不包含所有校验或准入失败。适配器没有独立的审批耗时指标或追踪 span。审批、会话、预算和审计告警需根据领域事件、证明记录或应用自己的监控与安全管道计算，不能给指标增加 Run、Tool 或错误码等无界标签。详见 [OpenTelemetry 运行契约](OPENTELEMETRY.zh.md)。
+可选的 OpenTelemetry 适配器提供 `longo.run.duration`、`longo.model.duration` 和 `longo.tool.duration`，指标属性仅有 `longo.outcome`。模型耗时从 `model.started` 起计，覆盖一个逻辑模型轮。供应商调用次数和费用需核对物理尝试账本。工具耗时只覆盖已派发的调用。适配器没有独立的审批耗时指标或追踪 span。审批、会话、预算和审计告警需根据领域事件、证明记录或应用自己的监控与安全管道计算，不能给指标增加 Run、Tool 或错误码等无界标签。详见 [OpenTelemetry 运行契约](OPENTELEMETRY.zh.md)。
 
 ## 4. 事件分级
 

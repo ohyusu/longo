@@ -104,6 +104,16 @@ final class WorkspaceResourceGroup {
     }
     /** The caller holds the original resource control lock and required workspace locks. */
     static State begin(Identity identity) throws IOException {
+        Path staged = identity.groupPath().resolveSibling("group.json.preparing");
+        if (Files.exists(staged, LinkOption.NOFOLLOW_LINKS)) {
+            State retained = readDocument(staged, identity.groupPath());
+            Identity bound = new Identity(identity.dataDirectory(), identity.storeId(), identity.ownerSessionId(),
+                    identity.ownerKey(), identity.resourceOperationId(), identity.planDigest(),
+                    retained.identity().groupId(), retained.identity().attemptId(), identity.action(),
+                    identity.requiredWorkspaces(), identity.deliveryAuthority(), identity.commandSetupRef());
+            if (!retained.equals(new State(bound, Phase.PREPARING))) throw invalid();
+            identity = bound;
+        }
         var state = new State(identity, Phase.PREPARING);
         WorkspaceResourcePreparation.writeExact(identity.groupPath(), encode(state));
         return state;

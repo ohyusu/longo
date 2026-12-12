@@ -118,7 +118,8 @@ final class OpenAiResponseMapper {
                         OpenAiResponsesModel.CONTINUATION_PROTOCOL, continuationPayload(response),
                         Optional.of(routeFingerprint)));
         ModelResponseStatus status = assistant.refused() ? ModelResponseStatus.REJECTED : status(rawStatus);
-        if (status == ModelResponseStatus.COMPLETE && assistant.commentaryOnly() && calls.isEmpty()) {
+        if (status == ModelResponseStatus.COMPLETE && (assistant.commentaryOnly() && calls.isEmpty()
+                || response.output().stream().anyMatch(item -> !consistentWithCompletion(item)))) {
             status = ModelResponseStatus.UNKNOWN;
         }
         String finishReason = assistant.refused() ? "refusal" : rawStatus.name().toLowerCase(Locale.ROOT);
@@ -215,6 +216,29 @@ final class OpenAiResponseMapper {
         } catch (RuntimeException ignored) {
             return Optional.empty();
         }
+    }
+
+    // A terminal envelope does not overrule contradictory item-level evidence.
+    // Some compatible endpoints omit item status. Explicit null, malformed,
+    // unknown and nonterminal values must never authorize an action.
+    private static boolean consistentWithCompletion(ResponseOutputItem item) {
+        if (item.isFunctionCall()) {
+            var status = item.asFunctionCall()._status();
+            return status.isMissing() || status.asKnown().filter(s -> "completed".equals(s.asString())).isPresent();
+        }
+        if (item.isMessage()) {
+            var status = item.asMessage()._status();
+            return status.isMissing() || status.asKnown().filter(s -> "completed".equals(s.asString())).isPresent();
+        }
+        if (item.isReasoning()) {
+            var status = item.asReasoning()._status();
+            return status.isMissing() || status.asKnown().filter(s -> "completed".equals(s.asString())).isPresent();
+        }
+        if (item.isCustomToolCall()) {
+            var status = item.asCustomToolCall()._additionalProperties().get("status");
+            return status == null || status.asString().filter("completed"::equals).isPresent();
+        }
+        return false;
     }
 
     private static ModelResponseStatus status(ResponseStatus.Value status) {

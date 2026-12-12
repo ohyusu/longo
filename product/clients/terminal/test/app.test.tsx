@@ -304,6 +304,7 @@ describe("TerminalApp", () => {
         },
       },
     };
+    let cancelled = 0;
     const decisions: Array<readonly [string, string]> = [];
     const controller: TerminalAppController = {
       subscribe: () => () => undefined,
@@ -314,7 +315,7 @@ describe("TerminalApp", () => {
       respondApproval: async (outcome, scope = "ONCE") => {
         decisions.push([outcome, scope]);
       },
-      cancel: async () => undefined,
+      cancel: async () => { cancelled++; },
       openSessionPicker: async () => undefined,
       openSessionLineage: async () => undefined,
       searchSessions: () => undefined,
@@ -362,9 +363,12 @@ describe("TerminalApp", () => {
     expect(frame).toContain("[s] Runtime Session");
     expect(frame).toContain("[p] this workspace always");
     await act(async () => {
+      rendered.mockInput.pressKey("a", { ctrl: true });
+      rendered.mockInput.pressKey("c", { ctrl: true });
       rendered.mockInput.pressKey("p");
       await Promise.resolve();
     });
+    expect(cancelled).toBe(1);
     expect(decisions).toEqual([["APPROVED", "PROJECT"]]);
   });
 

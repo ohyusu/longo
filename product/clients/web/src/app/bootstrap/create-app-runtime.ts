@@ -1,5 +1,5 @@
 import type { SessionControlStore } from "@/product/session/session-control-store";
-import { browserSessionIntentStorage } from "@/product/session/session-journal-storage";
+import { browserSessionIntentStorage, desktopSessionStorage } from "@/product/session/session-journal-storage";
 import type { ArtifactDecodeState, ArtifactPageReadOptions } from "@ohyusu/longo-app-client/artifact-viewer";
 import {
   AppRemoteError,
@@ -234,6 +234,16 @@ async function initializeConnectedRuntime(
   const initialization = initialized.result;
   const reattachedRunningSessionIds = new Set<string>();
   for (const snapshot of initialized.snapshots) {
+    if (!snapshot.complete) {
+      const active = client.runningWithoutHistory(snapshot.runId);
+      if (active && snapshot.sessionId.length > 0) {
+        sessionProjections.controllerForSession(snapshot.sessionId).unavailableRunningHistory(snapshot.runId);
+        reattachedRunningSessionIds.add(snapshot.sessionId);
+      }
+      controller.diagnosticCopy(active ? "notification.activeHistoryUnavailable" : "notification.completedHistoryUnavailable",
+        undefined, snapshot.runId);
+      continue;
+    }
     if (snapshot.lifecycle === "RUNNING" && snapshot.sessionId.length > 0) {
       reattachedRunningSessionIds.add(snapshot.sessionId);
     }
@@ -244,8 +254,12 @@ async function initializeConnectedRuntime(
   if (authority.available) {
     const parent = requireSessionObservation(await originalSessions.creationScope());
     const { SessionControlStore } = await import("@/product/session/session-control-store");
-    const journals = browserSessionIntentStorage(window.localStorage, navigator.locks);
-    const sessions = new SessionControlStore(originalSessions, authority, sessionText(parent.scope), journals, ref => {
+    const parentScope = sessionText(parent.scope);
+    const exchange = authority.mode === "MANAGED" ? window.longoDesktop?.sessionJournal : undefined;
+    const desktop = exchange === undefined ? undefined : desktopSessionStorage(parentScope, exchange);
+    const journals = desktop ?? browserSessionIntentStorage(window.localStorage, navigator.locks);
+    const sessions = new SessionControlStore(originalSessions, authority, parentScope, journals, ref => {
+      desktop?.remember(ref);
       const url = new URL(window.location.href);
       url.searchParams.set("sessionScope", ref.scope); url.searchParams.set("session", ref.sessionId);
       if ("turnId" in ref) url.searchParams.set("turn", ref.turnId); else url.searchParams.delete("turn");
@@ -254,6 +268,10 @@ async function initializeConnectedRuntime(
     const selected = new URLSearchParams(window.location.search);
     const scope = selected.get("sessionScope"), sessionId = selected.get("session"), turnId = selected.get("turn");
     if (scope !== null && sessionId !== null) await sessions.select({ scope, sessionId, ...(turnId === null ? {} : { turnId }) });
+    else {
+      const previous = desktop?.selection();
+      if (previous !== undefined) await sessions.select(previous);
+    }
     return { sessions };
   }
   const capabilities = initialization.capabilities;
@@ -738,6 +756,27 @@ async function initializeConnectedRuntime(
     await hydrateSession(fallbackSessionId, false, undefined, generation);
   };
 
+  // The write result belongs to the original operation. A subsequent read
+  // cannot turn a confirmed operation into a request to repeat it.
+  async function refreshAfterSessionChange(removedId?: string): Promise<void> {
+    let failed = false;
+    try {
+      await refreshSessions();
+    } catch {
+      failed = true;
+    }
+    if (removedId !== undefined) {
+      knownSessions.delete(removedId);
+      try {
+        await leaveMissingSelectedSession(removedId);
+      } catch {
+        failed = true;
+      }
+      sessionProjections.removeSession(removedId);
+    }
+    if (failed) controller.diagnosticCopy("notification.sessionChangedRefreshPending");
+  }
+
   async function hydrateLiveDiff(live: NonNullable<typeof pendingLiveDiff>): Promise<void> {
     const { event, generation, revision } = live;
     const target = sessionProjections.controllerForSession(event.sessionId);
@@ -745,6 +784,7 @@ async function initializeConnectedRuntime(
     let cursor = 0;
     let totalEntries = 0;
     let truncated = false;
+    let snapshotId: string | undefined;
     for (let pageIndex = 0; pageIndex < 16; pageIndex++) {
       if (generation !== sessionLoadGeneration
         || pendingLiveDiff?.event.runId !== event.runId
@@ -752,8 +792,10 @@ async function initializeConnectedRuntime(
       const page = await client.readWorkspaceDiff({
         runId: event.runId,
         cursor,
+        ...(snapshotId === undefined ? {} : { snapshotId }),
         maxEntries: capabilities.maxDiffEntries,
       });
+      snapshotId = page.snapshotId;
       entries.push(...page.entries);
       totalEntries = page.totalEntries;
       truncated ||= page.truncated;
@@ -1607,7 +1649,7 @@ async function initializeConnectedRuntime(
             target.sessionRunEvidence(
               current.sessionId,
               evidence.items,
-              evidence.hasMore,
+              evidence.hasEarlierEvidence ?? evidence.hasMore,
               true,
             );
           }
@@ -1635,7 +1677,7 @@ async function initializeConnectedRuntime(
             return false;
           }
           controller.sessionRenamed(sessionId, result.title);
-          await refreshSessions();
+          await refreshAfterSessionChange();
           return true;
         } catch (cause) {
           controller.diagnosticCopy(
@@ -1651,6 +1693,10 @@ async function initializeConnectedRuntime(
       archiveSession: async (sessionId: string, archived: boolean) => {
         try {
           const result = await client.archiveSession({ sessionId, archived });
+          if (result.found) {
+            await refreshAfterSessionChange(archived ? sessionId : undefined);
+            return true;
+          }
           await refreshSessions();
           const desiredStateReached = archived
             ? !knownSessions.has(sessionId)
@@ -1679,13 +1725,15 @@ async function initializeConnectedRuntime(
       deleteSession: async (sessionId: string) => {
         try {
           const result = await client.deleteSession({ sessionId });
-          await refreshSessions();
-          if (knownSessions.has(sessionId)) {
+          if (result.deleted) {
+            await refreshAfterSessionChange(sessionId);
+          } else {
+            await refreshSessions();
+          }
+          if (!result.deleted && knownSessions.has(sessionId)) {
             controller.diagnosticCopy(
               "notification.sessionDeleteFailed",
-              result.deleted
-                ? "notification.sessionDeleteRetry"
-                : "notification.sessionMissing",
+              "notification.sessionMissing",
             );
             return false;
           }
@@ -1695,8 +1743,10 @@ async function initializeConnectedRuntime(
               "notification.sessionDeleteCleanupPendingDetail",
             );
           }
-          await leaveMissingSelectedSession(sessionId);
-          sessionProjections.removeSession(sessionId);
+          if (!result.deleted) {
+            await leaveMissingSelectedSession(sessionId);
+            sessionProjections.removeSession(sessionId);
+          }
           return true;
         } catch (cause) {
           controller.diagnosticCopy(
@@ -1704,7 +1754,7 @@ async function initializeConnectedRuntime(
             "notification.sessionDeleteRetry",
             cause instanceof Error ? cause.message : "Session delete failed",
           );
-          await refreshSessions();
+          await refreshSessions().catch(() => undefined);
           return false;
         }
       },

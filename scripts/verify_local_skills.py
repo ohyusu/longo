@@ -225,7 +225,7 @@ def exercise(command, source, output, evidence, environment, fingerprints,
             name = by_run[manifest["runId"]]
             require(all(i["sourceDigest"] == hashlib.sha256(("selection-policy/1:" + catalog["catalogDigest"]).encode()).hexdigest()
                         for i in manifest["context"]), "HOST_CATALOG_POLICY_IDENTITY_REQUIRED")
-            selected = [i for i in manifest["context"] if i["id"] != "skill-catalog"]
+            selected = [i for i in manifest["context"] if i["id"] != "skills-catalog"]
             expected = alpha if name == "active-a" else beta if name == "active-b" else None
             require(len(selected) == (1 if expected else 0), "MANIFEST_ACTIVATION_MISMATCH")
             if expected:

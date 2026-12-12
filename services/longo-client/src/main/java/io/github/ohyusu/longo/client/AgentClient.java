@@ -151,6 +151,7 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
             ErrorInfo declared = statement.error();
             if (statement.codeSupport() != ErrorEnvelopeReader.CodeSupport.KNOWN
                     || !statusMatches(response.statusCode(), declared.code())
+                    || !matchesCommand(kind, input, declared.code())
                     || declared.commandRef().map(ref -> !lookup.scope().equals(ref.scope())).orElse(false)) {
                 return unconfirmed(lookup, CommandReply.AcceptanceUnconfirmed.Reason.INVALID_REPLY,
                         Optional.of(declared));
@@ -240,6 +241,36 @@ public final class AgentClient implements SessionAccess, AutoCloseable {
                 && response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0]
                     .trim()
                     .equalsIgnoreCase("application/json");
+    }
+
+    // An internally consistent declaration for a different operation is not evidence of non-admission.
+    private static boolean matchesCommand(CommandReceipt.Kind kind, CommandIntentInput input, String code) {
+        return switch (code) {
+            case "INTERACTION_ALREADY_DECIDED", "INTERACTION_REVISION_CONFLICT" -> kind == CommandReceipt.Kind.RESPOND;
+            case "INTERACTION_PREPARED_CALL_MISMATCH" -> input instanceof CommandIntentInput.Respond response
+                    && response.request().decision() instanceof CommandIntentInput.Approve;
+            case "ALREADY_RELEASED" -> kind == CommandReceipt.Kind.RESUME_TURN
+                    || kind == CommandReceipt.Kind.CANCEL_CONTEXT_WORK;
+            case "ALREADY_NEW_WORK_CLOSED" -> kind == CommandReceipt.Kind.CLOSE_NEW_WORK;
+            // Local boundary commands both report ALREADY_SEALED. Managed close reports SESSION_SEALED.
+            case "ALREADY_SEALED" -> kind == CommandReceipt.Kind.SEAL_COMMANDS
+                    || kind == CommandReceipt.Kind.CLOSE_NEW_WORK;
+            case "SESSION_SEALED" -> kind != CommandReceipt.Kind.SEAL_COMMANDS
+                    && kind != CommandReceipt.Kind.CREATE_SESSION;
+            case "SESSION_NEW_WORK_CLOSED" -> switch (kind) {
+                // CREATE and FORK both allocate in a parent scope that can close to new sessions.
+                case CREATE_SESSION, FORK_SESSION, SUBMIT, SUBMIT_CHILD, CONTRIBUTE_MEMORY, PREPARE_CONTEXT -> true;
+                default -> false;
+            };
+            case "TARGET_TERMINAL" -> switch (kind) {
+                case CANCEL_TURN, PAUSE_TURN, RESUME_TURN, RESPOND, SUBMIT_CHILD, SETTLE_CHILD_WORK,
+                        PREPARE_CONTEXT, CANCEL_CONTEXT_WORK -> true;
+                default -> false;
+            };
+            case "TARGET_NOT_ACTIONABLE" -> kind == CommandReceipt.Kind.PREPARE_CONTEXT
+                    || kind == CommandReceipt.Kind.CANCEL_CONTEXT_WORK;
+            default -> true;
+        };
     }
 
     private static boolean statusMatches(int status, String code) {

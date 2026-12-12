@@ -291,6 +291,11 @@ jobs:
           pattern: longo-code-release-*
           merge-multiple: true
           path: release-assets
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.3.14'
+      - name: Verify each updater manifest against the exact candidate
+        run: bun product/clients/desktop/scripts/verify-update-manifests.ts release-assets
       - name: Verify and checksum public assets
         shell: bash
         run: |

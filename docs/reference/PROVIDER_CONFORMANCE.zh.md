@@ -68,7 +68,7 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   dispatch 后 fail closed 为 `UNKNOWN`，SDK retry 为 0；未知 option 在 dispatch 前拒绝；
 - 原生 Responses streaming 按 output item/index 投影有界 text/Tool observations，稳定 call ID 与
   Tool ordinal 不从字符串猜测；只有 completed/incomplete/failed terminal event 聚合出的完整 Response
-  可以提交，终态前 EOF 保持 `UNKNOWN`；已观察的 Tool identity、类型和参数必须与终态一致，
+  可以提交，终态前 EOF 保持 `UNKNOWN`。外层响应虽已完成，输出子项如显式报告未完成或未知状态，仍禁止采用。已观察的 Tool identity、类型和参数必须与终态一致，
   完整参数快照不得替换已有证据，终态后新增事件拒绝；
 - Spring AI 的 OpenAI 桥接阻塞调用保留文本/图片/文本顺序，并隔离本地 assistant metadata：实际请求保持原始顺序，
   不把本地 `reasoningContent` 属性提升为 outbound reasoning；
@@ -80,7 +80,7 @@ JSON/SSE；不是 mock adapter，只有网络端点被固定，因此可以稳�
   ToolCall identity、usage 与 stop reason 保留；
 - OpenAI streaming text：有序 delta、终态 usage、response ID 和 `include_usage`；
 - OpenAI streaming 多 ToolCall：真实 SDK 解析 `tool_calls[].index/id/function`，Spring
-  逐调用聚合分段 arguments，adapter 保持两个调用的 ID、参数与首次出现顺序；
+  逐调用聚合分段 arguments，通用桥接保持两个调用的 ID、参数与首次出现顺序。启用带作用域的私有回放时，最终工具调用按供应商索引排序，与回放顺序一致。
 - OpenAI 单分片多个并行工具增量及跨调用交错分片：Spring AI 2.1 按工具索引聚合，协议回放核对原 ID、参数、顺序及单次 HTTP 请求；
 - Anthropic 流式推理和文本：隔离 thinking/signature，只展示文本增量，合并 message start/delta 用量。Spring AI 2.1 已将未缓存输入、缓存读取及缓存写入 token 纳入总输入量，Product 不再重复累加；缺失缓存明细仍不算已报告的零；
 - Anthropic streaming 多 `tool_use` block：两个 content block 的 ID、参数和顺序均保留；
@@ -147,9 +147,10 @@ Core 不依赖 Spring AI 类型或 SDK 序列化。是否启用并行提议由�
 `live-providers` Maven profile 和显式手工触发的 GitHub workflow 运行 8 项 IT、发起 9 次 Provider 请求。默认离线验证不触发真实模型请求；只在已确认免费调用额度时运行在线测试：
 原生 OpenAI Responses、Spring OpenAI bridge 和 Anthropic bridge 各一次文本、一次 forced ToolCall；
 DeepSeek 一次 thinking 文本，加一次由两请求组成的
-thinking ToolCall→私有续接回送→最终正文循环。OpenAI 与 DeepSeek 使用 Provider 原生
-`tool_choice=required` 并禁止 parallel ToolCall；DeepSeek 最终轮固定 `tool_choice=none`，并要求工具轮
-正常返回非空的私有 continuation。若 DeepSeek 返回完整 ToolCall 却明确省略 `reasoning_content`，adapter
+thinking ToolCall→私有续接回送→最终正文循环。OpenAI 使用原生 `tool_choice=required` 并禁止并行调用。
+DeepSeek 首轮只提供一个工具，通过提示词请求一次调用，末轮不提供工具。两轮都省略 `tool_choice` 和
+`parallel_tool_calls`。在线验收检查模型是否按要求调用工具并提供非空的私有续接。
+终答如带推理内容，适配器将其留在私有状态中，与可见正文分开。若 DeepSeek 返回完整 ToolCall 却明确省略 `reasoning_content`，adapter
 以独立的 `deepseek.reasoning-content-omitted/1` continuation 保存这一事实，并在工具结果轮回放空字段；不会
 伪造 reasoning、自动重试或把 omitted 与正常 continuation 混为一种协议。Anthropic 指定
 唯一工具并设置 `disable_parallel_tool_use=true`，不依赖模型是否遵循

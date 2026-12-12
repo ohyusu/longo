@@ -26,9 +26,8 @@
   加密 reasoning/response output item 的无状态 continuation、structured output、response identity 与显式 usage；SDK transport
   retry 固定为 0，Tool loop、failure truth 和 Session 仍由 Longo 的 Java Host 拥有。Anthropic 通过可选的 Spring bridge 接入；
 - 进程启动时完整校验环境、workspace 与 OCI 配置，但只在每次 `run/start` 打开全新任务时构造已选
-  Provider；同一进程最多 256 个严格顺序任务，下一任务前关闭上一轮 Runner、Workspace 与 Provider
-  handle，避免协议初始化预加载 Provider，也不跨轮共享任务资源；
-- Provider retry 固定为 0，超时和输出 token 上限有界；每次调用把终止种类、稳定错误码、是否已流出事件、
+  Provider。每个任务单独持有并关闭 Runner、Workspace 与 Provider handle。进程生命周期内最多接纳 256 个任务。
+- 在截止时间内，宿主对没有响应标识的指定已知瞬态失败最多尝试三次，包括 DeepSeek 的部分连接失败，以及 DeepSeek、OpenAI 与兼容端点的 HTTP 429。启用单次派发计费后，重试由计费层负责。超时和输出 token 上限有界。每次调用把终止种类、稳定错误码、是否已流出事件、
   是否观察到 response identity 与调用方取消事实投影到实时 `provider/call`、Review 和可恢复 Run evidence，
   不保留 Provider 错误正文或 response ID，也不因诊断结果隐藏重试；
 - 产品在每次 Provider 调用前检测连续的已知无进展工具轮：只有工具名、canonical arguments、outcome、
@@ -76,7 +75,7 @@
   `INCOMPLETE` 源直接提交普通 prompt；该规则由 Java Host 而非仅 Terminal 强制。`/recover` 或
   `/recover --current-model-profile` 通过独立 `session/recover` 原子创建 latest-tip recovery branch，
   将“先检查 workspace、未记录效果视为 unknown、不得因结果缺失盲目重复写”的固定草稿放进编辑器，并等待
-  用户确认。`run/start` 必须声明 `NORMAL/RECOVERY`；恢复 target 在首个新 USER 提交后即消费，若再次中断
+  用户确认。`run/start` 必须声明 `NORMAL/RECOVERY/DELIVERY_RECOVERY`；恢复 target 在首个新 USER 提交后即消费，若再次中断
   必须从新 tip 创建另一 recovery branch。源保持不完整，目标只有在新最终回答提交后才闭合；
 - `session/list` 在同一个最多 100 条的固定 Session 快照上，对 owner-private terminal evidence 做一次有界扫描，
   为每条摘要投影最近的
@@ -98,7 +97,7 @@
 - 默认 Host command 仅继承 `JAVA_HOME`、`LANG`、`LC_ALL`、`PATH` 以及隔离的 HOME/TMPDIR 设置，
   不继承 Provider 密钥；启用 OCI boundary 后 workload 只继承 `LANG/LC_ALL` 与容器内固定 HOME/TMP；
 - 自定义 endpoint 默认必须为 HTTPS，只有 loopback 测试可使用 HTTP；
-- 每个宿主最多同时运行 1 个任务和 1 个工具调用。未配置 OCI 的编码任务中，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。OCI 后端要求宿主使用 POSIX 文件系统。原生 Windows 会在首次模型请求前拒绝需要本地沙箱的任务。未配置 OCI 时，`PLAN` 无须检查命令运行器，保留读取、搜索、上下文、技能及用户交互能力，但在所有审批策略下均禁止修改工作区或派发命令。接续已完成任务时仍保留内部交付恢复证据。已配置的 OCI 仍须通过准入检查。要支持命令执行恢复，需在受支持的宿主上使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
+- 每个任务的 Runner 同时运行一个 Run。进程容量以协商结果为准。未配置 OCI 且工作区支持 Git 交付时，最多可并发八个 Run，仍须遵守会话与工作区互斥约束。工具默认串行。实验性只读批次允许最多四个符合条件的读取并发执行。未配置 OCI 的编码任务中，`REQUEST_APPROVAL` 和 `AUTO_REVIEW` 使用本地操作系统沙箱（macOS 上的 Seatbelt、Linux 上的 bubblewrap）；`FULL_ACCESS` 使用不受隔离的宿主进程。本地沙箱限制文件写入并禁止联网，但无法证明宿主崩溃后的清理完成。OCI 后端要求宿主使用 POSIX 文件系统。原生 Windows 会在首次模型请求前拒绝需要本地沙箱的任务。未配置 OCI 时，`PLAN` 无须检查命令运行器，保留读取、搜索、上下文、技能及用户交互能力，但在所有审批策略下均禁止修改工作区或派发命令。接续已完成任务时仍保留内部交付恢复证据。已配置的 OCI 仍须通过准入检查。要支持命令执行恢复，需在受支持的宿主上使用 OCI。详见[执行可靠性](EXECUTION_RELIABILITY.zh.md)。
 
 该模块通过显式 `managed-product` profile 装配与回归，不在默认 SDK Reactor 中。它与 App Server、Terminal 一样不进入当前 Maven Central SDK 发布面；具体制品与 SBOM 范围由对应发布清单决定。
 

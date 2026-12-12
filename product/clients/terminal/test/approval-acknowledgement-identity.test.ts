@@ -50,6 +50,8 @@ test("an acknowledgement for the still-current approval marks only that pending 
     const submitted = fixture.controller.respondApproval("DENIED");
     const request = await fixture.approvalRequest;
     expect(request.params.approvalId).toBe("approval-first");
+    await fixture.controller.respondApproval("APPROVED");
+    expect(fixture.approvals).toHaveLength(1);
     expect(request.params.outcome).toBe("DENIED");
     fixture.respond(request.id, { accepted: true, reason: "accepted" });
     await submitted;
@@ -69,6 +71,7 @@ interface Request {
 
 async function readyFixture() {
   const responses = new PassThrough();
+  const approvals: Request[] = [];
   let resolveApproval!: (request: Request) => void;
   const approvalRequest = new Promise<Request>((resolve) => { resolveApproval = resolve; });
   const send = (frames: readonly unknown[]): void => {
@@ -98,6 +101,7 @@ async function readyFixture() {
           runId: "run-approval", inputId: request.params.inputId, outcome: "STARTED",
         });
       } else if (request.method === "approval/respond") {
+        approvals.push(request);
         resolveApproval(request);
       } else {
         throw new Error("Unexpected local approval fixture method: " + request.method);
@@ -130,7 +134,7 @@ async function readyFixture() {
     await deliver(appEvent(1, "run/started", { state: "RUNNING" }, false));
     await deliver(approvalEvent(2, "approval-first", "call-first"));
     expect(controller.getSnapshot().approval?.approvalId).toBe("approval-first");
-    return { client, controller, approvalRequest, send, respond, deliver, waitForEvent };
+    return { client, controller, approvals, approvalRequest, send, respond, deliver, waitForEvent };
   } catch (failure) {
     await client.close();
     throw failure;

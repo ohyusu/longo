@@ -51,7 +51,7 @@ schema 不支持、sequence 断裂、Run ID 不一致、重复 Run 起始或非�
 | Span | 开始事实 | 结束事实 | 说明 |
 |---|---|---|---|
 | `longo.run` | `run.started` | completed/failed/cancelled | 一次逻辑 Run |
-| `longo.model` | `model.started` | `model.response-observed` / `model.outcome-unknown` 或 Run 终止 | 只表示已 dispatch 的 Provider 调用；observed 不表示响应已被采用或 Session 已提交 |
+| `longo.model` | `model.started` | `model.response-observed` / `model.outcome-unknown` 或 Run 终止 | 一个逻辑模型轮可对应零到多次供应商请求。观察到响应不足以说明它已被采用或提交到会话 |
 | `longo.tool` | `tool.started` | `tool.succeeded` / `tool.failed` / `tool.result-rejected` / `tool.outcome-unknown` | validation/policy 阶段未 dispatch 的 Tool 不伪造 duration；succeeded 不表示 Session commit |
 
 所有普通 span event 使用固定名 `longo.event`，事件 code 放在属性中；

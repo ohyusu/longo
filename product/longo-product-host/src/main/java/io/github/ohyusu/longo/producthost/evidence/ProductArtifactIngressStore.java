@@ -377,6 +377,7 @@ public final class ProductArtifactIngressStore implements ProductArtifactStore, 
             cleanupLocked();
             ArrayList<ArtifactMetadata> retained = new ArrayList<>();
             Instant minimumExpiry = clock.instant().plus(SESSION_LIFETIME);
+            long projected = 0;
             for (String binding : bindings) {
                 int separator = binding.indexOf('#');
                 if (separator < 1 || separator != binding.lastIndexOf('#')) {
@@ -391,7 +392,10 @@ public final class ProductArtifactIngressStore implements ProductArtifactStore, 
                     throw new IllegalArgumentException("Product artifact submission digest changed");
                 }
                 requireScope(metadata, targetSessionId);
-                verifiedBytes(metadata);
+                projected += contextText(metadata, verifiedBytes(metadata)).getBytes(StandardCharsets.UTF_8).length;
+                if (projected > AppProtocolLimits.MAX_PRODUCT_ARTIFACT_CONTEXT_BYTES) {
+                    throw new IllegalArgumentException("Attachments exceed the aggregate Context byte bound");
+                }
                 Instant currentExpiry = Instant.parse(metadata.expiresAt());
                 retained.add(metadata.submittedAndExpiresAt(
                         currentExpiry.isBefore(minimumExpiry) ? minimumExpiry.toString() : currentExpiry.toString()));
@@ -409,7 +413,8 @@ public final class ProductArtifactIngressStore implements ProductArtifactStore, 
             ArrayList<ContextItem> items = new ArrayList<>();
             int aggregate = 0;
             Set<String> identities = new HashSet<>();
-            for (var binding : requiredBindings.entrySet()) {
+            for (var binding : requiredBindings.entrySet().stream()
+                    .sorted(Map.Entry.<String, Boolean>comparingByValue().reversed()).toList()) {
                 String entry = binding.getKey();
                 int separator = entry.indexOf('#');
                 if (separator < 1 || separator != entry.lastIndexOf('#')) {
@@ -445,10 +450,16 @@ public final class ProductArtifactIngressStore implements ProductArtifactStore, 
                                 metadata.scope().name()))
                         .build();
                 }
-                aggregate = Math.addExact(aggregate, item.content().getBytes(StandardCharsets.UTF_8).length);
-                if (aggregate > AppProtocolLimits.MAX_PRODUCT_ARTIFACT_CONTEXT_BYTES) {
-                    throw failure("Product artifact Context exceeds its aggregate bound", null);
+                int bytes = item.content().getBytes(StandardCharsets.UTF_8).length;
+                if (aggregate + bytes > AppProtocolLimits.MAX_PRODUCT_ARTIFACT_CONTEXT_BYTES) {
+                    if (binding.getValue()) throw failure("Product artifact Context exceeds its aggregate bound", null);
+                    String note = "Earlier attachment " + uri + " omitted due to the context limit.";
+                    item = ContextItem.builder("product-artifact:" + rawArtifactId(uri), note, clock.instant())
+                            .metadata("artifact.uri", uri).metadata("artifact.status", "unavailable").build();
+                    bytes = note.getBytes(StandardCharsets.UTF_8).length;
+                    if (aggregate + bytes > AppProtocolLimits.MAX_PRODUCT_ARTIFACT_CONTEXT_BYTES) continue;
                 }
+                aggregate += bytes;
                 items.add(item);
             }
             return List.copyOf(items);
@@ -809,7 +820,10 @@ public final class ProductArtifactIngressStore implements ProductArtifactStore, 
         if (bytes.length > AppProtocolLimits.MAX_PRODUCT_ARTIFACT_CONTEXT_BYTES) {
             throw new IllegalArgumentException("Product artifact exceeds the current Context byte bound");
         }
-        decodeUtf8(bytes);
+        if (contextText(metadata, bytes).getBytes(StandardCharsets.UTF_8).length
+                > AppProtocolLimits.MAX_PRODUCT_ARTIFACT_CONTEXT_BYTES) {
+            throw new IllegalArgumentException("Product artifact exceeds the rendered Context byte bound");
+        }
         return new ResolvedArtifact(metadata.id(), metadata.uri(), metadata.kind(), metadata.label(),
                 metadata.mediaType(), metadata.bytes(), metadata.sha256(), metadata.scope(), metadata.sessionId(),
                 Instant.parse(metadata.expiresAt()));

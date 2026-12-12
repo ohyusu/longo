@@ -1,5 +1,8 @@
 package io.github.ohyusu.longo.api.model.projection;
 
+import java.util.Map;
+import io.github.ohyusu.longo.api.tool.ToolResult;
+import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.tool.ToolResultFact;
 import java.util.Objects;
 
@@ -10,7 +13,8 @@ import java.util.Objects;
  * It renders only the typed fact; Tool-owned payload and non-causal metadata
  * cannot replace it. The result is a Provider-view addition and must never be
  * written back to the source message, payload or content digest. Native
- * projections carry this versioned header before their unchanged payload.</p>
+ * projections carry this header before admitted payloads. Rejected
+ * payloads remain in the journal and are withheld from the model.</p>
  *
  * <p>The fact's existing field bounds keep the header below 4096 characters.
  * JSON string escapes preserve every Java UTF-16 code unit without tightening
@@ -21,6 +25,23 @@ import java.util.Objects;
  */
 public final class ToolResultFactProjection {
     private static final char[] HEX = "0123456789abcdef".toCharArray();
+
+    /**
+     * Returns a provider-safe view of this message, preserving the original
+     * Tool identity and decision without carrying rejected data or diagnostics.
+     *
+     * @param message source observation
+     * @return original message or a runtime-owned rejection notice
+     */
+    public static AgentMessage forProvider(AgentMessage message) {
+        ToolResultFact fact = message.toolResult().orElse(null);
+        if (fact == null || fact.admission() != ToolResult.ResultAdmission.REJECTED) {
+            return message;
+        }
+        return AgentMessage.tool(message.id(), message.inResponseTo().orElseThrow(),
+                "The tool executed successfully but its output was rejected (" + fact.admissionCode()
+                        + "). The payload is withheld. Do not repeat the operation.", fact, Map.of());
+    }
 
     private ToolResultFactProjection() {
     }

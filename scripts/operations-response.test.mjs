@@ -175,6 +175,51 @@ async function assertOriginalRetrySurvivesAnotherSelection(app) {
   assert.equal(app.element("reason").disabled, false);
 }
 
+const workAt = revision => response({ items: revision ? [{ kind: "EFFECT", effectId: EFFECT,
+  effectRef: Buffer.from(EFFECT).toString("base64url"), status: "UNKNOWN", reviewRequired: true,
+  reviewRevision: revision }] : [] });
+
+for (const revision of [null, "10", "9"]) {
+  test("Refresh rechecks a draft against work revision " + revision, async t => {
+    const reads = {};
+    const app = await start(t, [response(unresolved())], reads);
+    app.element("reason").value = "Original draft";
+    app.element("audit-context").value = "incident-draft";
+    reads.work = workAt(revision);
+    app.element("refresh").dispatch("click");
+    app.element("reconcile").dispatch("submit");
+    assert.equal(app.requests.length, 0);
+    await app.idle();
+    assert.equal(app.element("confirm").disabled, revision !== "9");
+    if (revision !== "9") {
+      app.element("reconcile").dispatch("submit");
+      assert.equal(app.requests.length, 0);
+      if (revision) app.choose();
+    }
+    assert.equal(app.element("reason").value, "Original draft");
+    assert.equal(app.element("audit-context").value, "incident-draft");
+    if (revision) {
+      app.element("reconcile").dispatch("submit");
+      await app.idle();
+      assert.equal(app.requests.length, 1);
+      assert.equal(JSON.parse(app.requests[0].body).expectedReviewRevision, revision);
+    }
+  });
+}
+
+test("Refreshing a changed record never replaces an unresolved command", async t => {
+  const reads = {};
+  const app = await start(t, [response(null), response(submitted())], reads);
+  await app.submit();
+  reads.work = workAt("10");
+  app.element("refresh").dispatch("click"); await app.idle();
+  assertUnknown(app);
+  await app.retry();
+  assert.deepEqual(app.requests[1], app.requests[0]);
+  assert.equal(JSON.parse(app.requests[1].body).expectedReviewRevision, "9");
+  assert.equal(app.element("confirm").disabled, true);
+});
+
 const malformedSuccess = [
   ["null", null],
   ["array", []],

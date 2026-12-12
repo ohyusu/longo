@@ -134,11 +134,12 @@ public final class ManagedAppServerPublicConsumer {
             if (!"ACCEPTED".equals(submitDisposition)) fail("SUBMIT_REJECTED", submitted.toString());
             JsonNode turn = required(submitted, "result", "declaration", "receipt", "result", "turnRef");
             String turnId = required(turn, "turnId").stringValue();
+            verifyTurnIdentity(turn, sessionScope, sessionId, turnId);
 
             JsonNode read = rpc.call("read", "turn/read",
                     Map.of("scope", sessionScope, "sessionId", sessionId, "turnId", turnId));
             report("TURN_READ", read);
-            System.out.println("STATUS=PASS stage=CREATE_READY_SUBMIT_READ");
+            verifyTurnRead(read, sessionScope, sessionId, turnId);
         } finally {
             // Rpc.close owns bounded process/reader cleanup. Diagnostic collection must not replace its first failure.
             try { diagnostics.join(2_000); }
@@ -148,6 +149,31 @@ public final class ManagedAppServerPublicConsumer {
                     System.out.println("APP_SERVER_STDERR=" + oneLine(stderr.toString()));
             }
         }
+        if (process.exitValue() != 0) fail("APP_SERVER_EXIT", Integer.toString(process.exitValue()));
+        System.out.println("STATUS=PASS stage=CREATE_READY_SUBMIT_READ");
+    }
+
+    private static void verifyTurnIdentity(JsonNode turnRef, String scope, String sessionId, String turnId) {
+        JsonNode session = required(turnRef, "sessionRef");
+        if (scope == null || sessionId == null || turnId == null
+                || !scope.equals(required(session, "scope").stringValue())
+                || !sessionId.equals(required(session, "sessionId").stringValue())
+                || !turnId.equals(required(turnRef, "turnId").stringValue()))
+            fail("TURN_REFERENCE_MISMATCH", turnRef.toString());
+    }
+
+    static void verifyTurnRead(JsonNode read, String scope, String sessionId, String turnId) {
+        JsonNode declaration = required(read, "result", "declaration");
+        if (declaration.has("error") || declaration.has("reply")
+                || !"1".equals(required(declaration, "apiVersion").stringValue())
+                || !scope.equals(required(declaration, "readCut", "scope").stringValue()))
+            fail("TURN_READ_FAILED", declaration.toString());
+        JsonNode turn = required(declaration, "turn");
+        verifyTurnIdentity(required(turn, "turnRef"), scope, sessionId, turnId);
+        JsonNode state = required(turn, "progress", "state");
+        if (!state.isTextual() || !java.util.Set.of("QUEUED", "RUNNING", "WAITING", "BLOCKED", "TERMINAL")
+                .contains(state.stringValue()))
+            fail("TURN_PROGRESS_INVALID", state.toString());
     }
 
     /** Sequential RPC owner; the package-private timeout seam is exercised by the standalone probe. */

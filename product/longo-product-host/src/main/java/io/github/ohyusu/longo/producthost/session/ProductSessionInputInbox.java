@@ -210,6 +210,15 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
         });
     }
 
+    /** Projects all input bindings with one bounded read under the session lock. */
+    public List<CodeSessionInputBinding> bindings(SessionId sessionId) {
+        return withLock(sessionId, () -> {
+            InboxState state = readStateLocked(sessionId);
+            return state.items().stream().map(item -> new CodeSessionInputBinding(item,
+                    Optional.ofNullable(state.prompts().get(item.message().id())))).toList();
+        });
+    }
+
     public Optional<CodeSessionInputBinding> binding(SessionId sessionId, MessageId messageId) {
         SessionId exactSession = Objects.requireNonNull(sessionId, "sessionId");
         MessageId exactMessage = Objects.requireNonNull(messageId, "messageId");
@@ -227,6 +236,11 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
 
     public SessionInputMutationResult replacePrompt(SessionId sessionId, MessageId messageId, long expectedRevision,
             AppProtocol.ProductPromptSubmission prompt, AgentMessage replacement) {
+        return replacePrompt(sessionId, messageId, expectedRevision, prompt, replacement, () -> {});
+    }
+
+    public SessionInputMutationResult replacePrompt(SessionId sessionId, MessageId messageId, long expectedRevision,
+            AppProtocol.ProductPromptSubmission prompt, AgentMessage replacement, Runnable beforePublication) {
         SessionId exactSession = Objects.requireNonNull(sessionId, "sessionId");
         MessageId exactMessage = Objects.requireNonNull(messageId, "messageId");
         AppProtocol.ProductPromptSubmission exactPrompt = Objects.requireNonNull(prompt, "prompt");
@@ -245,7 +259,8 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
             }
             InboxState after = new InboxState(afterItems, prompts);
             if (!after.equals(before)) {
-                writeLocked(exactSession, after);
+                writeLocked(exactSession, after, result.outcome() == SessionInputMutationOutcome.APPLIED
+                        ? beforePublication : () -> {});
             }
             return result;
         });
@@ -368,6 +383,10 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
     }
 
     private void writeLocked(SessionId sessionId, InboxState state) {
+        writeLocked(sessionId, state, () -> {});
+    }
+
+    private void writeLocked(SessionId sessionId, InboxState state, Runnable beforePublication) {
         Path stateFile = stateFile(sessionId);
         try {
             StoredInbox stored = new StoredInbox(SCHEMA_VERSION, workspace, sessionId.value(),
@@ -386,6 +405,7 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
             if (!stored.equals(MAPPER.readValue(payload, StoredInbox.class))) {
                 throw failure("Session input state failed exact round-trip validation", null);
             }
+            beforePublication.run();
             atomicReplace(stateFile, "Session input state", output -> output.write(payload));
         } catch (IOException | JacksonException cause) {
             throw failure("Could not publish Session input state", cause);
@@ -475,7 +495,11 @@ public final class ProductSessionInputInbox implements SessionInputInbox {
             workspace = required(workspace, "workspace", 16_384);
             sessionId = required(sessionId, "sessionId", 160);
             items = List.copyOf(Objects.requireNonNull(items, "items"));
-            prompts = prompts == null ? List.of() : List.copyOf(prompts);
+            // Persisted owner-private state is authoritative input material. A
+            // missing prompt collection is malformed state, not an empty one:
+            // silently normalizing it would drop prepared prompt bindings after
+            // restart and could make a later offer lose its exact provenance.
+            prompts = List.copyOf(Objects.requireNonNull(prompts, "prompts"));
             if (items.size() > MAX_ITEMS_PER_SESSION || prompts.size() > MAX_ITEMS_PER_SESSION
                     || items.stream().anyMatch(Objects::isNull) || prompts.stream().anyMatch(Objects::isNull)) {
                 throw new IllegalArgumentException("Stored Session input items exceed their bound");

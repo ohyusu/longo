@@ -144,6 +144,25 @@ test("only current typed READY opens new submit; retained originals are not auto
 
 
 const failureTarget = { scope: "session-scope", sessionId: "original-session" };
+test("queued workspace keeps the original session and blocks submission until a fresh READY", async () => {
+  const readiness = vi.fn().mockResolvedValueOnce({ ...failureTarget, state: "WAITING_FOR_CAPACITY", preparationFailure: [] })
+    .mockResolvedValueOnce({ ...failureTarget, state: "READY", preparationFailure: [] });
+  const offer = vi.fn();
+  const store = new SessionControlStore({ offer, workspaceReadiness: readiness,
+    snapshot: async () => ({ declaration: { lifecycle: "OPEN" } }),
+  } as unknown as LongoSessionClient, authority, "parent", storage(), () => {});
+  await store.select(failureTarget);
+  expect(store.getSnapshot().diagnostic).toContain("queued until a slot becomes available");
+  expect(store.getSnapshot().submissionReadiness).toBe("WAITING_FOR_CAPACITY");
+  await store.submit("wait for the original workspace");
+  expect(offer).not.toHaveBeenCalled();
+  await store.refresh();
+  expect(store.getSnapshot().submissionReadiness).toBe("READY");
+  expect(store.getSnapshot().selection).toEqual(failureTarget);
+  expect(store.getSnapshot().diagnostic).toBeUndefined();
+  expect(offer).not.toHaveBeenCalled();
+});
+
 function preparationFailure(reasonCode: "VOLUME_SPACE_BUDGET_EXCEEDED" | "PREPARATION_FAILED"): SessionWorkspaceReadinessResult {
   return { ...failureTarget, state: "NOT_READY", preparationFailure: [{
     operationId: "11111111-1111-4111-8111-111111111111",

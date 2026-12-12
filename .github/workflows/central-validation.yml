@@ -81,6 +81,9 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     environment:
       name: maven-central
     steps:
@@ -134,6 +137,30 @@ jobs:
             printf 'receipt_sha256=%s\n' "$(sha256sum target/release-evidence/central/bundle-receipt.json | cut -d ' ' -f 1)"
             printf 'source_tree=%s\n' "$(git rev-parse 'HEAD^{tree}')"
           } >> "$GITHUB_OUTPUT"
+      - name: Refuse repeat submission and prepare a per-tag attempt record
+        if: ${{ inputs.upload_for_validation }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            echo "Use the original sealed Central artifact and --resume-only after reconciling the first attempt." >&2
+            exit 1
+          fi
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+            -f name="central-upload-intent-$RELEASE_TAG" --jq '.total_count')
+          if [ "$count" != 0 ]; then
+            echo "A Central upload attempt exists for this tag. Reconcile it before another dispatch." >&2
+            exit 1
+          fi
+      - name: Retain intent before contacting Central
+        if: ${{ inputs.upload_for_validation }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: central-upload-intent-${{ inputs.release_tag }}
+          path: target/release-evidence/central/bundle-receipt.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Explicitly upload the same verified ZIP for USER_MANAGED validation
         if: ${{ inputs.upload_for_validation }}
         env:

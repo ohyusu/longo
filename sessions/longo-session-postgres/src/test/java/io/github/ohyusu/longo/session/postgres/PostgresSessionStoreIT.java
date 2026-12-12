@@ -308,8 +308,13 @@ class PostgresSessionStoreIT extends SessionStoreConformanceCorpus {
         }
 
         assertThatThrownBy(() -> store.page(SessionCursor.start(sessionId), 1).toCompletableFuture().join())
-            .hasCauseInstanceOf(PostgresSessionStoreException.class)
-            .hasMessageContaining("version does not equal persisted entry count");
+            .cause().isInstanceOfSatisfying(PostgresSessionStoreException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("session.invalid-data"));
+        assertThat(rowCount("compileflow_agent_session_entry", sessionId)).isEqualTo(1);
+        assertThatThrownBy(() -> store.append(sessionId, 2, List.of(entry(3, "third"))).toCompletableFuture().join())
+            .cause().isInstanceOfSatisfying(PostgresSessionStoreException.class,
+                    failure -> assertThat(failure.code()).isEqualTo("session.invalid-data"));
+        assertThat(rowCount("compileflow_agent_session_entry", sessionId)).isEqualTo(1);
     }
 
     @Test

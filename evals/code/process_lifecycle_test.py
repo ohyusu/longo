@@ -57,14 +57,17 @@ class ProcessLifecycleTest(unittest.TestCase):
         root.mkdir()
         self.addCleanup(self.stop_child, root)
         argv = [sys.executable, "-c", PARENT, str(root), CHILD, mode]
+        # The leader-exit cases need both interpreters to start and the parent
+        # to exit normally. A deadline during startup tests a different path.
+        timeout = 1 if mode == "timeout" else 10
         if runner == "baseline":
             return evaluation_baseline.run_check(
-                {"id": "lifecycle", "lanes": ["chaos"], "argv": argv, "timeoutSeconds": 1},
+                {"id": "lifecycle", "lanes": ["chaos"], "argv": argv, "timeoutSeconds": timeout},
                 sys.executable,
             )
         if runner == "harness":
-            return harnessbench.run_process(argv, root, dict(os.environ), 1, 4096, root, "adapter")
-        return polybench_evaluator.run_process(argv, dict(os.environ), 1, 4096)
+            return harnessbench.run_process(argv, root, dict(os.environ), timeout, 4096, root, "adapter")
+        return polybench_evaluator.run_process(argv, dict(os.environ), timeout, 4096)
 
     @staticmethod
     def stop_child(root: Path) -> None:

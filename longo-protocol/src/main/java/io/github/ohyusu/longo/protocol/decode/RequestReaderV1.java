@@ -56,10 +56,6 @@ final class RequestReaderV1 {
                     create.delegation());
         }
         if (context instanceof CommandReadContext.Submit submit) {
-            boolean representable = validateSubmit(body);
-            if (!representable) {
-                throw new CommandReadException(CommandReadException.Reason.CONTENT_REPRESENTATION_UNAVAILABLE);
-            }
             var request=readSubmit(body);if(request.context().isPresent()&&!request.context().orElseThrow().preparation().scope().equals(submit.target().scope()))throw JsonFields.invalid();
             return new CommandIntentInput.Submit(submit.target(), submit.actor(), request, submit.delegation());
         }
@@ -126,7 +122,7 @@ final class RequestReaderV1 {
             });
     }
 
-    static boolean validateSubmit(RawJsonValue.ObjectValue body) {
+    private static boolean validateSubmit(RawJsonValue.ObjectValue body) {
         JsonFields.exact(body, SUBMIT_REQUIRED, SUBMIT_OPTIONAL);
         RawJsonValue.ObjectValue input = JsonFields.object(JsonFields.required(body, "input"));
         JsonFields.exact(input, INPUT_REQUIRED, INPUT_OPTIONAL);
@@ -222,6 +218,9 @@ final class RequestReaderV1 {
     }
 
     static SubmitRequest readSubmit(RawJsonValue.ObjectValue body) {
+        if (!validateSubmit(body)) {
+            throw new CommandReadException(CommandReadException.Reason.CONTENT_REPRESENTATION_UNAVAILABLE);
+        }
         RawJsonValue.ObjectValue input = JsonFields.object(JsonFields.required(body, "input"));
         UserInput userInput = new UserInput(ContentReaderV1.readMessageContent(JsonFields.array(JsonFields.required(input,
                         "content"))), JsonFields.optional(input, "metadata").map(RequestReaderV1::readMetadata));

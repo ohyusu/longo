@@ -242,14 +242,21 @@ function approvalPresentation(
     const files = toolName === "edit_file" || toolName === "write_file"
       ? [value]
       : Array.isArray(value.files) ? value.files : [];
-    const paths = files.flatMap((file) => {
-      if (!isRecord(file) || typeof file.path !== "string") return [];
-      return safePatchPath(file.path) ? [file.path] : [];
+    const targets = new Set<string>();
+    const valid = files.every((file) => {
+      if (!isRecord(file) || typeof file.path !== "string" || !safePatchPath(file.path)) return false;
+      targets.add(file.path);
+      if (toolName === "apply_patch" && file.operation === "move") {
+        if (typeof file.destination !== "string" || !safePatchPath(file.destination)) return false;
+        targets.add(file.destination);
+      }
+      return true;
     });
-    if (paths.length !== files.length || paths.length === 0) {
+    if (!valid || targets.size === 0) {
       if (toolName !== "apply_patch") return generic;
       return freeformPatchPresentation(argumentsJson, argumentsBytes, generic);
     }
+    const paths = [...targets];
     const testFiles = paths.filter(isTestPath).length;
     return {
       summary: `${toolName} · ${paths.length} ${paths.length === 1 ? "file" : "files"}`,

@@ -14,6 +14,7 @@ import io.github.ohyusu.longo.api.wire.CommandIntentInput.IntentActor;
 import io.github.ohyusu.longo.api.wire.CommandReceiptCodec;
 import io.github.ohyusu.longo.api.wire.SessionConfigurationCodec;
 import io.github.ohyusu.longo.durable.admission.DurableAgentCommand;
+import io.github.ohyusu.longo.durable.admission.DurableAgentProtocolException;
 import io.github.ohyusu.longo.durable.postgres.PostgresDurableAgentApplication;
 import io.github.ohyusu.longo.durable.postgres.PostgresSessionAuthority;
 import io.github.ohyusu.longo.durable.session.SessionAuthorityException;
@@ -214,6 +215,48 @@ class ManagedTurnPauseConformanceTest {
             }
         }
     }
+    @Test @Order(5)
+    void unpublishedRunPreventsPromotionButNotExpiryOrCapacityRecovery() throws Exception {
+        var owner = principal();
+        try (var app = application(false, 3)) {
+            var authority = app.sessionAuthority();
+            var creation = authority.command(owner.owner(), key(), StrictJsonReader.read(
+                    json(Map.of("requestedLimits", Map.of("maxQueuedTurns", "1"))), 1_048_576),
+                    new CommandReadContext.Create(authority.creationScope(owner.owner()).scope(), owner.actor(), Optional.empty()));
+            var session = ((CommandReceipt.SessionCreated) creation.result()).sessionRef();
+            submit(authority, owner, session, "hold this run");
+            assertThatThrownBy(() -> app.protocol().readySessionHead(session.sessionId()))
+                    .isInstanceOfSatisfying(DurableAgentProtocolException.class,
+                            e -> assertThat(e.failure()).isEqualTo(DurableAgentProtocolException.Failure.QUEUE_PENDING));
+            app.recoverOnce();
+            var deadline = java.time.Instant.now().plusSeconds(2).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            var body = StrictJsonReader.read(json(Map.of("deadline", deadline.toString(), "input",
+                    Map.of("content", List.of(Map.of("type", "text", "text", "expire behind the held run"))))), 1_048_576);
+            var context = new CommandReadContext.Submit(session, owner.actor(), Optional.empty());
+            var originalKey = key();
+            var receipt = authority.command(owner.owner(), originalKey, body, context);
+            var expired = ((CommandReceipt.TurnAccepted) receipt.result()).turnRef();
+            failure(() -> submit(authority, owner, session, "over capacity"), Reason.CAPACITY_EXCEEDED);
+            long end = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (java.time.Instant.now().isBefore(deadline) && System.nanoTime() < end) Thread.sleep(20);
+            assertThat(java.time.Instant.now()).isAfterOrEqualTo(deadline);
+            app.recoverOnce();
+            app.recoverOnce();
+            assertThat(app.lastDeliveryFailure()).isEmpty();
+            assertThat(number("SELECT count(*) FROM cfa_durable_submission WHERE turn_id=? AND state='TERMINAL' "
+                    + "AND rejection_reason='DEADLINE_EXCEEDED' AND run_id IS NULL AND barrier_evidence_ref IS NOT NULL",
+                    expired.turnId())).isOne();
+            var next = submit(authority, owner, session, "can queue but cannot bind");
+            app.recoverOnce();
+            assertThat(number("SELECT count(*) FROM cfa_durable_submission WHERE turn_id=? AND state='QUEUED' AND run_id IS NULL",
+                    next.turnId())).isOne();
+            assertThat(number("SELECT count(*) FROM cfa_durable_admission WHERE session_id=? AND publication_released_at IS NULL",
+                    session.sessionId())).isOne();
+            assertThat(CommandReceiptCodec.encode(authority.command(owner.owner(), originalKey, body, context)).bytes())
+                    .isEqualTo(CommandReceiptCodec.encode(receipt).bytes());
+        }
+    }
+
     private static PauseCauseRef cause(CommandReceipt receipt){return ((CommandReceipt.PauseCauseTargeted)receipt.result()).causeRef();}
     private static CommandReceipt pause(PostgresSessionAuthority authority,Principal principal,TurnRef turn,String key,String reason){return authority.command(principal.owner(),key,StrictJsonReader.read(json(Map.of("reason",reason)),1_048_576),new CommandReadContext.PauseTurn(turn,principal.actor(),Optional.empty()));}
     private static CommandReceipt resume(PostgresSessionAuthority authority,Principal principal,PauseCauseRef cause,String key){return authority.command(principal.owner(),key,StrictJsonReader.read(json(Map.of("causeRef",Map.of("turnRef",Map.of("sessionRef",Map.of("scope",cause.turnRef().sessionRef().scope(),"sessionId",cause.turnRef().sessionRef().sessionId()),"turnId",cause.turnRef().turnId()),"pauseCommandRef",Map.of("scope",cause.pauseCommandRef().scope(),"commandId",cause.pauseCommandRef().commandId())))),1_048_576),new CommandReadContext.ResumeTurn(cause.turnRef(),principal.actor(),Optional.empty()));}

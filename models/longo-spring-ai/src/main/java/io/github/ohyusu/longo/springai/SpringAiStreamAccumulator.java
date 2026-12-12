@@ -128,7 +128,13 @@ final class SpringAiStreamAccumulator {
             throw new Incomplete("Spring AI stream completed without terminal provider evidence");
         }
         List<ToolCall> completedCalls = new ArrayList<>(calls.size());
-        for (PartialToolCall call : calls.values()) {
+        // Unscoped OpenAI-compatible streams use first appearance. A scoped
+        // continuation instead replays the original, indexed part sequence.
+        var ordered = new ArrayList<>(calls.values());
+        if (replay != null && ordered.stream().allMatch(call -> call.providerPartIndex != null)) {
+            ordered.sort(java.util.Comparator.comparingInt(call -> call.providerPartIndex));
+        }
+        for (PartialToolCall call : ordered) {
             if (call.providerPartIndex != null && !call.indexedComplete) {
                 throw new Failure("Spring AI stream ended before an indexed Tool call was complete");
             }

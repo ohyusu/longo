@@ -9,6 +9,7 @@ import { TerminalPanel } from "@/product/terminal/terminal-panel";
 const xterm = vi.hoisted(() => ({
   instances: [] as Array<{
     readonly writes: string[];
+    readonly input: (data: string) => void;
     readonly write: ReturnType<typeof vi.fn>;
     readonly focus: ReturnType<typeof vi.fn>;
   }>,
@@ -37,7 +38,8 @@ vi.mock("@xterm/xterm", () => ({
     open() {}
     reset() { this.writes.length = 0; }
     dispose() {}
-    onData() { return { dispose() {} }; }
+    input = (_data: string) => {};
+    onData(handler: (data: string) => void) { this.input = handler; return { dispose() {} }; }
   },
 }));
 
@@ -84,6 +86,24 @@ describe("TerminalPanel", () => {
     expect(screen.getByRole("tab", { name: "new" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByRole("tab", { name: "old" })).toBeNull();
     expect(actions.closeTerminal).toHaveBeenCalledExactlyOnceWith("A");
+  });
+
+  test.each(["refused", "lost"])("stops queued Enter after a %s write", async (failure) => {
+    const actions = terminalActions();
+    actions.listTerminals.mockResolvedValue({ terminals: [terminal] });
+    const writeTerminal = vi.fn(async (terminalId: string, data: string) => {
+      if (data === "middle" && failure === "lost") throw new Error("lost");
+      return { terminalId, accepted: data !== "middle" };
+    });
+    render(<TerminalPanel sessionId="session-1" actions={{ ...actions, writeTerminal }} onClose={vi.fn()} />);
+    await screen.findByRole("tab", { name: "zsh" });
+    await act(async () => {
+      for (const text of ["first", "middle", "\r"]) xterm.instances[0]!.input(text);
+    });
+    expect(writeTerminal.mock.calls.map(([, value]) => value)).toEqual(["first", "middle"]);
+    await userEvent.click(screen.getByRole("button", { name: /恢复输入/u }));
+    await act(async () => xterm.instances[0]!.input("manual"));
+    expect(writeTerminal.mock.calls.map(([, value]) => value)).toEqual(["first", "middle", "manual"]);
   });
 
   test("reselecting the current finished terminal preserves its rendered output", async () => {

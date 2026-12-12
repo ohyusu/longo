@@ -59,7 +59,7 @@ These are suggested initial alert thresholds, not built-in alert rules. Calibrat
 | audit/hash/provenance validation failure | Any 1 occurrence | SEV-1 | Isolate artifact/records; prohibit release and automatic recovery |
 | OSV/CodeQL Critical/High | Any unresolved | SEV-1 release blocker | Determine reachability, remediate/mitigate and publish advisory |
 
-The optional OpenTelemetry adapter emits `longo.run.duration`, `longo.model.duration` and `longo.tool.duration`, with `longo.outcome` as the only metric attribute. The model and tool duration metrics cover dispatched calls, not all validation or admission failures. The adapter has no independent approval duration or span. Derive approval, Session, budget and audit alerts from domain events, attestations or the application's own monitoring and security pipelines; do not introduce unbounded Run, Tool or error-code metric labels. See the [OpenTelemetry runtime contract](OPENTELEMETRY.md).
+The optional OpenTelemetry adapter emits `longo.run.duration`, `longo.model.duration` and `longo.tool.duration`, with `longo.outcome` as the only metric attribute. Model duration measures a logical turn beginning at `model.started`. Use the physical attempt ledger to count Provider requests and cost. Tool duration covers dispatched calls only. The adapter has no independent approval duration or span. Derive approval, Session, budget and audit alerts from domain events, attestations or the application's own monitoring and security pipelines; do not introduce unbounded Run, Tool or error-code metric labels. See the [OpenTelemetry runtime contract](OPENTELEMETRY.md).
 
 ## 4. Incident severity
 

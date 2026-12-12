@@ -137,6 +137,8 @@ Central 插件 0.12.0 使用 skipUpload=true 和 ignorePublishedComponents=false
 
 `upload_for_validation` 默认 false。只有明确开启且通过受保护环境审批后，上传步骤才取得 Central 凭据。通过 Portal API 将已验证的 ZIP 以 USER_MANAGED 方式上传，使用私有文件描述符中已重新校验的原字节。轮询 VALIDATED 前保存 deploymentId。上传超时或结果未知时，先核查原部署并沿用原 ID，不因响应丢失而另发上传。流程不自动发布或丢弃部署；公开发布需要另行授权的 Portal 操作。手动上传相同 ZIP 只能在核清原尝试后作为回退方式。
 
+恢复查询时下载原始签名包归档。沿用原命令的 ZIP、包回执、预期摘要、输出路径及同目录的 `upload-receipt.ack.json`，将 `--upload-user-managed` 替换为 `--resume-only`。脚本核对源码和包后只查询原部署。只有意图记录而无确认回执时，须先在 Portal 核清结果。工作流阻止原作业重跑上传，也会拒绝同标签仍有上传意图归档时的新提交。归档有保留期，旧部署需另行核验后再授权新尝试。
+
 Harness tests 附件包含真实测试源码及 LICENSE/NOTICE，只用于同版本内部测试协作，不是稳定 SDK API。来源检查将固定源码、编译器输入/输出列表与实际 class 和 JAR 绑定。独立测试消费者显式提供 JUnit/AssertJ，编译继承的测试接口，不执行一致性测试，也不把两个同模块名 JAR 放到 module path。证据保存在 target/release-evidence，不混入可重现发布文件。拒绝未知 classifier 和元数据。记录实际签名包清单，不从历史暂存数量推算。
 
 使用 Central 前，执行离线反例检查及合成非 SNAPSHOT 签名包准备，使用一次性签名密钥且不提供 Portal 凭据。这不授予真实签名者、发布或上传资格。
