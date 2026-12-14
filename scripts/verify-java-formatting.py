@@ -18,6 +18,9 @@ NS = "{http://maven.apache.org/POM/4.0.0}"
 PROPERTY_PREFIX = "$" + "{"
 ET.register_namespace("", NS[1:-1])
 
+# A cold formatter download needs a separate budget from the small Java probe.
+MAVEN_TIMEOUT_SECONDS = 300
+
 # The first input reproduces a long escaped literal changed by PrinceOfSpace 2.2.0.
 # Values are compared as UTF-16 code units, including escaped/unpaired Unicode.
 PROBE = r'''public final class FormatterLiteralProbe {
@@ -126,12 +129,25 @@ def verify(args, maven, java_home, evidence):
                         "text block whitespace and line continuation", "character literals"],
               "beforeSha256": sha(before), "commands": []}
 
-    def run(label: str, command: list[str]) -> bytes:
-        result = subprocess.run(command, cwd=evidence, env=env, capture_output=True, timeout=90)
+    def run(label: str, command: list[str], timeout: int = 90) -> bytes:
+        try:
+            result = subprocess.run(command, cwd=evidence, env=env, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired as failure:
+            stdout, stderr = failure.stdout or b"", failure.stderr or b""
+            (evidence / (label + ".stdout")).write_bytes(stdout)
+            (evidence / (label + ".stderr")).write_bytes(stderr)
+            report["commands"].append({"label": label, "argv": command, "exitCode": None,
+                                       "timeoutSeconds": timeout, "timedOut": True})
+            report["diagnostics"] = {"label": label, "stdoutTail": stdout[-4096:].decode("utf-8", "replace"),
+                                     "stderrTail": stderr[-4096:].decode("utf-8", "replace")}
+            raise
         (evidence / (label + ".stdout")).write_bytes(result.stdout)
         (evidence / (label + ".stderr")).write_bytes(result.stderr)
-        report["commands"].append({"label": label, "argv": command, "exitCode": result.returncode})
+        report["commands"].append({"label": label, "argv": command, "exitCode": result.returncode,
+                                   "timeoutSeconds": timeout})
         if result.returncode:
+            report["diagnostics"] = {"label": label, "stdoutTail": result.stdout[-4096:].decode("utf-8", "replace"),
+                                     "stderrTail": result.stderr[-4096:].decode("utf-8", "replace")}
             raise RuntimeError(label + " failed")
         return result.stdout
 
@@ -152,7 +168,7 @@ def verify(args, maven, java_home, evidence):
                 command += [flag, str(value.resolve())]
         if args.local_repository:
             command.append("-Dmaven.repo.local=" + str(args.local_repository.resolve()))
-        run("format-apply", command + ["spotless:apply"])
+        run("format-apply", command + ["spotless:apply"], timeout=MAVEN_TIMEOUT_SECONDS)
         shutil.copy2(source, evidence / "after.java")
         formatted_values = values("after")
         report["literalValuesEqual"] = original_values == formatted_values
@@ -161,7 +177,7 @@ def verify(args, maven, java_home, evidence):
             raise RuntimeError("Java formatting changed executed literal values")
         if not source.read_bytes().endswith(b"\n"):
             raise RuntimeError("Java formatting did not enforce a final newline")
-        run("format-check", command + ["spotless:check"])
+        run("format-check", command + ["spotless:check"], timeout=MAVEN_TIMEOUT_SECONDS)
         report["passed"] = True
     except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as failure:
         report["failure"] = str(failure)
@@ -172,6 +188,8 @@ def verify(args, maven, java_home, evidence):
         summary["evidence"] = str(evidence)
     if "failure" in report:
         summary["failure"] = report["failure"]
+    if "diagnostics" in report:
+        summary["diagnostics"] = report["diagnostics"]
     print(json.dumps(summary))
     return 0 if report["passed"] else 1
 
