@@ -25,6 +25,7 @@ final class CommandProgressTail {
     private int retainedBytes;
     private long totalBytes;
     private boolean discarded;
+    private boolean finished;
 
     CommandProgressTail(int maximumBytes) {
         if (maximumBytes <= 0) throw new IllegalArgumentException("Display tail must have a positive byte budget");
@@ -34,6 +35,7 @@ final class CommandProgressTail {
 
     void append(byte[] value, int offset, int length) {
         Objects.checkFromIndexSize(offset, length, value.length);
+        if (finished) return;
         totalBytes += length;
         while (length > 0) {
             int copied = Math.min(length, input.remaining());
@@ -41,21 +43,43 @@ final class CommandProgressTail {
             offset += copied;
             length -= copied;
             input.flip();
-            while (true) {
-                CoderResult result = decoder.decode(input, decoded, false);
-                decoded.flip();
-                for (int index = 0; index < decoded.limit();) {
-                    int codePoint = Character.codePointAt(decoded, index);
-                    accept(codePoint);
-                    index += Character.charCount(codePoint);
-                }
-                decoded.clear();
-                trim();
-                if (result.isUnderflow()) break;
-                if (!result.isOverflow()) throw new IllegalStateException("Unexpected UTF-8 preview decoder result");
-            }
+            decode(false);
             input.compact();
         }
+    }
+
+    /** A real EOF is different from a snapshot between chunks or an incomplete capture. */
+    void finish() {
+        if (finished) return;
+        finished = true;
+        input.flip();
+        decode(true);
+        while (true) {
+            CoderResult result = decoder.flush(decoded);
+            drainDecoded();
+            if (result.isUnderflow()) break;
+            if (!result.isOverflow()) throw new IllegalStateException("Unexpected UTF-8 preview flush result");
+        }
+    }
+
+    private void decode(boolean endOfInput) {
+        while (true) {
+            CoderResult result = decoder.decode(input, decoded, endOfInput);
+            drainDecoded();
+            if (result.isUnderflow()) break;
+            if (!result.isOverflow()) throw new IllegalStateException("Unexpected UTF-8 preview decoder result");
+        }
+    }
+
+    private void drainDecoded() {
+        decoded.flip();
+        for (int index = 0; index < decoded.limit();) {
+            int codePoint = Character.codePointAt(decoded, index);
+            accept(codePoint);
+            index += Character.charCount(codePoint);
+        }
+        decoded.clear();
+        trim();
     }
 
     long totalBytes() { return totalBytes; }

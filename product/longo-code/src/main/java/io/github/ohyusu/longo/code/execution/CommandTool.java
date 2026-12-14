@@ -20,7 +20,6 @@ import io.github.ohyusu.longo.api.runtime.AgentCancellationException;
 import io.github.ohyusu.longo.api.tool.EffectKind;
 import io.github.ohyusu.longo.api.tool.ToolExecutionContext;
 import io.github.ohyusu.longo.api.tool.ToolInvocation;
-import io.github.ohyusu.longo.api.tool.ToolProgress;
 import io.github.ohyusu.longo.api.tool.ToolResult;
 import io.github.ohyusu.longo.code.workspace.ArtifactStore.ArtifactKind;
 import io.github.ohyusu.longo.code.workspace.ArtifactStore.ArtifactProvenance;
@@ -72,8 +71,6 @@ public final class CommandTool {
     private static final int MAX_STDIN_BYTES = 262_144;
     private static final int PREVIEW_HEAD_BYTES = 64 * 1_024;
     private static final int PREVIEW_TAIL_BYTES = 64 * 1_024;
-    private static final int LIVE_TAIL_BYTES = 1_536;
-    private static final int LIVE_TAIL_CHARACTERS = 1_400;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(2);
     /**
      * Tool-boundary time reserved after the process runtime budget for termination,
@@ -565,7 +562,7 @@ public final class CommandTool {
                 return thread;
             });
             long dispatchedAtNanos = occurrence.dispatchedAtNanos();
-            CommandProgress progress = new CommandProgress(workspace, context, dispatchedAtNanos);
+            CommandProgress progress = new CommandProgress(value -> redact(workspace, value), context, dispatchedAtNanos, System::nanoTime);
             progress.started();
             OutputCapture stdout = new OutputCapture(workspace, process.getInputStream(), stdoutArtifact,
                     FaultPoint.STDOUT_READ, progress, "stdout", failsafe != null);
@@ -1293,6 +1290,8 @@ public final class CommandTool {
                 read = input.read(buffer);
                 if (read < 0) {
                     if (mavenOutput != null) mavenOutput.finishLine();
+                    // Closing a timed-out pipe is not proof of the original stream's EOF.
+                    if (!forcedTruncated) progress.endOfStream(stream);
                     break;
                 }
                 observedBytes += read;
@@ -1339,89 +1338,6 @@ public final class CommandTool {
             }
             return "NONE";
         }
-    }
-
-    /**
-     * Coalesces command output into small replaceable snapshots. Full bytes
-     * continue to flow only to ArtifactStore; these tails are UX hints and
-     * never participate in command settlement.
-     */
-    private static final class CommandProgress {
-        private static final int MAX_REPORTS = 128;
-        private final RunWorkspace workspace;
-        private final ToolExecutionContext context;
-        private final long startedAtNanos;
-        private final CommandProgressTail stdout = new CommandProgressTail(LIVE_TAIL_BYTES);
-        private final CommandProgressTail stderr = new CommandProgressTail(LIVE_TAIL_BYTES);
-        private long lastReportNanos;
-        private int reports;
-
-        private CommandProgress(RunWorkspace workspace, ToolExecutionContext context, long startedAtNanos) {
-            this.workspace = workspace;
-            this.context = context;
-            this.startedAtNanos = startedAtNanos;
-        }
-
-        private synchronized void started() {
-            report("running", true, false);
-        }
-
-        private synchronized void output(String stream, byte[] value, int offset, int length) {
-            if (stream.equals("stdout")) {
-                stdout.append(value, offset, length);
-            } else {
-                stderr.append(value, offset, length);
-            }
-            report("running", false, false);
-        }
-
-        private synchronized void heartbeat() {
-            report("running", false, false);
-        }
-
-        private synchronized void settling() {
-            report("settling", true, true);
-        }
-
-        private void report(String phase, boolean force, boolean terminal) {
-            int limit = terminal ? MAX_REPORTS : MAX_REPORTS - 1;
-            if (reports >= limit) {
-                return;
-            }
-            long now = System.nanoTime();
-            long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, now - startedAtNanos));
-            long intervalMillis = elapsedMillis < 5_000L
-                    ? 250L
-                    : elapsedMillis < 30_000L ? 1_000L : elapsedMillis < 300_000L ? 5_000L : 30_000L;
-            if (!force && lastReportNanos != 0L && now - lastReportNanos < TimeUnit.MILLISECONDS.toNanos(intervalMillis)) {
-                return;
-            }
-            Map<String, String> facts = new LinkedHashMap<>();
-            facts.put("phase", phase);
-            facts.put("elapsedMillis", Long.toString(elapsedMillis));
-            facts.put("stdoutBytes", Long.toString(stdout.totalBytes()));
-            facts.put("stderrBytes", Long.toString(stderr.totalBytes()));
-            String stdoutText = redact(workspace, stdout.render());
-            String stderrText = redact(workspace, stderr.render());
-            facts.put("stdoutTail", liveText(stdoutText));
-            facts.put("stderrTail", liveText(stderrText));
-            facts.put("stdoutTruncated", Boolean.toString(stdout.truncated() || stdoutText.length() > LIVE_TAIL_CHARACTERS));
-            facts.put("stderrTruncated", Boolean.toString(stderr.truncated() || stderrText.length() > LIVE_TAIL_CHARACTERS));
-            context.reportProgress(new ToolProgress("command.output", Map.copyOf(facts)));
-            lastReportNanos = now;
-            reports++;
-        }
-    }
-
-    private static String liveText(String redacted) {
-        if (redacted.length() <= LIVE_TAIL_CHARACTERS) {
-            return redacted;
-        }
-        int start = redacted.length() - LIVE_TAIL_CHARACTERS;
-        if (Character.isLowSurrogate(redacted.charAt(start))) {
-            start++;
-        }
-        return redacted.substring(start);
     }
 
     private record CapturedOutput(String content, String omittedDiagnostic, long bytes, boolean truncated, String truncationReason,

@@ -2059,6 +2059,11 @@ public class CodeWorkspaceTest {
                 System.out.println("JAVA_TOOL_OPTIONS=" + System.getenv("JAVA_TOOL_OPTIONS"));
                 return;
             }
+            if (arguments[0].equals("incomplete-utf8-at-eof")) {
+                System.out.write(new byte[] {'a', (byte) 0xe7, (byte) 0x95});
+                System.err.write(new byte[] {'b', (byte) 0xf0, (byte) 0x9f});
+                return;
+            }
             if (arguments[0].equals("echo-stdin")) {
                 System.out.write(System.in.readAllBytes());
                 return;

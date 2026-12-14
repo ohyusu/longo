@@ -44,6 +44,28 @@ class CommandProgressTailTest {
     }
 
     @Test
+    void actualEofReplacesIncompleteUtf8OnlyOnceAndDiscardsLateBytes() {
+        var tail = new CommandProgressTail(64);
+        byte[] bytes = {'a', (byte) 0xe7, (byte) 0x95};
+        tail.append(bytes, 0, bytes.length);
+        assertThat(tail.render()).isEqualTo("a");
+        tail.finish(); tail.finish();
+        tail.append(new byte[] {'b'}, 0, 1);
+        assertThat(tail.render()).isEqualTo("a�");
+        assertThat(tail.totalBytes()).isEqualTo(3);
+    }
+
+    @Test
+    void eofInsideUnterminatedControlStringNeverMakesItsParametersVisible() {
+        var tail = new CommandProgressTail(64);
+        byte[] bytes = "a\033]0;hidden".getBytes(StandardCharsets.UTF_8);
+        tail.append(bytes, 0, bytes.length);
+        tail.append(new byte[] {(byte) 0xe7}, 0, 1);
+        tail.finish();
+        assertThat(tail.render()).isEqualTo("a");
+    }
+
+    @Test
     void replacesMalformedBytesWithoutLosingLaterText() {
         var tail = new CommandProgressTail(64);
         byte[] bytes = {'a', (byte) 0xff, 'b'};
