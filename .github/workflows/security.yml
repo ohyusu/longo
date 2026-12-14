@@ -91,7 +91,6 @@ jobs:
     name: CodeQL Java security analysis
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: paired-product
     permissions:
       contents: read
       packages: read
@@ -104,16 +103,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Receive this run's freshly built CompileFlow inputs
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Static analysis must cover Product changes on pull requests without
+      # waiting for the separate PostgreSQL conformance campaign.
+      - name: Select the pinned CompileFlow commit
+        id: upstream
+        run: |
+          ref=$(python3 scripts/verify-paired-sources.py upstream-ref)
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          printf 'CODEQL_M2=%s/codeql-m2\nCODEQL_MANIFEST=%s/codeql-sources.json\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: ${{ needs.paired-product.outputs.upstream_artifact }}
-          path: ${{ runner.temp }}/upstream-transfer
-      - name: Verify upstream commit, paired manifest and every transferred JAR/POM
+          persist-credentials: false
+          repository: alibaba/compileflow
+          ref: ${{ steps.upstream.outputs.ref }}
+          path: .compileflow-upstream
+      - name: Capture the exact sources and isolated repository
         run: >-
-          python3 scripts/verify-paired-sources.py verify-upstream-transfer
-          --directory "$RUNNER_TEMP/upstream-transfer"
-          --compileflow-ref "$(cat integrations/compileflow/upstream.ref)"
+          python3 scripts/verify-paired-sources.py capture
+          --root "$GITHUB_WORKSPACE" --upstream "$GITHUB_WORKSPACE/.compileflow-upstream"
+          --repository "$CODEQL_M2" --manifest "$CODEQL_MANIFEST"
+      - name: Build the pinned CompileFlow analysis inputs
+        working-directory: .compileflow-upstream
+        run: >-
+          bash "$GITHUB_WORKSPACE/scripts/ci/run-paired-maven.sh" -B -ntp
+          -Dmaven.repo.local="$CODEQL_M2"
+          -pl :compileflow-bom,:compileflow-tbbpm,:compileflow-bpmn,:compileflow-durable-runtime,:compileflow-durable-postgresql -am
+          -DskipTests clean install
+      - name: Bind freshly built upstream artifacts
+        run: python3 scripts/verify-paired-sources.py bind --manifest "$CODEQL_MANIFEST"
       - name: Initialize CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
@@ -123,7 +140,7 @@ jobs:
       - name: Compile Core, Service, Product, Provider and protocol Java sources
         run: >-
           ./mvnw -B -ntp
-          -Dmaven.repo.local="$RUNNER_TEMP/upstream-transfer/repository"
+          -Dmaven.repo.local="$CODEQL_M2"
           -Pcompileflow-integration,acp,mcp,managed-product,desktop-product-providers
           -DskipTests clean compile
       - name: Analyze
