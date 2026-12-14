@@ -150,11 +150,24 @@ class WorkflowPolicyTest(unittest.TestCase):
             self.assertIsNotNone(match)
             self.assertIn("cache: maven", job)
             return set(line.strip() for line in match.group(1).splitlines())
-        sdk = cache_inputs(jobs["codeql-sdk"])
+        sdk = jobs["codeql-sdk"]
         scan = cache_inputs(jobs["dependency-scan"])
-        self.assertEqual(sdk, {"**/pom.xml", "**/.mvn/wrapper/maven-wrapper.properties",
-                               "**/.mvn/extensions.xml", "**/.mvn/maven.config", ".github/workflows/security.yml"})
-        self.assertEqual(scan - sdk, {"scripts/release-modules.txt", "scripts/release-artifact-variants.json"})
+        # Match ordinary SDK CI; an unrelated workflow edit must not cold-start Maven.
+        self.assertIn("cache: maven", sdk)
+        self.assertNotIn("cache-dependency-path:", sdk)
+        self.assertEqual(scan, {"**/pom.xml", "**/.mvn/wrapper/maven-wrapper.properties",
+                               "**/.mvn/extensions.xml", "**/.mvn/maven.config",
+                               "scripts/release-modules.txt", "scripts/release-artifact-variants.json"})
+        scan_steps = re.split(r"(?m)^      - ", jobs["dependency-scan"])[1:]
+        fallback = [step for step in scan_steps
+                    if step.startswith("name: Reuse matching SDK dependencies on an inventory cache miss\n")]
+        self.assertEqual(len(fallback), 1)
+        self.assertIn("if: steps.inventory-java.outputs.cache-hit != 'true'", fallback[0])
+        self.assertIn("uses: actions/setup-java@", fallback[0])
+        self.assertIn("java-version: '17'", fallback[0])
+        self.assertIn("cache: maven", fallback[0])
+        self.assertNotIn("cache-dependency-path:", fallback[0])
+        self.assertNotIn("restore-keys:", jobs["dependency-scan"])
         self.assertIn("-Prelease-artifacts -DskipTests clean package", jobs["dependency-scan"])
         self.assertNotIn("continue-on-error:", jobs["dependency-scan"])
         self.assertNotIn("cache: maven", jobs["codeql"])

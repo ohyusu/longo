@@ -62,13 +62,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Use the same exact dependency fingerprint as the SDK CI build.
           cache: maven
-          cache-dependency-path: |
-            **/pom.xml
-            **/.mvn/wrapper/maven-wrapper.properties
-            **/.mvn/extensions.xml
-            **/.mvn/maven.config
-            .github/workflows/security.yml
       - name: Initialize CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
@@ -186,20 +181,29 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        id: inventory-java
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
-          # The release-profile inventory needs more plugins than SDK compilation.
-          # setup-java caches are immutable: a lighter build must not seed this key.
+          # Keep the richer release-profile cache separate from SDK compilation.
+          # Workflow-only edits do not change the resolved Maven dependencies.
           cache-dependency-path: |
             **/pom.xml
             **/.mvn/wrapper/maven-wrapper.properties
             **/.mvn/extensions.xml
             **/.mvn/maven.config
-            .github/workflows/security.yml
             scripts/release-modules.txt
             scripts/release-artifact-variants.json
+      - name: Reuse matching SDK dependencies on an inventory cache miss
+        if: steps.inventory-java.outputs.cache-hit != 'true'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          # setup-java restores only the exact POM/wrapper/extensions fingerprint.
+          # The inventory step above saves its separate, fuller key after success.
+          cache: maven
       - name: Verify dependency scan failure handling
         run: python3 -B -m unittest scripts.tests.test_dependency_scan
       - name: Build the resolved SDK runtime inventory
