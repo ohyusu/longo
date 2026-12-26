@@ -50,7 +50,7 @@ Testkit 生成的内核汇总覆盖率报告要求至少 80% 的行覆盖率和 
 如果修改公共 API、依赖或打包逻辑，还要构建制品并运行 CI 使用的发布检查：
 
 ```bash
-./mvnw -B -ntp -Prelease-artifacts package -DskipTests
+./mvnw -B -ntp -Prelease-artifacts clean package -DskipTests
 sh scripts/verify-release-candidate.sh
 ```
 
