@@ -1347,22 +1347,13 @@ private static RuntimeException selectToolFailure(RuntimeException current, Runt
         try {
             ToolInvocation invocation =
                     new ToolInvocation(handle.id(), turnId, call.id(), call.toolName(), call.input(), request.metadata());
-            ToolExecutionContext context = new ToolExecutionContext(toolDeadline,
-                    () -> handle.cancellationRequested() || cancellationSignal.toCompletableFuture().isDone(), progress);
-            boundary = boundaries.invoke(() -> {
-                // Executor admission is not handler admission. The worker may start
-                // after cancellation or the deadline, before Awaiter can retire it.
-                if (context.cancellationToken().isCancellationRequested()) {
-                    return CompletableFuture.completedFuture(ToolResult.failure("TOOL_CANCELLED",
-                            "Tool was not executed because the run was cancelled"));
-                }
-                // Later completion of an admitted handler remains an authoritative fact.
-                if (!clock.instant().isBefore(toolDeadline)) {
-                    return CompletableFuture.completedFuture(ToolResult.terminalFailure("TOOL_TIMEOUT_BEFORE_DISPATCH",
-                            "Tool deadline elapsed before dispatch"));
-                }
-                return tool.handler().execute(invocation, context);
-            });
+            boundary = boundaries.invokeCancellable(retired -> {
+                // A timed wait can retire this invocation even when the supplied clock stands still.
+                ToolExecutionContext context = new ToolExecutionContext(toolDeadline,
+                        () -> retired.getAsBoolean() || handle.cancellationRequested()
+                                || cancellationSignal.toCompletableFuture().isDone(), progress);
+                return GuardedToolHandler.dispatch(tool.handler(), invocation, context, clock);
+            }, () -> true);
             result = Objects.requireNonNull(BoundaryAwaiter.await(boundary, toolDeadline, clock, cancellationSignal),
                     "Tool handler returned a null result");
         } catch (TimeoutException timeout) {

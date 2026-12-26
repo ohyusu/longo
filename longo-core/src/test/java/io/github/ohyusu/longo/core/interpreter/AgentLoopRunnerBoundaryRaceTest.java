@@ -2,6 +2,7 @@ package io.github.ohyusu.longo.core.interpreter;
 
 import io.github.ohyusu.longo.api.Agent;
 import io.github.ohyusu.longo.api.Tool;
+import io.github.ohyusu.longo.api.admission.AdmissionDecision;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.ToolCallId;
 import io.github.ohyusu.longo.api.message.AgentMessage;
@@ -107,6 +108,34 @@ class AgentLoopRunnerBoundaryRaceTest {
             assertThat(toolFact(result).errorCode()).isEqualTo("TOOL_TIMEOUT_BEFORE_DISPATCH");
             assertThat(toolFact(result).outcome()).isEqualTo(ToolResult.Outcome.KNOWN_FAILURE);
             assertThat(result.termination()).isEqualTo(RunTermination.TOOL_FAILURE);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(EffectKind.class)
+    void sourceAdmissionRechecksTheRunnerClockBeforeActualEntry(EffectKind effect) throws Exception {
+        MutableClock clock = new MutableClock();
+        AtomicInteger checks = new AtomicInteger();
+        AtomicInteger entries = new AtomicInteger();
+        var handler = new GuardedToolHandler((invocation, context) -> {
+            entries.incrementAndGet();
+            return CompletableFuture.completedFuture(ToolResult.success("too late"));
+        }, (invocation, context) -> {
+            checks.incrementAndGet();
+            clock.advance();
+            return AdmissionDecision.accept();
+        });
+        Tool tool = Tool.builder("observe").description("source validation takes the entire timeout")
+                .effect(effect).timeout(Duration.ofSeconds(2)).handler(handler).build();
+        // Run the worker inline so the Awaiter cannot time out before it returns.
+        try (var runner = new AgentLoopRunner(AgentRunnerOptions.builder().clock(clock).build(),
+                CausalCommitterFactory.none(), new AtDispatchExecutor(clock))) {
+            var result = runner.start(agent(tool, () -> {}), AgentRequest.text("run"))
+                    .result().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertThat(checks).hasValue(1);
+            assertThat(entries).hasValue(0);
+            assertThat(result.termination()).isEqualTo(RunTermination.TOOL_FAILURE);
+            assertThat(toolFact(result).errorCode()).isEqualTo("TOOL_TIMEOUT_BEFORE_DISPATCH");
         }
     }
 
