@@ -482,6 +482,15 @@ final class LocalContextOperations {
                 }catch(RuntimeException failure){return denied(failure);}
             }
         }
+        @Override public AdmissionDecision recheckProvider() {
+            synchronized (session.lock) {
+                try {
+                    if (!admitted || observed) throw unavailable("context.step-binding-mismatch");
+                    current();
+                    return base == null ? AdmissionDecision.accept() : base.recheckProvider();
+                } catch (RuntimeException failure) { return denied(failure); }
+            }
+        }
         @Override public AdmissionDecision observeProvider(ModelResponse response){synchronized(session.lock){try{if(!admitted||observed)throw unavailable("context.step-binding-mismatch");observed=true;current();if(base!=null)return base.observeProvider(response);int slots=Math.addExact(response.message().toolCalls().size(),4);session.reserveMemoryEvidence(4096L*slots);session.memoryLineageSlots.merge(prepared.evidence().digest(),slots,Math::addExact);return AdmissionDecision.accept();}catch(RuntimeException e){return denied(e);}}}
         @Override public AdmissionDecision admitTool(ToolInvocation call,ToolExecutionContext context){synchronized(session.lock){try{if(!admitted||!observed||!call.runId().equals(prepared.context().runId())||!call.turnId().equals(prepared.context().turnId()))throw unavailable("context.step-binding-mismatch");current();return base==null?AdmissionDecision.accept():base.admitTool(call,context);}catch(RuntimeException e){return denied(e);}}}
         @Override public AdmissionDecision beforeCausalAppend(CausalBoundary boundary,List<SessionEntry> entries){synchronized(session.lock){try{if(!admitted||!observed||entries.stream().anyMatch(e->!e.runId().equals(prepared.context().runId())))throw unavailable("context.step-binding-mismatch");current();return base==null?AdmissionDecision.accept():base.beforeCausalAppend(boundary,entries);}catch(RuntimeException e){return denied(e);}}}
@@ -490,6 +499,12 @@ final class LocalContextOperations {
     private final class SummaryAuthority implements RunStepAuthority {
         final Work value; SummaryAuthority(Work value){this.value=value;}
         @Override public AdmissionDecision admitProvider(ModelRequest request,ModelCallContext context){synchronized(session.lock){try{requireWorkDispatch(value);value.execution=ContextWorkResponse.Execution.RUNNING;changed(value);return AdmissionDecision.accept();}catch(RuntimeException failure){return denied(failure);}}}
+        @Override public AdmissionDecision recheckProvider() {
+            synchronized (session.lock) {
+                try { requireWorkDispatch(value); return AdmissionDecision.accept(); }
+                catch (RuntimeException failure) { return denied(failure); }
+            }
+        }
         @Override public AdmissionDecision observeProvider(ModelResponse response){synchronized(session.lock){try{value.requireCurrent();Instant at=session.now();if(!at.isBefore(value.deadline))throw unavailable("context.deadline");value.responseAcceptedAt=at;return AdmissionDecision.accept();}catch(RuntimeException failure){return denied(failure);}}}
     }
 

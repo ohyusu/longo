@@ -26,6 +26,32 @@ import org.junit.jupiter.params.provider.EnumSource;
 /** Real public reads with a controlled, read-only Host evidence boundary. */
 class LocalContextObservationConcurrencyTest {
     @Test
+    void summaryCanSettleWhileMainDispatchRefreshesUsage() throws Exception {
+        Gate beforeAdmission = new Gate();
+        try (var f = new Fixture(beforeAdmission)) {
+            var preparation = f.prepare();
+            f.summary.complete(response("summary", "summary facts"));
+            awaitSucceeded(f.handle, preparation.commandRef());
+            assertEquals(1, f.providerEntries.get());
+            assertEquals(1, f.mainEntered.getCount());
+            beforeAdmission.release.countDown();
+            f.main.complete(response("main", "done"));
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (true) {
+                var progress = get(f.handle.turn(f.origin)).turn().progress();
+                if (progress.state() == TurnView.Progress.State.TERMINAL) {
+                    assertEquals(TurnView.Termination.Reason.COMPLETED, progress.termination().orElseThrow().reason());
+                    break;
+                }
+                if (System.nanoTime() >= until) fail("Main turn did not settle");
+                Thread.sleep(1);
+            }
+            assertEquals(0, f.mainEntered.getCount());
+            assertEquals(2, f.providerEntries.get());
+        }
+    }
+
+    @Test
     void slowObservationAllowsCancelAndRetainsItsOriginalWorkCut() throws Exception {
         try (var f = new Fixture()) {
             var preparation = f.prepare();
@@ -226,7 +252,8 @@ class LocalContextObservationConcurrencyTest {
         public List<ModelAttemptStore.AttemptEvidence> physicalAttempts(ModelRequest request, ModelCallContext context) {
             var original = delegate.physicalAttempts(request, context);
             Gate current = gate;
-            if (current != null && current.reader == Thread.currentThread() && current.used.compareAndSet(false, true)) {
+            if (current != null && (current.reader == null || current.reader == Thread.currentThread())
+                    && current.used.compareAndSet(false, true)) {
                 current.heldSessionLock = Thread.holdsLock(session.lock);
                 current.entered.countDown();
                 try {
@@ -254,18 +281,24 @@ class LocalContextObservationConcurrencyTest {
         final SessionHandle handle;
         final TurnRef origin;
 
-        Fixture() throws Exception {
+        Fixture() throws Exception { this(null); }
+
+        Fixture(Gate firstEvidenceRead) throws Exception {
             AgentModel provider = new AgentModel() {
                 public String id() { return "context-observation-concurrency"; }
                 public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
                 public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context, Consumer<ModelStreamEvent> sink) {
-                    if (providerEntries.incrementAndGet() == 1) { mainEntered.countDown(); return main; }
-                    summaryEntered.countDown(); return summary;
+                    providerEntries.incrementAndGet();
+                    if (request.messages().get(0).requireTextOnly().equals("Summarize")) {
+                        summaryEntered.countDown(); return summary;
+                    }
+                    mainEntered.countDown(); return main;
                 }
             };
             model = new GatedModel(new AccountedAgentModel(provider, new InMemoryModelAttemptStore(clock),
                     new ModelAttemptPolicy("observation-policy", ModelAttemptPolicy.CostMode.ESTIMATED, false, Duration.ofMinutes(1), 1, Set.of()),
                     request -> new ModelAttemptCost(BigDecimal.ZERO, false), clock));
+            model.gate = firstEvidenceRead;
             var agent = Agent.builder().id("context-observation-concurrency").instructions("Answer").model(model).build();
             var options = ContextOptions.of(
                     List.of(new ContextOptions.SummaryPolicy("summary", "g1", "Summarize", policy -> true)), List.of());
@@ -281,7 +314,7 @@ class LocalContextObservationConcurrencyTest {
             handle = access.session(((CommandReceipt.SessionCreated) creation.result()).sessionRef());
             var submission = accepted(get(handle.submit(SubmitRequest.text("original input"), CommandKey.of("submit"))));
             origin = ((CommandReceipt.TurnAccepted) submission.result()).turnRef();
-            assertTrue(mainEntered.await(5, TimeUnit.SECONDS));
+            assertTrue((firstEvidenceRead == null ? mainEntered : firstEvidenceRead.entered).await(5, TimeUnit.SECONDS));
         }
 
         CommandReceipt prepare() throws Exception {

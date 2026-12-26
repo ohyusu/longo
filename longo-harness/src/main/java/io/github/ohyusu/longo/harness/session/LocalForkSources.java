@@ -68,6 +68,12 @@ final class LocalForkSources implements StepSourceResolver {
                         return result;
                     });
                 }
+                @Override public AdmissionDecision recheckProvider() {
+                    return boundary(() -> {
+                        if (!admitted || observed) return mismatch();
+                        return delegate == null ? AdmissionDecision.accept() : delegate.recheckProvider();
+                    });
+                }
                 @Override public AdmissionDecision observeProvider(ModelResponse response) {
                     return boundary(() -> {
                         if (!admitted || observed) return mismatch();
