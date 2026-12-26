@@ -201,8 +201,9 @@ public final class ProductManagedWorktreeService {
                     throw new IllegalStateException("Could not verify the managed worktree selected for removal",
                             failure);
                 }
+            } else {
+                removeMissingRegistration(repository, checkout, taskBranch);
             }
-            git(repository, "worktree", "prune");
             GitResult existingBranch = git(repository, "show-ref", "--verify", "refs/heads/" + taskBranch);
             if (existingBranch.success()) {
                 requireSuccess(git(repository, "branch", "-D", taskBranch), "orphaned managed task branch removal");
@@ -226,7 +227,6 @@ public final class ProductManagedWorktreeService {
         }
         requireSuccess(git(repository, "worktree", "remove", "--force", checkout.toString()), "managed worktree removal");
         requireSuccess(git(repository, "branch", "-D", owner.taskBranch()), "managed task branch removal");
-        git(repository, "worktree", "prune");
         Path bucket = checkout.getParent();
         if (bucket != null && bucket.normalize().startsWith(managedRoot)) {
             try {
@@ -234,6 +234,25 @@ public final class ProductManagedWorktreeService {
             } catch (IOException ignored) {
                 // A non-empty repository bucket is shared by other managed tasks.
             }
+        }
+    }
+
+    private static void removeMissingRegistration(Path repository, Path checkout, String taskBranch) {
+        // A repository-wide prune would discard the private indexes of unrelated offline worktrees.
+        String registrations = requireSuccess(git(repository, "worktree", "list", "--porcelain", "-z"),
+                "worktree registration lookup").text();
+        String target = "worktree " + checkout.toString().replace(java.io.File.separatorChar, '/') + "\0";
+        for (String registration : registrations.split("\0\0")) {
+            if (!registration.startsWith(target)) {
+                continue;
+            }
+            if (!List.of(registration.split("\0")).contains("branch refs/heads/" + taskBranch)
+                    || !Files.notExists(checkout, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalStateException("The missing worktree registration no longer matches its task");
+            }
+            requireSuccess(git(repository, "worktree", "remove", checkout.toString()),
+                    "missing managed worktree removal");
+            return;
         }
     }
 

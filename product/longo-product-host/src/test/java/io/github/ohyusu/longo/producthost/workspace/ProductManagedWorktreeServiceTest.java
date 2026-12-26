@@ -15,6 +15,8 @@ import java.util.List;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ProductManagedWorktreeServiceTest {
     @TempDir
@@ -105,6 +107,53 @@ class ProductManagedWorktreeServiceTest {
         assertThat(service.create(session).workspacePath()).isEqualTo(checkout.toString());
         service.remove(environment);
         assertThat(git(repository, "rev-parse", foreign).text()).isEqualTo(tip);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void taskCleanupPreservesTheIndexOfAnOfflineWorktree(boolean missingCheckout) throws IOException {
+        Path repository = initializeRepository();
+        var service = new ProductManagedWorktreeService(repository, temporary.resolve("managed"));
+        SessionId session = SessionId.of("retired-task");
+        Path checkout = Path.of(service.create(session).workspacePath());
+        var environment = ProductExecutionEnvironment.worktree(checkout, session);
+        String branch = git(checkout, "symbolic-ref", "--short", "HEAD").text();
+        Path offline = temporary.resolve("other checkout");
+        runGit(repository, "worktree", "add", "--detach", offline.toString(), "HEAD");
+        Files.writeString(offline.resolve("README.md"), "staged only\n");
+        runGit(offline, "add", "README.md");
+        Files.writeString(offline.resolve("README.md"), "unstaged\n");
+        Path parked = Files.move(offline, temporary.resolve("disconnected"));
+        if (missingCheckout) {
+            Files.move(checkout, temporary.resolve("removed-task"));
+        }
+
+        service.remove(environment);
+        service.remove(environment);
+
+        assertThat(checkout).doesNotExist();
+        assertThat(git(repository, "show-ref", "--verify", "refs/heads/" + branch).exitCode()).isNotZero();
+        Files.move(parked, offline);
+        assertThat(git(offline, "show", ":README.md").text()).isEqualTo("staged only");
+        assertThat(git(offline, "status", "--porcelain").text()).isEqualTo("MM README.md");
+        assertThat(service.create(session).workspacePath()).isEqualTo(checkout.toString());
+    }
+
+    @Test
+    void refusesToRemoveAnOfflineReplacementAtTheFormerTaskPath() throws IOException {
+        Path repository = initializeRepository();
+        var service = new ProductManagedWorktreeService(repository, temporary.resolve("managed"));
+        SessionId session = SessionId.of("replaced-task");
+        Path checkout = Path.of(service.create(session).workspacePath());
+        var environment = ProductExecutionEnvironment.worktree(checkout, session);
+        runGit(repository, "worktree", "remove", "--force", checkout.toString());
+        runGit(repository, "worktree", "add", "--detach", checkout.toString(), "HEAD");
+        Path offline = Files.move(checkout, temporary.resolve("offline"));
+
+        assertThatThrownBy(() -> service.remove(environment)).hasMessageContaining("no longer matches");
+
+        Files.move(offline, checkout);
+        runGit(checkout, "status", "--porcelain");
     }
 
     @Test

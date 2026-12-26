@@ -4,6 +4,9 @@ English | [简体中文](CHANGELOG.zh.md)
 
 ## Unreleased
 
+- Removing a managed task now preserves the Git index and staged changes of other
+  worktrees, including temporarily disconnected ones. Cleanup retries verify the
+  missing checkout's path and task branch before removing its registration.
 - Java Session reads now report `ReadFailure.Reason.ITEM_LIMIT` when a fixed page exceeds
   the requested number of items. Retry the same cursor with a higher item limit.
 - Added English and Simplified Chinese documentation throughout the project, a runnable standalone Java model tutorial, and CI checks for documentation navigation and executable examples.
