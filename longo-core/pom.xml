@@ -94,4 +94,15 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>release-artifacts</id>
+            <properties>
+                <!-- Retain source locations, stack trace lines and -parameters.
+                     Development builds also retain debugger local variables. -->
+                <maven.compiler.debuglevel>lines,source</maven.compiler.debuglevel>
+            </properties>
+        </profile>
+    </profiles>
 </project>
