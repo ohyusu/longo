@@ -28,11 +28,13 @@ import io.github.ohyusu.longo.harness.session.SessionEntry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -43,6 +45,16 @@ class SourceGuardedToolDispatchTest {
     @ParameterizedTest
     @EnumSource(Exit.class)
     void sourceCheckCannotReleaseALateWriteAfterSettlement(Exit exit) throws Exception {
+        runGuardedWrite(exit, false);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Exit.class)
+    void finalClockReadCannotReleaseALateWriteAfterSettlement(Exit exit) throws Exception {
+        runGuardedWrite(exit, true);
+    }
+
+    private static void runGuardedWrite(Exit exit, boolean blockClock) throws Exception {
         var checking = new CompletableFuture<Thread>();
         var release = new CompletableFuture<Void>();
         var entries = new AtomicInteger();
@@ -52,13 +64,26 @@ class SourceGuardedToolDispatchTest {
                     entries.incrementAndGet();
                     return ToolResult.success("written");
                 }).build();
-        Tool guarded = SourceGuardedTools.bind(write, permit(() -> {
+        Runnable pause = () -> {
             checking.complete(Thread.currentThread());
             release.orTimeout(10, SECONDS).join();
+        };
+        var clockReader = new AtomicReference<Thread>();
+        Tool guarded = SourceGuardedTools.bind(write, permit(() -> {
+            if (blockClock) clockReader.set(Thread.currentThread());
+            else pause.run();
         }));
-        // The runner's clock is deliberately different from the wall clock. A timed
-        // wait must still close entry even if the source check ignores interruption.
-        var options = AgentRunnerOptions.builder().clock(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)).build();
+        // Only pause the dispatch worker's first clock read after the source check.
+        // The waiting thread can still retire that invocation on a fixed clock.
+        Clock clock = new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return Clock.fixed(Instant.EPOCH, zone); }
+            @Override public Instant instant() {
+                if (clockReader.compareAndSet(Thread.currentThread(), null)) pause.run();
+                return Instant.EPOCH;
+            }
+        };
+        var options = AgentRunnerOptions.builder().clock(clock).build();
         Thread worker;
         try (var runner = new AgentLoopRunner(options)) {
             var handle = runner.start(agent(guarded), AgentRequest.text("run"));

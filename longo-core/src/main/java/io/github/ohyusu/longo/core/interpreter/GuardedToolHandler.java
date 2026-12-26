@@ -41,11 +41,13 @@ public final class GuardedToolHandler implements ToolHandler {
         // Both executor admission and source admission may block. Recheck at each
         // entry, never after a handler has produced an authoritative result.
         while (true) {
+            // The injected clock may block while the waiter retires this invocation.
+            var now = clock.instant();
             if (context.cancellationToken().isCancellationRequested()) {
                 return CompletableFuture.completedFuture(ToolResult.failure("TOOL_CANCELLED",
                         "Tool was not executed because the run was cancelled"));
             }
-            if (!clock.instant().isBefore(context.deadline())) {
+            if (!now.isBefore(context.deadline())) {
                 return CompletableFuture.completedFuture(ToolResult.terminalFailure("TOOL_TIMEOUT_BEFORE_DISPATCH",
                         "Tool deadline elapsed before dispatch"));
             }
