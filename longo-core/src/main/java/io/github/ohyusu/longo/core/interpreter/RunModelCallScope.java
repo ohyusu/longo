@@ -197,23 +197,38 @@ public final class RunModelCallScope {
     }
 
     private void beginProvider(Call call, RunStepAuthority authority) {
+        boolean admitted = false;
         while (true) {
-            // Queued logical admission cannot authorize a new Provider call after
-            // later original usage exhausts the Run. Keep Host evidence reads
-            // outside the monitor, then fence that evidence with the entry gate.
+            // Never consume an owner permit on stale or already exhausted usage.
             long refreshed = refreshPhysicalUsage();
-            AgentLoopRunner.requireStepAuthority(
-                    () -> authority.admitProvider(call.request, call.context), true);
             synchronized (this) {
                 if (refreshed != usageRevision) continue;
-                requireDispatchable();
-                if (call.resultSelected) throw stopped("model.call-cancelled", "Original model call was already settled");
+                requirePendingProvider(call);
                 enforceObservedBudget();
+            }
+            // Admission can adopt context and reserve evidence exactly once.
+            // A concurrent settlement requires fresh usage and a read-only
+            // source check. Neither Host callback may hold the usage monitor.
+            if (admitted) {
+                AgentLoopRunner.requireStepAuthority(authority::recheckProvider, true);
+            } else {
+                AgentLoopRunner.requireStepAuthority(
+                        () -> authority.admitProvider(call.request, call.context), true);
+                admitted = true;
+            }
+            synchronized (this) {
+                if (refreshed != usageRevision) continue;
+                requirePendingProvider(call);
                 call.providerStarted = true;
                 usageRevision++;
                 return;
             }
         }
+    }
+
+    private void requirePendingProvider(Call call) {
+        requireDispatchable();
+        if (call.resultSelected) throw stopped("model.call-cancelled", "Original model call was already settled");
     }
 
     private void scheduleDeadline(Call call) {

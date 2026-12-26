@@ -4,6 +4,7 @@ import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
 import io.github.ohyusu.longo.api.model.ModelCallContext;
 import io.github.ohyusu.longo.api.model.ModelStreamEvent;
+import io.github.ohyusu.longo.core.model.ModelAttemptProgress;
 import io.github.ohyusu.longo.durable.effect.DurableEffectContext;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -70,12 +71,16 @@ public final class DurableModelProgressDelivery implements AutoCloseable {
     public Stream open(ModelCallContext context, DurableEffectContext attempt) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(attempt, "attempt");
+        return open(context.runId(), context.turnId(), attempt.effectId());
+    }
+
+    private Stream open(RunId runId, TurnId turnId, String effectId) {
         synchronized (lock) {
             if (closed || streams.size() >= MAX_STREAMS) {
                 rejectedStreams++;
                 return unobserved();
             }
-            Stream stream = new Stream(this, context.runId(), context.turnId(), attempt.effectId(), UUID.randomUUID().toString());
+            Stream stream = new Stream(this, runId, turnId, effectId, UUID.randomUUID().toString());
             streams.add(stream);
             return stream;
         }
@@ -181,7 +186,7 @@ public final class DurableModelProgressDelivery implements AutoCloseable {
     }
 
     /** One dispatch's observation-only scope; all mutable fields belong to its delivery owner's lock. */
-    public static final class Stream implements Consumer<ModelStreamEvent>, AutoCloseable {
+    public static final class Stream implements ModelAttemptProgress, AutoCloseable {
         private static final Stream UNOBSERVED = new Stream(null, null, null, null, null);
         private final DurableModelProgressDelivery owner;
         private final RunId runId;
@@ -193,6 +198,8 @@ public final class DurableModelProgressDelivery implements AutoCloseable {
         private int characters;
         private boolean closed;
         private boolean truncated;
+        private int attempt;
+        private Stream active = this;
 
         private Stream(DurableModelProgressDelivery owner, RunId runId, TurnId turnId, String effectId, String streamId) {
             this.owner = owner;
@@ -206,8 +213,27 @@ public final class DurableModelProgressDelivery implements AutoCloseable {
             if (owner != null && event != null) owner.offer(this, event);
         }
 
+        @Override public Consumer<ModelStreamEvent> forAttempt(int number) {
+            if (owner == null) return UNOBSERVED;
+            synchronized (owner.lock) {
+                if (active == null || number <= attempt || owner.closed) return UNOBSERVED;
+                if (attempt != 0) {
+                    // Seal the old sink before publishing the new one. A delayed
+                    // callback still targets its own stream, never the active one.
+                    if (active != UNOBSERVED) owner.finish(active);
+                    active = owner.open(runId, turnId, effectId);
+                }
+                attempt = number;
+                return active;
+            }
+        }
+
         @Override public void close() {
-            if (owner != null) owner.finish(this);
+            if (owner == null) return;
+            synchronized (owner.lock) {
+                if (active != null && active != UNOBSERVED) owner.finish(active);
+                active = null;
+            }
         }
     }
 }

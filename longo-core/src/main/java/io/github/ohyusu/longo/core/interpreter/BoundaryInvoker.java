@@ -7,6 +7,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -24,6 +25,12 @@ final class BoundaryInvoker {
     }
 
     <T> Invocation<T> invoke(Supplier<? extends CompletionStage<T>> operation, BooleanSupplier admitCompletion) {
+        Objects.requireNonNull(operation, "operation");
+        return invokeCancellable(ignored -> operation.get(), admitCompletion);
+    }
+
+    <T> Invocation<T> invokeCancellable(Function<BooleanSupplier, ? extends CompletionStage<T>> operation,
+            BooleanSupplier admitCompletion) {
         Invocation<T> invocation = new Invocation<>(operation, admitCompletion);
         try {
             executor.execute(invocation.task);
@@ -46,7 +53,8 @@ final class BoundaryInvoker {
         private final CompletableFuture<T> result = new CompletableFuture<>();
         private final FutureTask<Void> task;
 
-        private Invocation(Supplier<? extends CompletionStage<T>> operation, BooleanSupplier admitCompletion) {
+        private Invocation(Function<BooleanSupplier, ? extends CompletionStage<T>> operation,
+                BooleanSupplier admitCompletion) {
             Objects.requireNonNull(operation, "operation");
             this.task = new FutureTask<>(() -> {
                 // This is the dispatch permission, not an observation of thread progress.
@@ -55,7 +63,8 @@ final class BoundaryInvoker {
                 }
                 CompletionStage<T> stage;
                 try {
-                    stage = Objects.requireNonNull(operation.get(), "Boundary returned no completion stage");
+                    stage = Objects.requireNonNull(operation.apply(result::isCancelled),
+                            "Boundary returned no completion stage");
                 } catch (Throwable failure) {
                     result.completeExceptionally(failure);
                     return null;

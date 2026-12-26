@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.ohyusu.longo.api.RunLimits;
+import io.github.ohyusu.longo.api.admission.AdmissionDecision;
 import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
@@ -78,8 +79,13 @@ class RunQueuedModelBudgetTest {
         assertThat(entries).hasValue(1);
         var attempt = model.physicalAttempts(request("first"), first.context()).get(0).attempt().reservation().identity();
 
-        var next = scope.submit(TurnId.of("next"), model, request("next"), Optional.empty(),
-                RunStepAuthority.UNRESTRICTED, ignored -> {});
+        var permit = new RunStepAuthority() {
+            public AdmissionDecision admitProvider(ModelRequest request, ModelCallContext context) {
+                throw new AssertionError("Exhausted usage must be rejected before consuming the source permit");
+            }
+            public AdmissionDecision observeProvider(ModelResponse response) { throw new AssertionError(); }
+        };
+        var next = scope.submit(TurnId.of("next"), model, request("next"), Optional.empty(), permit, ignored -> {});
         assertThat(queued).hasSize(1);
         assertThat(next.possiblyStarted()).isFalse();
         // A distinct observation of the original physical attempt arrives only

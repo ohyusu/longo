@@ -8,12 +8,17 @@ English | [简体中文](CHANGELOG.zh.md)
   the requested number of items. Retry the same cursor with a higher item limit.
 - Added English and Simplified Chinese documentation throughout the project, a runnable standalone Java model tutorial, and CI checks for documentation navigation and executable examples.
 - Longo Code checks the selected command launcher before admitting a new task. An unsupported approval policy or missing configured launcher is rejected before the task is recorded; this check does not launch a container or establish its readiness.
+- A tool that times out or is cancelled during a source check no longer enters
+  its handler afterward. A concurrent summary can update the model budget
+  without consuming the main request's admission twice.
 - Desktop platform evidence retains the validated unpacked application with executable permissions and symbolic links, and reports packaged startup measurements.
 - A strict model attempt that reports a charge above its reservation now stops even when
   the provider returns a retryable failure. Replay preserves the original charge and error
   evidence. Settled model calls also release pending window and retry timers.
 - Historical session forks now require an accepted final assistant response. A cut ending
   at a discarded finalization candidate is incomplete and can be recovered.
+- PostgreSQL business receipts keep conflicting proofs unresolved even when a late
+  response matches the original receipt. Automatic execution stops for reconciliation.
 - Opening a terminal preserves startup output for the first read. The App Client checks
   each terminal page against the text delivered and any reported truncation.
 - Concurrent TypeScript App Client close requests now share one transport exit. Queued
@@ -21,6 +26,8 @@ English | [简体中文](CHANGELOG.zh.md)
   handed to the transport retain their original outcome or failure.
 - Background output preserves the current task title and archive state while streaming.
   Changes to a background task’s status still update the directory.
+- Managed streaming previews start a fresh stream for each model retry. Text
+  and truncation markers from earlier attempts stay out of the new preview.
 - Event observers can resubscribe or reject asynchronously during replay and live delivery
   without duplicating the current event or interrupting other observers.
 - Accounted model calls recheck cancellation and deadlines after reserving an attempt.

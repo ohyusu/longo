@@ -68,7 +68,7 @@ Changes to public API, dependencies or packaging must also build and verify the
 same release evidence as CI:
 
 ```bash
-./mvnw -B -ntp -Prelease-artifacts package -DskipTests
+./mvnw -B -ntp -Prelease-artifacts clean package -DskipTests
 sh scripts/verify-release-candidate.sh
 ```
 

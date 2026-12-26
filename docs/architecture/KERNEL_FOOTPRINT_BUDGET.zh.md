@@ -13,6 +13,8 @@
 
 脚本将三个 Longo JAR 与第三方依赖的大小相加，报告运行时总大小，并检查 SBOM 中这三个制品的版本是否与当前构建版本一致。
 
+测量时请先清理构建目录，再使用 `-Prelease-artifacts` 构建。Core 发布 JAR 保留源文件名、行号和方法参数名，省略局部变量表。需要在调试器中查看局部变量时，请使用默认开发构建。
+
 脚本从 SBOM 读取 Core 的传递依赖，再统计本地 Maven 仓库中的 JAR。只允许以下五个依赖：
 
 - `com.networknt:json-schema-validator`

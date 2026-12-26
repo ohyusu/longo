@@ -30,8 +30,9 @@ V1 creates the current tables and generation marker inside a Flyway transaction.
 
 The host supplies and manages the `DataSource`. The Store requires idle connections with `autoCommit=true` and uses its own transaction for each call. If a borrowed connection is already in manual-commit mode, the Store rejects the operation with `session.connection-state-invalid` before issuing SQL. To avoid implicitly committing an existing transaction when a handle returns to the pool, the Store calls `Connection.abort()` first. It calls `close()` only after a successful abort. If abort fails, the Store preserves the original error and does not call `close()`.
 
-- Append first uses `INSERT ... ON CONFLICT DO NOTHING` to establish the header, then a normal `FOR UPDATE` row lock to serialize writers for the same Session. Different Sessions do not serialize against one another.
-- A page selects or continues a fixed version in one `REPEATABLE READ` transaction and reads a bounded sequence interval only; concurrent appends are excluded from an old cursor.
+- Each `head`, `page` and `append` transaction checks the cached header against all visible rows for that Session. It compares `count(*)`, `max(sequence)` and `sum(payload_bytes)` to verify sequence continuity, version and logical size. This check uses stored metadata without fetching message bodies into Java.
+- A nonempty append establishes the header with `INSERT ... ON CONFLICT DO NOTHING` and holds its `FOR UPDATE` row lock during the check and write. Writers for the same Session wait on this lock. An empty append checks the head and expected version.
+- Each page uses a separate `REPEATABLE READ` transaction. The message query selects up to the requested page size plus one lookahead row through the cursor's fixed version. Later appends stay out of the returned page, but the metadata check includes them when visible in the new transaction.
 - Before opening the write transaction, append checks duplicate `MessageId` values within the batch. During insertion, the database unique constraint rejects an existing `MessageId` in the same Session. Successful append returns a fixed-size `SessionCommit` without loading historical messages.
 - Check entry-count limit before copying a batch. Before the write transaction, perform bounded encode/decode equivalence checks, duplicate MessageId and capacity checks for the batch. Combined quota for existing data plus the batch is checked in the same write transaction.
 - Explicitly reject gaps, out-of-bounds data, duplicate MessageId, damaged retained payload or query projection mismatch.
@@ -84,7 +85,7 @@ Capacity or structural errors return `SessionAppendRejectedException` when zero 
 - namespace isolation;
 - exactly one successful Store when two compete on the same expectedVersion;
 - repeatable-read pages and cross-transaction cursors exclude concurrent append;
-- append SQL hot path does not read existing history;
+- append checks historical metadata without selecting prior message bodies or looking up each message key individually;
 - zero partial writes for capacity, sequence or duplicate MessageId errors;
 - lost commit response remains UNKNOWN and can be confirmed by rereading; close exception after commit returns preserves committed fact;
 - fail closed after intentional header/entry corruption;
@@ -94,6 +95,19 @@ Capacity or structural errors return `SessionAppendRejectedException` when zero 
 `PostgresRestartRecoveryProbe`, logical backup/restore, streaming promotion and named-restore-point PITR scripts remain operational gates. They verify recovery invariants, not internal schema migration history. Each release candidate must rerun them against the current schema. Numbers from old development snapshots do not replace current evidence.
 
 These gates do not require product installation of a VM. Developers may use local PostgreSQL; CI may use an available isolated PostgreSQL service. The product itself does not install, create or manage VMs/containers.
+
+### Measuring the cost of a page
+
+For a stable Session of `N` entries and page size `P`, a complete traversal aggregates `N × ceil(N / P)` matching rows. At 100,000 entries and 256 per page, 391 checks process 39.1 million matching rows. Smaller pages limit the bodies returned per call and increase the number of checks.
+
+Run the [read-only query plans](../../scripts/explain-postgres-session.sql) from the repository root with `psql` connected to a populated V1 test database. Supply the exact keys as UTF-16BE hex without a BOM. This example uses namespace `tenant` and Session `sample`. Plans may display the keys, so use synthetic data.
+
+```sh
+psql -X -v namespace_hex=00740065006e0061006e0074 -v session_hex=00730061006d0070006c0065 \
+  -f scripts/explain-postgres-session.sql
+```
+
+Repeat at different Session lengths with similar message sizes. Compare each plan's `Execution Time`, `Buffers` and actual scan rows multiplied by loops. The aggregate returns one row even when it processes the entire Session. The page returns at most 257 rows, and the plan may scan more. These measurements exclude JDBC transfer, decoding and writer contention. They set no latency threshold.
 
 ## 7. Not yet proven
 

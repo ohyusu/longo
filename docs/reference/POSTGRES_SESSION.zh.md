@@ -41,10 +41,9 @@ V1 在 Flyway 事务内创建当前表和 generation 标记。它不转换、清
 为避免连接池归还句柄时隐式提交已有事务，Store 先调用 `Connection.abort()` 终止物理连接。
 只有终止成功才调用 `close()`。如果终止失败，Store 保留原错误，并跳过 `close()`。
 
-- append 先 `INSERT ... ON CONFLICT DO NOTHING` 建立 header，再用普通 `FOR UPDATE` 行锁串行化同一
-  Session writer；不同 Session 不互相串行化；
-- page 在单个 `REPEATABLE READ` 事务中选择或延续固定 version，只读有界 sequence 区间；并发 append
-  不进入旧 cursor；
+- 每次 `head`、`page` 和 `append` 都在事务内对该 Session 的全部可见记录做聚合，使用 `count(*)`、`max(sequence)` 和 `sum(payload_bytes)` 检查序号连续性，并核对缓存头中的版本与逻辑字节数。核对只用已存储的元数据，无需把历史消息正文读入 Java。
+- 非空追加先用 `INSERT ... ON CONFLICT DO NOTHING` 建立会话头，在核对和写入期间持有会话头的 `FOR UPDATE` 行锁。同一 Session 的其他写入需要等锁。空追加只检查会话头和预期版本。
+- 每页使用独立的 `REPEATABLE READ` 事务。正文查询以游标固定的版本为上限，最多读取请求的页大小加一条用于判断是否还有下一页的记录。后续追加不会进入旧游标返回的页面，但新事务可见的追加记录会参与元数据核对。
 - append 在写事务前检查批次内重复的 `MessageId`。写入时，数据库唯一约束会拒绝同一 Session 中
   已存在的 `MessageId`。成功时返回固定大小的 `SessionCommit`，无需加载历史消息。
 - 复制批次前先检查条数上限，写事务前完成本次批次的有界 encode/decode 等值、重复 MessageId 和容量检查；
@@ -109,7 +108,7 @@ SessionPage first = sessions.page(
 - namespace 隔离；
 - 两个 Store 对同 expectedVersion 竞争时恰好一个成功；
 - repeatable-read page 与跨事务 cursor 排除并发 append；
-- append SQL hot path 不读取既有历史；
+- 追加时聚合历史元数据，无需查询历史消息正文或逐条查找消息键。
 - 容量、sequence、重复 MessageId 零部分写入；
 - commit 响应丢失保持 UNKNOWN，重新读取确认；commit 返回后的 close 异常保留已提交事实；
 - 人为破坏 header/entry 后 fail closed；
@@ -122,6 +121,19 @@ schema 重跑，旧开发快照的数字不能替代当前证据。
 
 这些 gate 不需要产品安装 VM。开发者可直接使用本机 PostgreSQL；CI 可使用已提供的隔离 PostgreSQL service。
 产品本身不会安装、创建或管理 VM/容器。
+
+### 如何测量每页的查询成本
+
+如果遍历期间 Session 的记录数保持为 `N`，页大小为 `P`，完整遍历时聚合查询总共要处理 `N × ceil(N / P)` 条匹配记录。以 100,000 条记录、每页 256 条为例，391 次核对累计处理 3,910 万条匹配记录。缩小页大小可以减少单次返回的正文，同时会增加核对次数。
+
+在仓库根目录使用 `psql` 连接已写入测试数据的 V1 数据库，运行[只读查询计划脚本](../../scripts/explain-postgres-session.sql)。两个键都使用无 BOM 的 UTF-16BE 十六进制编码。示例中的命名空间为 `tenant`，Session 为 `sample`。执行计划可能显示键值，请使用合成数据。
+
+```sh
+psql -X -v namespace_hex=00740065006e0061006e0074 -v session_hex=00730061006d0070006c0065 \
+  -f scripts/explain-postgres-session.sql
+```
+
+保持消息大小相近，换用不同长度的会话重复测量。对比两份计划中的 `Execution Time`、`Buffers` 和扫描节点的实际行数乘以循环次数。聚合处理全部会话记录后只返回一行。正文查询最多返回 257 行，执行计划可能扫描更多行。测量不含 JDBC 传输、解码和写锁竞争，也不设置时延门槛。
 
 ## 7. 尚未证明
 

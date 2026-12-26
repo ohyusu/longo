@@ -23,6 +23,33 @@ class DurableModelProgressDeliveryTest {
             TurnId.of("original-turn"), Instant.now().plusSeconds(60), () -> false);
     private static final DurableEffectContext EFFECT = new DurableEffectContext("original-effect", CONTEXT.deadline());
 
+    @Test void retriesFenceDelayedCallbacksAndCannotReopenTheClosedDispatch() throws Exception {
+        var ended = new CountDownLatch(2);
+        var batches = new CopyOnWriteArrayList<DurableModelProgress>();
+        try (var delivery = new DurableModelProgressDelivery(batch -> {
+            batches.add(batch);
+            if (batch.observationClosed()) ended.countDown();
+        })) {
+            var stream = delivery.open(CONTEXT, EFFECT);
+            var original = stream.forAttempt(1);
+            original.accept(new ModelStreamEvent.OutputTextDelta("first"));
+            var retry = stream.forAttempt(2);
+            original.accept(new ModelStreamEvent.OutputTextDelta("late"));
+            stream.forAttempt(1).accept(new ModelStreamEvent.OutputTextDelta("obsolete"));
+            retry.accept(new ModelStreamEvent.OutputTextDelta("second"));
+            stream.close();
+            retry.accept(new ModelStreamEvent.OutputTextDelta("after close"));
+            stream.forAttempt(3).accept(new ModelStreamEvent.OutputTextDelta("after close"));
+            assertTrue(ended.await(3, TimeUnit.SECONDS));
+            var closed = batches.stream().filter(DurableModelProgress::observationClosed).toList();
+            assertEquals(2, closed.size());
+            assertNotEquals(closed.get(0).streamId(), closed.get(1).streamId());
+            assertTrue(closed.stream().allMatch(batch -> batch.throughSequence() == 1));
+            assertEquals(List.of(new ModelStreamEvent.OutputTextDelta("first"), new ModelStreamEvent.OutputTextDelta("second")),
+                    batches.stream().flatMap(batch -> batch.events().stream()).toList());
+        }
+    }
+
     @Test void slowConsumerCoalescesWithoutBlockingAndPreservesOriginalIdentityAndAttemptBoundary() throws Exception {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);

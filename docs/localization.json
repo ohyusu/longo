@@ -2,12 +2,12 @@
   "legacy": {},
   "pairs": {
     "CHANGELOG.md": {
-      "en": "e06585d8b67f0e522e7a3d66d560143b4cfbf227f6e8ec6bfcb1ead9a2d19204",
-      "zh": "8f3290cffb81c410000e76cb399105140b6bba2c312a7168b6b5cd3d77b34538"
+      "en": "52f71ec6898dd5378a4b6f526e04c31a16fbcc266b6e61c89df54534e8affd0c",
+      "zh": "6555603d955df8237aa78a572cc86904753bf85ae0b4a2710bbcaa4610ea5a47"
     },
     "CONTRIBUTING.md": {
-      "en": "15bd391254253526fc313f92b01fe4a4673a353f8bdb402c3df41b2af511bbcc",
-      "zh": "25ee9c9e6918a9079234d149c9357b5be82cbb888a97259409c4418856cb9338"
+      "en": "d20b7b77f3edc229ab2c63019a6a905534de70ffb25752cf4fd9ea1a45308145",
+      "zh": "6ba008c8ad3071ff713ea1622a1990e403c3381881b6b3727db9ce5cf7c2d340"
     },
     "README.md": {
       "en": "1f8ae3ac5090b6379f6f01ec48a3eff8684d4cad82fddb1173adb5c005acf0a7",
@@ -50,8 +50,8 @@
       "zh": "05b091fa1a1c92d1f0bfc5187b09eb6f9f9fcfde3529192009441a07531b82c2"
     },
     "docs/architecture/KERNEL_FOOTPRINT_BUDGET.md": {
-      "en": "5c75d60113dc74a6b2b79871147c92902fac0623746e04570ff01ef0d449be57",
-      "zh": "3a6c9b13ff3defa6cbc5a6a1b48c44b014555bd0a2bcc9ed67354f56447e37be"
+      "en": "91a0ed2aa4e450a0b2f2d648f8e14c586e101b28b48ebac842debb860d1f30a3",
+      "zh": "6f072aab38726b8fd2fca3ab5d25e7374afd59779a6ca743849cc9744afe1548"
     },
     "docs/architecture/LONGO_ARCHITECTURE.md": {
       "en": "244ac182d9e8be9b55e908b5873867419dbfa19b82411792b1aa1f3fffb86a28",
@@ -134,8 +134,8 @@
       "zh": "805e1d40c943a30360fef3251b660b4debd77bdacf111630878d397078839897"
     },
     "docs/reference/POSTGRES_SESSION.md": {
-      "en": "df48b77597d648c48cdffc3d0dbb154ff5c1df6c4000d2c2270693ee40ba00d2",
-      "zh": "ee6065d867215018cc11c0c1a458455e81c9df491c4848ee4b6acf8608b1da73"
+      "en": "b64d0e39588cb2eb7e71c3da88b71ed5eeac26291dfc83fb985cf4419b0a1779",
+      "zh": "e8a0cc276e38b4dd8cd845f95392fbab57515e399f00587edd6e76bd6e9ebc3d"
     },
     "docs/reference/PRODUCT_HOST.md": {
       "en": "6712aee8b37e51b1e4663e6921934245dc0cfb0c7d13d680f99f3449a9a3aa1d",

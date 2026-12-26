@@ -4,6 +4,7 @@ import io.github.ohyusu.longo.api.UsageEvidencePolicy;
 import static org.assertj.core.api.Assertions.*;
 import io.github.ohyusu.longo.api.Agent;
 import io.github.ohyusu.longo.api.RunLimits;
+import io.github.ohyusu.longo.api.admission.AdmissionDecision;
 import io.github.ohyusu.longo.api.identity.*;
 import io.github.ohyusu.longo.api.message.AgentMessage;
 import io.github.ohyusu.longo.api.model.*;
@@ -17,8 +18,65 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import java.util.function.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class RunModelCallScopeTest {
+    enum Settlement { WITHIN_BUDGET, OVER_BUDGET, SOURCE_REVOKED, OWNER_CLOSED }
+
+    @ParameterizedTest
+    @EnumSource(Settlement.class)
+    void sideCallSettlingDuringAdmissionNeverConsumesAnotherPermit(Settlement settlement) {
+        var scope = scope(RunLimits.builder().maxInputTokens(10).build(), Runnable::run);
+        var pending = new CompletableFuture<ModelResponse>();
+        var side = submit(scope, "summary", model(context -> pending));
+        var admissions = new AtomicInteger();
+        var rechecks = new AtomicInteger();
+        var entries = new AtomicInteger();
+        var authority = new RunStepAuthority() {
+            public AdmissionDecision admitProvider(ModelRequest request, ModelCallContext context) {
+                assertThat(Thread.holdsLock(scope)).isFalse();
+                assertThat(admissions.incrementAndGet()).isOne();
+                pending.complete(answer("summary", settlement == Settlement.OVER_BUDGET ? 11 : 2, 1));
+                if (settlement == Settlement.OWNER_CLOSED) scope.revoke("Session closed");
+                return AdmissionDecision.accept();
+            }
+            public AdmissionDecision recheckProvider() {
+                assertThat(Thread.holdsLock(scope)).isFalse();
+                rechecks.incrementAndGet();
+                return settlement == Settlement.SOURCE_REVOKED
+                        ? AdmissionDecision.reject("context.source-invalidated", "Source was revoked")
+                        : AdmissionDecision.accept();
+            }
+            public AdmissionDecision observeProvider(ModelResponse response) { throw new AssertionError(); }
+        };
+        var main = model(context -> {
+            entries.incrementAndGet();
+            return CompletableFuture.completedFuture(answer("main", 3, 1));
+        });
+        var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("input"), "main")), List.of(), Map.of());
+        var call = scope.submitMain(TurnId.of("main"), main, request, Optional.empty(), authority, ignored -> {});
+        if (settlement == Settlement.WITHIN_BUDGET) {
+            assertThat(call.result().toCompletableFuture().join().message().requireTextOnly()).isEqualTo("main");
+            assertThat(scope.snapshot().usage().inputTokens()).isEqualTo(5);
+        } else if (settlement == Settlement.OVER_BUDGET) {
+            assertThatThrownBy(() -> call.result().toCompletableFuture().join()).cause()
+                    .isInstanceOfSatisfying(AgentLoopState.Failure.class,
+                            failure -> assertThat(failure.reasonCode()).isEqualTo("budget.input-tokens"));
+        } else {
+            String reason = settlement == Settlement.OWNER_CLOSED ? "run.cancelled" : "context.source-invalidated";
+            assertThatThrownBy(() -> call.result().toCompletableFuture().join()).cause()
+                    .isInstanceOfSatisfying(RunStop.class,
+                            failure -> assertThat(failure.reasonCode()).isEqualTo(reason));
+        }
+        assertThat(side.result().toCompletableFuture()).isDone();
+        assertThat(scope.submitMain(call.callId(), main, request, Optional.empty(), authority, ignored -> {})).isSameAs(call);
+        assertThat(admissions).hasValue(1);
+        assertThat(rechecks).hasValue(settlement == Settlement.OVER_BUDGET || settlement == Settlement.OWNER_CLOSED ? 0 : 1);
+        assertThat(entries).hasValue(settlement == Settlement.WITHIN_BUDGET ? 1 : 0);
+        assertThat(call.possiblyStarted()).isEqualTo(settlement == Settlement.WITHIN_BUDGET);
+    }
+
     @Test
     void mainAndSideCompeteForLastLogicalSlotAndOriginalReplayNeverDoubleCounts() throws Exception {
         var entries = new AtomicInteger();

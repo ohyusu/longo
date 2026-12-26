@@ -28,6 +28,14 @@ public interface RunStepAuthority {
     AdmissionDecision admitProvider(ModelRequest exactRequest, ModelCallContext originalCall);
 
     /**
+     * Rechecks revocable sources if a usage refresh delayed dispatch after admission.
+     * This may run repeatedly for the same admitted call and must not consume another permit.
+     * Owners with no revocable sources keep the original admission.
+     * @return whether the original admission is still current
+     */
+    default AdmissionDecision recheckProvider() { return AdmissionDecision.accept(); }
+
+    /**
      * Checks current sources after response accounting and before causal adoption.
      * @param actualResponse observed response whose usage has already been retained
      * @return current admission; rejection prevents subsequent message and action adoption
