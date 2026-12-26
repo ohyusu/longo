@@ -26,6 +26,7 @@ import {
   type TerminalSnapshot,
 } from "./projection.js";
 import { resolveTerminalSessionId } from "./args.js";
+import { unconfirmedStart } from "./diagnostics.js";
 import { normalizeComposerSubmission } from "./composer.js";
 import {
   attachWorkspaceDiff,
@@ -46,9 +47,12 @@ export interface TerminalControllerOptions {
   readonly shutdownTimeoutMilliseconds?: number;
 }
 
-function unconfirmedStart(input: { sessionId: string; inputId: string }): string {
-  return "Task start unconfirmed. The task may have been accepted. Reopen with longo --session-id "
-    + input.sessionId + " and check the history before retrying. Input ID: " + input.inputId;
+function lostStartReceipt(cause: unknown): cause is AppTransportClosed | AppProtocolViolation {
+  // A broken response can follow a successful write. Local request validation
+  // failures and explicit runtime rejections have separate, known outcomes.
+  return cause instanceof AppTransportClosed || (cause instanceof AppProtocolViolation
+    && (cause.reasonCode.startsWith("client.frame-") || cause.reasonCode.startsWith("client.response-")
+      || cause.reasonCode === "client.envelope-invalid" || cause.reasonCode === "client.result-invalid"));
 }
 
 const DELIVERY_RECOVERY_DRAFT = `Finish the exact partial delivery already present in this workspace.
@@ -220,10 +224,11 @@ export class TerminalController {
         this.notify();
         return false;
       }
-      // Losing the transport after run/start is different from a proven
-      // pre-write rejection. Keep both IDs without including the prompt.
-      if (cause instanceof AppTransportClosed && this.pendingStartInput !== undefined) {
-        const failure = new AppTransportClosed(cause.message + ". " + unconfirmedStart(this.pendingStartInput), { cause });
+      if (this.pendingStartInput !== undefined && lostStartReceipt(cause)) {
+        const message = cause.message + "\n" + unconfirmedStart(this.pendingStartInput);
+        const failure = cause instanceof AppProtocolViolation
+          ? new AppProtocolViolation(cause.reasonCode, message, { cause })
+          : new AppTransportClosed(message, { cause });
         this.fail(failure);
         throw failure;
       }

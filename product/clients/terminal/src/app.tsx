@@ -5,6 +5,7 @@ import {
 } from "@opentui/core";
 import { useKeyboard, usePaste } from "@opentui/react";
 import { useRef, useState, useSyncExternalStore } from "react";
+import { resumeCommand } from "./diagnostics.js";
 import type { TerminalUsageProjection } from "@ohyusu/longo-app-client";
 import type {
   ApprovalScope,
@@ -931,7 +932,9 @@ function Footer({ snapshot }: { readonly snapshot: TerminalSnapshot }) {
   const usage = usageSummary(snapshot.usage);
   return (
     <box flexDirection="column" flexShrink={0} paddingLeft={2} backgroundColor="#111936">
-      {snapshot.diagnostic ? <text fg="#fca5a5" maxHeight={3}>{snapshot.diagnostic}</text> : null}
+      {snapshot.diagnostic ? (
+        <text fg="#fca5a5" maxHeight={snapshot.phase === "failed" ? 8 : 3}>{snapshot.diagnostic}</text>
+      ) : null}
       <text fg="#94a3b8" height={1} wrapMode="none" truncate>
         {controls}{!snapshot.diagnostic && usage ? ` · ${usage}` : ""}
       </text>
@@ -987,12 +990,6 @@ function relativeTime(value: string): string {
 
 function messageCount(value: number): string {
   return `${value} ${value === 1 ? "message" : "messages"}`;
-}
-
-function resumeCommand(sessionId: string): string {
-  return /^[A-Za-z0-9_][A-Za-z0-9._:/-]{0,159}$/.test(sessionId)
-    ? `longo --session-id ${sessionId}`
-    : "longo --resume";
 }
 
 function usageSummary(usage: TerminalUsageProjection | undefined): string {

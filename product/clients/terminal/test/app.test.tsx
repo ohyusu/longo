@@ -5,6 +5,7 @@ import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { MAX_COMPOSER_CHARACTERS } from "../src/composer.js";
 import { inspectApprovalArguments } from "../src/approval-inspection.js";
+import { unconfirmedStart } from "../src/diagnostics.js";
 import {
   parseArtifactCommand,
   parseForkCommand,
@@ -78,6 +79,25 @@ describe("TerminalApp", () => {
     const frame = await rendered.waitForFrame((candidate) => candidate.includes("READY"), { maxPasses: 30 });
     expect(frame.replace(/\s+/gu, " ")).toContain(diagnostic);
     expect(frame).toContain("/new");
+  });
+
+  test.each([
+    ["default", "session_53c42943-2acf-412c-99c3-7a2c61b30202"],
+    ["maximum", "s".repeat(160)],
+  ])("shows both full IDs after a lost receipt in 80 columns (%s session ID)", async (_, sessionId) => {
+    const inputId = "msg_77d33ce8-15ea-4615-8855-4afe9ba35943";
+    const reason = "App-server output closed unexpectedly";
+    const diagnostic = reason + "\n" + unconfirmedStart({ sessionId, inputId });
+    const rendered = await renderDeliverySnapshot(
+      { ...terminalSnapshot(), phase: "failed", sessionId, diagnostic }, { width: 80, height: 24 },
+    );
+    const frame = await rendered.waitForFrame((candidate) => candidate.includes("FAILED"), { maxPasses: 30 });
+    expect(frame).toContain(reason);
+    const footer = frame.slice(frame.indexOf(reason));
+    expect(footer.replace(/\s+/gu, "")).toContain("longo--session-id" + sessionId);
+    expect(frame).toContain("Input ID: " + inputId);
+    expect(frame).toContain("Check history before retrying.");
+    expect(frame).toContain("Ctrl+C close");
   });
 
   test("renders the protocol-owned identities and authoritative-final distinction", async () => {

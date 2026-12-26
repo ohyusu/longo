@@ -35,7 +35,7 @@ import {
   type TerminalRunEventProjector,
 } from "@ohyusu/longo-app-client";
 import { TerminalController } from "../src/controller.js";
-import { AppRemoteError, AppRequestNotSent, AppTransportClosed } from "@ohyusu/longo-app-client";
+import { AppProtocolViolation, AppRemoteError, AppRequestNotSent, AppTransportClosed } from "@ohyusu/longo-app-client";
 
 describe("TerminalController authority admission", () => {
   for (const mode of ["MANAGED", "EPHEMERAL_DEVELOPMENT"] as const) {
@@ -141,7 +141,8 @@ describe("TerminalController empty Session restore", () => {
     nextBeforeSequence: 0,
   };
 
-  function fixture(transcript: SessionTranscriptResult, behavior: "normal" | "start-eof" | "silent" | "late" = "normal") {
+  function fixture(transcript: SessionTranscriptResult,
+    behavior: "normal" | "start-eof" | "partial-start" | "wrong-input" | "silent" | "late" = "normal") {
     const facts = new FakeClient();
     const responses = new PassThrough();
     const calls = { shutdown: 0, close: 0 };
@@ -175,8 +176,9 @@ describe("TerminalController empty Session restore", () => {
           const params = request.params as RunStartParams;
           runStarts.push(params);
           if (behavior === "start-eof") { responses.end(); return; }
+          if (behavior === "partial-start") { responses.end('{"jsonrpc":"2.0",'); return; }
           send({ jsonrpc: "2.0", id: request.id, result: {
-            runId: "run_prepared", inputId: params.inputId, outcome: "STARTED",
+            runId: "run_prepared", inputId: behavior === "wrong-input" ? "different" : params.inputId, outcome: "STARTED",
           } });
         } else if (request.method === "runtime/shutdown") {
           calls.shutdown++;
@@ -213,12 +215,35 @@ describe("TerminalController empty Session restore", () => {
     expect(controller.getSnapshot().diagnostic).toBe((failure as Error).message);
   });
 
-  test("a proven pre-write rejection does not imply an uncertain start", async () => {
+  test.each([
+    ["partial-start", "client.frame-invalid-json"],
+    ["wrong-input", "client.result-invalid"],
+  ] as const)("keeps the original error and both IDs after a %s receipt", async (behavior, reasonCode) => {
+    const { controller, calls, runStarts } = fixture(empty, behavior);
+    await controller.initialize();
+    const failure = await controller.start("Private task text").catch((cause: unknown) => cause);
+    if (!(failure instanceof AppProtocolViolation)) throw new Error("Expected a protocol violation");
+    expect(failure.reasonCode).toBe(reasonCode);
+    expect(failure.cause).toBeInstanceOf(AppProtocolViolation);
+    expect((failure.cause as AppProtocolViolation).reasonCode).toBe(reasonCode);
+    expect(failure.message).toContain((failure.cause as Error).message);
+    expect(failure.message).toContain("longo --session-id " + empty.sessionId);
+    expect(failure.message).toContain("Input ID: " + runStarts[0]!.inputId);
+    expect(failure.message).not.toContain("Private task text");
+    await controller.close();
+    expect(calls).toEqual({ shutdown: 0, close: 1 });
+    expect(controller.getSnapshot().diagnostic).toBe(failure.message);
+  });
+
+  test.each([
+    ["unsent", new AppRequestNotSent("Not written")],
+    ["oversized", new AppProtocolViolation("client.request-too-large", "Request too large")],
+  ] as const)("a local pre-write rejection does not imply an uncertain start (%s)", async (_, failure) => {
     const { controller, client, runStarts } = fixture(empty);
     await controller.initialize();
-    client.startRun = async () => { throw new AppRequestNotSent("Not written"); };
-    await expect(controller.start("Private task text")).rejects.toBeInstanceOf(AppRequestNotSent);
-    expect(controller.getSnapshot().diagnostic).toBe("Not written");
+    client.startRun = async () => { throw failure; };
+    await expect(controller.start("Private task text")).rejects.toBe(failure);
+    expect(controller.getSnapshot().diagnostic).toBe(failure.message);
     expect(runStarts).toHaveLength(0);
     await controller.close();
   });
