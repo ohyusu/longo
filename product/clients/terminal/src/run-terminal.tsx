@@ -35,6 +35,7 @@ export async function runTerminal(
     exit();
   };
 
+  let failure: { cause: unknown } | undefined;
   try {
     client = new LongoAppClient(transport, {
       clientVersion: "longo-terminal/0.0.0",
@@ -76,21 +77,25 @@ export async function runTerminal(
     // Exit must not wait for an unanswered initialize, discovery or start RPC.
     await Promise.race([startup(), exited]);
     await exited;
+  } catch (cause) {
+    failure = { cause };
   } finally {
     process.removeListener("SIGTERM", signalExit);
     process.removeListener("SIGHUP", signalExit);
-    try {
-      await (controller ?? client ?? transport).close();
-    } finally {
+    // Release every owner, preserving the first failure for the user.
+    for (const release of [
+      () => (controller ?? client ?? transport).close(),
+      () => root?.unmount(),
+      () => renderer?.destroy(),
+      () => syntaxStyle?.destroy(),
+    ]) {
       try {
-        root?.unmount();
-      } finally {
-        try {
-          renderer?.destroy();
-        } finally {
-          syntaxStyle?.destroy();
-        }
+        await release();
+      } catch (cause) {
+        if (!failure) failure = { cause };
+        else diagnostics.append(`Terminal cleanup failed: ${cause instanceof Error ? cause.message : String(cause)}\n`);
       }
     }
   }
+  if (failure) throw failure.cause;
 }

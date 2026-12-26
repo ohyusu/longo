@@ -24,6 +24,9 @@ English | [简体中文](CHANGELOG.zh.md)
   response matches the original receipt. Automatic execution stops for reconciliation.
 - Opening a terminal preserves startup output for the first read. The App Client checks
   each terminal page against the text delivered and any reported truncation.
+- If the terminal loses the task start acknowledgement, it keeps the original error
+  and shows the session and input IDs to check before retrying. Shutdown now has a
+  deadline even when the host never acknowledges it.
 - Concurrent TypeScript App Client close requests now share one transport exit. Queued
   requests rejected before their first write report `AppRequestNotSent`. Requests already
   handed to the transport retain their original outcome or failure.

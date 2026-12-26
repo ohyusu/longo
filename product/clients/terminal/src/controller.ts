@@ -43,6 +43,12 @@ import {
 export interface TerminalControllerOptions {
   readonly actor: string;
   readonly sessionId: string;
+  readonly shutdownTimeoutMilliseconds?: number;
+}
+
+function unconfirmedStart(input: { sessionId: string; inputId: string }): string {
+  return "Task start unconfirmed. The task may have been accepted. Reopen with longo --session-id "
+    + input.sessionId + " and check the history before retrying. Input ID: " + input.inputId;
 }
 
 const DELIVERY_RECOVERY_DRAFT = `Finish the exact partial delivery already present in this workspace.
@@ -57,6 +63,7 @@ export class TerminalController {
   private runId = "";
   private initializedResult: InitializeResult | undefined;
   private startInFlight = false;
+  private closePromise: Promise<void> | undefined;
   private stopping = false;
   private readonly pendingApprovals = new Set<string>();
   private cancellingRun = "";
@@ -212,6 +219,13 @@ export class TerminalController {
           : `Task was not started: ${cause.message}`);
         this.notify();
         return false;
+      }
+      // Losing the transport after run/start is different from a proven
+      // pre-write rejection. Keep both IDs without including the prompt.
+      if (cause instanceof AppTransportClosed && this.pendingStartInput !== undefined) {
+        const failure = new AppTransportClosed(cause.message + ". " + unconfirmedStart(this.pendingStartInput), { cause });
+        this.fail(failure);
+        throw failure;
       }
       this.fail(cause);
       throw cause;
@@ -897,17 +911,21 @@ export class TerminalController {
     }
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    return this.closePromise ??= this.closeOnce();
+  }
+
+  private async closeOnce(): Promise<void> {
     this.stopAcceptingInput();
     const uncertain = this.startInFlight ? this.pendingStartInput : undefined;
+    const canShutdown = this.initializedResult !== undefined && !this.startInFlight
+      && this.projection.snapshot().phase !== "failed";
     this.projection.phase("closing");
     this.notify();
     try {
-      const exit = this.initializedResult !== undefined && !this.startInFlight
-        ? (await this.client.shutdown()).exit : await this.client.close();
+      const exit = canShutdown ? await this.shutdownRuntime() : await this.client.close();
       if (uncertain !== undefined) {
-        throw new Error("Task start unconfirmed. Check session " + uncertain.sessionId
-          + " for input " + uncertain.inputId + " before retrying.");
+        throw new Error(unconfirmedStart(uncertain));
       }
       if (exit.code !== 0 || exit.signal !== null) {
         throw new Error("Runtime shutdown failed (exit " + exit.code + ", signal " + exit.signal + ")");
@@ -919,6 +937,24 @@ export class TerminalController {
       throw cause;
     }
     this.notify();
+  }
+
+  private async shutdownRuntime() {
+    // The transport's exit timer starts only once close() is reached. Bound
+    // the handshake too, so an unanswered shutdown reaches the close fallback.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const shutdown = await Promise.race([
+        this.client.shutdown(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Runtime shutdown timed out")),
+            this.options.shutdownTimeoutMilliseconds ?? 5_000);
+        }),
+      ]);
+      return shutdown.exit;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private event(event: AppEvent): void {
