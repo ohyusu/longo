@@ -2,24 +2,101 @@ package io.github.ohyusu.longo.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.ohyusu.longo.api.RunLimits;
+import io.github.ohyusu.longo.api.identity.MessageId;
 import io.github.ohyusu.longo.api.identity.RunId;
 import io.github.ohyusu.longo.api.identity.TurnId;
-import io.github.ohyusu.longo.api.model.ModelCallContext;
-import io.github.ohyusu.longo.api.model.ModelStreamEvent;
+import io.github.ohyusu.longo.api.message.AgentMessage;
+import io.github.ohyusu.longo.api.model.*;
 import io.github.ohyusu.longo.api.session.ModelProgressResponse.Preview;
+import io.github.ohyusu.longo.core.model.AccountedAgentModel;
+import io.github.ohyusu.longo.core.model.InMemoryModelAttemptStore;
 import io.github.ohyusu.longo.durable.effect.DurableEffectContext;
 import io.github.ohyusu.longo.durable.progress.DurableModelProgressDelivery;
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Real bounded delivery exercises the managed preview owner; no authority or database is called per frame. */
 class ManagedModelProgressTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void accountedRetryStartsANewPreviewEvenAfterTruncation(boolean truncate) throws Exception {
+        var calls = new AtomicInteger();
+        var first = new CompletableFuture<ModelResponse>();
+        var second = new CompletableFuture<ModelResponse>();
+        var sinks = List.of(new CompletableFuture<Consumer<ModelStreamEvent>>(),
+                new CompletableFuture<Consumer<ModelStreamEvent>>());
+        var provider = new AgentModel() {
+            @Override public String id() { return "preview"; }
+            @Override public ModelCapabilities capabilities() { return ModelCapabilities.minimal(); }
+            @Override public CompletionStage<ModelResponse> generate(ModelRequest request, ModelCallContext context,
+                    Consumer<ModelStreamEvent> sink) {
+                int index = calls.getAndIncrement();
+                sinks.get(index).complete(sink);
+                return index == 0 ? first : second;
+            }
+        };
+        var clock = Clock.systemUTC();
+        var policy = new ModelAttemptPolicy("preview", ModelAttemptPolicy.CostMode.ESTIMATED,
+                false, Duration.ofSeconds(20), 2, Set.of("retry"));
+        var model = new AccountedAgentModel(provider, new InMemoryModelAttemptStore(clock), policy,
+                request -> new ModelAttemptCost(BigDecimal.ZERO, false), clock);
+        var deadline = clock.instant().plusSeconds(30);
+        var context = new ModelCallContext(RunId.of("retry"), TurnId.of("turn"), deadline, () -> false,
+                Optional.empty(), RunLimits.builder().maxCost(BigDecimal.ONE).build());
+        var request = new ModelRequest(List.of(AgentMessage.user(MessageId.of("question"), "test")), List.of(), Map.of());
+        try (var owner = new ManagedModelProgress()) {
+            var stream = owner.delivery().open(context, new DurableEffectContext("effect", deadline));
+            Preview original;
+            try (stream) {
+                var response = model.generate(request, context, stream).toCompletableFuture();
+                var old = sinks.get(0).get(3, TimeUnit.SECONDS);
+                old.accept(new ModelStreamEvent.OutputTextDelta("discarded-"));
+                if (truncate) {
+                    for (int i = 0; i < 9; i++) old.accept(new ModelStreamEvent.OutputTextDelta("x".repeat(8192)));
+                }
+                original = await(owner, "retry", p -> p.text().startsWith("discarded-") && p.truncated() == truncate);
+                first.completeExceptionally(new ModelExecutionException(ModelFailureKind.KNOWN_FAILURE,
+                        "retry", "failed", null, Optional.of("first"), Optional.empty(), ModelUsage.tokens(1, 1)));
+                var current = sinks.get(1).get(3, TimeUnit.SECONDS);
+                var reset = await(owner, "retry", p -> !p.observationId().equals(original.observationId()));
+                assertEquals("", reset.text());
+                assertEquals(1, reset.throughSequence());
+                assertFalse(reset.observationClosed());
+                assertFalse(reset.truncated());
+                current.accept(new ModelStreamEvent.OutputTextDelta("acc"));
+                current.accept(new ModelStreamEvent.ProviderEvent("model.attempt-reserved", Map.of("attempt", "3")));
+                old.accept(new ModelStreamEvent.OutputTextDelta("late"));
+                current.accept(new ModelStreamEvent.OutputTextDelta("epted"));
+                second.complete(ModelResponse.completed(AgentMessage.assistant(MessageId.of("answer"), "accepted", List.of())));
+                assertEquals("accepted", response.get(3, TimeUnit.SECONDS).message().requireTextOnly());
+            }
+            var closed = await(owner, "retry", Preview::observationClosed);
+            assertNotEquals(original.observationId(), closed.observationId());
+            assertEquals("accepted", closed.text());
+            assertEquals(4, closed.throughSequence());
+            assertFalse(closed.truncated());
+            assertEquals(2, calls.get());
+        }
+    }
+
     @Test void exposesOnlyCumulativeTextAndClosingObservationDoesNotCreateAResult() throws Exception {
         try (var owner = new ManagedModelProgress()) {
             var stream = open(owner, "run");

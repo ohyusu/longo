@@ -26,6 +26,8 @@ English | [简体中文](CHANGELOG.zh.md)
   handed to the transport retain their original outcome or failure.
 - Background output preserves the current task title and archive state while streaming.
   Changes to a background task’s status still update the directory.
+- Managed streaming previews start a fresh stream for each model retry. Text
+  and truncation markers from earlier attempts stay out of the new preview.
 - Event observers can resubscribe or reject asynchronously during replay and live delivery
   without duplicating the current event or interrupting other observers.
 - Accounted model calls recheck cancellation and deadlines after reserving an attempt.

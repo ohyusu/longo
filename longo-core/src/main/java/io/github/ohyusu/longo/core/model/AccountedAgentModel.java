@@ -257,13 +257,18 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
                 adoptDecision(request, context, sink, binding, estimate, number, result, prior);
                 return;
             }
+            Consumer<ModelStreamEvent> attemptSink = sink;
             try {
-                sink.accept(
+                if (sink instanceof ModelAttemptProgress progress) {
+                    attemptSink = Objects.requireNonNull(progress.forAttempt(number));
+                }
+                attemptSink.accept(
                         new ModelStreamEvent.ProviderEvent("model.attempt-reserved",
                                 Map.of("attempt", Integer.toString(number), "binding", binding, "costMode",
                                         policy.costMode().name())));
             } catch (RuntimeException ignoredObservationFailure) {
-                /* Reservation is already authoritative. */
+                // A failed boundary must never route a retry into the previous preview.
+                if (sink instanceof ModelAttemptProgress) attemptSink = ignored -> {};
             }
             // Reservation and observation can both block. Recheck before entering the Provider.
             Optional<Attempt> stopped = stopBeforeDispatch(context, result, id, deadline);
@@ -294,7 +299,7 @@ public final class AccountedAgentModel implements AgentModel, ModelAttemptEviden
             ModelCallContext physical = context.physicalAttempt(number, deadline);
             physical.occurrence().beginAttempt();
             AttemptStreamEvents events = new AttemptStreamEvents(result::isDone, () ->
-                    store.find(id).orElseThrow().outcome() == Outcome.OPEN, sink);
+                    store.find(id).orElseThrow().outcome() == Outcome.OPEN, attemptSink);
             CompletionStage<ModelResponse> call;
             try {
                 call = Objects.requireNonNull(delegate.generate(request, physical, events),

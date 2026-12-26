@@ -44,6 +44,7 @@ internal|io.github.ohyusu.longo.http.SessionEndpoint
 internal|io.github.ohyusu.longo.http.ManagementEndpoint
 internal|io.github.ohyusu.longo.http.LocalSessionEndpoint
 internal|io.github.ohyusu.longo.api.management.ManagementValues
+internal|io.github.ohyusu.longo.core.model.ModelAttemptProgress
 internal|io.github.ohyusu.longo.core.model.ModelAttemptUsage
 internal|io.github.ohyusu.longo.protocol.runtime.AgentObservationCodec
 internal|io.github.ohyusu.longo.protocol.runtime.AgentRunLimitsCodec
