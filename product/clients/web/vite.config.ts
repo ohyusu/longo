@@ -39,6 +39,12 @@ export default defineConfig({
           }, {
             name: "product-i18n",
             test: /[\\/]i18n[\\/](?:product-i18n\.tsx|product-messages-zh\.ts|runtime-failure-messages-zh\.ts)$/u,
+          }, {
+            // Keep the Markdown engine lazy and distinct from the small renderer
+            // adapter. Shared dependencies must remain available to other entries.
+            name: "streamdown",
+            test: /[\\/]node_modules[\\/]streamdown[\\/]/u,
+            entriesAware: true,
           }],
         },
         assetFileNames: (assetInfo) => assetInfo.names.some(
