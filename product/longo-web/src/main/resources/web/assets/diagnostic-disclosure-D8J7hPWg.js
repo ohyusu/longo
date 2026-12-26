@@ -1,0 +1,1 @@
+import{v as e}from"./workbench-BAzO_dOA.js";import{n as t}from"../bootstrap.js";import{m as n}from"./product-i18n-DmyDxjQQ.js";var r=n();function i({evidence:n,className:i}){let a=t(n);return a.length===0?null:(0,r.jsx)(e,{evidence:a,...i===void 0?{}:{className:i}})}export{i as t};
