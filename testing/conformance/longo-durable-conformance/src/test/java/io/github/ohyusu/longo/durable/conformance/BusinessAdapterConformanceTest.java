@@ -21,6 +21,8 @@ import io.github.ohyusu.longo.durable.business.BusinessProof;
 import io.github.ohyusu.longo.durable.business.BusinessToolBindings;
 import io.github.ohyusu.longo.durable.business.PostgresBusinessReceipts;
 import io.github.ohyusu.longo.durable.effect.DurableEffectContext;
+import io.github.ohyusu.longo.durable.material.BusinessReceipt;
+import io.github.ohyusu.longo.durable.material.TargetResource;
 import io.github.ohyusu.longo.harness.step.ContributionIdentity;
 import io.github.ohyusu.longo.harness.tool.ResolvedTool;
 import com.alibaba.compileflow.durable.api.effect.EffectReconcileOutcome;
@@ -43,6 +45,8 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * External-consumer tests: these business receipts never enter the CompileFlow kernel schema.
@@ -194,7 +198,10 @@ class BusinessAdapterConformanceTest {
     void conflictingProofCannotOverwriteFirstBusinessResultOrRawSqlIdentity() throws Exception {
         BusinessOperation operation = operation("order-4", "refund-4", "50");
         receipts.execute(operation, c -> "refunded:50");
+        receipts.confirm(operation, "refunded:50");
         assertThatThrownBy(() -> receipts.confirm(operation, "refunded:500"))
+            .isInstanceOf(PostgresBusinessReceipts.BusinessConflictException.class);
+        assertThatThrownBy(() -> receipts.confirm(operation, "refunded:50"))
             .isInstanceOf(PostgresBusinessReceipts.BusinessConflictException.class);
         try (var connection = database.getConnection();
                 var update =
@@ -217,6 +224,23 @@ class BusinessAdapterConformanceTest {
                 assertThat(rows.getLong(1)).isEqualTo(2);
             }
         }
+    }
+
+    @Test
+    void matchingTypedReceiptCannotClearConflictingEffectKnowledge() {
+        var resource = TargetResource.order("target", "tenant", "app", "account", "orders", "order-typed");
+        var operation = operation(resource.resourceId(), "refund-typed", "50");
+        var original = receipts.executeReceipt(resource, operation, connection ->
+                new PostgresBusinessReceipts.MutationResult(BusinessReceipt.Knowledge.APPLIED, ToolResult.success("ack")))
+            .receipt().orElseThrow();
+        receipts.confirmReceipt(original);
+        var conflicting = new BusinessReceipt(resource, operation, BusinessReceipt.Knowledge.NOT_APPLIED, original.result());
+        assertThatThrownBy(() -> receipts.confirmReceipt(conflicting))
+            .isInstanceOf(PostgresBusinessReceipts.BusinessConflictException.class);
+        assertThatThrownBy(() -> receipts.confirmReceipt(original))
+            .isInstanceOf(PostgresBusinessReceipts.BusinessConflictException.class);
+        assertThat(receipts.queryReceipt(resource, operation).kind()).isEqualTo(BusinessProof.Kind.OPERATION_CONFLICT);
+        assertThat(receipts.hasUnresolvedMutation(resource.resourceId())).isTrue();
     }
 
     @Test
@@ -534,8 +558,9 @@ class BusinessAdapterConformanceTest {
     }
 
 
-    @Test
-    void conflictingProofAfterProviderDispatchDoesNotInventAKnownFailure() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void conflictingProofAfterProviderDispatchDoesNotInventAKnownFailure(boolean conflictAlreadyRecorded) {
         ToolInvocation invocation = invocation("{}");
         BusinessOperation operation = BusinessOperation.of(scope, "dispatch-conflict", "dispatch-conflict", invocation);
         AtomicInteger dispatches = new AtomicInteger();
@@ -549,6 +574,12 @@ class BusinessAdapterConformanceTest {
                 (op, i, attempt) -> {
                     dispatches.incrementAndGet();
                     receipts.confirm(op, "first-verified-success");
+                    if (conflictAlreadyRecorded) {
+                        // Contradictory proof arrives before the in-flight call returns the original result.
+                        assertThatThrownBy(() -> receipts.confirm(op, "conflicting-verified-success"))
+                            .isInstanceOf(PostgresBusinessReceipts.BusinessConflictException.class);
+                        return "first-verified-success";
+                    }
                     return "conflicting-verified-success";
                 }, (i, proof) -> {
                     assertThat(proof.operation()).isEqualTo(operation);

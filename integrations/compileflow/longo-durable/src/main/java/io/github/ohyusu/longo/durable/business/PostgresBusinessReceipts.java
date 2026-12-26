@@ -129,7 +129,8 @@ public final class PostgresBusinessReceipts {
 
     /**
      * Records a separately verified claim about an already fixed typed receipt. Contradictory
-     * knowledge or result bytes are retained as conflicting evidence; the first receipt is immutable.
+     * knowledge or result bytes are retained as conflicting evidence. Once proofs conflict, even
+     * a later confirmation matching the immutable first receipt reports the conflict.
      * This does not turn absence into non-execution or authorize another target dispatch.
      */
     public void confirmReceipt(io.github.ohyusu.longo.durable.material.BusinessReceipt verified) {
@@ -142,7 +143,8 @@ public final class PostgresBusinessReceipts {
             if (!original.resource().equals(verified.resource()))
                 throw new BusinessConflictException("Verified receipt target identity differs");
             typedProof(connection, verified);
-            return !original.digest().equals(verified.digest());
+            return !original.digest().equals(verified.digest())
+                    || hasConflictingProof(connection, verified.operation().businessKey());
         });
         if (conflict) throw new BusinessConflictException("Conflicting typed proof retained without replacing the original receipt");
     }
@@ -237,7 +239,7 @@ public final class PostgresBusinessReceipts {
      *
      * @param operation exact previously registered business identity
      * @param verifiedResult authenticated original-operation result, at most 1 MiB in UTF-8
-     * @throws BusinessConflictException if the key binds another intent or the retained result differs
+     * @throws BusinessConflictException if the key binds another intent or any verified results conflict
      * @throws IllegalStateException if no original operation is registered or storage fails
      */
     public void confirm(BusinessOperation operation, String verifiedResult) {
@@ -250,7 +252,8 @@ public final class PostgresBusinessReceipts {
             if (old.typed().isPresent())
                 throw new BusinessConflictException("Typed receipts require typed proof confirmation");
             proof(connection, operation, exact);
-            if (old.result.isPresent() && !old.result.get().equals(exact)) {
+            if ((old.result.isPresent() && !old.result.get().equals(exact))
+                    || hasConflictingProof(connection, operation.businessKey())) {
                 return true;
             }
             complete(connection, operation, exact);

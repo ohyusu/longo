@@ -17,6 +17,8 @@ English | [简体中文](CHANGELOG.zh.md)
   evidence. Settled model calls also release pending window and retry timers.
 - Historical session forks now require an accepted final assistant response. A cut ending
   at a discarded finalization candidate is incomplete and can be recovered.
+- PostgreSQL business receipts keep conflicting proofs unresolved even when a late
+  response matches the original receipt. Automatic execution stops for reconciliation.
 - Opening a terminal preserves startup output for the first read. The App Client checks
   each terminal page against the text delivered and any reported truncation.
 - Concurrent TypeScript App Client close requests now share one transport exit. Queued
