@@ -189,20 +189,16 @@ public final class ProductManagedWorktreeService {
             if (Files.exists(checkout, LinkOption.NOFOLLOW_LINKS)) {
                 try {
                     verifyManagedCheckout(checkout, repository);
-                    OwnerRecord owner = readOwner(ownerPath(checkout));
-                    if (!owner.ownerSessionId().equals(exact.ownerSessionId())
-                            || !owner.repositoryRoot().equals(repository.toString())
-                            || !owner.workspaceRelative().equals(slash(relativeWorkspace))) {
-                        throw new IllegalStateException("The managed worktree owner changed before removal");
-                    }
+                    verifyRemovalOwner(ownerPath(checkout), repository, exact.ownerSessionId());
                     requireSuccess(git(repository, "worktree", "remove", "--force", checkout.toString()),
                             "managed worktree removal");
                 } catch (IOException failure) {
                     throw new IllegalStateException("Could not verify the managed worktree selected for removal",
                             failure);
                 }
+            } else {
+                removeMissingRegistration(repository, checkout, exact.ownerSessionId());
             }
-            git(repository, "worktree", "prune");
             GitResult existingBranch = git(repository, "show-ref", "--verify", "refs/heads/" + taskBranch);
             if (existingBranch.success()) {
                 requireSuccess(git(repository, "branch", "-D", taskBranch), "orphaned managed task branch removal");
@@ -226,7 +222,6 @@ public final class ProductManagedWorktreeService {
         }
         requireSuccess(git(repository, "worktree", "remove", "--force", checkout.toString()), "managed worktree removal");
         requireSuccess(git(repository, "branch", "-D", owner.taskBranch()), "managed task branch removal");
-        git(repository, "worktree", "prune");
         Path bucket = checkout.getParent();
         if (bucket != null && bucket.normalize().startsWith(managedRoot)) {
             try {
@@ -235,6 +230,73 @@ public final class ProductManagedWorktreeService {
                 // A non-empty repository bucket is shared by other managed tasks.
             }
         }
+    }
+
+    private void verifyRemovalOwner(Path marker, Path repository, String ownerSessionId) {
+        OwnerRecord owner = readOwner(marker);
+        if (!owner.ownerSessionId().equals(ownerSessionId) || !owner.repositoryRoot().equals(repository.toString())
+                || !owner.workspaceRelative().equals(slash(repository.relativize(workspace)))) {
+            throw new IllegalStateException("The managed worktree owner changed before removal");
+        }
+    }
+
+    private void removeMissingRegistration(Path repository, Path checkout, String ownerSessionId) {
+        // A repository-wide prune would discard the private indexes of unrelated offline worktrees.
+        String registrations = requireSuccess(git(repository, "worktree", "list", "--porcelain", "-z"),
+                "worktree registration lookup").text();
+        String target = "worktree " + checkout.toString().replace(java.io.File.separatorChar, '/') + "\0";
+        String branch = "branch refs/heads/" + taskBranch(ownerSessionId);
+        boolean found = false;
+        for (String registration : registrations.split("\0\0")) {
+            if (!registration.startsWith(target)) {
+                continue;
+            }
+            if (found || !List.of(registration.split("\0")).contains(branch)) {
+                throw new IllegalStateException("The missing worktree registration no longer matches its task");
+            }
+            found = true;
+        }
+        if (!found) {
+            return;
+        }
+        verifyRemovalOwner(missingOwnerPath(repository, checkout), repository, ownerSessionId);
+        if (!Files.notExists(checkout, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException("The missing worktree registration no longer matches its task");
+        }
+        requireSuccess(git(repository, "worktree", "remove", checkout.toString()), "missing managed worktree removal");
+    }
+
+    private static Path missingOwnerPath(Path repository, Path checkout) {
+        // Git can suffix the private directory name. Its gitdir backlink identifies the actual checkout.
+        Path common = requirePath(git(repository, "rev-parse", "--git-common-dir"), "source common Git directory");
+        Path worktrees = common.resolve("worktrees");
+        if (!Files.isDirectory(worktrees, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException("Could not locate the missing worktree registration");
+        }
+        try (var registrations = Files.newDirectoryStream(worktrees)) {
+            Path marker = null;
+            for (Path registration : registrations) {
+                Path backlink = registration.resolve("gitdir");
+                if (!Files.isDirectory(registration, LinkOption.NOFOLLOW_LINKS)
+                        || !Files.isRegularFile(backlink, LinkOption.NOFOLLOW_LINKS)
+                        || Files.size(backlink) > MAX_GIT_OUTPUT_BYTES) {
+                    continue;
+                }
+                Path gitFile = registration.resolve(Files.readString(backlink).stripTrailing()).normalize();
+                if (gitFile.equals(checkout.resolve(".git"))) {
+                    if (marker != null) {
+                        throw new IllegalStateException("The missing worktree registration is ambiguous");
+                    }
+                    marker = registration.resolve(OWNER_FILE);
+                }
+            }
+            if (marker != null) {
+                return checkedOwnerPath(marker);
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException("Could not verify the missing worktree registration", failure);
+        }
+        throw new IllegalStateException("Could not locate the missing worktree registration");
     }
 
     private AppProtocol.ManagedWorktreeCreateResult existing(Path checkout, Path targetWorkspace, Path repository,
@@ -359,18 +421,21 @@ public final class ProductManagedWorktreeService {
         GitResult ownerPathResult =
                 requireSuccess(git(checkout, "rev-parse", "--git-path", OWNER_FILE), "worktree owner path");
         try {
-            Path owner = resolveGitPath(checkout, ownerPathResult.text().strip());
-            try (var markers = Files.newDirectoryStream(owner.getParent(), "*-session.json")) {
-                for (Path marker : markers) {
-                    if (!marker.equals(owner)) {
-                        throw new IllegalStateException("The managed worktree has an unrecognized Session owner record");
-                    }
-                }
-            }
-            return owner;
+            return checkedOwnerPath(resolveGitPath(checkout, ownerPathResult.text().strip()));
         } catch (IOException failure) {
             throw new IllegalStateException("Could not resolve the worktree owner path", failure);
         }
+    }
+
+    private static Path checkedOwnerPath(Path owner) throws IOException {
+        try (var markers = Files.newDirectoryStream(owner.getParent(), "*-session.json")) {
+            for (Path marker : markers) {
+                if (!marker.equals(owner)) {
+                    throw new IllegalStateException("The managed worktree has an unrecognized Session owner record");
+                }
+            }
+        }
+        return owner;
     }
 
     private static OwnerRecord readOwner(Path ownerPath) {

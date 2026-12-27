@@ -21,8 +21,17 @@ class Controller {
     if (phase === "superseded") { setTimeout(requestExit, 1); return false; }
     return true;
   }
-  async start() { started++; requestExit(); }
-  async close() { closed.controller++; await this.client.close(); fail("close"); }
+  async start() {
+    started++;
+    if (phase === "start-and-close") throw new Error("start failed");
+    requestExit();
+  }
+  async close() {
+    closed.controller++;
+    await this.client.close();
+    if (phase === "start-and-close") throw new Error("cleanup failed");
+    fail("close");
+  }
 }
 mock.module("@ohyusu/longo-app-client", () => ({
   spawnAppServer: () => transport, LongoAppClient: Client, DEFAULT_CLIENT_CAPABILITIES,
@@ -58,7 +67,7 @@ let failure = "";
 try {
   await runTerminal({
     runtimeCommand: "fixture", runtimeArgs: [], runtimeCwd: process.cwd(),
-    prompt: ["exit-before-selection", "normal", "superseded"].includes(phase!) ? "never send after exit" : "", actor: "test", sessionId: "session-fixture",
+    prompt: ["exit-before-selection", "normal", "superseded", "start-and-close"].includes(phase!) ? "never send after exit" : "", actor: "test", sessionId: "session-fixture",
     bundledRuntime: false, continueSession: ["exit-before-selection", "normal", "superseded"].includes(phase!), resumeSession: false, web: false, noOpen: false,
   }, new TerminalDiagnostics(), undefined);
 } catch (error) { failure = error instanceof Error ? error.message : String(error); }

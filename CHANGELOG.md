@@ -4,6 +4,9 @@ English | [简体中文](CHANGELOG.zh.md)
 
 ## Unreleased
 
+- Removing a managed task now preserves the Git index and staged changes of other
+  worktrees, including temporarily disconnected ones. Cleanup retries verify the
+  missing checkout's path and task branch before removing its registration.
 - Java Session reads now report `ReadFailure.Reason.ITEM_LIMIT` when a fixed page exceeds
   the requested number of items. Retry the same cursor with a higher item limit.
 - Added English and Simplified Chinese documentation throughout the project, a runnable standalone Java model tutorial, and CI checks for documentation navigation and executable examples.
@@ -21,6 +24,9 @@ English | [简体中文](CHANGELOG.zh.md)
   response matches the original receipt. Automatic execution stops for reconciliation.
 - Opening a terminal preserves startup output for the first read. The App Client checks
   each terminal page against the text delivered and any reported truncation.
+- If the terminal loses the task start acknowledgement, it keeps the original error
+  and shows the session and input IDs to check before retrying. Shutdown now has a
+  deadline even when the host never acknowledges it.
 - Concurrent TypeScript App Client close requests now share one transport exit. Queued
   requests rejected before their first write report `AppRequestNotSent`. Requests already
   handed to the transport retain their original outcome or failure.

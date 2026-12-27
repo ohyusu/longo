@@ -1,5 +1,19 @@
 const MAX_DIAGNOSTIC_CHARACTERS = 8_192;
 
+export function resumeCommand(sessionId: string): string {
+  return /^[A-Za-z0-9_][A-Za-z0-9._:/-]{0,159}$/.test(sessionId)
+    ? `longo --session-id ${sessionId}`
+    : "longo --resume";
+}
+
+export function unconfirmedStart(input: { sessionId: string; inputId: string }): string {
+  const command = resumeCommand(input.sessionId);
+  const session = command === "longo --resume"
+    ? `Session ID: ${JSON.stringify(input.sessionId)}\n${command}`
+    : command;
+  return `Task start unconfirmed. The task may have been accepted.\n${session}\nInput ID: ${input.inputId}\nCheck history before retrying.`;
+}
+
 /** Bounded stderr/client diagnostic tail; protocol stdout is never captured. */
 export class TerminalDiagnostics {
   private tail = "";

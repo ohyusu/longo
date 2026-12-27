@@ -35,7 +35,7 @@ import {
   type TerminalRunEventProjector,
 } from "@ohyusu/longo-app-client";
 import { TerminalController } from "../src/controller.js";
-import { AppRemoteError, AppTransportClosed } from "@ohyusu/longo-app-client";
+import { AppProtocolViolation, AppRemoteError, AppRequestNotSent, AppTransportClosed } from "@ohyusu/longo-app-client";
 
 describe("TerminalController authority admission", () => {
   for (const mode of ["MANAGED", "EPHEMERAL_DEVELOPMENT"] as const) {
@@ -141,9 +141,12 @@ describe("TerminalController empty Session restore", () => {
     nextBeforeSequence: 0,
   };
 
-  function fixture(transcript: SessionTranscriptResult) {
+  function fixture(transcript: SessionTranscriptResult,
+    behavior: "normal" | "start-eof" | "partial-start" | "wrong-input" | "silent" | "late" = "normal") {
     const facts = new FakeClient();
     const responses = new PassThrough();
+    const calls = { shutdown: 0, close: 0 };
+    let acknowledgeShutdown: (() => void) | undefined;
     const transcriptReads: SessionTranscriptParams[] = [];
     const runStarts: RunStartParams[] = [];
     const send = (frame: unknown): void => { responses.write(JSON.stringify(frame) + "\n"); };
@@ -172,23 +175,103 @@ describe("TerminalController empty Session restore", () => {
         } else if (request.method === "run/start") {
           const params = request.params as RunStartParams;
           runStarts.push(params);
+          if (behavior === "start-eof") { responses.end(); return; }
+          if (behavior === "partial-start") { responses.end('{"jsonrpc":"2.0",'); return; }
           send({ jsonrpc: "2.0", id: request.id, result: {
-            runId: "run_prepared", inputId: params.inputId, outcome: "STARTED",
+            runId: "run_prepared", inputId: behavior === "wrong-input" ? "different" : params.inputId, outcome: "STARTED",
           } });
+        } else if (request.method === "runtime/shutdown") {
+          calls.shutdown++;
+          acknowledgeShutdown = () => send({ jsonrpc: "2.0", id: request.id, result: { accepted: true } });
+          if (behavior === "normal") acknowledgeShutdown();
         } else {
           throw new Error("Unexpected empty Session fixture request: " + request.method);
         }
       },
       async close() {
+        calls.close++;
+        if (behavior === "late") acknowledgeShutdown?.();
         responses.end();
         return { code: 0, signal: null };
       },
     }, { clientVersion: "terminal-empty-session-test" });
     const controller = new TerminalController(client, {
-      actor: "terminal-test", sessionId: empty.sessionId,
+      actor: "terminal-test", sessionId: empty.sessionId, shutdownTimeoutMilliseconds: 100,
     });
-    return { client, controller, transcriptReads, runStarts };
+    return { client, controller, transcriptReads, runStarts, calls };
   }
+
+  test("closing after EOF during run/start keeps the original diagnostic", async () => {
+    const { controller, calls, runStarts } = fixture(empty, "start-eof");
+    await controller.initialize();
+    const failure = await controller.start("Private task text").catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(AppTransportClosed);
+    expect((failure as Error).message).toContain("App-server output closed unexpectedly");
+    expect((failure as Error).message).toContain("longo --session-id " + empty.sessionId);
+    expect((failure as Error).message).toContain("Input ID: " + runStarts[0]!.inputId);
+    expect((failure as Error).message).not.toContain("Private task text");
+    await controller.close();
+    expect(calls).toEqual({ shutdown: 0, close: 1 });
+    expect(controller.getSnapshot().diagnostic).toBe((failure as Error).message);
+  });
+
+  test.each([
+    ["partial-start", "client.frame-invalid-json"],
+    ["wrong-input", "client.result-invalid"],
+  ] as const)("keeps the original error and both IDs after a %s receipt", async (behavior, reasonCode) => {
+    const { controller, calls, runStarts } = fixture(empty, behavior);
+    await controller.initialize();
+    const failure = await controller.start("Private task text").catch((cause: unknown) => cause);
+    if (!(failure instanceof AppProtocolViolation)) throw new Error("Expected a protocol violation");
+    expect(failure.reasonCode).toBe(reasonCode);
+    expect(failure.cause).toBeInstanceOf(AppProtocolViolation);
+    expect((failure.cause as AppProtocolViolation).reasonCode).toBe(reasonCode);
+    expect(failure.message).toContain((failure.cause as Error).message);
+    expect(failure.message).toContain("longo --session-id " + empty.sessionId);
+    expect(failure.message).toContain("Input ID: " + runStarts[0]!.inputId);
+    expect(failure.message).not.toContain("Private task text");
+    await controller.close();
+    expect(calls).toEqual({ shutdown: 0, close: 1 });
+    expect(controller.getSnapshot().diagnostic).toBe(failure.message);
+  });
+
+  test.each([
+    ["unsent", new AppRequestNotSent("Not written")],
+    ["oversized", new AppProtocolViolation("client.request-too-large", "Request too large")],
+  ] as const)("a local pre-write rejection does not imply an uncertain start (%s)", async (_, failure) => {
+    const { controller, client, runStarts } = fixture(empty);
+    await controller.initialize();
+    client.startRun = async () => { throw failure; };
+    await expect(controller.start("Private task text")).rejects.toBe(failure);
+    expect(controller.getSnapshot().diagnostic).toBe(failure.message);
+    expect(runStarts).toHaveLength(0);
+    await controller.close();
+  });
+
+  test("closes the transport after an acknowledged shutdown", async () => {
+    const { controller, calls } = fixture(empty);
+    await controller.initialize();
+    await controller.close();
+    expect(controller.getSnapshot().phase).toBe("closed");
+    expect(calls).toEqual({ shutdown: 1, close: 1 });
+  });
+
+  test.each(["silent", "late"] as const)("closes the transport once after a %s shutdown", async (behavior) => {
+    const { controller, client, calls } = fixture(empty, behavior);
+    await controller.initialize();
+    // Bound this test even if the controller stops enforcing its own deadline.
+    const cleanup = setTimeout(() => { void client.close(); }, 2_000);
+    try {
+      const closing = controller.close();
+      expect(controller.close()).toBe(closing);
+      await expect(closing).rejects.toThrow("Runtime shutdown timed out");
+      expect(controller.getSnapshot().phase).toBe("failed");
+      expect(calls).toEqual({ shutdown: 1, close: 1 });
+    } finally {
+      clearTimeout(cleanup);
+      await client.close();
+    }
+  });
 
   test("continues a prepared zero-history Session with its exact normal admission", async () => {
     const current = fixture(empty);
